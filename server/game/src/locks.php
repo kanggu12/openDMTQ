@@ -109,7 +109,7 @@ function odq_chart_prices(): array
     });
 }
 
-/* Settles in the caller's transaction that something is open to a player from now on: $how is paid, quest, mail or hand. */
+/* Settles in the caller's transaction that something is open to a player from now on: $how is paid, quest or mail. Closed by an admin's hand it stays so, and this is there for later. */
 function odq_open_for(OdqDb $db, int $guid, string $kind, int $target, string $how): void
 {
     $db->run("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)

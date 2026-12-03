@@ -140,9 +140,10 @@ function odq_facts(int $guid, ?OdqDb $db = null): OdqFacts
                 foreach (odq_try_rows($db, 'SELECT item_id, how FROM PlayerItem WHERE guid = :g AND owned = 1', [':g' => $guid]) ?? [] as $row) {
                     $open['item:' . (int)$row['item_id']] = ['open', (string)$row['how']];
                 }
-                // What is settled by name comes over it; "told" settles nothing (its rules opened it, and they still do).
-                foreach (odq_try_rows($db, "SELECT kind, target, state, how FROM PlayerOpen WHERE guid = :g AND state <> 'told'", [':g' => $guid]) ?? [] as $row) {
-                    $open[$row['kind'] . ':' . (int)$row['target']] = [(string)$row['state'], (string)$row['how']];
+                // What is settled by name comes over it, an admin's hand before a payment and a gift; "told" settles nothing (its rules
+                // opened it, and they still do).
+                foreach (odq_try_rows($db, "SELECT kind, target, how, hand FROM PlayerOpen WHERE guid = :g AND (state = 'open' OR hand <> '')", [':g' => $guid]) ?? [] as $row) {
+                    $open[$row['kind'] . ':' . (int)$row['target']] = $row['hand'] !== '' ? [(string)$row['hand'], 'hand'] : ['open', (string)$row['how']];
                 }
                 return $open;
         }

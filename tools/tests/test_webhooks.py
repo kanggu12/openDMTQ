@@ -590,11 +590,12 @@ class RulesTest(unittest.TestCase):
                 con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (7, 4, 20261201, '[1]', ?, ?)", (t + 1, t + 1))
                 # Begun and not done: no news.
                 con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (8, 4, 20261201, '[0]', NULL, ?)", (t + 1,))
-                con.executemany("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, ?, ?)",
-                                [(7, "song", 1, "told", "rule", t + 1), (7, "chart", 11, "told", "rule", t + 1), (7, "chart", 12, "told", "rule", t + 1), (7, "chart", 21, "told", "rule", t + 1),
-                                 (8, "song", 1, "open", "paid", t + 2),
-                                 # An item, one an admin opened by hand, one closed, and a song that has no lock: no news.
-                                 (9, "item", 90001, "told", "rule", t + 2), (9, "chart", 11, "open", "hand", t + 2), (9, "chart", 12, "closed", "hand", t + 2), (9, "song", 2, "open", "mail", t + 2)])
+                con.executemany("INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                [(7, "song", 1, "told", "rule", "", t + 1), (7, "chart", 11, "told", "rule", "", t + 1), (7, "chart", 12, "told", "rule", "", t + 1),
+                                 (7, "chart", 21, "told", "rule", "", t + 1), (8, "song", 1, "open", "paid", "", t + 2),
+                                 # An item, one an admin opened by hand, one closed, a gift of one that is closed by hand, and a song that has no lock: no news.
+                                 (9, "item", 90001, "told", "rule", "", t + 2), (9, "chart", 11, "", "", "open", t + 2), (9, "chart", 12, "", "", "closed", t + 2),
+                                 (9, "chart", 21, "open", "mail", "closed", t + 2), (9, "song", 2, "open", "mail", "", t + 2)])
             # Not read while the moment is still going on, then once, whoever looks again.
             self.assertEqual(webhooks.detect(now=t + 2), 0)
             webhooks.detect(now=t + 5)

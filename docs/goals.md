@@ -27,7 +27,8 @@ together.
 - **An item** that is closed is not among the player's, is not worn and is not for sale to them.
 - **Who has played it keeps it**, unless the lock says otherwise. An item a player bought or was given stays theirs under a
   later lock.
-- **One player** can have something opened, closed or left to its lock by hand. That goes before every lock.
+- **One player** can have something opened, closed or left to its lock by hand. That goes before every lock, and before what
+  they paid for or were given: left to its lock again, that counts as it did.
 - **As a condition comes to hold**, the player's game shows a line over the song list with the names.
 - A play of something closed is not kept.
 

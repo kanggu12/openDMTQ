@@ -978,10 +978,10 @@ def look_goals(con, new, now):
     since, until = int(new.setdefault("goals", int(now))), int(now) - SETTLED
     done = con.execute("SELECT guid, quest_id, round, done_at FROM PlayerQuest WHERE done_at > ? AND done_at <= ? ORDER BY done_at, guid, quest_id LIMIT ?",
                        (since, until, BATCH)).fetchall()
-    # What opened by its lock's rules, a payment, a quest or a mail; not by an admin's hand. Only while a lock is on it: a song given
+    # What opened by its lock's rules, a payment, a quest or a mail; not what an admin settled by hand, whatever is behind it. Only while a lock is on it: a song given
     # that was open to everybody is no news.
     opened = con.execute("""SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target
-                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?""",
+                             WHERE o.at > ? AND o.at <= ? AND o.state <> '' AND o.hand = '' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?""",
                          (since, until, BATCH)).fetchall()
     if not done and not opened:
         return []

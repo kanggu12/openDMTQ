@@ -234,7 +234,7 @@ check('GAME-317 it stays theirs whatever the lock asks later', (function (): boo
     lock('song', 1, [['type' => 'nobody']]);
     return in_array(1, songs(9571), true) && !in_array(1, songs(9572), true);
 })());
-$db->run("UPDATE PlayerOpen SET state = 'closed', how = 'hand' WHERE guid = 9571 AND kind = 'song' AND target = 1");
+$db->run("UPDATE PlayerOpen SET hand = 'closed' WHERE guid = 9571 AND kind = 'song' AND target = 1");
 check('GAME-317 closed for them by hand it is closed, with a lock or without one', !in_array(1, songs(9571), true));
 $db->run("DELETE FROM PlayerOpen WHERE guid = 9571");
 $db->run('DELETE FROM PlayLock');
@@ -562,6 +562,41 @@ $db->run("DELETE FROM Mail WHERE id = $mail");
 lock('song', 4, [['type' => 'nobody'], ['type' => 'level', 'value' => 99]]);
 check('GAME-343 and where a level opens it', str_contains($has(), "Clear '"), $has());
 foreach (['Quest', 'PlayLock'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
+// ------------------------------------------------------------------ GAME-344: an admin's hand over what was paid for and given
+
+/* What an admin settles for a player by hand, as the admin pages write it: open, closed, or nothing any more (rule). */
+function by_hand(int $guid, string $kind, int $target, string $hand): void
+{
+    global $db;
+    if ($hand === 'rule') {
+        $db->run("UPDATE PlayerOpen SET hand = '' WHERE guid = $guid AND kind = '$kind' AND target = $target");
+        $db->run("DELETE FROM PlayerOpen WHERE guid = $guid AND kind = '$kind' AND target = $target AND state = ''");
+        return;
+    }
+    $db->run("INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES ($guid, '$kind', $target, '', '', '$hand', " . time() . ')
+              ON CONFLICT (guid, kind, target) DO UPDATE SET hand = excluded.hand');
+}
+
+keep(9571, 5000, 50, 1);
+foreach ([1, 2] as $song) {
+    lock('song', $song, [['type' => 'max', 'value' => 400]]);
+}
+words(9571);
+call('shop.buyProductByQPoint', [9571, words(9571)['15'], words(9571)['15']]);
+by_hand(9571, 'song', 1, 'closed');
+by_hand(9571, 'song', 2, 'closed');
+check('GAME-344 a song that was paid for is closed by hand, and not sold again meanwhile', !in_array(1, songs(9571), true) && words(9571)['15'] === ''
+    && call('shop.buyProductByQPoint', [9571, 1000001]) === 'SVC.05008' && asset(9571)[0] === 4600, [songs(9571), words(9571), asset(9571)]);
+$gift = mail_to(['line' => ['en' => 'A song for all']], ['type' => 'song', 'value' => 2]);
+check('GAME-344 a gift of a song that is closed by hand leaves it closed', (call('shop.receiveItem', [9571, $gift])['is_success'] ?? null) === true && !in_array(2, songs(9571), true), songs(9571));
+by_hand(9571, 'song', 1, 'rule');
+by_hand(9571, 'song', 2, 'rule');
+check('GAME-344 left to its lock again what was paid for and what was given is open, and costs nothing', in_array(1, songs(9571), true) && in_array(2, songs(9571), true)
+    && asset(9571)[0] === 4600, [songs(9571), asset(9571)]);
+foreach (['PlayLock', 'PlayerOpen', 'Mail', 'PlayerMail'] as $table) {
     $db->run("DELETE FROM $table");
 }
 

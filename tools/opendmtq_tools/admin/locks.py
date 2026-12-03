@@ -165,7 +165,7 @@ def player_locks(pid):
 
 def settle(pid, targets, state, seen=None):
     """Settles for one player by hand that these things are open or closed for them, or leaves them to their locks again (state open,
-    closed, rule). What a payment, a quest or a mail opened is taken over by hand too. Returns {who, n}."""
+    closed, rule). What a payment, a quest or a mail opened goes behind it and counts again when it is taken back. Returns {who, n}."""
     if state not in ("open", "closed", "rule"):
         raise Refused(400, "bad_state", t("goals.bad_state"))
     with db() as con:
@@ -176,10 +176,12 @@ def settle(pid, targets, state, seen=None):
             who = game.player_or_refuse(tx, pid, seen)
             for kind, target in wanted:
                 if state == "rule":
-                    tx.execute("DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ?", (pid, kind, target))
+                    tx.execute("UPDATE PlayerOpen SET hand = '' WHERE guid = ? AND kind = ? AND target = ?", (pid, kind, target))
+                    # Nothing paid, given or told beside it.
+                    tx.execute("DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ? AND state = ''", (pid, kind, target))
                 else:
-                    tx.execute("""INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', ?)
-                                  ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at""",
+                    tx.execute("""INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)
+                                  ON CONFLICT (guid, kind, target) DO UPDATE SET hand = excluded.hand""",
                                (pid, kind, target, state, int(time.time())))
             return who
 

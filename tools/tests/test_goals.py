@@ -84,8 +84,9 @@ class LocksTest(unittest.TestCase):
                 for chart in dice.sample([p["pattern_id"] for s in SONGS for p in s["song_patterns"]], 25):
                     inst.play(guid, chart, dice.choice("SABCF"), dice.randint(100000, 1200000), dice.randint(500, 1000), dice.choice("YN"), "N", dice.randint(1, 4))
             inst.put("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (?, 1, 0, '[1]', 1, 1)", [(2,), (4,)])
-            inst.put("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', 1)",
-                     [(1, "song", 5, "closed"), (2, "song", 5, "open"), (3, "chart", 51, "open"), (5, "song", 6, "told")])
+            # By hand, over nothing and over a payment, and what was paid, given and told.
+            inst.put("INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, ?, ?, ?, 1)",
+                     [(1, "song", 5, "open", "paid", "closed"), (2, "song", 5, "", "", "open"), (3, "chart", 51, "open", "mail", ""), (4, "song", 7, "", "", "closed"), (5, "song", 6, "told", "rule", "")])
             inst.put("INSERT INTO PlayerItem (guid, item_id, owned, how, at) VALUES (?, 90001, ?, 'given', 1)", [(1, 1), (2, 0)])
             rules = [lambda: {"type": "level", "value": dice.choice([1, 10, 15, 25, 99])}, lambda: {"type": "max", "value": 5000}, lambda: {"type": "quest", "value": 1},
                      lambda: {"type": "record", "what": dice.choice(["clear", "all_combo"]), "count": dice.randint(1, 12)},
@@ -178,6 +179,26 @@ class LocksTest(unittest.TestCase):
             locks.settle(1, ["song:1", "song:3"], "rule")
             self.assertEqual([i["state"] for i in locks.player_locks(1)["items"]], ["closed", "open"])
             self.assertEqual(noted()[1:], [("player_locks:open", "P1: Made 1", 1), ("player_locks:closed", "P1: Made 3", 1), ("player_locks:rule", "P1: Made 1, Made 3", 1)])
+
+    def test_what_was_paid_for_counts_again_after_the_hand(self):
+        with Server() as inst:
+            locks.save(["song:1", "song:2"], {"rules": [{"type": "max", "value": 400}], "keep_played": False})
+            # As the game server keeps a purchase, and a song its rules opened.
+            inst.put("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (1, 'song', ?, ?, ?, 5)", [(1, "open", "paid"), (2, "told", "rule")])
+
+            def stand():
+                return [(i["state"], i["how"], i["hand"]) for i in locks.player_locks(1)["items"]]
+            self.assertEqual(stand(), [("open", "paid", False), ("closed", None, False)])
+            for state in ("closed", "open"):
+                locks.settle(1, ["song:1", "song:2"], state)
+                self.assertEqual(stand(), [(state, "hand", True)] * 2)
+                self.assertEqual([i["open"] for i in locks.listed()["items"]], [int(state == "open")] * 2)
+            locks.settle(1, ["song:1", "song:2", "song:3"], "rule")
+            self.assertEqual(stand(), [("open", "paid", False), ("closed", None, False)])
+            # Settled over nothing and taken back, nothing is left of it.
+            locks.settle(1, ["song:3"], "closed")
+            locks.settle(1, ["song:3"], "rule")
+            self.assertEqual(admin_db.rows(inst.db, "SELECT target, state, how, hand, at FROM PlayerOpen ORDER BY target"), [(1, "open", "paid", "", 5), (2, "told", "rule", "", 5)])
 
     def test_a_charts_price_is_the_owners_over_the_clients(self):
         with Server():

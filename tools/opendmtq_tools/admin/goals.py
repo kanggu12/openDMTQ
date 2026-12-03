@@ -168,8 +168,9 @@ class Everyone:
         out = collections.defaultdict(dict)
         for guid, item, how in self.rows("SELECT guid, item_id, how FROM PlayerItem WHERE owned = 1", "guid"):
             out[guid][f"item:{item}"] = ("open", how)
-        for guid, kind, target, state, how in self.rows("SELECT guid, kind, target, state, how FROM PlayerOpen WHERE state <> 'told'", "guid"):
-            out[guid][f"{kind}:{target}"] = (state, how)
+        for guid, kind, target, how, hand in self.rows("SELECT guid, kind, target, how, hand FROM PlayerOpen WHERE (state = 'open' OR hand <> '')", "guid"):
+            # An admin's hand goes before a payment and a gift.
+            out[guid][f"{kind}:{target}"] = (hand, "hand") if hand else ("open", how)
         return out
 
     def open_for(self, locks):

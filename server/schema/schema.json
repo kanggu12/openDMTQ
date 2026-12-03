@@ -288,7 +288,7 @@
     },
     {
       "name": "PlayerOpen",
-      "about": "What is settled for one player beside a lock's rules: open or closed (state), and how: paid, quest, mail or hand. told: its rules opened it, and the player was told; the rules alone decide about it.",
+      "about": "What is settled for one player beside a lock's rules. What they paid for or were given is open (state), and how: paid, quest or mail; told: its rules opened it, and the player was told, the rules alone decide about it. hand: what an admin settled for them, open or closed, which goes before all of it and leaves it as it is ('' for nothing; state and how are '' where there is nothing else).",
       "backup": true,
       "since": 3,
       "columns": [
@@ -297,6 +297,7 @@
         {"name": "target", "type": "int", "null": false},
         {"name": "state", "type": "key:8", "null": false},
         {"name": "how", "type": "key:16", "null": false},
+        {"name": "hand", "type": "key:8", "null": false, "default": "''"},
         {"name": "at", "type": "int", "null": false}
       ],
       "primary": ["guid", "kind", "target"],

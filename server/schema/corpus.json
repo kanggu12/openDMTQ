@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "3badfc80",
+ "commit": "6674f1f2",
  "dialects": [
   "mysql",
   "mariadb",
@@ -820,7 +820,7 @@
    "pgsql": "SELECT MAX(last) FROM \"MemberNumber\"",
    "where": [
     "server/game/src/account.php:82",
-    "tools/opendmtq_tools/admin/goals.py:269"
+    "tools/opendmtq_tools/admin/goals.py:270"
    ]
   },
   {
@@ -1121,12 +1121,12 @@
    ]
   },
   {
-   "sqlite": "SELECT kind, target, state, how FROM PlayerOpen WHERE guid = :g AND state <> 'told'",
-   "mysql": "SELECT kind, target, state, how FROM PlayerOpen WHERE guid = :g AND state <> 'told'",
-   "mariadb": "SELECT kind, target, state, how FROM PlayerOpen WHERE guid = :g AND state <> 'told'",
-   "pgsql": "SELECT kind, target, state, how FROM \"PlayerOpen\" WHERE guid = :g AND state <> 'told'",
+   "sqlite": "SELECT kind, target, how, hand FROM PlayerOpen WHERE guid = :g AND (state = 'open' OR hand <> '')",
+   "mysql": "SELECT kind, target, how, hand FROM PlayerOpen WHERE guid = :g AND (state = 'open' OR hand <> '')",
+   "mariadb": "SELECT kind, target, how, hand FROM PlayerOpen WHERE guid = :g AND (state = 'open' OR hand <> '')",
+   "pgsql": "SELECT kind, target, how, hand FROM \"PlayerOpen\" WHERE guid = :g AND (state = 'open' OR hand <> '')",
    "where": [
-    "server/game/src/goals.php:144"
+    "server/game/src/goals.php:145"
    ]
   },
   {
@@ -1135,7 +1135,7 @@
    "mariadb": "UPDATE LiveSwitch SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "pgsql": "UPDATE \"LiveSwitch\" SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "where": [
-    "server/game/src/goals.php:183"
+    "server/game/src/goals.php:184"
    ]
   },
   {
@@ -1144,7 +1144,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) /* odq-ignore */",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/goals.php:185"
+    "server/game/src/goals.php:186"
    ]
   },
   {
@@ -1226,7 +1226,7 @@
    "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\"",
    "where": [
     "server/game/src/locks.php:100",
-    "tools/opendmtq_tools/admin/locks.py:199"
+    "tools/opendmtq_tools/admin/locks.py:201"
    ]
   },
   {
@@ -2904,7 +2904,7 @@
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
     "tools/opendmtq_tools/admin/game.py:535",
-    "tools/opendmtq_tools/admin/goals.py:256",
+    "tools/opendmtq_tools/admin/goals.py:257",
     "tools/opendmtq_tools/admin/quests.py:237"
    ]
   },
@@ -3000,10 +3000,10 @@
    ]
   },
   {
-   "sqlite": "SELECT guid, kind, target, state, how FROM PlayerOpen WHERE state <> 'told'",
-   "mysql": "SELECT guid, kind, target, state, how FROM PlayerOpen WHERE state <> 'told'",
-   "mariadb": "SELECT guid, kind, target, state, how FROM PlayerOpen WHERE state <> 'told'",
-   "pgsql": "SELECT guid, kind, target, state, how FROM \"PlayerOpen\" WHERE state <> 'told'",
+   "sqlite": "SELECT guid, kind, target, how, hand FROM PlayerOpen WHERE (state = 'open' OR hand <> '')",
+   "mysql": "SELECT guid, kind, target, how, hand FROM PlayerOpen WHERE (state = 'open' OR hand <> '')",
+   "mariadb": "SELECT guid, kind, target, how, hand FROM PlayerOpen WHERE (state = 'open' OR hand <> '')",
+   "pgsql": "SELECT guid, kind, target, how, hand FROM \"PlayerOpen\" WHERE (state = 'open' OR hand <> '')",
    "where": [
     "tools/opendmtq_tools/admin/goals.py:171"
    ]
@@ -3014,7 +3014,7 @@
    "mariadb": "SELECT MAX(id) FROM Quest",
    "pgsql": "SELECT MAX(id) FROM \"Quest\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:253"
+    "tools/opendmtq_tools/admin/goals.py:254"
    ]
   },
   {
@@ -3023,7 +3023,7 @@
    "mariadb": "SELECT MAX(id) FROM Mail",
    "pgsql": "SELECT MAX(id) FROM \"Mail\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:253"
+    "tools/opendmtq_tools/admin/goals.py:254"
    ]
   },
   {
@@ -3032,7 +3032,7 @@
    "mariadb": "SELECT value FROM GameSetting WHERE name = ?",
    "pgsql": "SELECT value FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:254"
+    "tools/opendmtq_tools/admin/goals.py:255"
    ]
   },
   {
@@ -3041,7 +3041,7 @@
    "mariadb": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:268"
+    "tools/opendmtq_tools/admin/goals.py:269"
    ]
   },
   {
@@ -3050,7 +3050,7 @@
    "mariadb": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:275"
+    "tools/opendmtq_tools/admin/goals.py:276"
    ]
   },
   {
@@ -3059,7 +3059,7 @@
    "mariadb": "SELECT app > 0, COUNT(*) FROM PlayerDevice WHERE at > ? GROUP BY app > 0",
    "pgsql": "SELECT app > 0, COUNT(*) FROM \"PlayerDevice\" WHERE at > ? GROUP BY app > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:316"
+    "tools/opendmtq_tools/admin/goals.py:317"
    ]
   },
   {
@@ -3273,21 +3273,30 @@
    ]
   },
   {
-   "sqlite": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ?",
-   "mysql": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ?",
-   "mariadb": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ?",
-   "pgsql": "DELETE FROM \"PlayerOpen\" WHERE guid = ? AND kind = ? AND target = ?",
+   "sqlite": "UPDATE PlayerOpen SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
+   "mysql": "UPDATE PlayerOpen SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
+   "mariadb": "UPDATE PlayerOpen SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
+   "pgsql": "UPDATE \"PlayerOpen\" SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
    "where": [
     "tools/opendmtq_tools/admin/locks.py:179"
    ]
   },
   {
-   "sqlite": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', ?)\n                                  ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
-   "mysql": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', ?) AS odq_new\n                                  ON DUPLICATE KEY UPDATE state = odq_new.state, how = odq_new.how, at = odq_new.at",
-   "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', ?)\n                                  ON DUPLICATE KEY UPDATE state = VALUES(state), how = VALUES(how), at = VALUES(at)",
-   "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', ?)\n                                  ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
+   "sqlite": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
+   "mysql": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
+   "mariadb": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
+   "pgsql": "DELETE FROM \"PlayerOpen\" WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
    "where": [
     "tools/opendmtq_tools/admin/locks.py:181"
+   ]
+  },
+  {
+   "sqlite": "INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON CONFLICT (guid, kind, target) DO UPDATE SET hand = excluded.hand",
+   "mysql": "INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?) AS odq_new\n                                  ON DUPLICATE KEY UPDATE hand = odq_new.hand",
+   "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON DUPLICATE KEY UPDATE hand = VALUES(hand)",
+   "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON CONFLICT (guid, kind, target) DO UPDATE SET hand = excluded.hand",
+   "where": [
+    "tools/opendmtq_tools/admin/locks.py:183"
    ]
   },
   {
@@ -3296,7 +3305,7 @@
    "mariadb": "DELETE FROM ChartPrice WHERE pattern_id = ?",
    "pgsql": "DELETE FROM \"ChartPrice\" WHERE pattern_id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:217"
+    "tools/opendmtq_tools/admin/locks.py:219"
    ]
   },
   {
@@ -3305,7 +3314,7 @@
    "mariadb": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?)\n                              ON DUPLICATE KEY UPDATE point = VALUES(point), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by)",
    "pgsql": "INSERT INTO \"ChartPrice\" (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?)\n                              ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:219"
+    "tools/opendmtq_tools/admin/locks.py:221"
    ]
   },
   {
@@ -4438,10 +4447,10 @@
    ]
   },
   {
-   "sqlite": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
-   "mysql": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
-   "mariadb": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
-   "pgsql": "SELECT o.guid, o.kind, o.target, o.at FROM \"PlayerOpen\" o JOIN \"PlayLock\" l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at NULLS FIRST, o.guid NULLS FIRST, o.kind NULLS FIRST, o.target NULLS FIRST LIMIT ?",
+   "sqlite": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> '' AND o.hand = '' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
+   "mysql": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> '' AND o.hand = '' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
+   "mariadb": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> '' AND o.hand = '' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
+   "pgsql": "SELECT o.guid, o.kind, o.target, o.at FROM \"PlayerOpen\" o JOIN \"PlayLock\" l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> '' AND o.hand = '' AND o.kind <> 'item' ORDER BY o.at NULLS FIRST, o.guid NULLS FIRST, o.kind NULLS FIRST, o.target NULLS FIRST LIMIT ?",
    "where": [
     "tools/opendmtq_tools/admin/webhooks.py:983"
    ]
