@@ -413,8 +413,11 @@ class Server:
         tenv = tools_env(self.values, self.found)
         conf = os.path.join(RUN, "httpd.conf")
         httpd = [self.found["httpd"], "-f", conf] + ([] if WINDOWS else ["-DFOREGROUND"])
+        # What Apache says of a visit (the name it came to, a proxy or tunnel before it) reaches the pages: waitress 3 leaves
+        # it out unless told not to, and they then take this service's own address for the browser's, and a visit that a
+        # tunnel brought from elsewhere for this PC's own. Nobody but Apache reaches this port.
         admin = PYTHON + ["-m", "waitress", f"--listen=127.0.0.1:{admin_port(self.values)}", "--threads=8",
-                          "opendmtq_tools.admin:app"]
+                          "--no-clear-untrusted-proxy-headers", "opendmtq_tools.admin:app"]
         run = {}
         # The SQLite file the server keeps its data in (data/state/dmtq.db3, or the one a sqlite: DATABASE_URL names).
         db = keeper_file(self.values)

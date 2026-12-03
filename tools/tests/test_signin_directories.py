@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from opendmtq_tools.signin import handoff, mapping, providers, reach, trial
+from opendmtq_tools.signin import handoff, ldap, mapping, providers, reach, trial
 from opendmtq_tools.signin.errors import BadFields, SignInError
 
 from .made_directory import READER, Directory
@@ -136,6 +136,21 @@ class Directories(SignedIn):
         with mock.patch("tests.made_directory.Asked.bind", gone):
             self.assertEqual({self.sign_in(self.lite, "sena").outcome for _ in range(6)}, {"down"})
         self.assertEqual(self.sign_in(self.lite, "sena").account, "sena")
+
+    def test_the_first_sign_in_of_a_start(self):
+        # SSO-028: the library loads for longer than a directory may take, on a slow PC: the first person signs in all the same.
+        there = self.made()
+        there.person("sena")
+        self.kept(self.lite, there)
+        real, loads = ldap.library, iter([3.2])
+
+        def slow():
+            """Loaded once."""
+            time.sleep(next(loads, 0))
+            return real()
+
+        with mock.patch.object(ldap, "library", slow):
+            self.assertEqual(self.sign_in(self.lite, "sena").account, "sena")
 
     def test_the_group_a_rule_means(self):
         # SSO-040: an admins' group by its name alone, in a directory where the people of a club make groups of their own.

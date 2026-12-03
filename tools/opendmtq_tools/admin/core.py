@@ -259,6 +259,17 @@ app = Flask(__name__, static_url_path=BASE + "/static")
 app.request_class = AdminRequest
 
 
+class AdminResponse(app.response_class):
+    """An answer of the admin service."""
+
+    # A page sent on to keeps the address the browser is at. (Ubuntu 22.04's Werkzeug wrote the address this service was asked
+    # by before it, which behind an owner's own HTTPS proxy is another than the browser's.)
+    autocorrect_location_header = False
+
+
+app.response_class = AdminResponse
+
+
 @app.before_request
 def request_started():
     """When this request began, for its time in the figures (probes.request_counted): the first of every before_request,

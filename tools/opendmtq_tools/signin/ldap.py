@@ -57,7 +57,7 @@ START_TLS = "1.3.6.1.4.1.1466.20037"
 OK, SIZE_LIMIT, REFERRAL, NO_SUCH_OBJECT, BAD_DN, CREDENTIALS = 0, 4, 10, 32, 34, 49
 
 
-def _ldap3():
+def library():
     """The library, or the reason there is none (a host install updated without its packages)."""
     try:
         import ldap3
@@ -103,7 +103,7 @@ class Directory:
         self.seen = {} if seen is None else seen
 
     def __enter__(self):
-        ldap3 = _ldap3()
+        ldap3 = library()
         first = None
         for n, url in enumerate(self.urls):
             # Each address has its share of the time: the second of two is still asked when the first took all of its own.

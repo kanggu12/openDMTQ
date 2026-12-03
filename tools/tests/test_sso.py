@@ -20,6 +20,7 @@ from tests import test_signin_providers as made
 HAVE = made.HAVE and importlib.util.find_spec("flask") is not None
 if HAVE:
     from opendmtq_tools import admin, metrics
+    from opendmtq_tools.data.db import DbError
     from opendmtq_tools.admin import sso
     from opendmtq_tools.signin import events, flows, handoff, ldap, links, oidc, providers, reach
     from opendmtq_tools.signin.errors import SignInError
@@ -205,6 +206,19 @@ class Doors(unittest.TestCase):
             answer = self.start("launcher", **{"port": 49152, "challenge": challenge, **more})
             self.assertEqual((answer.status_code, answer.location), (400, None), more)
 
+    def test_the_libraries_are_there_before_anybody_signs_in(self):
+        # SSO-028: at the start, those of the services that are on alone; a database that is away is asked again later.
+        for on, loaded in ((False, []), (True, ["oidc"])):
+            with admin.core.db() as con:
+                providers.turn(con, self.p.id, on)
+            with mock.patch.object(providers, "library") as library:
+                self.assertTrue(sso.load_libraries())
+                for t in [t for t in threading.enumerate() if t.name == "signin-libraries"]:
+                    t.join()
+            self.assertEqual([c.args[0] for c in library.call_args_list], loaded)
+        with mock.patch.object(sso, "db", side_effect=DbError("away")):
+            self.assertFalse(sso.load_libraries())
+
     def test_begun_at_another_address(self):
         # SSO-035: to the server's own address once, where the service comes back to; a sign-in to the admin pages begun on the
         # server PC's localhost goes back there, for that browser alone.
@@ -232,7 +246,9 @@ class Doors(unittest.TestCase):
         inside = self.opens(key, home=LOCAL)
         self.assertEqual((inside.status_code, inside.location), (302, "/opendmtq/admin/songs"))
         self.assertEqual(self.get(LOCAL + "/opendmtq/admin/accounts").status_code, 200)
-        self.assertEqual(self.get("/opendmtq/admin/accounts").status_code, 302, "signed in at the server's own address too")
+        # At localhost alone: the server's own address set no such cookie (above), and this one is for no other.
+        kept = [c for c in inside.headers.getlist("Set-Cookie") if c.startswith("session=")]
+        self.assertTrue(kept and "domain=" not in kept[0].lower(), kept)
         # One that does not go through is told there too.
         self.there.claims = {}
         no = self.there_and_back(self.get(self.start("admin", at=LOCAL).location))

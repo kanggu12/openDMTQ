@@ -121,6 +121,13 @@ class KeeperTest(HostCase):
         self.assertNotIn("keeper", programs)
         self.assertEqual(sorted(programs), ["admin", "apache"])
 
+    def test_the_admin_pages_hear_how_a_visit_came(self):
+        # ADM-178: waitress 3 (the Windows bundle's, macOS's, Debian 13's) drops X-Forwarded-For, -Host and -Proto unless told
+        # not to: the pages then took their own loopback address for the browser's, and a tunnel's visits for this PC's own.
+        admin = self.make_server({}).commands()["admin"][0]
+        self.assertLess(admin.index("waitress"), admin.index("--no-clear-untrusted-proxy-headers"))
+        self.assertEqual(admin[-1], "opendmtq_tools.admin:app")
+
 
 class StartTest(HostCase):
     def prepare(self, values, problem=None, runner=(0, b"")):

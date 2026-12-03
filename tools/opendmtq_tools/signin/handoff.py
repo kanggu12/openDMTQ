@@ -294,13 +294,18 @@ def check_password(db, login, password, door, owner="", address=""):
     counts says whether the door keeps the try counted as a wrong one. Where no directory answered it does not for a person
     whose password is at a directory alone; it does for an ID with a password here, which was wrong: that one could be guessed
     without end else, for as long as a directory is away."""
-    until, best = reach.within(CHECK_SECONDS), Arrived("wrong", "nobody", door)
+    best = Arrived("wrong", "nobody", door)
     if not password or not is_login(login) or login.casefold() == owner.casefold():
         return best
     try:
         asked, own = _whom(db, login, door)
     except DB_ERRORS:
         return Arrived("down", "database", door)
+    if asked:
+        # The first sign-in of a start loads the library, which takes seconds on a slow PC: not out of the directories' time.
+        with contextlib.suppress(SignInError):
+            ldap.library()
+        until = reach.within(CHECK_SECONDS)
     strangers = []
     for n, (provider, name, subject) in enumerate(asked):
         # Each its share of the time left: one that hangs leaves the next its own.

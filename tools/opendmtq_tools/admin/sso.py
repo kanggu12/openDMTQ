@@ -18,6 +18,7 @@ import ipaddress
 import json
 import logging
 import re
+import threading
 import time
 import urllib.parse
 
@@ -85,6 +86,21 @@ def never_kept(response):
         # browser hides even from this server that a form is of its own page, and an older one has nothing else to say it with.
         response.headers["Referrer-Policy"] = "strict-origin"
     return response
+
+
+def load_libraries():
+    """The libraries of the services that are on, loaded while nobody waits: on a slow PC that takes seconds, which the first
+    person to sign in would wait for. In a thread of its own, as a request may run the start's work."""
+    try:
+        with db() as con:
+            kinds = {p.kind for p in providers.listed(con) if p.on}
+    except DB_ERRORS:
+        return False
+    threading.Thread(target=lambda: [providers.library(kind) for kind in kinds], name="signin-libraries", daemon=True).start()
+    return True
+
+
+core.at_start(load_libraries)
 
 
 # ------------------------------------------------------------------------------------------------ where the visit is
