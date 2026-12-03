@@ -58,6 +58,9 @@ STRINGS = {
         "goals.one_line": "It is one line in the game's list.",
         "goals.text_lines": "The game's window holds {n} lines.",
         "goals.bad_days": "A mail waits 1 to {n} days.",
+        "goals.picture_read": "This file cannot be read as a picture (PNG, JPEG, WebP or GIF).",
+        "goals.picture_large": "A picture has 8 MB and 32 million pixels at most.",
+        "goals.no_picture": "This mail has no picture.",
         # -------- their lines in the log of changes
         "change.lock_save": "Locked",
         "change.lock_remove": "Unlocked",
@@ -136,6 +139,9 @@ STRINGS = {
         "goals.one_line": "게임의 목록에는 한 줄로 나옵니다.",
         "goals.text_lines": "게임의 창에는 {n}줄까지 들어갑니다.",
         "goals.bad_days": "우편은 1일에서 {n}일까지 둘 수 있습니다.",
+        "goals.picture_read": "그림으로 읽을 수 없는 파일입니다 (PNG, JPEG, WebP, GIF).",
+        "goals.picture_large": "그림은 8 MB, 3,200만 화소까지 넣을 수 있습니다.",
+        "goals.no_picture": "이 우편에는 그림이 없습니다.",
         # -------- their lines in the log of changes
         "change.lock_save": "잠금",
         "change.lock_remove": "잠금 해제",

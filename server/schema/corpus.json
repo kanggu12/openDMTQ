@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "unknown",
+ "commit": "16bba9a0",
  "dialects": [
   "mysql",
   "mariadb",
@@ -660,7 +660,7 @@
    "mariadb": "$db = new SQLite3($argv[1]); $db->busyTimeout(5000); @$db->querySingle(`SELECT 1 FROM sqlite_master LIMIT 1`); while (true) { sleep(86400); }",
    "pgsql": "$db = new \"SQLite3\"($argv[1]); $db->\"busyTimeout\"(5000); @$db->\"querySingle\"(\"SELECT 1 FROM sqlite_master LIMIT 1\"); while (true) { sleep(86400); }",
    "where": [
-    "host/opendmtq_host/server.py:37"
+    "host/opendmtq_host/server.py:41"
    ],
    "hand": [
     "MIXED_NOT_SCHEMA",
@@ -2414,7 +2414,7 @@
    "mariadb": "SELECT live FROM LiveSwitch WHERE guid = ?",
    "pgsql": "SELECT live FROM \"LiveSwitch\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/api.py:1872"
+    "tools/opendmtq_tools/admin/api.py:1880"
    ]
   },
   {
@@ -3349,7 +3349,25 @@
    "mariadb": "SELECT id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at\n                                    FROM Mail ORDER BY made_at DESC, id DESC",
    "pgsql": "SELECT id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at\n                                    FROM \"Mail\" ORDER BY made_at DESC NULLS LAST, id DESC NULLS LAST",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:27"
+    "tools/opendmtq_tools/admin/mails.py:39"
+   ]
+  },
+  {
+   "sqlite": "SELECT mail_id, width, height FROM MailPicture",
+   "mysql": "SELECT mail_id, width, height FROM MailPicture",
+   "mariadb": "SELECT mail_id, width, height FROM MailPicture",
+   "pgsql": "SELECT mail_id, width, height FROM \"MailPicture\"",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:45"
+   ]
+  },
+  {
+   "sqlite": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
+   "mysql": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
+   "mariadb": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
+   "pgsql": "SELECT type, data FROM \"MailPicture\" WHERE mail_id = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:89"
    ]
   },
   {
@@ -3358,7 +3376,7 @@
    "mariadb": "SELECT mail_id, COUNT(*) FROM PlayerMail GROUP BY mail_id",
    "pgsql": "SELECT mail_id, COUNT(*) FROM \"PlayerMail\" GROUP BY mail_id",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:51"
+    "tools/opendmtq_tools/admin/mails.py:115"
    ]
   },
   {
@@ -3367,7 +3385,16 @@
    "mariadb": "INSERT INTO Mail (set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
    "pgsql": "INSERT INTO \"Mail\" (set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:71"
+    "tools/opendmtq_tools/admin/mails.py:136"
+   ]
+  },
+  {
+   "sqlite": "INSERT INTO MailPicture (mail_id, type, width, height, data) VALUES (?, ?, ?, ?, ?)",
+   "mysql": "INSERT INTO MailPicture (mail_id, type, width, height, data) VALUES (?, ?, ?, ?, ?)",
+   "mariadb": "INSERT INTO MailPicture (mail_id, type, width, height, data) VALUES (?, ?, ?, ?, ?)",
+   "pgsql": "INSERT INTO \"MailPicture\" (mail_id, type, width, height, data) VALUES (?, ?, ?, ?, ?)",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:169"
    ]
   },
   {
@@ -3376,7 +3403,7 @@
    "mariadb": "UPDATE Mail SET withdrawn_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Mail\" SET withdrawn_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:114"
+    "tools/opendmtq_tools/admin/mails.py:184"
    ]
   },
   {
@@ -3385,7 +3412,7 @@
    "mariadb": "SELECT guid, opened_at, how FROM PlayerMail WHERE mail_id = ? ORDER BY opened_at DESC LIMIT ?",
    "pgsql": "SELECT guid, opened_at, how FROM \"PlayerMail\" WHERE mail_id = ? ORDER BY opened_at DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:126"
+    "tools/opendmtq_tools/admin/mails.py:196"
    ]
   },
   {
@@ -3394,7 +3421,7 @@
    "mariadb": "UPDATE Mail SET withdrawn_at = ? WHERE set_key = ? AND withdrawn_at IS NULL",
    "pgsql": "UPDATE \"Mail\" SET withdrawn_at = ? WHERE set_key = ? AND withdrawn_at IS NULL",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:146"
+    "tools/opendmtq_tools/admin/mails.py:216"
    ]
   },
   {
@@ -3403,7 +3430,7 @@
    "mariadb": "SELECT mail_id, opened_at, how FROM PlayerMail WHERE guid = ?",
    "pgsql": "SELECT mail_id, opened_at, how FROM \"PlayerMail\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:159"
+    "tools/opendmtq_tools/admin/mails.py:229"
    ]
   },
   {

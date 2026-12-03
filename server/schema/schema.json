@@ -376,6 +376,21 @@
       ]
     },
     {
+      "name": "MailPicture",
+      "about": "The picture of a mail that has one, which the players' site shows in it (the game's window has text alone): its type, its size in pixels, and the picture itself as base64, drawn anew when the mail was written (tools/opendmtq_tools/admin/mails.py). Beside the mails and not in them: what lists them never reads it.",
+      "backup": true,
+      "since": 3,
+      "columns": [
+        {"name": "mail_id", "type": "int", "null": false},
+        {"name": "type", "type": "key:32", "null": false},
+        {"name": "width", "type": "int", "null": false},
+        {"name": "height", "type": "int", "null": false},
+        {"name": "data", "type": "text", "null": false}
+      ],
+      "primary": ["mail_id"],
+      "indexes": []
+    },
+    {
       "name": "PlayerMail",
       "about": "The mails a player opened, with the gift given in the same moment: when, and where (game, site).",
       "backup": true,
@@ -845,7 +860,7 @@
       "version": 3,
       "name": "0.14.0: what is locked and what opens it, quests and mails",
       "steps": [
-        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail and PlayerMail with their indexes, and Play's plays, LiveSwitch's mail_at and PlayerDevice's app"},
+        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays, LiveSwitch's mail_at and PlayerDevice's app"},
         {"do": "php", "name": "play_counts", "about": "how often each player has played each chart (Play's plays), from the plays kept so far"}
       ]
     }

@@ -4,6 +4,7 @@ as it is typed, on a server's own database, with what it says and what it keeps.
 Flask is installed in the tools image only; outside it these tests are skipped (CI runs them there)."""
 
 import argparse
+import base64
 import contextlib
 import io
 import os
@@ -157,6 +158,13 @@ class GameCommandTest(unittest.TestCase):
         self.assertEqual(admin_db.rows(self.inst.db, "SELECT words, until_at - show_at FROM Mail"), [('{"line": {"en": "Thanks"}, "text": {"en": "For playing.\\nSee you"}}', 7 * 86400)])
         self.assertIn("To: everybody who comes from now on", self.said("mail", "send", "Hi", "--new", "--stays"))
         self.assertIn("To: everybody, 5 players now", self.said("mail", "send", "Hello"))
+        # A picture from a file of this PC: its size said, what is none refused, a file that is not there named.
+        picture = os.path.join(os.path.dirname(self.inst.db), "cup.png")
+        with open(picture, "wb") as f:
+            f.write(base64.b64decode(admin_db.PNG))
+        self.assertIn("Picture: 1 x 1", self.said("mail", "send", "Look", "--picture", picture))
+        self.assertEqual(self.run_it("mail", "send", "Look", "--picture", __file__), (1, "error This file cannot be read as a picture (PNG, JPEG, WebP or GIF)."))
+        self.assertIn("cannot be read", self.run_it("mail", "send", "Look", "--picture", picture + ".none")[1])
         self.assertRegex(self.said("mails"), r"1 +there +Thanks +50 Q POINT +opened by 0 of 2 +P2, P4 +until ")
         self.inst.put("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, 1, 5, 'game')", [(2,)])
         self.assertIn("in the game", self.said("mail", "opened", "1"))

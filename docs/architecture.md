@@ -1071,6 +1071,7 @@ erDiagram
   Quest ||--o{ PlayerQuest : "progress, by round"
   Member ||--o{ PlayerQuest : "quests"
   Mail ||--o{ PlayerMail : "opened"
+  Mail ||--o| MailPicture : "its picture"
   Member ||--o{ PlayerMail : "mails"
   Member ||--o{ SignIn : "the game's sign-ins, by puid"
   Webhook ||--o{ WebhookMessage : "its queued messages"
@@ -1253,6 +1254,13 @@ erDiagram
     TEXT made_by
     INTEGER withdrawn_at
   }
+  MailPicture {
+    INTEGER mail_id PK
+    TEXT type
+    INTEGER width
+    INTEGER height
+    TEXT data "base64"
+  }
   PlayerMail {
     INTEGER guid PK
     INTEGER mail_id PK
@@ -1321,7 +1329,7 @@ erDiagram
 | `PlayerState`, `PlayerItem`, `PlayerUnlock`, `PlayerPurchase`, `PlayerBan` | Each player's game state beyond their scores: the currencies, the experience, their own unlimited switch, the items given, taken and bought, what a level unlock opened, a year of purchases, a ban |
 | `PlayLock`, `ChartPrice`, `PlayerOpen` | What is closed until a condition holds (a song, a chart, an item) with its rules, what a play of a chart costs where the owner set it, and what is settled for one player beside the rules: opened by a payment, a quest, a mail or by hand, or closed by hand ([Locks, quests and mails](#locks-quests-and-mails)) |
 | `Quest`, `PlayerQuest` | The quests of the game's QUEST screen, in each place's order, and how far each player is with each, a row a round |
-| `Mail`, `PlayerMail` | The mails of the game's MESSAGE, and who opened which, with the gift given in the same moment |
+| `Mail`, `MailPicture`, `PlayerMail` | The mails of the game's MESSAGE, the picture the players' site shows in one, and who opened which, with the gift given in the same moment |
 | `GameSetting` | The server's game settings: unlimited currency for everyone, what a new player starts with, and for each place of the QUEST screen how its line turns and where it stands |
 | `SignIn` | The game's sign-ins, each account's newest eight: the SHA-256 of the access token the platform login handed out, the key the game's login gave for it, the player, and the play that game started last |
 | `MemberNumber` | The highest player number handed out, one row: a new account takes the one after it, never a deleted player's |

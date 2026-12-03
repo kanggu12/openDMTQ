@@ -20,6 +20,7 @@ The work is the admin pages' own (tools/opendmtq_tools/admin/command.py, through
 not run. Standard library only, Python 3.9 and later, as db.py."""
 
 import argparse
+import base64
 import datetime
 import unicodedata
 
@@ -381,10 +382,17 @@ class Game:
         body = {"line": {lang: said for lang, said in (("en", args.line), ("ko", args.line_ko)) if said}, "notice": args.notice, **who_body(args)}
         text = {lang: said.replace("\\n", "\n") for lang, said in (("en", args.text), ("ko", args.text_ko)) if said}
         body.update({name: value for name, value in (("text", text), ("gift", args.gift), ("from", getattr(args, "from"))) if value})
+        if args.picture:
+            try:
+                with open(args.picture, "rb") as f:
+                    body["picture"] = base64.b64encode(f.read()).decode("ascii")
+            except OSError as e:
+                self.place.die(f"{args.picture} cannot be read: {e.strerror}")
         if args.stays or args.days is not None:
             body["days"] = None if args.stays else args.days
         mail = self.ask(("mails_send", {}, body))[0]["mail"]
         self.place.rows([("Mail", f"{mail['id']}, {mail['line']['en']}"), ("Gives", mail["gift"]["name"]["en"] if mail["gift"] else "nothing"),
+                         *([("Picture", f"{mail['picture']['width']} x {mail['picture']['height']}")] if mail["picture"] else []),
                          ("To", {"all": f"everybody, {db.counted(mail['to'], 'player', 'players')} now", "new": "everybody who comes from now on"}.get(
                              mail["who"], db.counted(mail["to"], "player", "players"))),
                          ("Until", self.when(mail["until"]) if mail["until"] else "it is taken back")])
@@ -544,6 +552,7 @@ def add_commands(sub, run):
     one.add_argument("--text", metavar="WORDS", help="what is in it (\\n for a new line)")
     one.add_argument("--text-ko", metavar="WORDS", help="the same in Korean")
     one.add_argument("--gift", type=gift, metavar="GIFT", help="what it gives: max=N, q=N, exp=N, song=N, chart=N or item=N")
+    one.add_argument("--picture", metavar="FILE", help="a picture for the players' site (PNG, JPEG, WebP, GIF)")
     one.add_argument("--days", type=int, metavar="N", help="how long it waits (7 unless said)")
     one.add_argument("--stays", action="store_true", help="until it is taken back")
     one.add_argument("--from", metavar="TIME", help="there from then (2026-12-24 18:00); now unless said")

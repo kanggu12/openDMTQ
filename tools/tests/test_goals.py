@@ -5,6 +5,8 @@ makes of the same tables, in tests/game/goals.php.
 
 Flask is installed in the tools image only; outside it these tests are skipped (CI runs them there)."""
 
+import base64
+import io
 import json
 import random
 import sqlite3
@@ -292,6 +294,49 @@ class MailsTest(unittest.TestCase):
                 with self.assertRaises(Refused) as e:
                     mails.send(sent)
                 self.assertEqual(e.exception.code, code)
+
+    def test_the_picture_of_a_mail(self):
+        from PIL import Image
+
+        def file(kind, size, mode="RGB", colour=(200, 40, 40), **more):
+            out = io.BytesIO()
+            Image.new(mode, size, colour).save(out, kind, **more)
+            return out.getvalue()
+
+        turned = Image.Exif()
+        # A photo held upright, as a phone writes it: the sensor's own way up, with the turn and where it was taken beside it.
+        turned[0x0112], turned[0x010E] = 6, "at home"
+        with Server() as inst:
+            for sent, size in ((file("PNG", (640, 360)), (640, 360)), (file("PNG", (40, 30), "RGBA", (200, 40, 40, 128)), (40, 30)), (file("JPEG", (4000, 3000), exif=turned), (960, 1280)), (file("GIF", (90, 60), "P", 7), (90, 60)),
+                               (file("WEBP", (2560, 100)), (1280, 50)), (base64.b64encode(file("PNG", (12, 12))).decode(), (12, 12))):
+                mail = mails.send({"line": {"en": "Look"}, "picture": sent})
+                self.assertEqual((mail["picture"]["width"], mail["picture"]["height"]), size)
+                kind, kept = mails.picture(mail["id"])
+                with Image.open(io.BytesIO(kept)) as im:
+                    self.assertEqual((kind, im.format, im.size, dict(im.getexif())), ("image/webp", "WEBP", size, {}))
+                self.assertNotIn(b"at home", kept)
+            # See-through stays see-through, and one full of small things is light all the same.
+            with Image.open(io.BytesIO(mails.picture(2)[1])) as im:
+                self.assertEqual(im.mode, "RGBA")
+            noise = io.BytesIO()
+            Image.frombytes("RGB", (1280, 1280), random.Random(5).randbytes(1280 * 1280 * 3)).save(noise, "PNG")
+            self.assertLess(len(mails.picture(mails.send({"line": {"en": "Noise"}, "picture": noise.getvalue()})["id"])[1]), 1024 * 1024)
+            # No picture, one cut short, one past the limits by its bytes and by its size alone, and text that is no base64.
+            before = len(mails.listed()["items"])
+            with mock.patch.object(mails, "PICTURE_PIXELS", 99 * 99):
+                for sent in (b"GIF89a", file("PNG", (64, 64))[:60], b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"\x00" * (mails.PICTURE_MOST + 1), file("PNG", (100, 100)), "!!", "aGk=", 7):
+                    with self.assertRaises(Refused) as e:
+                        mails.send({"line": {"en": "Look"}, "picture": sent})
+                    self.assertEqual(e.exception.code, "bad_picture")
+            # A mail whose picture is refused is not sent without it; none is none.
+            self.assertEqual(len(mails.listed()["items"]), before)
+            plain = mails.send({"line": {"en": "Plain"}, "picture": None})
+            self.assertIsNone(plain["picture"])
+            with self.assertRaises(Refused) as e:
+                mails.picture(plain["id"])
+            self.assertEqual(e.exception.code, "no_picture")
+            self.assertEqual([bool(m["picture"]) for m in mails.player_mails(2)["items"]], [False] + [True] * 7)
+            self.assertEqual(len(admin_db.rows(inst.db, "SELECT mail_id FROM MailPicture")), 7)
 
     def test_the_welcome_mail_on_and_off(self):
         with Server() as inst:

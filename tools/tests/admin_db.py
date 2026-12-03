@@ -16,6 +16,8 @@ from opendmtq_tools.data import schema as db_schema
 # The repository's server/ beside tools/: the runner and the schema, as the tools image's tests mount them.
 SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "server")
 SETUP_DB = os.path.join(SERVER, "game", "bin", "setup-db.php")
+# A picture of one pixel, as base64: what a request carries one as.
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4oaEBAALUARkFUI+kAAAAAElFTkSuQmCC"
 
 _schema = []
 

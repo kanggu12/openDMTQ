@@ -10,6 +10,7 @@ answer {"error": {"code", "message"}}."""
 import datetime
 import importlib
 import importlib.util
+import io
 import json
 import math
 import os
@@ -1170,6 +1171,13 @@ def mails_withdraw(args):
     """DELETE /game/mails/{mail}: taken back."""
     mails.withdraw(args["mail"])
     return {"mail": next(m for m in mails.listed()["items"] if m["id"] == args["mail"])}
+
+
+@handler
+def mails_picture(args):
+    """GET /game/mails/{mail}/picture: the picture itself. A mail is not changed, nor is its picture."""
+    kind, data = mails.picture(args["mail"])
+    return send_file(io.BytesIO(data), mimetype=kind, max_age=86400)
 
 
 @handler

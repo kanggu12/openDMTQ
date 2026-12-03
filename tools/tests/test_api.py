@@ -645,6 +645,14 @@ def with_goals(inst):
     return with_catalog(inst)
 
 
+def with_mail_picture(inst):
+    """with_goals(), with a picture in the mail."""
+    held = with_goals(inst)
+    with sqlite3.connect(admin.core.DB) as con:
+        con.execute("INSERT INTO MailPicture (mail_id, type, width, height, data) VALUES (3, 'image/webp', 640, 360, 'bWFkZQ==')")
+    return held
+
+
 def start_values_reach_new_players(t, inst, r):
     """New start values: the server's settings change, and every player already there keeps what they had."""
     t.assertEqual(r.get_json(), {"unlimited": True, "start_mpoint": 0, "start_qpoint": 999999, "start_level": 1})
@@ -1200,6 +1208,13 @@ def CASES():
         C("mails_send", "POST", "/game/mails", 201, json={"line": {"ko": "안녕하세요"}, "gift": {"type": "q", "value": 50}, "who": "new", "days": None, "notice": True},
           check=lambda t, inst, r: t.assertEqual((r.get_json()["mail"]["line"], r.get_json()["mail"]["to"], r.get_json()["mail"]["until"], r.get_json()["mail"]["by"]), ({"ko": "안녕하세요", "en": "안녕하세요"}, 0, None, "admin (owner)"))),
         C("mails_send", "POST", "/game/mails", 400, "bad_line", json={"line": {"en": " "}}),
+        # Its picture, as base64 of a file; what is none; and its own address.
+        C("mails_send", "POST", "/game/mails", 201, json={"line": {"en": "Look"}, "picture": admin_db.PNG}, check=lambda t, inst, r: t.assertEqual(r.get_json()["mail"]["picture"], {"width": 1, "height": 1})),
+        C("mails_send", "POST", "/game/mails", 400, "bad_picture", json={"line": {"en": "Look"}, "picture": "aGk="}),
+        C("mails_send", "POST", "/game/mails", 400, "bad_picture", json={"line": {"en": "Look"}, "picture": "x" * (2 * 1024 * 1024)}),
+        C("mails_picture", "GET", "/game/mails/3/picture", 200, setup=with_mail_picture, check=lambda t, inst, r: t.assertEqual((r.mimetype, r.get_data()), ("image/webp", b"made"))),
+        C("mails_picture", "GET", "/game/mails/3/picture", 404, "no_picture", setup=with_goals),
+        C("mails_picture", "GET", "/game/mails/4/picture", 404, "mail_not_found", setup=with_goals),
         C("mails_send", "POST", "/game/mails", 400, "bad_days", json={"line": {"en": "Hi"}, "days": 366}),
         C("mails_send", "POST", "/game/mails", 404, "player_not_found", json={"line": {"en": "Hi"}, "who": "some", "players": [7, 70]}),
         C("mails_withdraw", "DELETE", "/game/mails/3", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(r.get_json()["mail"]["state"], "back")),

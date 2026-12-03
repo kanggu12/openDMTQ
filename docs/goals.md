@@ -57,6 +57,8 @@ A mail goes to everybody, to players who come from now on, or to some by name. I
 gift or none, and waits for a number of days or until it is taken back. A player has the gift as they open the mail, once, in
 the game's MESSAGE or on their MY PAGE of the site. A welcome mail for new players is ready-made.
 
+It can have a picture as well, which the mailbox on the site shows: the game's own window has text alone.
+
 A mail is not changed once it is written: it is taken back, and another is written. What was opened stays with whoever
 opened it.
 
@@ -93,6 +95,7 @@ a lock shows three charts there, without EASY; the new ones show all four.
 ./opendmtq game quests
 
 ./opendmtq game mail send "Thanks for playing" --text "See you on Friday." --gift q=50 --days 14
+./opendmtq game mail send "The winter cup" --text "Saturday at 8." --picture cup.png
 ./opendmtq game mail on welcome
 ./opendmtq game mails
 

@@ -2041,6 +2041,7 @@ The mails of the game's MESSAGE, with a gift or without.
 | [`GET /game/mails`](#get-gamemails) | read | Every mail, with to how many players it is and how many opened it, and the ready-made ones. |
 | [`POST /game/mails`](#post-gamemails) | write | Writes a mail. |
 | [`DELETE /game/mails/{mail}`](#delete-gamemailsmail) | write | Takes a mail back from those who have not opened it. |
+| [`GET /game/mails/{mail}/picture`](#get-gamemailsmailpicture) | read | The picture of a mail, as the players' site shows it. |
 | [`GET /game/mails/{mail}/opened`](#get-gamemailsmailopened) | read | Who opened a mail. |
 | [`PUT /game/mails/sets/{set}`](#put-gamemailssetsset) | write | Turns a ready-made mail on or off. |
 | [`GET /players/{player}/mails`](#get-playersplayermails) | read | A player's mails, those waiting and those opened. |
@@ -2060,6 +2061,7 @@ Body (JSON):
 - `line` ([Words](#words)): Its line in the game's list, 40 letters at most.
 - `text` ([Words](#words), optional): What is in it: 600 letters and 12 lines at most.
 - `gift` ([Gift](#gift), or null, optional): What it gives.
+- `picture` (string, or null, optional): A picture for the players' site, whose mailbox shows it in the mail: a PNG, JPEG, WebP or GIF file (its first frame) as base64, 8 MB and 32 million pixels at most. Kept as WebP, 1280 pixels at its longer side.
 - `who` (string, optional): Whose it is. all when left out. One of `all`, `new`, `some`.
 - `players` (list of integer, optional): some: the players' numbers, 500 at most.
 - `days` (integer, or null, optional): How many days it waits, 1 to 365; 7 when left out; null: it stays.
@@ -2073,6 +2075,7 @@ Refusals:
 - `400 bad_line`: No line, or one past 40 letters.
 - `400 bad_text`: A text past 600 letters or 12 lines.
 - `400 bad_days`: days outside 1 to 365.
+- `400 bad_picture`: No picture that can be read, or one past 8 MB or 32 million pixels.
 - `400 bad_gift`: No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range.
 - `400 bad_gift_gone`: The server has no such song, chart or item.
 - `400 bad_players`: some without players, or more than 500.
@@ -2093,6 +2096,21 @@ Answer: `200` with [MailAnswer](#mailanswer).
 Refusals:
 
 - `404 mail_not_found`: No such mail.
+
+#### `GET /game/mails/{mail}/picture`
+
+The picture of a mail, as the players' site shows it.
+
+Parameters:
+
+- `mail` (path, integer): A mail's id, as the list of mails gives it.
+
+Answer: `200` with the file itself (`image/webp`).
+
+Refusals:
+
+- `404 mail_not_found`: No such mail.
+- `404 no_picture`: It has none.
 
 #### `GET /game/mails/{mail}/opened`
 
@@ -4633,6 +4651,13 @@ A player's quests.
 - `now` (list of [PlayerQuestNow](#playerquestnow)): What each place has for them.
 - `finished` (list of [PlayerQuestDone](#playerquestdone)): What they did, the newest first, 200 at most.
 
+#### MailPicture
+
+A mail's picture: its size. GET /game/mails/{mail}/picture gives the picture.
+
+- `width` (integer): In pixels.
+- `height` (integer): In pixels.
+
 #### Mail
 
 A mail of the game's MESSAGE.
@@ -4643,6 +4668,7 @@ A mail of the game's MESSAGE.
 - `line` ([Words](#words)): Its line in the game's list.
 - `text` ([Words](#words)): What is in it.
 - `gift` ([Gift](#gift), or null): What it gives; null for none.
+- `picture` ([MailPicture](#mailpicture), or null): The picture in it, which the players' site shows; null for none.
 - `who` (string): Whose it is: everybody's, of players who came after it was written, or of some by name. One of `all`, `new`, `some`.
 - `players` (list of [PlayerName](#playername)): The players of some.
 - `to` (integer): To how many players it is now.
@@ -4701,6 +4727,7 @@ A player's mail.
 - `line` ([Words](#words)): Its line in the game's list.
 - `text` ([Words](#words)): What is in it.
 - `gift` ([Gift](#gift), or null): What it gives; null for none.
+- `picture` ([MailPicture](#mailpicture), or null): The picture in it, which the players' site shows; null for none.
 - `from` (integer): It is there from then (Unix time).
 - `until` (integer, or null): It is there until then (Unix time); null: it stays.
 - `opened` (integer, or null): When they opened it (Unix time); null while it waits.
