@@ -887,9 +887,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=tools
 
       - name: Tools unit tests (inside the image, which has lz4, Flask, Pillow, the database drivers and PHP)
-        # server/portal, the game server, the schema, the runtime's build and the figures' shared fixtures beside tools/, as
-        # in the repository: the tests read them too (the migrations' runner, setup-db.php, with the schema beside it).
-        run: docker run --rm -v "$PWD/tools:/t:ro" -v "$PWD/server/portal:/server/portal:ro" -v "$PWD/server/game:/server/game:ro" -v "$PWD/server/schema:/server/schema:ro" -v "$PWD/arm32:/arm32:ro" -v "$PWD/tests/metrics:/tests/metrics:ro" --entrypoint sh "opendmtq-tools:$TAG" -c 'cd /t && python3 -m unittest discover -s tests -t . -v'
+        # server/portal, the game server, the schema, the runtime's build, the figures' shared fixtures, the command line and
+        # the PC client beside tools/, as in the repository: the tests read them too (the migrations' runner, setup-db.php,
+        # with the schema beside it; `signin` at its questions; the marks each door has).
+        run: docker run --rm -v "$PWD/tools:/t:ro" -v "$PWD/server/portal:/server/portal:ro" -v "$PWD/server/game:/server/game:ro" -v "$PWD/server/schema:/server/schema:ro" -v "$PWD/arm32:/arm32:ro" -v "$PWD/tests/metrics:/tests/metrics:ro" -v "$PWD/cli:/cli:ro" -v "$PWD/client:/client:ro" --entrypoint sh "opendmtq-tools:$TAG" -c 'cd /t && python3 -m unittest discover -s tests -t . -v'
 
       - name: Edge proxy (its two configurations, and plain HTTP when the certificate cannot be used)
         run: |
