@@ -71,7 +71,8 @@ class Directory(socketserver.ThreadingTCPServer):
     """One directory: entries {place: {attribute: [values]}}, passwords {place: password}; lock_after: how many wrong ones lock
     an entry (0 for never), wrong: how many each had; size: the most entries of an answer (0 for all); ranges: the most values of an
     attribute at a time, as Active Directory gives them (0 for all); answers: "", or how it lies ("endless", "deep", "half": no
-    values after the first ones). shown: every password
+    values after the first ones). bound: {place: (the code, the words and the password policy's value)} a right password is
+    answered with; whoever has to change theirs first (the code 0 and such a value) is told nothing more. shown: every password
     it was shown, with whose."""
 
     daemon_threads = True
@@ -90,7 +91,7 @@ class Directory(socketserver.ThreadingTCPServer):
         self.entries = {"dc=example,dc=test": {"objectClass": ["domain"]}}
         self.passwords, self.wrong, self.shown, self.searched = {READER: "reader"}, {}, [], []
         self.lock_after = self.size = self.ranges = 0
-        self.answers = ""
+        self.answers, self.bound = "", {}
 
     def person(self, login, password="pw", subject=None, groups=(), **more):
         """A person kept: their place."""
@@ -156,9 +157,10 @@ class Asked(socketserver.StreamRequestHandler):
         """One message of an answer."""
         self.con.sendall(put(0x30, put(2, self.number), body))
 
-    def end(self, kind, code, words=""):
-        """The last message of one: 0x61 a bind's, 0x65 a search's."""
-        self.say(put(kind, put(10, code), put(4, ""), put(4, words)))
+    def end(self, kind, code, words="", policy=b""):
+        """The last message of one: 0x61 a bind's, 0x65 a search's. policy: how the password stands, as the value beside a bind's."""
+        beside = put(0xA0, put(0x30, put(4, "1.3.6.1.4.1.42.2.27.8.5.1"), put(4, policy))) if policy else b""
+        self.say(put(kind, put(10, code), put(4, ""), put(4, words)) + beside)
 
     def bind(self, asked):
         """A password looked at, and counted as real directories do: whoever is locked is told so whatever it is."""
@@ -168,7 +170,9 @@ class Asked(socketserver.StreamRequestHandler):
         locked = s.lock_after and s.wrong.get(place, 0) >= s.lock_after
         if place and not locked and s.passwords.get(place) == password:
             s.wrong.pop(place, None)
-            return self.end(0x61, 0)
+            code, words, policy = s.bound.get(place, (0, "", b""))
+            self.stopped = code == 0 and policy != b""
+            return self.end(0x61, code, words, policy)
         s.wrong[place] = s.wrong.get(place, 0) + 1
         return self.end(0x61, 49, "account locked" if locked else "")
 
@@ -176,6 +180,8 @@ class Asked(socketserver.StreamRequestHandler):
         """The entries a filter finds."""
         s, base, only = self.server, asked[0][1].decode().casefold(), asked[1][1] == b"\0"
         s.searched.append(base)
+        if getattr(self, "stopped", False):
+            return self.end(0x65, 53)
         if s.answers == "endless":
             while True:
                 self.entry("uid=x,dc=example,dc=test", {"uid": ["x" * 60000]})

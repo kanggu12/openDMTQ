@@ -244,6 +244,11 @@ def _try_ldap(db, tried, passed, found, return_url, login, password):
         try:
             with ldap.Directory(tried, db, urls=[url], seen=seen):
                 pass
+        except SignInError as e:
+            if e.why in ("timeout", "no_answer") and "ms" in seen and ldap.begins_encrypted(url):
+                # StartTLS asked at the port for LDAPS: not a directory that is away.
+                raise SignInError("not_ldap", address=e.values.get("address", "")) from e
+            raise
         finally:
             # The first one's are shown; what was good on the way is said where it stopped after it.
             if "ms" in seen:
@@ -254,8 +259,11 @@ def _try_ldap(db, tried, passed, found, return_url, login, password):
     passed["bind"] = {"fact": "bind", "account": account} if account else {"fact": "bind_none"}
     with ldap.Directory(tried, db, urls=urls[:1]) as directory:
         found.update(base=directory.base(), people=[], more=False, person=None, role="")
-        found["people"], found["more"] = ldap.people_in(directory)
+        found["people"], found["more"], lasting = ldap.people_in(directory)
         passed["base"] = {"fact": "people_more" if found["more"] else "people", "people": ", ".join(found["people"][:5])}
+        if not lasting:
+            # None of them could sign in: said before the first one tries.
+            raise SignInError("no_subject", attribute=tried.settings["attr_id"])
         if not login:
             return
         # A person's wrong passwords count here as at every door, for the provider that is kept.

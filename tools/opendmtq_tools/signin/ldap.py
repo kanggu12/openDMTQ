@@ -52,6 +52,8 @@ IN_CHAIN = "1.2.840.113556.1.4.1941"
 # answer beside a bind.
 PASSWORD_POLICY = "1.3.6.1.4.1.42.2.27.8.5.1"
 START_TLS = "1.3.6.1.4.1.1466.20037"
+# What the directories that have no number for it write of an account that was switched off.
+OFF = r"inactivated|disabled"
 
 # LDAP's result codes that are told apart here.
 OK, SIZE_LIMIT, REFERRAL, NO_SUCH_OBJECT, BAD_DN, CREDENTIALS = 0, 4, 10, 32, 34, 49
@@ -158,7 +160,9 @@ class Directory:
         self._use(ldap3, host, port)
         # Each question its own time, and all of them the look's.
         self._until(OPERATION_SECONDS)
-        if self.account and self._bind(self.account, self.password) != OK:
+        # Signed in with a password that is to be changed first, it may read nothing: said of the account here, where every
+        # question after it would be refused for a reason of its own.
+        if self.account and (self._bind(self.account, self.password, self._has_policy()) != OK or self._policy() is not None):
             raise self._bind_refused()
 
     def _use(self, ldap3, host, port):
@@ -219,6 +223,10 @@ class Directory:
         controls = [(PASSWORD_POLICY, False, None)] if policy else None
         return self._asked(lambda: self.con.bind(read_server_info=False, controls=controls))
 
+    def _has_policy(self):
+        """Whether the directory is asked how a password stands beside a bind: Active Directory says it in its own words."""
+        return self.settings["preset"] != "ad"
+
     def _bind_refused(self):
         """Why the service account was refused."""
         why = self._refused_for()
@@ -237,28 +245,24 @@ class Directory:
             return {"530": "person_off", "531": "person_off", "533": "person_off", "701": "person_off", "532": "password_expired",
                     "773": "password_expired", "775": "person_locked"}.get(number.group(1), "password_wrong")
         policy = self._policy()
-        if policy is not None:
-            # 0 ran out, 1 locked, 2 to be changed first.
+        if policy is not None and not re.search(OFF, words, re.I):
+            # 0 ran out, 1 locked, 2 to be changed first. (389 Directory Server calls an account that was switched off locked
+            # here, and only its words tell the two apart.)
             return {0: "password_expired", 1: "person_locked", 2: "password_expired"}.get(policy, "password_wrong")
-        for sign, why in ((r"inactivated|disabled", "person_off"), (r"lock|retry limit", "person_locked"), (r"expired", "password_expired")):
+        for sign, why in ((OFF, "person_off"), (r"lock|retry limit", "person_locked"), (r"expired", "password_expired")):
             if re.search(sign, words, re.I):
                 return why
         return "password_wrong"
 
     def _policy(self):
         """The password policy's error beside the last bind's answer, or None: its value is a SEQUENCE with the error as a
-        number of one byte under the tag [1]."""
+        number of one byte under the tag [1]. (How long a password is still good for, under [0], stops nobody.)"""
         answered = ((self.con.result or {}).get("controls") or {}).get(PASSWORD_POLICY)
         value = answered.get("value") if answered else None
-        if not isinstance(value, (bytes, bytearray)) or len(value) < 2 or value[0] != 0x30:
+        if not isinstance(value, (bytes, bytearray)):
             return None
-        at, end = 2, 2 + value[1]
-        while at + 2 <= min(end, len(value)):
-            tag, size = value[at], value[at + 1]
-            if tag == 0x81 and size == 1 and at + 2 < len(value):
-                return value[at + 2]
-            at += 2 + size
-        return None
+        held = next((one for tag, one in _elements(bytes(value)) if tag == 0x30), b"")
+        return next((one[0] for tag, one in _elements(held) if tag == 0x81 and len(one) == 1), None)
 
     def search(self, base, filter_, attributes, most=0, only_this=False, as_set=""):
         """The entries filter_ finds under base (only_this: base's own): ([{"dn", "attributes": {name in lower case: [bytes]}, "cut":
@@ -476,12 +480,27 @@ class Directory:
     def password_fits(self, entry, login, password):
         """Nothing when the password is the entry's own; raises why it is not, or why they may not sign in with it."""
         self._until(OPERATION_SECONDS)
-        code = self._bind(entry["dn"], password, policy=self.settings["preset"] != "ad")
+        code = self._bind(entry["dn"], password, self._has_policy())
         if code == OK and self._policy() is None:
             return
         # Right, but to be changed first (2), comes with a bind that went well.
         why = self._refused_for() if code != OK else "password_expired"
         raise SignInError(why, login=login)
+
+
+def _elements(data):
+    """The elements of a BER value one after the other, (its tag, what it holds) each, up to the first that is not all there. A
+    length is one byte, or one that says how many bytes of length follow: 389 Directory Server writes four of them for a 3."""
+    at = 0
+    while at + 2 <= len(data):
+        size, begin = data[at + 1], at + 2
+        if size & 0x80:
+            begin += size & 0x7F
+            size = int.from_bytes(data[at + 2:begin], "big")
+        if begin + size > len(data):
+            return
+        yield data[at], data[begin:begin + size]
+        at = begin + size
 
 
 def _is_text(typed):
@@ -570,21 +589,37 @@ def find(db, provider, login, until=None):
 
 
 def people_in(directory, most=20):
-    """The logins of the first people found where the settings look for them, and whether there are more."""
+    """The logins of the first people found where the settings look for them, whether there are more, and whether any of them
+    shows the attribute that never changes (without it nobody signs in)."""
     s, base = directory.settings, directory.base()
     # Everyone the filter could find: a star where a typed login goes.
-    found, more = directory.search(base, s["filter"].replace("{login}", "*"), [s["attr_login"]], most=most + 1)
+    found, more = directory.search(base, s["filter"].replace("{login}", "*"), [s["attr_login"], s["attr_id"]], most=most + 1)
     logins = sorted({text_of(one["attributes"][s["attr_login"].lower()][0]) if one["attributes"].get(s["attr_login"].lower())
                      else one["dn"] for one in found}, key=str.casefold)
     if not logins:
         raise SignInError("base_empty", base=base)
-    return logins[:most], more or len(logins) > most
+    return logins[:most], more or len(logins) > most, any(one["attributes"].get(s["attr_id"].lower()) for one in found)
 
 
 def people(db, provider, most=20, until=None):
     """The logins of the first people found where the settings look for them, and whether there are more: ([...], bool), for
     the test's line. Raises the reaching ones, bind_*, base_unknown, base_empty, filter_bad, referred."""
-    return _look(db, provider, until, lambda directory: people_in(directory, most))
+    return _look(db, provider, until, lambda directory: people_in(directory, most)[:2])
+
+
+def begins_encrypted(url):
+    """Whether the port that is asked for StartTLS (ldap://) is one for LDAPS, which waits for a handshake and says nothing
+    to a question before it. Nothing is sent there but the handshake."""
+    host, port, ldaps = address_of(url)
+    if ldaps:
+        return False
+    try:
+        until = reach.within(CONNECT_SECONDS)
+        reach.secure(lambda: reach.connect(host, port, until), ssl.create_default_context(), host, reach.at_of(host, port)).close()
+    except SignInError as e:
+        # A certificate that was looked at came out of one, whoever signed it.
+        return e.why in ("tls_authority", "tls_name", "tls_expired")
+    return True
 
 
 def own_base(provider, db=None, until=None):

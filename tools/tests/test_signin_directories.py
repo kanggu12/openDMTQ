@@ -265,6 +265,54 @@ class Directories(SignedIn):
             self.assertEqual(self.sign_in(db, "sena", "\ud800").outcome, "wrong")
             self.assertEqual(self.sign_in(db, "\ud800sena").outcome, "wrong")
 
+    def test_how_a_password_stands(self):
+        # SSO-059: what 389 Directory Server answers a right password with, to the byte: its lengths are four bytes long, it calls
+        # an account that was switched off locked, and a password to be changed first comes with a bind that went well.
+        for code, words, policy, why in (
+                (53, "Account inactivated. Contact system administrator.", b"0\x84\0\0\0\x03\x81\x01\x01", "person_off"),
+                (19, "Exceed password retry limit. Please try later.", b"0\x84\0\0\0\x03\x81\x01\x01", "person_locked"),
+                (49, "password expired!", b"0\x84\0\0\0\x03\x81\x01\0", "password_expired"),
+                (0, "", b"0\x84\0\0\0\x0e\xa0\x84\0\0\0\x05\x80\x03\x01Q\x80\x81\x01\x02", "password_expired"),
+                # One of the sign-ins it gives after the end, and one whose password ends soon: they are in.
+                (0, "", b"0\x84\0\0\0\t\xa0\x84\0\0\0\x03\x81\x01\x01", ""),
+                (0, "", b"0\x84\0\0\0\x0b\xa0\x84\0\0\0\x05\x80\x03\x01Q\x80", "")):
+            there = self.made()
+            there.bound[there.person("sena")] = (code, words, policy)
+            p = self.kept(self.lite, there, f"Answered {code}, {policy[-2:].hex()}")
+            self.assertEqual(self.sign_in(self.lite, "sena").why, why, policy)
+            providers.turn(self.lite, p.id, False)
+
+    def test_a_reader_whose_password_is_to_be_changed(self):
+        # SSO-063: taken by the directory, and told nothing until it has another one: said of the account, not of its questions.
+        there = self.made()
+        there.person("sena")
+        there.bound[READER] = (0, "", b"0\x84\0\0\0\x0c\xa0\x84\0\0\0\x03\x80\x01\0\x81\x01\x02")
+        p = self.kept(self.lite, there)
+        answer = trial.run(self.lite, "ldap", {}, p)
+        self.assertEqual([(s["key"], s["why"]) for s in answer["steps"] if s["state"] == "bad"], [("bind", "bind_off")])
+        came = self.sign_in(self.lite, "sena")
+        self.assertEqual((came.outcome, came.why), ("down", "bind_off"))
+
+    def test_people_whose_lasting_id_is_not_shown(self):
+        # SSO-063: a reader that may not see the attribute, or one nobody has: nobody could sign in, and the test says it
+        # before the first one tries.
+        there = self.made()
+        there.person("sena")
+        p = self.kept(self.lite, there)
+        for attribute, stopped in (("entryUUID", []), ("nsUniqueId", [("person", "no_subject")])):
+            answer = trial.run(self.lite, "ldap", {"settings": {"attr_id": attribute}}, p)
+            self.assertEqual([(s["key"], s["why"]) for s in answer["steps"] if s["state"] == "bad"], stopped)
+            # The people are found all the same, which the test says.
+            self.assertEqual([s["values"]["people"] for s in answer["steps"] if s["key"] == "base"], ["sena"])
+
+    def test_starttls_at_the_port_for_ldaps(self):
+        # SSO-063: it waits for a handshake and says nothing to a question: no directory that is away, the other port.
+        there = self.made()
+        p = self.kept(self.lite, there)
+        with mock.patch.object(ldap, "CONNECT_SECONDS", 0.5):
+            answer = trial.run(self.lite, "ldap", {"settings": {"urls": [there.url.replace("ldaps:", "ldap:")]}}, p)
+        self.assertEqual([(s["key"], s["why"]) for s in answer["steps"] if s["state"] == "bad"], [("reach", "not_ldap")])
+
     def test_a_persons_place(self):
         # SSO-040: the same group in another spelling of its place; a path at the top with its slash or without.
         person = mapping.Person("s", "sena", groups=["cn=Admins, all,ou=x", "CN=Staff, OU=Groups,DC=example", "/admins", "/club/admins"])
