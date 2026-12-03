@@ -1709,7 +1709,7 @@ Refusals:
 - `400 bad_password`: Not 6 to 64 characters, or under 10 with admin rights.
 - `400 bad_player`: No such player.
 - `400 bad_field`: A note over 40 characters.
-- `409 id_taken`: The ID is taken (by an account in any letter case, or the owner's).
+- `409 id_taken`: The ID is taken (by an account in any letter case, by the owner's, or by somebody of a directory that signs people in).
 
 #### `GET /accounts/{account}`
 
@@ -1943,6 +1943,7 @@ Body (JSON):
 - `attr_login` (string, optional): The attribute with a person's ID.
 - `attr_name` (string, optional): The attribute with a person's name.
 - `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `tries` (integer, optional): The wrong passwords of one person in 30 minutes, 1 to 20, after which a directory is not asked for them; 4 unless set, 2 for 389ds. Where the directory's own count can be read, it is not asked for one that could lock them there either.
 - `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
 - `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
@@ -2000,6 +2001,7 @@ Body (JSON):
 - `attr_login` (string, optional): The attribute with a person's ID.
 - `attr_name` (string, optional): The attribute with a person's name.
 - `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `tries` (integer, optional): The wrong passwords of one person in 30 minutes, 1 to 20, after which a directory is not asked for them; 4 unless set, 2 for 389ds. Where the directory's own count can be read, it is not asked for one that could lock them there either.
 - `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
 - `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
@@ -2074,6 +2076,7 @@ Body (JSON):
 - `attr_login` (string, optional): The attribute with a person's ID.
 - `attr_name` (string, optional): The attribute with a person's name.
 - `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `tries` (integer, optional): The wrong passwords of one person in 30 minutes, 1 to 20, after which a directory is not asked for them; 4 unless set, 2 for 389ds. Where the directory's own count can be read, it is not asked for one that could lock them there either.
 - `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
 - `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
@@ -2170,6 +2173,7 @@ Body (JSON):
 - `attr_login` (string, optional): The attribute with a person's ID.
 - `attr_name` (string, optional): The attribute with a person's name.
 - `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `tries` (integer, optional): The wrong passwords of one person in 30 minutes, 1 to 20, after which a directory is not asked for them; 4 unless set, 2 for 389ds. Where the directory's own count can be read, it is not asked for one that could lock them there either.
 - `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
 - `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
@@ -2750,7 +2754,7 @@ Answer: `201` with [AccountPassword](#accountpassword).
 Refusals:
 
 - `400 bad_id`: Not an ID.
-- `409 id_taken`: The ID is taken.
+- `409 id_taken`: The ID is taken, as at POST /accounts.
 
 #### `POST /setup/build`
 

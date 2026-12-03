@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}{{ t('login.title') }}{% endblock %}
 {% block body %}
-{% from "signin_macros.html" import other_ways with context %}
+{% from "signin_macros.html" import other_ways, way_at with context %}
 <section class="card signin">
   <h2>{{ t('login.heading') }}</h2>
   {# Whose ID and password these are; a directory's work in the same form. #}
@@ -12,6 +12,8 @@
     {% for cat, msg in get_flashed_messages(with_categories=true) %}
       <p class="{{ 'done' if cat == 'ok' else 'error' }}" role="{{ 'status' if cat == 'ok' else 'alert' }}">{{ msg }}</p>
     {% endfor %}
+    {# Where those words send them to a service, its button is right under them. #}
+    {% if ways and ways.now %}{{ way_at(ways.now, 'admin', request.args.get('next', ''), t('sso.land_another') if ways.now.other else t('sso.button', name=ways.now.name)) }}{% endif %}
     {# Checked on the page (admin.js, novalidate): an empty field is said under itself in the page's language and look, and
        sends nothing that would count as a failed sign-in. The ID last used on this browser comes back (data-remember,
        admin.js), the focus then on the password. #}

@@ -8,8 +8,9 @@
                               "banned", ...} for a banned player's account, 403 {"error": "off"} for an account switched
                               off on the Accounts page (both said only after the right password). An ID that is no
                               account's goes to the directories that serve the PC client: 403 {"error": "off" or
-                              "not_allowed", "why", "name"} for a person of one who may not sign in, 503 {"error":
-                              "provider_down", "name"} while it does not answer
+                              "not_allowed", "why", "name"} for a person of one who may not sign in, 401 {"error":
+                              "wrong", "why": "person_stopped", "name"} for one whom one more wrong password would lock
+                              there, 503 {"error": "provider_down", "name"} while it does not answer
      POST client.php?sso      code, verifier: the same cookie for a sign-in through a service's own page, which the
                               launcher opened in the browser (from 0.13.0)
      GET  client.php?app      the app on offer for this address, to download from /apk (signed in)
@@ -77,7 +78,8 @@ function client_refused(array $in, bool $count = false): void
         case 'refused':
             answer(403, ['error' => 'not_allowed'] + $named);
     }
-    answer(401, ['error' => 'wrong']);
+    // (Of a person whose directory would lock them after one more, why too: they sign in somewhere else first.)
+    answer(401, ['error' => 'wrong'] + (($named['why'] ?? '') === 'person_stopped' ? $named : []));
 }
 
 // A browser's request from another site (it says so) is no launcher's: nobody's browser gets signed in from elsewhere.

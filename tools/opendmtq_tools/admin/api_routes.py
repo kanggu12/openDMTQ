@@ -128,6 +128,8 @@ SIGN_IN_SETTINGS = [
     Field("attr_login", "string", "The attribute with a person's ID.", optional=True),
     Field("attr_name", "string", "The attribute with a person's name.", optional=True),
     Field("attr_mail", "string", "The attribute with a person's e-mail address.", optional=True),
+    Field("tries", "integer", "The wrong passwords of one person in 30 minutes, 1 to 20, after which a directory is not asked for them; 4 unless "
+          "set, 2 for 389ds. Where the directory's own count can be read, it is not asked for one that could lock them there either.", optional=True),
     Field("ca", "string", "The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the "
           "server PC. \"\" for none.", optional=True),
     Field("client_cert", "string", "This server's own certificate, where the service asks who connects: its text or its path.", optional=True),
@@ -1728,7 +1730,7 @@ ROUTES = [
           answer="AccountPassword", status=201,
           errors=[(400, "bad_id", "Not an ID."), (400, "bad_password", "Not 6 to 64 characters, or under 10 with admin rights."), (400, "bad_player", "No such player."),
                   (400, "bad_field", "A note over 40 characters."),
-                  (409, "id_taken", "The ID is taken (by an account in any letter case, or the owner's).")]),
+                  (409, "id_taken", "The ID is taken (by an account in any letter case, by the owner's, or by somebody of a directory that signs people in).")]),
     Route("GET", "/accounts/{account}", "read", "account_get", "Accounts", "One account.", answer="AccountAnswer",
           errors=[(404, "account_not_found", "No such account.")]),
     Route("POST", "/accounts/{account}/password", "write", "account_password", "Accounts", "Makes a new password for an account.",
@@ -1972,7 +1974,7 @@ ROUTES = [
     Route("POST", "/setup/player", "write", "setup_player", "Setup", "Makes an account for a player, as the setup's players step does: its password is made.",
           body=[Field("name", "string", "Its ID: 3 to 20 Latin letters, digits, dots, dashes or underscores.")],
           answer="AccountPassword", status=201,
-          errors=[(400, "bad_id", "Not an ID."), (409, "id_taken", "The ID is taken.")]),
+          errors=[(400, "bad_id", "Not an ID."), (409, "id_taken", "The ID is taken, as at POST /accounts.")]),
     Route("POST", "/setup/build", "write", "setup_build", "Setup", "Builds the app for this server's address, as the setup's last step does.",
           answer="JobAnswer", status=202,
           errors=[(409, "no_client", "No client to build from."), (409, "build_running", "A build runs already."),

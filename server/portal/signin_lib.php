@@ -12,13 +12,13 @@ const WAY_MARKS = ['keycloak' => 'K', 'entra' => 'E', 'google' => 'G', 'authenti
 
 // The words for a reason or an outcome of a sign-in through a directory (the sign-in module's names): a person's own
 // sign-in's, never one of the directory's setup.
-const WAY_WORDS = ['person_off' => 'signin.way_person_off', 'person_locked' => 'signin.way_person_locked',
+const WAY_WORDS = ['person_off' => 'signin.way_person_off', 'person_expired' => 'signin.way_person_expired', 'person_locked' => 'signin.way_person_locked',
     'password_expired' => 'signin.way_password_expired', 'rules_refuse' => 'signin.way_rules_refuse',
     'no_account' => 'signin.way_no_account', 'no_free_id' => 'signin.way_no_free_id', 'account_off' => 'signin.off',
-    'person_tries' => 'signin.way_person_tries', 'down' => 'signin.way_down', 'not_allowed' => 'signin.way_rules_refuse',
+    'person_tries' => 'signin.way_person_tries', 'person_stopped' => 'signin.way_person_stopped', 'down' => 'signin.way_down', 'not_allowed' => 'signin.way_rules_refuse',
     'off' => 'signin.off', 'refused' => 'signin.way_refused'];
 
-// How long the admin service may take for its answer, in seconds: it gives a directory three.
+// How long the admin service may take for its answer, in seconds: it gives the directories three.
 const WAY_SECONDS = 4;
 
 /* The services that sign people in at a door ('site' or 'launcher'), in the owner's order: [['id', 'kind' ('oidc' or 'ldap'),
@@ -94,41 +94,60 @@ function account_ways(string $name): array
     return array_map(fn($r) => ['name' => (string)$r['name'], 'kind' => (string)$r['kind'], 'as' => (string)$r['person']], $rows);
 }
 
-/* An ID and a password asked at the directories that serve a door, through the admin service (the directories are its to
-   reach): its answer, ['outcome', 'why', 'name' (the directory's), 'account', 'counts' (whether the try stays counted as a
-   wrong one), ...]. Where that service gives none in time, as a directory that does not answer, without a name. The question
-   is signed with the server's internal key, its body's digest among what is signed: another part of the network can neither
-   ask nor use one again with other words. */
-function directory_sign_in(string $user, string $password, string $door): array
+/* A question the directories answer, asked through the admin service (they are its to reach): $what is its name there ('check',
+   'known'), $body its JSON. The answer, null where that service gives none in time. The question is signed with the server's
+   internal key, its name and its body's digest among what is signed: another part of the network can neither ask nor use one
+   again with other words. */
+function directories_asked(string $what, string $body): ?array
 {
-    // No answer: whoever typed it may have an account of this server's under that ID, whose password was wrong then.
-    $row = site_account($user);
-    $none = ['outcome' => 'down', 'why' => '', 'name' => '', 'account' => '', 'counts' => $row !== null && strpos((string)$row['pass'], 'external:') !== 0];
     $at = (string)(getenv('ADMIN_URL', true) ?: getenv('ADMIN_URL'));
     $key = $at === '' ? '' : OdqMetrics::internalKey();
-    $body = json_encode(['login' => $user, 'password' => $password, 'door' => $door, 'address' => (string)($_SERVER['REMOTE_ADDR'] ?? '')],
-        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    if ($key === '' || $body === false) {
-        // Bytes that are no text are nobody's ID or password; a server without its key or that service asks nobody.
-        return $body === false ? ['outcome' => 'wrong', 'counts' => true] + $none : $none;
+    if ($key === '') {
+        // A server without its key or that service asks nobody.
+        return null;
     }
     $t = time();
     $ctx = stream_context_create(['http' => ['method' => 'POST', 'timeout' => WAY_SECONDS, 'ignore_errors' => true, 'follow_location' => 0, 'content' => $body,
         'header' => "Content-Type: application/json\r\nConnection: close\r\nX-OpenDMTQ-Internal: $t:"
-            . hash_hmac('sha256', "sso-check:$t:" . hash('sha256', $body), $key)]]);
-    $text = @file_get_contents(rtrim($at, '/') . '/opendmtq/sso/check', false, $ctx);
+            . hash_hmac('sha256', "sso-$what:$t:" . hash('sha256', $body), $key)]]);
+    $text = @file_get_contents(rtrim($at, '/') . "/opendmtq/sso/$what", false, $ctx);
     // The answer's status is the first of the headers the request leaves behind.
     $status = preg_match('#^HTTP/\S+\s+(\d{3})#', $http_response_header[0] ?? '', $m) ? (int)$m[1] : 0;
-    $answer = $status === 200 ? json_decode((string)$text, true) : null;
-    if (is_array($answer) && is_string($answer['outcome'] ?? null)) {
-        return $answer + $none;
-    }
     if ($status === 403) {
         // Its signature was refused: the one thing that is the owner's to put right.
         error_log('opendmtq: the admin service refused a sign-in check: the two parts of the server have another clock or another database');
         OdqMetrics::error('exception');
     }
-    return $none;
+    $answer = $status === 200 ? json_decode((string)$text, true) : null;
+    return is_array($answer) ? $answer : null;
+}
+
+/* An ID and a password asked at the directories that serve a door: ['outcome', 'why', 'name' (the directory's), 'account',
+   'counts' (whether the try stays counted as a wrong one), ...]. Without an answer, as a directory that does not answer,
+   without a name. */
+function directory_sign_in(string $user, string $password, string $door): array
+{
+    // No answer: whoever typed it may have an account of this server's under that ID, whose password was wrong then.
+    $row = site_account($user);
+    $none = ['outcome' => 'down', 'why' => '', 'name' => '', 'account' => '', 'counts' => $row !== null && strpos((string)$row['pass'], 'external:') !== 0];
+    $body = json_encode(['login' => $user, 'password' => $password, 'door' => $door, 'address' => (string)($_SERVER['REMOTE_ADDR'] ?? '')],
+        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($body === false) {
+        // Bytes that are no text are nobody's ID or password.
+        return ['outcome' => 'wrong', 'counts' => true] + $none;
+    }
+    $answer = directories_asked('check', $body);
+    return is_string($answer['outcome'] ?? null) ? $answer + $none : $none;
+}
+
+/* Whether a directory in use knows a new ID as somebody else's than $account's, whose person it would keep out: they sign in
+   with that ID, and their account gets it. No directory, or none that answers in time, knows nobody. */
+function directory_knows(string $new, string $account): bool
+{
+    if (!in_array('ldap', array_merge(...array_map(fn($door) => array_column(sign_in_ways($door), 'kind'), ['site', 'launcher', 'admin'])), true)) {
+        return false;
+    }
+    return (directories_asked('known', (string)json_encode(['login' => $new, 'account' => $account], JSON_UNESCAPED_SLASHES))['known'] ?? false) === true;
 }
 
 /* An ID and a password at one of the site's doors (the sign-in page, the PC client), from the limit on wrong ones to the ban:

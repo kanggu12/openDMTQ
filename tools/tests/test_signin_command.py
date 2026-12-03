@@ -210,6 +210,11 @@ class Commands(unittest.TestCase):
         one = owner.given_of(providers.listed(self.con())[0])
         self.assertEqual((one["who"], one["doors"], one["client_id"]), ("linked", ["launcher"], "opendmtq"))
         self.assertEqual(self.run_it("change", "Studio")[0], 1)
+        # A directory's number of wrong passwords, and one that is none.
+        self.directory()
+        self.assertEqual(self.run_it("change", "Active Directory", "--tries", "3", "--no-test"), (0, "ok Active Directory is changed."))
+        self.assertEqual(providers.listed(self.con())[-1].settings["tries"], 3)
+        self.assertIn("--tries: ", self.run_it("change", "Active Directory", "--tries", "30", "--no-test")[1])
         # Another address: its secret again, and then whose the linked accounts are.
         con = self.con()
         links.link(con, providers.listed(con)[0].id, "id-minseo", "minseo", "minseo")

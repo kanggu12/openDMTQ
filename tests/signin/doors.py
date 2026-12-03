@@ -4,7 +4,7 @@ pages (login.php, client.php, me.php) do with a person of Keycloak or of a direc
 check.py's, whose browser and services this uses.
 
 Usage: doors.py site                    an ID and a password of a directory on the sign-in page, a sign-in by a service's
-                                        button, MY PAGE, signing out (SSO-107 to SSO-112)
+                                        button, MY PAGE, signing out (SSO-107 to SSO-112, SSO-129)
        doors.py client                  the PC client's requests (SSO-113 to SSO-116)
        doors.py alone                   the same while the admin service is stopped (SSO-117)
 Runs where check.py does."""
@@ -141,6 +141,27 @@ def by_password(library):
     forget_tries()
 
 
+def new_id(browser, name, password=FRIEND_PASSWORD):
+    """MY PAGE's change of the ID: what it answers, "" for done."""
+    got = json.loads(browser.go("/opendmtq/me.php?json&do=id", {"id": name, "current": password}).text)
+    return (got.get("error") or {}).get("code", "")
+
+
+def an_id_of_somebodys():
+    """SSO-129: an ID that a directory in use knows is nobody else's, whose person has no account here yet."""
+    forget_tries()
+    browser, _ = sign_in(FRIEND, FRIEND_PASSWORD)
+    before = tries()
+    got = new_id(browser, "mina")
+    check.check("MY PAGE: the ID of somebody in a directory is taken, and counted as a try", got == "id_taken" and account(browser).get("id") == FRIEND
+                and tries() == before + 1, f"{got} {account(browser)} {tries()}")
+    got = new_id(browser, "nobodys-id")
+    check.check("MY PAGE: one that no directory knows is not", got == "" and account(browser).get("id") == "nobodys-id", f"{got} {account(browser)}")
+    got = new_id(browser, FRIEND)
+    check.check("MY PAGE: and back", got == "" and account(browser).get("id") == FRIEND, f"{got} {account(browser)}")
+    forget_tries()
+
+
 def by_button(office):
     """SSO-109 to SSO-112: a sign-in by Keycloak's button, the one-time sign-in it comes back with, and signing out."""
     browser, hand = through(office, "site", "juno", next="/opendmtq/live.php")
@@ -191,6 +212,7 @@ def site():
     """The sign-in page's part."""
     office, library = ready()
     by_password(library)
+    an_id_of_somebodys()
     by_button(office)
 
 
@@ -283,6 +305,10 @@ def alone():
     with database() as con:
         links.unlink(con, library.id, FRIEND)
     browser, _ = sign_in(FRIEND, FRIEND_PASSWORD)
+    began = time.monotonic()
+    got = [new_id(browser, "mina"), new_id(browser, FRIEND)]
+    check.check(f"alone: a new ID is taken by nobody whose directory cannot be asked ({time.monotonic() - began:.1f} s)", got == ["", ""]
+                and account(browser).get("id") == FRIEND and time.monotonic() - began < 10, got)
     got = browser.go(LOGIN + "?logout", {})
     check.check("alone: signing out needs nobody else", got.to == "/opendmtq/" and not account(browser), repr(got))
     forget_tries()

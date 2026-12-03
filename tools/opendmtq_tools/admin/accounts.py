@@ -149,7 +149,7 @@ def accounts_page():
     # Each player's name by their number, for the player a row is linked to now.
     return render_template("accounts.html", accounts=rows, broken=broken, shown=shown, message=message, owner=core.ADMIN_USER, players=players,
                            names={p["id"]: p["name"] for p in players}, tokens=listed_tokens, shown_token=shown_token, scopes=tokens.SCOPES,
-                           scope_words=tokens.SCOPE_WORDS, shown_link=shown_link,
+                           scope_words=tokens.SCOPE_WORDS, shown_link=shown_link, app_name=core.app_name(),
                            # The sign-in services an account can be linked to, and whom each account is at them; the check
                            # of a person looked up in a directory, in the sheet that asked for it.
                            services=signin_page.linkable(), links=signin_page.account_links(), check=signin_forms.taken_check(),
@@ -283,8 +283,7 @@ def create(name, password, password2, note, admin_rights, player):
         raise Refused(400, "bad_player", t("acc.bad_player"))
     # An empty password field: one is made, easy to read off a phone.
     password = password or auth.account_password()
-    if not auth.account_create(name, password, note, admin_rights, guid):
-        raise Refused(409, "id_taken", t("acc.taken", name=name))
+    auth.new_account(name, password, note, admin_rights, guid)
     changed("accounts_page:create", name)
     return password
 

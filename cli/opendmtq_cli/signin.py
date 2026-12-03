@@ -74,7 +74,7 @@ WHO = ("all", "groups", "domain", "linked")
 
 # The option that sets each, for the words of one that cannot be kept.
 OPTIONS = {**{name: option for name, option, _, _ in TEXTS}, **{name: option for name, option, _ in SECRETS + PEMS}, "doors": "--doors", "who": "--who",
-           "groups": "--group", "domain": "--domain", "admin_groups": "--admin-group", "group_lookup": "--group-lookup",
+           "groups": "--group", "domain": "--domain", "admin_groups": "--admin-group", "group_lookup": "--group-lookup", "tries": "--tries",
            "sign_out_there": "--sign-out-there", "links": "--links", "preset": "PRESET"}
 
 # What a directory's and any other service's first steps ask besides where it is, for a terminal that can be asked.
@@ -177,7 +177,7 @@ class SignIn:
         for name, _, _ in PEMS:
             if getattr(args, name) is not None:
                 out[name] = self.pem(getattr(args, name), name)
-        for name in ("doors", "who", "domain", "group_lookup"):
+        for name in ("doors", "who", "domain", "group_lookup", "tries"):
             if getattr(args, name) is not None:
                 out[name] = getattr(args, name)
         # Each group is an option of its own, as the place of one in a directory has commas; an empty one is none.
@@ -407,6 +407,8 @@ def add_settings(p):
     for name, option, words in PEMS:
         p.add_argument(option, dest=name, metavar="FILE", help=words)
     p.add_argument("--group-lookup", choices=["auto", "chain", "memberof", "search"], help="a directory: how a person's groups are found")
+    p.add_argument("--tries", type=int, metavar="N", help="a directory: after how many wrong passwords of one person in 30 minutes it is not asked "
+                   "for them (1 to 20; 4 unless set, 2 for 389 Directory Server)")
     p.add_argument("--sign-out-there", choices=["yes", "no"], help="whether signing out here signs out there too")
     p.add_argument("--doors", nargs="+", choices=DOORS, help="where it signs people in: the players' site, the PC client, the admin pages")
     p.add_argument("--who", choices=WHO, help="who may sign in: everyone there, some groups, one Google Workspace domain, linked accounts")

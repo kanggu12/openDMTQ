@@ -210,10 +210,11 @@ function me_write_password(string $name, string $checked, string $hash): bool
 }
 
 /* The signed-in account's ID changed to $new, its current password ($current) checked first. The ID is unique whatever
-   the letter case, and never the owner's (theirs lives in .env); whether another account or the owner has it is said only
-   after the right password, and such a try counts toward the sign-in's limit as a wrong password does: no way to learn
-   the IDs there are. What the account is linked to goes by the game player, not the ID: its plays, records, broadcasts and
-   recordings stay; its API tokens (an account with admin rights) follow it. Every sign-in made before the change ends,
+   the letter case, never the owner's (theirs lives in .env) and never that of somebody in a directory that signs people in
+   here; whether another account, the owner or a directory has it is said only after the right password, and such a try
+   counts toward the sign-in's limit as a wrong password does: no way to learn the IDs there are. What the account is
+   linked to goes by the game player, not the ID: its plays, records, broadcasts and recordings stay; its API tokens (an
+   account with admin rights) follow it. Every sign-in made before the change ends,
    by the account's own moment from which sign-ins count (an ID changed away and back gives an old cookie no new life);
    this browser's cookie is made again from that moment. Returns '' when done, else [field, key] as me_change_password()
    does (fields: id, current). */
@@ -252,7 +253,10 @@ function me_change_id(string $new, string $current)
         sleep(1);
         return ['id', 'me.id_taken'];
     }
-    $moved = me_rename((string)$row['name'], (string)$row['pass'], $new);
+    // Somebody's in a directory who has no account here yet (this account's own ID in other letters is no new one); as
+    // everywhere, said as another account's would be.
+    $moved = strcasecmp($new, (string)$row['name']) !== 0 && directory_knows($new, (string)$row['name'])
+        ? 'taken' : me_rename((string)$row['name'], (string)$row['pass'], $new);
     if ($moved === 'taken') {
         // Another account's: counted as a try, as the owner's is.
         sleep(1);

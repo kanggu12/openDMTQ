@@ -19,7 +19,7 @@ from flask import abort, flash, g, redirect, render_template, request, session, 
 from .. import metrics, owner, shared
 from ..signin import handoff, providers
 from . import core
-from .core import DB_ERRORS, app, BASE, changed, db, same_text, t, tp
+from .core import DB_ERRORS, Refused, app, BASE, changed, db, same_text, t, tp
 
 # The site's accounts (SiteUser): the only way into the public site's pages and, with admin rights, into these. Made on
 # the Accounts page and nowhere else: nobody makes their own. The portal reads the same table (server/portal/lib.php:
@@ -446,6 +446,15 @@ def player_choice(value, players):
     return False
 
 
+def new_account(name, password, note="", admin_rights=False, guid=None):
+    """Makes an account for the owner's people, as account_create() does, after a look whether its ID can be one. Raises
+    Refused: id_taken, in its own words where it is somebody's of a directory."""
+    if not same_text(name.lower(), core.ADMIN_USER.lower()) and account_find(name) is None and id_known(name):
+        raise Refused(409, "id_taken", t("acc.known", name=name))
+    if not account_create(name, password, note, admin_rights, guid):
+        raise Refused(409, "id_taken", t("acc.taken", name=name))
+
+
 def account_create(name, password, note="", admin_rights=False, guid=None):
     """Makes an account, linked to the game player guid when given; False when its ID is taken (by an account, or by
     the owner's)."""
@@ -461,6 +470,16 @@ def account_create(name, password, note="", admin_rights=False, guid=None):
         if e.kind == "constraint":
             return False
         raise
+
+
+def id_known(name):
+    """Whether a directory in use knows an ID, which no account has yet, as somebody's: the account they get at their first
+    sign-in has it. One that does not answer in time knows nobody."""
+    try:
+        with db() as con:
+            return handoff.known_elsewhere(con, name, "", core.ADMIN_USER)
+    except DB_ERRORS:
+        return False
 
 
 def accounts_count():
@@ -501,14 +520,15 @@ def admin_account(name, by=""):
 
 
 def service_told(token):
-    """What a sign-in through a service that did not go through says on this page, "" for a token that is none or was read."""
+    """What a sign-in through a service that did not go through says on this page, and the service's name where another account
+    there may do ("" where not); ("", "") for a token that is none or was read."""
     from . import signin_page
     try:
         with db() as con:
             came = handoff.told(con, token)
     except DB_ERRORS:
-        return ""
-    return signin_page.said(*came) if came else ""
+        came = None
+    return (signin_page.said(*came), came[2] if came[1] in signin_page.ANOTHER else "") if came else ("", "")
 
 
 def sign_in_as(account, stamp, by=""):
@@ -581,9 +601,11 @@ if not owner.OWNER_ID.fullmatch(core.ADMIN_USER):
 def login():
     if not core.PASSWORD:
         return render_template("login.html", disabled=True)
+    # A service whose button stands right by the page's words: the one they send to, or the one another account is asked for at.
+    now = other = ""
     if request.method == "GET" and request.args.get("sso"):
         # Back from a sign-in service that let nobody in (sso.py): what came of it, said once.
-        came = service_told(request.args["sso"])
+        came, other = service_told(request.args["sso"])
         if came:
             flash(came, "bad")
     # Already signed in: nothing to do here.
@@ -617,8 +639,7 @@ def login():
             if came is not None and came.ok:
                 who, service = admin_account(came.account, came.provider), came.provider
             if isinstance(who, str):
-                by_service(name, ip, who)
-                who = None
+                now, who = by_service(name, ip, who), None
             elif not who:
                 refused(name, ip, came)
             if who:
@@ -628,7 +649,7 @@ def login():
                 return redirect(core.page_of(request.args.get("next")))
     # The sign-in services that serve these pages, under the form.
     from . import signin_page
-    return render_template("login.html", disabled=False, name=name, ways=signin_page.ways("admin"))
+    return render_template("login.html", disabled=False, name=name, ways=signin_page.ways("admin", now=now, other=other))
 
 
 def noted(name, *rest):
@@ -656,7 +677,8 @@ def directory_check(name, password, ip):
 
 
 def by_service(name, ip, service):
-    """The right password of an account whose admin rights a sign-in service gave, said: they count for a sign-in through it."""
+    """The right password of an account whose admin rights a sign-in service gave, said: they count for a sign-in through it. The
+    service's name, whose button the page has right there; "" for one that was removed."""
     try:
         with db() as con:
             provider = providers.one(con, service)
@@ -667,6 +689,7 @@ def by_service(name, ip, service):
     changed("login:no_rights", noted(name, ip))
     # (A service that was removed gives nobody a way in.)
     flash(t("sso.person_rights_by_service", who=name, name=provider.name) if provider is not None else t("login.no_rights"), "bad")
+    return provider.name if provider is not None else ""
 
 
 def refused(name, ip, came):
@@ -681,8 +704,8 @@ def refused(name, ip, came):
     # One that a directory takes back (a person of its own while it is away, a right password that may not sign in) is no guess.
     if came is None or came.counts:
         note_failure(ip)
-    # (A person whose password was typed wrong too often is told for how long their directory is not asked.)
-    flash(t("login.wrong") if outcome == "wrong" and why != "person_tries"
+    # (A person whose password was typed wrong too often is told until when their directory is not asked.)
+    flash(t("login.wrong") if outcome == "wrong" and why not in ("person_tries", "person_stopped")
           else signin_page.said(outcome, why, came.name, came.who or name, minutes=came.values.get("minutes", "")), "bad")
 
 

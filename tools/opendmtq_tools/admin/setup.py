@@ -1306,8 +1306,7 @@ def make_player(name):
         raise Refused(400, "bad_id", t("acc.bad_id"))
     password = auth.account_password()
     # The setup's note in English, whatever the page's language: the pages show it in their reader's.
-    if not auth.account_create(name, password, accounts.SETUP_NOTE):
-        raise Refused(409, "id_taken", t("acc.taken", name=name))
+    auth.new_account(name, password, accounts.SETUP_NOTE)
     changed("accounts_page:create", name)
     return password
 
