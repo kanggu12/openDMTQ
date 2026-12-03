@@ -6,7 +6,8 @@
 // back to a face of Wine's with no Hangul (its Korean showed as boxes). And that the faces are one thread's: another
 // thread gets nothing of them, counted and told in the log. Prints ALL CHECKS PASSED when every check held.
 #include "overlay_glass.h"
-// The equaliser's chips' words and their widths, which the panel is laid out by.
+// The picture panel's layout, and the equaliser's chips' words and their widths, which the sound panel is laid out by.
+#include "picture_panel.h"
 #include "sound_panel.h"
 
 #include <algorithm>
@@ -248,6 +249,48 @@ int main() {
                 }
             }
             check(roomy, "the equaliser's chips: every word with 8 at least on both sides and about the same room as the others, in English and Korean");
+        }
+        // The picture panel's words (overlay_win32.cpp's, as picture_panel.h lays them out): each inside its chip or its room
+        // with 8 at least on both sides of a chip's, in English and Korean, at 720 lines and at 1080. The panel's grey words
+        // and labels are in the face and size the sound panel's are.
+        {
+            Gdiplus::Bitmap probe(1, 1, PixelFormat32bppPARGB);
+            Gdiplus::Graphics g(&probe);
+            player::overlay::smooth(g);
+            std::unique_ptr<Gdiplus::StringFormat> tight(Gdiplus::StringFormat::GenericTypographic()->Clone());
+            tight->SetFormatFlags(tight->GetFormatFlags() | Gdiplus::StringFormatFlagsNoWrap | Gdiplus::StringFormatFlagsMeasureTrailingSpaces);
+            bool inside = true;
+            for (const int lines : {720, 1080}) {
+                for (int lang = 0; lang < 2; ++lang) {
+                    const float k0 = static_cast<float>(lines) / 720.0f;
+                    const player::overlay::PictureLayout l =
+                        player::overlay::picture_layout(lines * 16 / 9, lines, k0, static_cast<int>(std::lround(74 * k0)));
+                    const auto wide = [&](const wchar_t* words, Weight weight, float size) {
+                        Gdiplus::RectF box;
+                        const auto font = player::overlay::font(weight, size * l.scale, lang == 1);
+                        g.MeasureString(words, -1, font.get(), Gdiplus::PointF(0, 0), tight.get(), &box);
+                        return box.Width;
+                    };
+                    const auto fits = [&](const wchar_t* words, float width, float room, float beside) {
+                        if (width <= room - 2 * beside * l.scale + 0.5f) return;
+                        inside = false;
+                        std::printf("  the picture panel at %d lines (%s): words %.1f wide in %.1f: %ls\n", lines, lang ? "ko" : "en", static_cast<double>(width),
+                                    static_cast<double>(room), words);
+                    };
+                    for (int i = 0; i < 2; ++i) {
+                        const wchar_t* const word = lang ? (i ? L"켜기" : L"끄기") : (i ? L"On" : L"Off");
+                        fits(word, wide(word, Weight::kBold, 13), l.hd_chip[i].w, 8);
+                    }
+                    const wchar_t* const reset = lang ? L"초기화" : L"Reset";
+                    fits(reset, wide(reset, Weight::kBold, 13), l.reset.w, 8);
+                    const wchar_t* const hd = lang ? L"고해상도 텍스처" : L"HD textures";
+                    fits(hd, wide(hd, Weight::kRegular, 14), l.hd_label.w, 0);
+                    const wchar_t* const colours[2][4] = {{L"Brightness", L"Contrast", L"Saturation", L"Gamma"}, {L"밝기", L"대비", L"채도", L"감마"}};
+                    for (int i = 0; i < 4; ++i) fits(colours[lang][i], wide(colours[lang][i], Weight::kRegular, 14), l.label[i].w, 0);
+                    fits(L"-100", wide(L"-100", Weight::kSemiBold, player::overlay::kValueSize), l.value[0].w, 0);
+                }
+            }
+            check(inside, "the picture panel's words: each in its chip with 8 at least on both sides, or in its row's room, in English and Korean");
         }
         // The words are one thread's (WIN-474): another thread that asks the overlay's faces for a font or an ascent, as a
         // function the player's UI thread runs would, gets a font of nothing and the size itself, never the faces the

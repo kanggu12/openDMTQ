@@ -407,31 +407,54 @@ void boost_refreshes(bool on) {
              static_cast<unsigned long>(hr));
 }
 
-// The picture's colour and its HD textures as the settings file has them, whenever the launcher or its command line changes
-// the file: the game shows them at its next frames. The file is replaced whole each time, so it is there or it is not; a
-// moment without it, or one it cannot be read in, leaves them as they are, and the next look reads it.
+// The picture's colour and its HD textures as they are set now, by the launcher or by the overlay's panel.
+std::mutex g_picture_lock;
+overlay::PictureSet g_picture;
+
+overlay::PictureSet picture_now() {
+    std::lock_guard<std::mutex> l(g_picture_lock);
+    overlay::PictureSet p = g_picture;
+    const SharperSays says = sharper_says();
+    p.says = says == SharperSays::kMemory     ? overlay::PictureSays::kMemory
+             : says == SharperSays::kSoftware ? overlay::PictureSays::kSoftware
+             : says == SharperSays::kCannot   ? overlay::PictureSays::kCannot
+             : says == SharperSays::kFilmSlow ? overlay::PictureSays::kFilmSlow
+                                              : overlay::PictureSays::kNothing;
+    return p;
+}
+
+// Set from now on: the game shows it at its next frames.
+void set_picture(const overlay::PictureSet& p) {
+    {
+        std::lock_guard<std::mutex> l(g_picture_lock);
+        g_picture = p;
+    }
+    settings().colour = p.colour;
+    settings().sharper_pictures = p.hd;
+    post_colour(p.colour);
+    sharper_on(p.hd);
+}
+
+// The picture's settings as the settings file has them, whenever the launcher or its command line changes the file: the game
+// shows them at its next frames. The file is replaced whole each time, so it is there or it is not; a moment without it, or
+// one it cannot be read in, leaves them as they are, and the next look reads it.
 void follow_picture() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     const std::filesystem::path path = utf8_path(settings_path());
     std::error_code error;
     auto seen = std::filesystem::last_write_time(path, error);
-    picture::Colour now = settings().colour;
-    bool hd = settings().sharper_pictures;
     for (;;) {
         Sleep(250);
         const auto time = std::filesystem::last_write_time(path, error);
         if (error || time == seen) continue;
-        picture::Colour read;
-        bool read_hd = hd;
-        if (!settings_picture(settings_path(), read, read_hd)) continue;
+        overlay::PictureSet read;
+        if (!settings_picture(settings_path(), read.colour, read.hd)) continue;
         seen = time;
-        if (read == now && read_hd == hd) continue;
-        now = read;
-        hd = read_hd;
-        post_colour(now);
-        sharper_on(hd);
-        jvm::log("player: the picture from the settings: brightness %+d, contrast %+d, saturation %+d, gamma %+d, high-resolution textures %s", now.brightness,
-                 now.contrast, now.saturation, now.gamma, hd ? "on" : "off");
+        const overlay::PictureSet now = picture_now();
+        if (read.colour == now.colour && read.hd == now.hd) continue;
+        set_picture(read);
+        jvm::log("player: the picture from the settings: brightness %+d, contrast %+d, saturation %+d, gamma %+d, high-resolution textures %s", read.colour.brightness,
+                 read.colour.contrast, read.colour.saturation, read.colour.gamma, read.hd ? "on" : "off");
     }
 }
 
@@ -797,30 +820,28 @@ HWND window_at(POINT& in_game) {
 }
 
 // Checks press keys at seconds of their choosing (PLAYER_KEYS="@seconds:key[/hold_ms];...", the seconds from the window's
-// first showing): esc, enter, space, up, down, f11, alt+enter, alt+f4, each posted to the frame as Windows would send it,
-// down, then up after hold_ms (50 when not given); f11, alt+enter and alt+f4 are there for a check to show that they do
-// nothing. close, the window's own close (its X). bar, the overlay's bar as a finger drawn down from the game's top edge
-// brings it (no key of a player's does), for a check of its way down and up. Three more act as the mouse
-// and the keyboard do: click=x,y presses and lifts the mouse's first button at x,y of the game's pixels on the game's
-// area; text=... types into whichever window has the keyboard then (the text field while the game asks for text), a
-// key at a time, \uXXXX for a character cmd's own set would not carry and \b for Backspace; ime=... the same, each
-// character composed and finished by the input method of the text field. The overlay's bar by touch and by holding
-// (bar_gesture.h) through the same ways as a touch screen's fingers and the mouse: tap=x,y[/hold_ms] a finger down and
-// up at x,y of the game's pixels (a long press with a long hold); swipe=x0,y0,x1,y1[/ms] a finger down at the first
-// place, moved to the second over the time in steps of 8 ms, then up there; drag=x0,y0,x1,y1[/ms] the same with the
-// mouse's first button; click=x,y/hold_ms holds the button. size=WxH sizes the window's game area as a person drags its
-// frame, and fullscreen switches to full screen and back as the bar's button does. notice=Title|Line and livenotice=...
-// (with the LIVE tag) show the server's notice as a broadcast's answer would; button=x|fullscreen|minimise|sound presses
-// that button of the bar's wherever the bar has it. Nothing goes through Windows' own
-// input, and
-// the keys reach the window while the game is held still (the planned taps follow the game's frames, which stop then).
-// Keys by their place on the keyboard, as keyboard play takes them (keyboard_play.h's names, A to Z, 0 to 9, Space,
-// Semicolon and the rest, or a scan code as 0x21): key=NAME[/hold_ms] down then up, keydown=NAME and keyup=NAME only
-// the one, each posted with its scan code and the virtual key the keyboard layout has there, to the window with the
-// keyboard. Those can go at a song's own time too, "@song+seconds:key=F/120", the seconds of the song's clock as the
-// game judges its notes by, in each song played: keyboard play sends them at the first frame at or past their time
-// (without it, they go nowhere). A list too long for a command line comes from a file: PLAYER_KEYS=file:PATH, the same
-// items, one a line or separated by ';'.
+// first showing): esc, enter, space, up, down, left, right, tab, pageup, pagedown, home, end, f10, f11, alt+enter, alt+f4,
+// each posted to the frame as Windows would send it, down, then up after hold_ms (50 when not given); f11, alt+enter and
+// alt+f4 are there for a check to show that they do nothing. close, the window's own close (its X). bar, the overlay's bar
+// as a finger drawn down from the game's top edge brings it (no key of a player's does), for a check of its way down and
+// up. Three more act as the mouse and the keyboard do: click=x,y presses and lifts the mouse's first button at x,y of the
+// game's pixels on the game's area; text=... types into whichever window has the keyboard then (the text field while the
+// game asks for text), a key at a time, \uXXXX for a character cmd's own set would not carry and \b for Backspace; ime=...
+// the same, each character composed and finished by the input method of the text field. The overlay's bar by touch and by
+// holding (bar_gesture.h) through the same ways as a touch screen's fingers and the mouse: tap=x,y[/hold_ms] a finger down
+// and up at x,y of the game's pixels (a long press with a long hold); swipe=x0,y0,x1,y1[/ms] a finger down at the first
+// place, moved to the second over the time in steps of 8 ms, then up there; drag=x0,y0,x1,y1[/ms] the same with the mouse's
+// first button; click=x,y/hold_ms holds the button. size=WxH sizes the window's game area as a person drags its frame, and
+// fullscreen switches to full screen and back as the bar's button does. notice=Title|Line and livenotice=... (with the LIVE
+// tag) show the server's notice as a broadcast's answer would; button=x|fullscreen|minimise|sound|picture presses that
+// button of the bar's wherever the bar has it. Nothing goes through Windows' own input, and the keys reach the window while
+// the game is held still (the planned taps follow the game's frames, which stop then). Keys by their place on the keyboard,
+// as keyboard play takes them (keyboard_play.h's names, A to Z, 0 to 9, Space, Semicolon and the rest, or a scan code as
+// 0x21): key=NAME[/hold_ms] down then up, keydown=NAME and keyup=NAME only the one, each posted with its scan code and the
+// virtual key the keyboard layout has there, to the window with the keyboard. Those can go at a song's own time too,
+// "@song+seconds:key=F/120", the seconds of the song's clock as the game judges its notes by, in each song played: keyboard
+// play sends them at the first frame at or past their time (without it, they go nowhere). A list too long for a command
+// line comes from a file: PLAYER_KEYS=file:PATH, the same items, one a line or separated by ';'.
 void plan_keys() {
     const char* list = std::getenv("PLAYER_KEYS");
     if (!list || !*list) return;
@@ -903,7 +924,9 @@ void plan_keys() {
         // here so that a check can press them and see that nothing happens.
         static const std::map<std::string, std::pair<UINT, bool>> names = {
             {"esc", {VK_ESCAPE, false}}, {"enter", {VK_RETURN, false}}, {"space", {VK_SPACE, false}}, {"up", {VK_UP, false}},
-            {"down", {VK_DOWN, false}}, {"f11", {VK_F11, false}}, {"alt+enter", {VK_RETURN, true}}, {"alt+f4", {VK_F4, true}}};
+            {"down", {VK_DOWN, false}}, {"left", {VK_LEFT, false}}, {"right", {VK_RIGHT, false}}, {"tab", {VK_TAB, false}},
+            {"pageup", {VK_PRIOR, false}}, {"pagedown", {VK_NEXT, false}}, {"home", {VK_HOME, false}}, {"end", {VK_END, false}},
+            {"f10", {VK_F10, false}}, {"f11", {VK_F11, false}}, {"alt+enter", {VK_RETURN, true}}, {"alt+f4", {VK_F4, true}}};
         if (auto it = names.find(key); it != names.end()) {
             presses.push_back({at, Kind::key, it->second.first, it->second.second, hold, key, 0, 0, {}, 0});
         } else if (key == "close") {
@@ -924,8 +947,8 @@ void plan_keys() {
             }
             presses.push_back({at, Kind::notice, 0, live, hold, text, 0, 0, {}, 0});
         } else if (key.rfind("button=", 0) == 0) {
-            // One of the bar's buttons by its name, wherever the bar has it (x, sound, minimise, fullscreen).
-            static const std::map<std::string, int> buttons = {{"x", 0}, {"fullscreen", 1}, {"minimise", 2}, {"sound", 3}};
+            // One of the bar's buttons by its name, wherever the bar has it (x, sound, picture, minimise, fullscreen).
+            static const std::map<std::string, int> buttons = {{"x", 0}, {"fullscreen", 1}, {"minimise", 2}, {"sound", 3}, {"picture", 4}};
             const auto it = buttons.find(key.substr(7));
             if (it != buttons.end()) presses.push_back({at, Kind::button, static_cast<UINT>(it->second), false, hold, key, 0, 0, {}, 0});
             else jvm::log("player: PLAYER_KEYS: no button \"%s\"", key.c_str());
@@ -1146,16 +1169,30 @@ void plan_keys() {
 }
 
 // While the question before quitting is up the keys are its own, even with the game asking for text: Left, Right and
-// Tab move its choice, Enter takes it, Esc keeps playing, the rest waits. True when the key was the question's.
+// Tab move its choice, Enter takes it, Esc keeps playing, the rest waits. And the bar's, from F10 on, and an open panel's Esc
+// (overlay::key). True when the key was theirs.
 bool ask_key(WPARAM w, LPARAM l) {
-    if (!overlay::asking()) return false;
     // Enter and Esc act once per press, not again while held (a held Enter must not quit after keeping on).
     const bool repeat = (l & (1L << 30)) != 0;
+    if (!overlay::asking()) {
+        // F10 brings the bar only where a finger could: not into a song that is being played.
+        if (w == VK_F10 && !overlay::keys() && !overlay::bar_may_come(true, false, keyplay_song_state(), overlay::game_quiet())) return true;
+        // A key that went down as the game's stays the game's until it comes up.
+        if (repeat && g_keys_down.count(w)) return false;
+        if (!overlay::key(static_cast<UINT>(w), GetKeyState(VK_SHIFT) < 0, repeat)) return false;
+        // Esc closing a panel: its coming up is no Back key.
+        if (w == VK_ESCAPE) g_esc_held = true;
+        return true;
+    }
     if (repeat && (w == VK_RETURN || w == VK_ESCAPE)) return true;
     // Esc answering the question: its coming up is no Back key.
     if (w == VK_ESCAPE) g_esc_held = true;
     return overlay::ask_key(static_cast<UINT>(w));
 }
+
+// Whether the last key that went down was the question's or the bar's (ask_key): the character Windows makes of it, which
+// comes right after it, is no text for the game then.
+bool g_key_taken = false;
 
 // The edit control's own window procedure, which edit_proc hands on to.
 WNDPROC g_edit_default = nullptr;
@@ -1190,7 +1227,7 @@ LRESULT CALLBACK edit_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     switch (msg) {
     case WM_CHAR:
-        if (typing() && w >= 0x20 && !overlay::asking()) typed(static_cast<wchar_t>(w));
+        if (typing() && w >= 0x20 && !overlay::asking() && !g_key_taken) typed(static_cast<wchar_t>(w));
         return 0;
     case WM_IME_COMPOSITION:
         // An input method's done text goes in as typed; what it still composes shows after it (a Hangul syllable before
@@ -1203,7 +1240,8 @@ LRESULT CALLBACK edit_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         break;
     case WM_KEYDOWN:
         // The question before quitting takes every key first, as over the game.
-        if (ask_key(w, l)) return 0;
+        g_key_taken = ask_key(w, l);
+        if (g_key_taken) return 0;
         // Enter takes what is being composed along (finish adds it).
         if (w == VK_RETURN) type_key(kKeyEnter);
         else if (w == VK_ESCAPE) type_key(kKeyEscape);
@@ -1222,8 +1260,11 @@ LRESULT CALLBACK edit_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (w == VK_RETURN && (HIWORD(l) & KF_ALTDOWN)) return 0;
         // Alt+F4 while the game asks for text: nothing, as over the game (quitting is the bar's X's, which asks first).
         if (w == VK_F4 && (HIWORD(l) & KF_ALTDOWN)) return 0;
-        // F10 alone would put the window in Windows' menu mode, which eats the next key: nothing.
-        if (w == VK_F10) return 0;
+        // F10 alone would put the window in Windows' menu mode, which eats the next key: it is the overlay's bar's.
+        if (w == VK_F10) {
+            ask_key(w, l);
+            return 0;
+        }
         break;
     case WM_SYSKEYUP:
         if (w == VK_F10) return 0;
@@ -1331,6 +1372,8 @@ LRESULT CALLBACK frame_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         // A check's trace: the keyboard gone from the frame, and to which window.
         if (trace_input()) jvm::log("player: input: the game's window lost the keyboard (%s)", window_class(reinterpret_cast<HWND>(w)).c_str());
         lift_keys();
+        // The bar's keys too: what comes next goes to another window.
+        overlay::keys_gone();
         // An Esc whose coming up goes elsewhere (Ctrl+Shift+Esc, Alt+Tab while held): no Back.
         g_esc_down = false;
         return 0;
@@ -1347,7 +1390,7 @@ LRESULT CALLBACK frame_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         break;
     case WM_CHAR:
         // Text while the game asks for it: printable characters only; the keys that end or edit it come as keys.
-        if (typing() && w >= 0x20 && !overlay::asking()) typed(static_cast<wchar_t>(w));
+        if (typing() && w >= 0x20 && !overlay::asking() && !g_key_taken) typed(static_cast<wchar_t>(w));
         return 0;
     case WM_SYSKEYUP: {
         // A lane key coming up while Alt is held (it went down without): the lane lets go all the same, and the overlay
@@ -1364,8 +1407,11 @@ LRESULT CALLBACK frame_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         break;
     }
     case WM_SYSKEYDOWN:
-        // F10 alone would put the window in Windows' menu mode, which eats the next key (a note): nothing.
-        if (w == VK_F10) return 0;
+        // F10 alone would put the window in Windows' menu mode, which eats the next key (a note): it is the overlay's bar's.
+        if (w == VK_F10) {
+            ask_key(w, l);
+            return 0;
+        }
         // Alt+F4: nothing. Windows would close the window with it; quitting is the bar's X's, which asks first.
         if (w == VK_F4 && (HIWORD(l) & KF_ALTDOWN)) return 0;
         // Alt+Enter: nothing either, though many Windows games switch with it: full screen is the bar's button, which
@@ -1394,7 +1440,8 @@ LRESULT CALLBACK frame_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         g_last_touch = false;
         // The question before quitting takes every key first: none of them changes the window while it is up. F11
         // goes on to the phone's keys below, which have none for it: nothing.
-        if (ask_key(w, l)) return 0;
+        g_key_taken = ask_key(w, l);
+        if (g_key_taken) return 0;
         if (typing()) {
             if (w == VK_RETURN) type_key(kKeyEnter);
             else if (w == VK_ESCAPE) type_key(kKeyEscape);
@@ -1901,6 +1948,10 @@ bool open_window(const std::string& title) {
     };
     // The question before quitting coming: the lane keys let go at once, before the game is held for it.
     hooks.question = [] { keyplay_let_go("the question before quitting came"); };
+    hooks.keys = [] { keyplay_let_go("the keys went to the bar"); };
+    // The picture's panel: what is set now, and what it sets.
+    hooks.picture = picture_now;
+    hooks.set_picture = set_picture;
     hooks.log = [](const char* line) { jvm::log("%s", line); };
     // The count of frames shown, for the frame counter and the game's first picture.
     hooks.frames = [] {
@@ -1963,10 +2014,6 @@ bool open_window(const std::string& title) {
     // upscaler below 100 %, anti-aliasing. Neither asked for, the game's frames reach the window as they always did.
     post_configure(static_cast<int>(settings().upscaler), static_cast<int>(settings().anti_aliasing), settings().render_scale);
     // The picture's brightness, contrast, saturation and gamma over all of it, when any is not the game's own.
-    post_colour(settings().colour);
-    // Changed while the game runs too, by the launcher's sliders beside it or its command line: the settings file's time
-    // looked at four times a second, and the file read when it changed. A thread of its own, so that no disk holds a frame.
-    if (!settings_path().empty()) std::thread(follow_picture).detach();
     // The game's pictures made larger, kept beside its data: before its first picture. What came of it goes beside the
     // settings file, for the launcher.
     {
@@ -1975,6 +2022,10 @@ bool open_window(const std::string& title) {
         sharper_start(app().host_data + "/../pictures", kept.empty() ? "" : (slash == std::string::npos ? "" : kept.substr(0, slash + 1)) + "last-game-picture.txt",
                       settings().sharper_pictures);
     }
+    set_picture({settings().colour, settings().sharper_pictures, overlay::PictureSays::kNothing});
+    // Changed while the game runs too, by the launcher's sliders beside it or its command line: the settings file's time
+    // looked at four times a second, and the file read when it changed. A thread of its own, so that no disk holds a frame.
+    if (!settings_path().empty()) std::thread(follow_picture).detach();
     if ((g_area_w != app().width || g_area_h != app().height) && settings().upscaler != Settings::Upscaler::kBilinear) {
         // The upscaler's own line follows at the first frame (post_pass.cpp), with the sizes it scales between.
         jvm::log("player: the game draws at %dx%d for an area of %dx%d (render scale %d%%), upscaled by %s", app().width, app().height, g_area_w,

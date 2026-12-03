@@ -12,8 +12,18 @@
 
 #include "bar_gesture.h"
 #include "frame_rate.h"
+#include "picture_colour.h"
 
 namespace player::overlay {
+
+// What the picture panel shows and sets: the colour, whether the HD textures are on, and why the game's own pictures show
+// although they are (sharper.h's SharperSays), if they do.
+enum class PictureSays { kNothing, kMemory, kSoftware, kCannot, kFilmSlow };
+struct PictureSet {
+    picture::Colour colour;
+    bool hd = true;
+    PictureSays says = PictureSays::kNothing;
+};
 
 // What the bar and the question do, which the window owns.
 struct Hooks {
@@ -28,6 +38,11 @@ struct Hooks {
     // The question before quitting is coming (the game is held once its picture is made): what is pressed on the game
     // by keys lets go at once (keyboard play's lane keys).
     void (*question)() = nullptr;
+    // The keys go to the bar, from F10 on: likewise.
+    void (*keys)() = nullptr;
+    // The picture as it is set now (the launcher changes it too), and set from now on (its file is the overlay's to write).
+    PictureSet (*picture)() = nullptr;
+    void (*set_picture)(const PictureSet&) = nullptr;
     // A line for the player's log.
     void (*log)(const char* line) = nullptr;
     // The count of frames shown and when the last was (player::frames_shown): the frame counter's numbers, and the
@@ -47,10 +62,10 @@ struct Hooks {
 
 // Once the frame and the game's window are made; `korean` for the words.
 void start(HWND frame, HWND game, const Hooks& hooks, bool korean);
-// A check's press of one of the bar's buttons wherever the bar has it now (0 the X, 1 full screen, 2 minimise, 3 Sound),
+// A check's press of one of the bar's buttons wherever the bar has it now (0 the X, 1 full screen, 2 minimise, 3 Sound, 4 Picture),
 // as the mouse's button down and up on its middle: false when the bar is not down.
 bool press_bar_button(int which);
-// The overlay's windows that take the pointer (the bar, the sound panel, the question): a finger on them is a mouse's
+// The overlay's windows that take the pointer (the bar, the panels, the question): a finger on them is a mouse's
 // click, as on the game, so the window gives them the game's quiet touch (no press and hold for a right click).
 std::vector<HWND> pressed_windows();
 // The server's notice ("title\ndetail"), with the LIVE mark while broadcasting, or the ended one: for a few seconds.
@@ -88,6 +103,14 @@ void minimised(bool now);
 // A key while the question is up: Left, Right and Tab move the choice, Enter takes it, Esc keeps playing. True when it
 // was the question's (every key is, while it is up).
 bool ask_key(UINT vk);
+// A key for the bar and its panels: F10 puts the keys on the bar (the window asks whether it may come, as for a finger) and
+// takes them off again; while they are there Left, Right, Up, Down and Tab go along the buttons and the controls, Left, Right,
+// Page Up, Page Down, Home and End move a slider, Enter and Space press, Esc closes the panel and then lets the keys go. A
+// panel the pointer opened takes Esc alone. True when the key was theirs.
+bool key(UINT vk, bool shift, bool repeat);
+// Whether the keys are on the bar or in a panel; and the window lost the keyboard: they are the game's again.
+bool keys();
+void keys_gone();
 // The game's area moved or changed size: everything shown follows it.
 void place();
 // The frame switched between a window and full screen: the bar shows for a few seconds, its chip the other way.

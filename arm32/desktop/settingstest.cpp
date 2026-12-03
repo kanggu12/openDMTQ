@@ -28,6 +28,7 @@
 #include "player.h"
 #include "refresh_meter.h"
 #include "card_room.h"
+#include "picture_panel.h"
 #include "sharper_names.h"
 #include "sound_panel.h"
 #include "sound_mix.h"
@@ -1843,6 +1844,70 @@ void sound_panel_checks() {
     check(chips_bad == 0, "the equaliser's chips: each word in its chip's middle with the same room as the others, 8 at least, in both languages");
 }
 
+// The picture panel's layout (picture_panel.h) and the bar's Picture button, over the same shapes and scales as the sound
+// panel's: inside, apart, padded, large enough; its scale the sound panel's, so that both set their words in one size.
+void picture_panel_checks() {
+    using namespace player::overlay;
+    struct Shape {
+        int w, h;
+        float dpi;
+    };
+    const Shape shapes[] = {{480, 270, 1}, {720, 405, 1.5f}, {960, 540, 2}, {1024, 768, 1}, {1280, 720, 1}, {1366, 768, 1}, {1280, 960, 1.25f},
+                            {1600, 900, 1.25f}, {1920, 1080, 1}, {1920, 1080, 1.5f}, {1920, 1200, 1}, {2520, 1080, 1}, {2560, 1440, 1.5f},
+                            {3360, 1440, 1}, {3840, 2160, 2}, {5120, 2880, 2.25f}};
+    int bad = 0;
+    for (const Shape& sh : shapes) {
+        const float k0 = scale_for(sh.h, sh.dpi);
+        const int bar = static_cast<int>(std::lround(kBarTall * k0));
+        const PictureLayout l = picture_layout(sh.w, sh.h, k0, bar);
+        const SoundLayout other = sound_layout(sh.w, sh.h, k0, bar);
+        const float k = l.scale, left = l.panel.x + kPanelSide * k - 0.01f, right = l.panel.right() - kPanelSide * k + 0.01f;
+        auto fail = [&](const char* what) {
+            ++bad;
+            std::printf("  %dx%d at %.0f %%: %s\n", sh.w, sh.h, static_cast<double>(sh.dpi * 100), what);
+        };
+        if (k != other.scale || l.panel.x != other.panel.x || l.panel.y != other.panel.y || l.panel.w != other.panel.w) fail("not where the sound panel stands");
+        if (l.panel.bottom() > static_cast<float>(sh.h) - std::round(kPanelInset * k) + 0.01f) fail("the panel leaves the area");
+        // One under another: the title, its line, the HD textures, the colour's title with its Reset, its line, the sliders.
+        if (l.title_line <= l.title.bottom() || l.title_line >= l.hd_row.y) fail("the title's line is not under it");
+        if (l.colour_title.y < l.hd_row.bottom() + kGroupGap * k - 0.01f) fail("the colour's title closer than its gap");
+        if (l.reset.y < l.hd_row.bottom() + 8 * k - 0.01f || l.reset.bottom() > l.colour_line - 4 * k + 0.01f) fail("Reset too near the chips over it or the line under it");
+        if (l.colour_line <= l.colour_title.bottom() || l.colour_line >= l.row[0].y) fail("the colour's line is not under its title");
+        for (int i = 1; i < 4; ++i)
+            if (l.row[i].y < l.row[i - 1].bottom() - 0.01f) fail("a slider's row over the one above it");
+        if (l.row[3].bottom() > l.panel.bottom() - kPanelFoot * k + 0.01f) fail("the last row inside the foot's padding");
+        // Across: the words clear of the chips, the thumbs of the labels and the values, all inside the padding.
+        if (l.hd_label.right() > l.hd_chip[0].x - 8 * k + 0.01f || l.colour_title.right() > l.reset.x - 8 * k + 0.01f) fail("words run into a chip");
+        if (l.hd_chip[0].right() + 8 * k > l.hd_chip[1].x + 0.01f || l.hd_chip[1].right() > right || l.reset.right() > right) fail("a chip too near another or outside the padding");
+        if (l.hd_label.w < 160 * k) fail("no room for why the game's own show");
+        for (int i = 0; i < 4; ++i) {
+            const float half = kThumb / 2 * k;
+            if (l.label[i].x < left || l.track[i].x - half < l.label[i].right() + 4 * k - 0.01f || l.track[i].right() + half > l.value[i].x - 4 * k + 0.01f || l.value[i].right() > right)
+                fail("a slider's pieces over each other");
+        }
+        if (l.row[0].h < 20 * sh.dpi - 0.01f || l.hd_chip[0].h < 16 * sh.dpi - 0.01f || l.reset.h < 16 * sh.dpi - 0.01f) fail("a control too small to hit");
+        // The bar's Picture button left of the Sound button by the buttons' gap, clear of the wordmark (101 wide at 720 lines).
+        const int gap = static_cast<int>(std::lround(kChipGap * k0));
+        const float sound_left = static_cast<float>(chip_left(2, sh.w, k0) - gap) - std::round(kSoundChipWide * k0);
+        if (sound_left - static_cast<float>(gap) - std::round(kPictureChipWide * k0) < wordmark_left(k0) + 101 * k0 + 20 * k0) fail("the Picture button reaches the wordmark");
+        // A point on each control is that control; one in the padding is none; a slider's ends and middle are its range's.
+        for (int i = 0; i < 4; ++i)
+            if (picture_control_at(l, l.track[i].x + l.track[i].w / 2, l.row[i].y + l.row[i].h / 2) != kBrightness + i) fail("a slider's middle is not it");
+        for (int i = 0; i < 2; ++i)
+            if (picture_control_at(l, l.hd_chip[i].x + 3 * k, l.hd_chip[i].y + 3 * k) != kHdOff + i) fail("a chip is not it");
+        if (picture_control_at(l, l.reset.x + l.reset.w / 2, l.reset.y + 2 * k) != kColourReset || picture_control_at(l, l.panel.x + 2, l.panel.y + 2) != kNoControl) fail("Reset is not it, or the corner is a control");
+        const Box& t = l.track[0];
+        if (track_value(t, -100, 100, t.x - 5) != -100 || track_value(t, -100, 100, t.x + t.w / 2) != 0 || track_value(t, -100, 100, t.right() + 5) != 100) fail("a slider's ends or middle give the wrong value");
+        // The pointer near the middle is the middle, on both sides of it; further off each value is its own.
+        const auto at = [&](int v) { return colour_at(l, kContrast, track_x(l.track[1], -100, 100, v)); };
+        if (at(-3) != 0 || at(2) != 0 || at(-4) != -4 || at(4) != 4 || at(-100) != -100 || at(100) != 100) fail("a colour's slider does not hold at its middle, or holds elsewhere");
+    }
+    check(bad == 0, "the picture panel and its button over 16 shapes and scales: where the sound panel stands, inside, apart, padded, large enough");
+    check(nudged(0, -100, 100, Nudge::kLess) == -1 && nudged(95, -100, 100, Nudge::kTenMore) == 100 && nudged(-100, -100, 100, Nudge::kLess) == -100 &&
+              nudged(40, 0, 100, Nudge::kLeast) == 0 && nudged(3, -12, 12, Nudge::kMost) == 12,
+          "a key moves a slider by one, by ten or to an end, never past its range");
+}
+
 // Whether there is room for the larger pictures (card_room.h): a small card, a busy one, a PC short of memory.
 void card_room_checks() {
     using namespace player::room;
@@ -2201,6 +2266,7 @@ int main() {
     sound_settings_checks();
     // The sound panel's layout and the bar's Sound button.
     sound_panel_checks();
+    picture_panel_checks();
     card_room_checks();
     // The broadcast's notices.
     live_notice_checks();

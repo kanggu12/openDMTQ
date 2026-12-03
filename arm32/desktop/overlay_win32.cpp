@@ -76,6 +76,7 @@
 // The bar's way down and up, and the handle's part in it.
 #include "overlay_motion.h"
 // The sound panel's layout, and the sound it sets.
+#include "picture_panel.h"
 #include "sound_panel.h"
 #include "mixer.h"
 #include "player.h"
@@ -554,8 +555,11 @@ float crisp(float at, float width) { return std::floor(at - width / 2 + 0.5f) + 
 // ---- the bar's sizes and the room it takes (both threads: the UI thread's clicks, the painter's pictures)
 
 // What is under the pointer on the bar: nothing, the X (at the right end), the full screen chip (left of it), the
-// minimise chip (left of that) or the Sound button (left of that, a word beside its speaker).
-constexpr int kNone = -1, kQuitChip = 0, kScreenChip = 1, kMinChip = 2, kSoundChip = 3;
+// minimise chip (left of that), the Sound button (left of that, a word beside its speaker) or the Picture button (left of
+// that, a word beside its sign).
+constexpr int kNone = -1, kQuitChip = 0, kScreenChip = 1, kMinChip = 2, kSoundChip = 3, kPictureChip = 4;
+// They as they stand, from the left: the order the keys go along the bar.
+constexpr int kChips[] = {kPictureChip, kSoundChip, kMinChip, kScreenChip, kQuitChip};
 // Whether the pieces at the game's top (the notice, a counter in a top corner) are placed under the bar (the UI
 // thread's): from when the bar has come down whole until it has gone up. While the bar is on its way they keep the
 // place they had and are moved with it.
@@ -580,11 +584,13 @@ int top_room() {
 // that; each centred in the bar's height.
 RectF chip_rect(int which, int w) {
     const float size = static_cast<float>(chip_size());
-    if (which == kSoundChip) {
-        // Left of minimise by the same gap, as tall as the others, kSoundChipWide wide (sound_panel.h).
-        const float right = static_cast<float>(chip_left(kMinChip, w, scale()) - chip_gap());
-        const float wide = static_cast<float>(px(kSoundChipWide));
-        return RectF(right - wide, static_cast<float>((bar_height() - chip_size()) / 2), wide, size);
+    if (which == kSoundChip || which == kPictureChip) {
+        // Left of minimise by the same gap, as tall as the others, kSoundChipWide wide (sound_panel.h); the Picture button
+        // left of the Sound button likewise (picture_panel.h).
+        const float wide = static_cast<float>(px(kSoundChipWide)), wide2 = static_cast<float>(px(kPictureChipWide));
+        const float sound = static_cast<float>(chip_left(kMinChip, w, scale()) - chip_gap()) - wide;
+        const float top = static_cast<float>((bar_height() - chip_size()) / 2);
+        return which == kSoundChip ? RectF(sound, top, wide, size) : RectF(sound - static_cast<float>(chip_gap()) - wide2, top, wide2, size);
     }
     // Across: overlay_scale.h's arithmetic, which a check holds to the wordmark's end; down, in the bar's middle.
     const float x = static_cast<float>(chip_left(which, w, scale()));
@@ -593,7 +599,7 @@ RectF chip_rect(int which, int w) {
 
 // The chip under a point of the bar's window, or kNone.
 int chip_at(int x, int y) {
-    for (int which : {kQuitChip, kScreenChip, kMinChip, kSoundChip}) {
+    for (int which : kChips) {
         if (chip_rect(which, area_w()).Contains(static_cast<REAL>(x), static_cast<REAL>(y))) return which;
     }
     return kNone;
@@ -855,10 +861,23 @@ void speaker_icon(Graphics& g, Pen& line, float cx, float cy) {
     g.DrawArc(&line, cx - 0.5f * u, cy - 7.5f * u, 10 * u, 15 * u, -55, 110);
 }
 
-// The Sound button's word in the language of the PC.
-const wchar_t* sound_word() { return g_korean ? L"사운드" : L"Sound"; }
+// The Picture button's sign centred at (cx, cy): a circle, one half of it filled, the sign of contrast.
+void picture_icon(Graphics& g, Pen& line, float cx, float cy) {
+    const float r = fpx(6.5f);
+    g.DrawEllipse(&line, cx - r, cy - r, 2 * r, 2 * r);
+    Color ink;
+    line.GetColor(&ink);
+    SolidBrush fill(ink);
+    g.FillPie(&fill, cx - r, cy - r, 2 * r, 2 * r, -90, 180);
+}
 
-void bar_look(Paint& p, int hover, int pressed, bool full, bool sound_open) {
+// The panels that hang from the bar, one at a time: what is open.
+enum class Panel { kNone, kSound, kPicture };
+
+// Their names in the language of the PC: on their buttons and at their tops.
+const wchar_t* panel_word(Panel p) { return p == Panel::kSound ? (g_korean ? L"사운드" : L"Sound") : (g_korean ? L"화면" : L"Picture"); }
+
+void bar_look(Paint& p, int hover, int pressed, bool full, Panel open, int keyed) {
     const int w = area_w();
     Look& look = p.look;
     const int h = bar_height();
@@ -894,15 +913,17 @@ void bar_look(Paint& p, int hover, int pressed, bool full, bool sound_open) {
     // pointer; full screen and minimise its secondary buttons, quiet metal, a lighter plate under the pointer, no lime.
     // Their glyphs bolder than the words' lines (2.5 at 720 lines, in whole pixels so that they stay crisp).
     g->Flush(FlushIntentionSync);
-    for (int which : {kQuitChip, kScreenChip, kMinChip, kSoundChip}) {
+    for (int which : kChips) {
         const RectF r = chip_rect(which, w);
         const bool quit = which == kQuitChip;
         const bool lit = which == hover;
-        // Held, or the Sound button while its panel is open (the state it marks): sunk.
-        const bool in = (lit && which == pressed) || (which == kSoundChip && sound_open);
+        // Held, or a panel's button while its panel is open (the state it marks): sunk.
+        const bool in = (lit && which == pressed) || (which == kSoundChip && open == Panel::kSound) || (which == kPictureChip && open == Panel::kPicture);
         const Fill& fill = quit ? (in ? launcher::kMainPressed : lit ? launcher::kMainHover : launcher::kMain)
                                 : (in ? launcher::kMetalPressed : lit ? launcher::kMetalHover : launcher::kMetal);
         launcher_face(*look.fore, static_cast<int>(r.X), static_cast<int>(r.Y), static_cast<int>(r.Width), static_cast<int>(r.Height), fill, in, scale());
+        // The keys' choice, as the question marks it.
+        if (which == keyed) launcher_ring(*look.fore, static_cast<int>(r.X), static_cast<int>(r.Y), static_cast<int>(r.Width), static_cast<int>(r.Height), scale());
     }
     const float stroke = std::max(2.0f, std::round(fpx(2.5f)));
     for (int which : {kQuitChip, kScreenChip, kMinChip}) {
@@ -921,19 +942,20 @@ void bar_look(Paint& p, int hover, int pressed, bool full, bool sound_open) {
             minimise_icon(*g, line_pen, cx, cy);
         }
     }
-    // The Sound button: its speaker and its word, centred as a pair, the speaker thinner than the chips' glyphs, the
-    // word in the buttons' bold; the game's green line under the word while its panel is open.
-    {
-        const RectF r = chip_rect(kSoundChip, w);
+    // The panels' buttons: each its sign and its word, centred as a pair, the sign thinner than the chips' glyphs, the word in
+    // the buttons' bold; the game's green line under the word while its panel is open.
+    for (const Panel panel : {Panel::kSound, Panel::kPicture}) {
+        const RectF r = chip_rect(panel == Panel::kSound ? kSoundChip : kPictureChip, w);
         Pen line_pen(launcher::kMetalInk, std::max(1.5f, std::round(fpx(1.7f))));
         line_pen.SetLineJoin(LineJoinRound);
         auto word_font = font(Weight::kBold, fpx(14), g_korean);
-        const RectF word = measure(sound_word(), *word_font);
-        const float icon = fpx(17), between = fpx(6);
+        const RectF word = measure(panel_word(panel), *word_font);
+        const float icon = panel == Panel::kSound ? fpx(17) : fpx(15), between = fpx(6);
         const float x0 = r.X + (r.Width - icon - between - word.Width) / 2;
-        speaker_icon(*g, line_pen, x0 + fpx(7), r.Y + r.Height / 2);
-        say(*g, sound_word(), *word_font, launcher::kMetalInk, PointF(x0 + icon + between, r.Y + (r.Height - word.Height) / 2));
-        if (sound_open) game_line(*g, r.X + fpx(8), r.X + r.Width - fpx(8), r.Y + r.Height - fpx(5), game::kLine);
+        if (panel == Panel::kSound) speaker_icon(*g, line_pen, x0 + fpx(7), r.Y + r.Height / 2);
+        else picture_icon(*g, line_pen, x0 + fpx(7), r.Y + r.Height / 2);
+        say(*g, panel_word(panel), *word_font, launcher::kMetalInk, PointF(x0 + icon + between, r.Y + (r.Height - word.Height) / 2));
+        if (open == panel) game_line(*g, r.X + fpx(8), r.X + r.Width - fpx(8), r.Y + r.Height - fpx(5), game::kLine);
     }
     // The name's zone: the tint deepens there as much as the frame behind needs for it.
     look.zones = {Look::Zone{name.X - fpx(6), name.Y - fpx(4), name.X + name.Width + fpx(6), name.Y + name.Height + fpx(4), kUnderPrimary}};
@@ -1062,23 +1084,25 @@ int ask_at(int x, int y) {
 }
 bool in_card(int x, int y) { return ask_layout(g_ask_song).card.Contains(static_cast<REAL>(x), static_cast<REAL>(y)); }
 
-// ---- the sound panel's look (its layout both threads', its picture the painter's)
+// ---- the panels' looks (their layouts both threads', their pictures the painter's)
 
-// The panel's scale while it is laid out or drawn: the overlay's, held so that it fits under the bar (sound_panel.h).
-struct SoundScale {
+// A panel's scale while it is laid out or drawn: the overlay's, held so that it fits under the bar (sound_panel.h).
+struct PanelScale {
     float before;
-    SoundScale() : before(t_scale_cap) { t_scale_cap = sound_scale(area_w(), area_h(), scale(), bar_height()); }
-    ~SoundScale() { t_scale_cap = before; }
-    SoundScale(const SoundScale&) = delete;
-    SoundScale& operator=(const SoundScale&) = delete;
+    PanelScale() : before(t_scale_cap) { t_scale_cap = sound_scale(area_w(), area_h(), scale(), bar_height()); }
+    ~PanelScale() { t_scale_cap = before; }
+    PanelScale(const PanelScale&) = delete;
+    PanelScale& operator=(const PanelScale&) = delete;
 };
 
 // The panel's layout in the game's area now: docked to its right edge under the bar (the bar's own height, at the
 // overlay's scale; the panel at its own), its chips by their words in the PC's language.
 SoundLayout sound_layout_now() { return sound_layout(area_w(), area_h(), scale(), bar_height(), g_korean); }
+PictureLayout picture_layout_now() { return picture_layout(area_w(), area_h(), scale(), bar_height()); }
+// The glass of the panel that is open, in the game's area.
+Box panel_box(Panel p) { return p == Panel::kPicture ? picture_layout_now().panel : sound_layout_now().panel; }
 
-// The panel's words in the language of the PC.
-const wchar_t* sound_title() { return g_korean ? L"사운드" : L"Sound"; }
+// The panels' words in the language of the PC.
 const wchar_t* eq_title() { return g_korean ? L"이퀄라이저" : L"Equaliser"; }
 const wchar_t* control_name(int c) {
     static const wchar_t* const en[] = {L"Master", L"Music", L"Effects", L"Low", L"Mid", L"High", L"Flat", L"Bass", L"Vocal", L"Treble", L"Custom"};
@@ -1102,125 +1126,205 @@ int control_value(const audio::Levels& l, int c) {
     }
 }
 
-// The panel's look for the levels, the control under the pointer and the one held, in a window around its glass: glass
-// with the game's corners and bevel as the question's card, the title bold with the game's green line under it, each
-// slider a dark groove with the game's green up to its thumb (from the middle for a band), the thumb the launcher's metal
-// (lighter under the pointer, ringed in lime while held), its value at the right; the presets the game's chips, the
-// chosen one ringed in the game's green with its words lit.
-void sound_look(Paint& p, const audio::Levels& levels, int hover, int held) {
-    const SoundScale cap;
-    const SoundLayout l = sound_layout_now();
-    const RECT win = window_around(static_cast<int>(l.panel.x), static_cast<int>(l.panel.y), static_cast<int>(l.panel.w), static_cast<int>(l.panel.h));
-    p.x = win.left;
-    p.y = win.top;
-    const int w = win.right - win.left, h = win.bottom - win.top;
-    const float ox = static_cast<float>(win.left), oy = static_cast<float>(win.top);
-    auto at = [&](const Box& b) { return RectF(b.x - ox, b.y - oy, b.w, b.h); };
-    const float radius = fpx(6);
-    const RectF glass = at(l.panel);
-    Look& look = p.look;
-    pane_shape(look, w, h, glass, radius);
-    look.tint = kTintCard;
-    std::unique_ptr<Bitmap> surface;
-    std::unique_ptr<Graphics> g(fresh_fore(look, surface));
-    edge(*g, glass, radius);
-    bevel(*g, glass, radius, 40, 90);
-    auto title_font = font(Weight::kBold, fpx(17), g_korean);
-    auto label_font = font(Weight::kRegular, fpx(14), g_korean);
-    // The quiet grey words, the bands' frequencies and the values, in SemiBold and never under 10 pixels (sound_panel.h's
-    // sound_grey_px): regular strokes at 11 thin out and show darker than their grey over a light frame.
-    auto small_font = font(Weight::kSemiBold, sound_grey_px(kBandHzSize, scale()), g_korean);
-    auto value_font = font(Weight::kSemiBold, sound_grey_px(kValueSize, scale()), false);
-    auto chip_font = font(Weight::kBold, fpx(13), g_korean);
+// What a panel's picture is made with: the glass with the game's corners and bevel as the question's card, the words' faces,
+// and the pieces both panels have. `box`: the panel's glass in the game's area.
+class PanelDraw {
+public:
+    PanelDraw(Paint& p, const Box& box) : look_(p.look) {
+        const RECT win = window_around(static_cast<int>(box.x), static_cast<int>(box.y), static_cast<int>(box.w), static_cast<int>(box.h));
+        p.x = win.left;
+        p.y = win.top;
+        ox_ = static_cast<float>(win.left);
+        oy_ = static_cast<float>(win.top);
+        const float radius = fpx(6);
+        glass_ = at(box);
+        pane_shape(look_, win.right - win.left, win.bottom - win.top, glass_, radius);
+        look_.tint = kTintCard;
+        g_.reset(fresh_fore(look_, surface_));
+        edge(*g_, glass_, radius);
+        bevel(*g_, glass_, radius, 40, 90);
+        title_font = font(Weight::kBold, fpx(17), g_korean);
+        label_font = font(Weight::kRegular, fpx(14), g_korean);
+        // The quiet grey words, the bands' frequencies and the values, in SemiBold and never under 10 pixels (sound_panel.h's
+        // sound_grey_px): regular strokes at 11 thin out and show darker than their grey over a light frame.
+        small_font = font(Weight::kSemiBold, sound_grey_px(kBandHzSize, scale()), g_korean);
+        value_font = font(Weight::kSemiBold, sound_grey_px(kValueSize, scale()), false);
+        chip_font = font(Weight::kBold, fpx(13), g_korean);
+    }
+
+    // A place of the game's area in the panel's window.
+    RectF at(const Box& b) const { return RectF(b.x - ox_, b.y - oy_, b.w, b.h); }
     // A row's words in the middle of its height, at its left or right.
-    auto say_left = [&](const wchar_t* text, const Font& f, const Color& c, const RectF& box) {
+    void left(const wchar_t* text, const Font& f, const Color& c, const RectF& box) {
         const RectF m = measure(text, f);
-        say(*g, text, f, c, PointF(box.X, box.Y + (box.Height - m.Height) / 2));
-    };
-    auto say_right = [&](const wchar_t* text, const Font& f, const Color& c, const RectF& box) {
+        say(*g_, text, f, c, PointF(box.X, box.Y + (box.Height - m.Height) / 2));
+    }
+    void right(const wchar_t* text, const Font& f, const Color& c, const RectF& box) {
         const RectF m = measure(text, f);
-        say(*g, text, f, c, PointF(box.X + box.Width - m.Width, box.Y + (box.Height - m.Height) / 2));
-    };
-    // The two titles and their lines.
-    say_left(sound_title(), *title_font, tone::kPrimary, at(l.title));
-    game_line(*g, l.title.x - ox, l.title.right() - ox, l.title_line - oy, game::kLine);
-    say_left(eq_title(), *title_font, tone::kPrimary, at(l.eq_title));
-    game_line(*g, l.eq_title.x - ox, l.eq_title.right() - ox, l.eq_line - oy, game::kLine);
-    // The sliders.
-    const float line = std::max(1.0f, fpx(1));
-    for (int c = kMaster; c <= kHigh; ++c) {
-        const RectF label = at(l.label[c]), track = at(l.track[c]), value_box = at(l.value[c]);
-        if (is_band(c)) {
-            // A band: its name over its corner frequency, the two as one block in the row's middle.
-            const RectF name = measure(control_name(c), *label_font), hz = measure(band_hz(c), *small_font);
-            const float top = label.Y + (label.Height - name.Height - hz.Height) / 2;
-            say(*g, control_name(c), *label_font, tone::kPrimary, PointF(label.X, top));
-            say(*g, band_hz(c), *small_font, tone::kSecondary, PointF(label.X, top + name.Height));
-        } else {
-            say_left(control_name(c), *label_font, tone::kPrimary, label);
-        }
+        say(*g_, text, f, c, PointF(box.X + box.Width - m.Width, box.Y + (box.Height - m.Height) / 2));
+    }
+    // A title and the game's green line under it, from `x0` to `x1`.
+    void title(const wchar_t* text, const Box& box, float x0, float x1, float line_y) {
+        left(text, *title_font, tone::kPrimary, at(box));
+        game_line(*g_, x0 - ox_, x1 - ox_, line_y - oy_, game::kLine);
+    }
+    // A label of two lines, the second quieter, as one block in its row's middle.
+    void two_lines(const wchar_t* name, const wchar_t* under, const Box& box) {
+        const RectF label = at(box), a = measure(name, *label_font), b = measure(under, *small_font);
+        const float top = label.Y + (label.Height - a.Height - b.Height) / 2;
+        say(*g_, name, *label_font, tone::kPrimary, PointF(label.X, top));
+        say(*g_, under, *small_font, tone::kSecondary, PointF(label.X, top + a.Height));
+    }
+    // A slider: a dark groove with the game's green from `from` (its start, or its middle) to its thumb, its middle marked
+    // when it has one, the thumb the launcher's metal (lighter under the pointer, ringed in lime while held), its value at
+    // the right. Its places in the game's area.
+    void slider(const Box& track_box, float from, float thumb, bool middle, bool lit, bool held, const wchar_t* value, const Box& value_box) {
+        const RectF track = at(track_box);
+        const float line = std::max(1.0f, fpx(1)), thumb_x = thumb - ox_, from_x = from - ox_;
         // The groove: dark, a line of light along its foot, its ends round.
         GraphicsPath groove;
         rounded(groove, track, track.Height / 2);
         SolidBrush deep(Color(170, 0, 0, 0));
-        g->FillPath(&deep, &groove);
+        g_->FillPath(&deep, &groove);
         Pen lip(Color(40, 255, 255, 255), line);
-        g->DrawLine(&lip, track.X + track.Height / 2, track.Y + track.Height + line / 2, track.X + track.Width - track.Height / 2, track.Y + track.Height + line / 2);
-        const int v = control_value(levels, c);
-        const float thumb_x = slider_x(l, c, v) - ox;
-        // The game's green from the start (a band's from its middle, its 0 dB) to the thumb.
-        const float from = is_band(c) ? slider_x(l, c, 0) - ox : track.X;
-        const float x0 = std::min(from, thumb_x), x1 = std::max(from, thumb_x);
+        g_->DrawLine(&lip, track.X + track.Height / 2, track.Y + track.Height + line / 2, track.X + track.Width - track.Height / 2, track.Y + track.Height + line / 2);
+        const float x0 = std::min(from_x, thumb_x), x1 = std::max(from_x, thumb_x);
         if (x1 - x0 >= 1) {
             SolidBrush green(game::kLine);
-            g->FillRectangle(&green, x0, track.Y, x1 - x0, track.Height);
+            g_->FillRectangle(&green, x0, track.Y, x1 - x0, track.Height);
         }
-        if (is_band(c)) {
-            // The middle's mark: a short line across the groove at 0 dB.
+        if (middle) {
+            // The middle's mark: a short line across the groove.
             Pen mark(Color(150, 255, 255, 255), line);
-            const float mx = crisp(slider_x(l, c, 0) - ox, line);
-            g->DrawLine(&mark, mx, track.Y - fpx(4), mx, track.Y + track.Height + fpx(4));
+            const float mx = crisp(from_x, line);
+            g_->DrawLine(&mark, mx, track.Y - fpx(4), mx, track.Y + track.Height + fpx(4));
         }
-        // The thumb: the launcher's metal, round, lighter under the pointer, ringed in lime while held.
         const float d = fpx(kThumb), cy = track.Y + track.Height / 2;
         const RectF knob(thumb_x - d / 2, cy - d / 2, d, d);
-        const bool lit = c == hover || c == held;
         LinearGradientBrush metal(PointF(0, knob.Y), PointF(0, knob.Y + knob.Height), lit ? Color(255, 0xF2, 0xF5, 0xF8) : Color(255, 0xDC, 0xE1, 0xE6),
                                   lit ? Color(255, 0xA9, 0xB3, 0xBD) : Color(255, 0x96, 0xA0, 0xAA));
-        g->FillEllipse(&metal, knob);
+        g_->FillEllipse(&metal, knob);
         Pen rim(Color(200, 0x10, 0x14, 0x18), line);
-        g->DrawEllipse(&rim, knob);
-        if (c == held) {
+        g_->DrawEllipse(&rim, knob);
+        if (held) {
             Pen ring(tone::kLime, std::max(1.5f, fpx(2)));
-            g->DrawEllipse(&ring, RectF(knob.X - fpx(3), knob.Y - fpx(3), knob.Width + fpx(6), knob.Height + fpx(6)));
+            g_->DrawEllipse(&ring, RectF(knob.X - fpx(3), knob.Y - fpx(3), knob.Width + fpx(6), knob.Height + fpx(6)));
         }
-        // The value: percent for the volumes, dB with its sign for a band.
-        wchar_t text[16];
-        if (is_band(c)) std::swprintf(text, 16, v > 0 ? L"+%d dB" : L"%d dB", v);
-        else std::swprintf(text, 16, L"%d %%", v);
-        say_right(text, *value_font, c == held ? tone::kPrimary : tone::kSecondary, value_box);
+        right(value, *value_font, held ? tone::kPrimary : tone::kSecondary, at(value_box));
     }
-    // The presets: the game's chips, the chosen one ringed in its green and its words lit, the one under the pointer a
-    // lighter plate.
-    g->Flush(FlushIntentionSync);
-    for (int i = 0; i < kPresets; ++i) {
-        const int c = kChipFlat + i;
-        const RectF r = at(l.chip[i]);
-        const bool chosen = static_cast<int>(levels.eq) == i, lit = c == hover;
+    // A chip of the game's: the chosen one ringed in its green and its word lit, the one under the pointer a lighter plate,
+    // one with nothing to do (`idle`) its word grey.
+    void chip(const Box& box, const wchar_t* word, bool chosen, bool lit, bool idle = false) {
+        const RectF r = at(box);
         GraphicsPath chip;
         rounded(chip, r, fpx(5));
-        SolidBrush plate(lit ? Color(235, 0x41, 0x4B, 0x57) : Color(225, 0x2A, 0x31, 0x39));
-        g->FillPath(&plate, &chip);
-        Pen border(chosen ? game::kLine : Color(90, 255, 255, 255), chosen ? std::max(1.5f, fpx(2)) : line);
-        g->DrawPath(&border, &chip);
-        const RectF m = measure(control_name(c), *chip_font);
-        say(*g, control_name(c), *chip_font, chosen ? tone::kLime : tone::kPrimary, PointF(r.X + (r.Width - m.Width) / 2, r.Y + (r.Height - m.Height) / 2));
+        SolidBrush plate(lit && !idle ? Color(235, 0x41, 0x4B, 0x57) : Color(225, 0x2A, 0x31, 0x39));
+        g_->FillPath(&plate, &chip);
+        Pen border(chosen ? game::kLine : Color(90, 255, 255, 255), chosen ? std::max(1.5f, fpx(2)) : std::max(1.0f, fpx(1)));
+        g_->DrawPath(&border, &chip);
+        const RectF m = measure(word, *chip_font);
+        say(*g_, word, *chip_font, chosen ? tone::kLime : idle ? tone::kSecondary : tone::kPrimary, PointF(r.X + (r.Width - m.Width) / 2, r.Y + (r.Height - m.Height) / 2));
+    }
+    // The keys' choice, in the launcher's keyboard ring (its colour, width and distance, overlay_glass.cpp's launcher_ring),
+    // round as what it stands around: a chip, or a slider's whole row with a little room at its sides.
+    void ring(const Box& box, bool row) {
+        RectF r = at(box);
+        const float gap = std::max(2.0f, std::round(fpx(3))), width = std::max(2.0f, std::round(fpx(2)));
+        if (row) r.Inflate(fpx(6), -fpx(2));
+        else r.Inflate(gap - 0.5f, gap - 0.5f);
+        GraphicsPath way;
+        rounded(way, r, fpx(5) + (row ? 0 : gap));
+        // The keyboard's cyan.
+        Pen pen(Color(255, 0x6F, 0xD6, 0xFF), width);
+        g_->DrawPath(&pen, &way);
     }
     // The words' zones: the whole inside, as dark as the quiet grey words need (sound_panel.h's kPanelGreyUnder: their
     // strokes at 10 to 13 pixels keep 4.5 to 1 over any frame under it).
-    look.zones = {Look::Zone{glass.X + fpx(8), glass.Y + fpx(8), glass.X + glass.Width - fpx(8), glass.Y + glass.Height - fpx(8), kPanelGreyUnder}};
-    look.feather = fpx(16);
-    ++p.look_serial;
+    void done(Paint& p) {
+        look_.zones = {Look::Zone{glass_.X + fpx(8), glass_.Y + fpx(8), glass_.X + glass_.Width - fpx(8), glass_.Y + glass_.Height - fpx(8), kPanelGreyUnder}};
+        look_.feather = fpx(16);
+        ++p.look_serial;
+    }
+
+    std::unique_ptr<Font> title_font, label_font, small_font, value_font, chip_font;
+
+private:
+    Look& look_;
+    std::unique_ptr<Bitmap> surface_;
+    std::unique_ptr<Graphics> g_;
+    RectF glass_;
+    float ox_ = 0, oy_ = 0;
+};
+
+// The sound panel's look for the levels, the control under the pointer, the one held and the keys' choice.
+void sound_look(Paint& p, const audio::Levels& levels, int hover, int held, int keyed) {
+    const PanelScale cap;
+    const SoundLayout l = sound_layout_now();
+    PanelDraw d(p, l.panel);
+    d.title(panel_word(Panel::kSound), l.title, l.title.x, l.title.right(), l.title_line);
+    d.title(eq_title(), l.eq_title, l.eq_title.x, l.eq_title.right(), l.eq_line);
+    for (int c = kMaster; c <= kHigh; ++c) {
+        if (is_band(c)) d.two_lines(control_name(c), band_hz(c), l.label[c]);
+        else d.left(control_name(c), *d.label_font, tone::kPrimary, d.at(l.label[c]));
+        // The value: percent for the volumes, dB with its sign for a band, whose green goes from its middle, its 0 dB.
+        const int v = control_value(levels, c);
+        wchar_t text[16];
+        if (is_band(c)) std::swprintf(text, 16, v > 0 ? L"+%d dB" : L"%d dB", v);
+        else std::swprintf(text, 16, L"%d %%", v);
+        d.slider(l.track[c], is_band(c) ? slider_x(l, c, 0) : l.track[c].x, slider_x(l, c, v), is_band(c), c == hover || c == held, c == held, text, l.value[c]);
+    }
+    for (int i = 0; i < kPresets; ++i) d.chip(l.chip[i], control_name(kChipFlat + i), static_cast<int>(levels.eq) == i, kChipFlat + i == hover);
+    if (keyed >= kChipFlat) d.ring(l.chip[keyed - kChipFlat], false);
+    else if (keyed != kNoControl) d.ring(l.row[keyed], true);
+    d.done(p);
+}
+
+// The picture panel's words.
+const wchar_t* picture_name(int c) {
+    static const wchar_t* const en[] = {L"Off", L"On", L"Reset", L"Brightness", L"Contrast", L"Saturation", L"Gamma"};
+    static const wchar_t* const ko[] = {L"끄기", L"켜기", L"초기화", L"밝기", L"대비", L"채도", L"감마"};
+    return c >= 0 && c < kPictureControls ? (g_korean ? ko[c] : en[c]) : L"";
+}
+const wchar_t* hd_word() { return g_korean ? L"고해상도 텍스처" : L"HD textures"; }
+const wchar_t* colour_word() { return g_korean ? L"색감" : L"Colour"; }
+// Why the game's own show although they are on, in the few words there is room for under their name.
+const wchar_t* says_words(PictureSays s) {
+    switch (s) {
+    case PictureSays::kMemory: return g_korean ? L"그래픽 메모리가 부족해요" : L"Not enough graphics memory";
+    case PictureSays::kSoftware: return g_korean ? L"그래픽 카드가 없어요" : L"No graphics card for them";
+    case PictureSays::kCannot: return g_korean ? L"만들어 둔 것만 나와요" : L"Only those made before";
+    case PictureSays::kFilmSlow: return g_korean ? L"곡 영상은 원본 그대로" : L"A song's video stays as it is";
+    default: return L"";
+    }
+}
+
+// The picture panel's look: the HD textures with their two chips, the colour's Reset beside its title (its word grey while
+// there is nothing to take back), and the four sliders, their green from the middle, the game's own.
+void picture_look(Paint& p, const PictureSet& levels, int hover, int held, int keyed) {
+    const PanelScale cap;
+    const PictureLayout l = picture_layout_now();
+    PanelDraw d(p, l.panel);
+    const float x0 = l.title.x, x1 = l.title.right();
+    d.title(panel_word(Panel::kPicture), l.title, x0, x1, l.title_line);
+    // Why the game's own show, where there is room for it: in the smallest windows its least size would reach into the chips.
+    const wchar_t* const says = levels.hd ? says_words(levels.says) : L"";
+    if (*says && sound_grey_px(kBandHzSize, scale()) <= fpx(14) && measure(says, *d.small_font).Width <= l.hd_label.w) d.two_lines(hd_word(), says, l.hd_label);
+    else d.left(hd_word(), *d.label_font, tone::kPrimary, d.at(l.hd_label));
+    for (int i = 0; i < 2; ++i) d.chip(l.hd_chip[i], picture_name(kHdOff + i), levels.hd == (i == 1), kHdOff + i == hover);
+    d.title(colour_word(), l.colour_title, x0, x1, l.colour_line);
+    d.chip(l.reset, picture_name(kColourReset), false, kColourReset == hover, levels.colour.own());
+    for (int i = 0; i < 4; ++i) {
+        const int c = kBrightness + i, v = colour_part(levels.colour, c);
+        d.left(picture_name(c), *d.label_font, tone::kPrimary, d.at(l.label[i]));
+        wchar_t text[16];
+        std::swprintf(text, 16, v > 0 ? L"+%d" : L"%d", v);
+        const auto place = [&](int value) { return track_x(l.track[i], picture::kColourLeast, picture::kColourMost, value); };
+        d.slider(l.track[i], place(0), place(v), true, c == hover || c == held, c == held, text, l.value[i]);
+    }
+    if (keyed == kHdOff || keyed == kHdOn) d.ring(l.hd_chip[keyed - kHdOff], false);
+    else if (keyed == kColourReset) d.ring(l.reset, false);
+    else if (keyed != kNoControl) d.ring(l.row[keyed - kBrightness], true);
+    d.done(p);
 }
 
 // ---- the notice's look (the painter's)
@@ -1536,7 +1640,7 @@ std::shared_ptr<Canvas> handle_picture(int& x, int& y, int& lip, bool lit) {
 // ---- the painter: its orders and what it hands back
 
 // The pieces, in the order the painter takes their orders: the question first (the game waits for it to be held).
-enum Piece { kQuestionPiece, kBarPiece, kNoticePiece, kCounterPiece, kHandlePiece, kSoundPiece, kPieces };
+enum Piece { kQuestionPiece, kBarPiece, kNoticePiece, kCounterPiece, kHandlePiece, kPanelPiece, kPieces };
 
 // What one piece is to show, as the UI thread asks for it: the view it is drawn for, the frame's last read, and each
 // piece's own state (the rest left as it is).
@@ -1548,12 +1652,13 @@ struct Order {
     // whether it was asked mid-song (its line about the song's record).
     int hover = kNone, pressed = kNone, choice = kKeep;
     bool song = false;
-    // Whether the sound panel is open (the bar's Sound button sunk); the panel's levels, the control under the pointer
-    // and the one held.
-    bool sound_open = false;
+    // The panel that is open (its button on the bar sunk); what it shows, the control under the pointer, the one held, and
+    // the keys' choice on it or on the bar.
+    Panel panel = Panel::kNone;
     audio::Levels levels;
-    int sound_hover = kNoControl, sound_held = kNoControl;
-    // The notice's room across: the area's right edge, or the sound panel's left edge less a gap while it is open.
+    PictureSet picture;
+    int panel_hover = kNoControl, panel_held = kNoControl, keyed = kNone;
+    // The notice's room across: the area's right edge, or the open panel's left edge less a gap.
     int free_right = 0;
     // The notice's words and whether it is live; the counter's corner and its numbers, and whether its figure is lit (the
     // looks' CounterLight); whether the handle is lit.
@@ -1620,7 +1725,7 @@ struct QuestionPaint {
 Painted paint_bar(const Order& o, Paint& p) {
     const Drawing d(o.view);
     if (p.made_for != o.key) {
-        bar_look(p, o.hover, o.pressed, o.view.full, o.sound_open);
+        bar_look(p, o.hover, o.pressed, o.view.full, o.panel, o.keyed);
         p.made_for = o.key;
     }
     paint_draw(p, *o.shots);
@@ -1674,11 +1779,12 @@ Painted paint_handle(const Order& o, Paint& p) {
     return made;
 }
 
-// The sound panel's picture for an order: its look, its glass's blur over the frame behind.
-Painted paint_sound(const Order& o, Paint& p) {
+// The open panel's picture for an order: its look, its glass's blur over the frame behind.
+Painted paint_panel(const Order& o, Paint& p) {
     const Drawing d(o.view);
     if (p.made_for != o.key) {
-        sound_look(p, o.levels, o.sound_hover, o.sound_held);
+        if (o.panel == Panel::kPicture) picture_look(p, o.picture, o.panel_hover, o.panel_held, o.keyed);
+        else sound_look(p, o.levels, o.panel_hover, o.panel_held, o.keyed);
         p.made_for = o.key;
     }
     paint_draw(p, *o.shots);
@@ -1779,7 +1885,7 @@ void painter_loop() {
             case kNoticePiece: out[i] = paint_notice(o, paints[i]); break;
             case kCounterPiece: out[i] = paint_counter(o, paints[i]); break;
             case kHandlePiece: out[i] = paint_handle(o, paints[i]); break;
-            case kSoundPiece: out[i] = paint_sound(o, paints[i]); break;
+            case kPanelPiece: out[i] = paint_panel(o, paints[i]); break;
             default: break;
             }
             // Its time, for the stats line.
@@ -1976,13 +2082,17 @@ constexpr UINT_PTR kBarTimer = 2;
 constexpr UINT64 kBarStayMs = 600, kBarTouchStayMs = 4000, kBarRevealMs = 3000, kBarLookMs = 100;
 // Shown by a finger: the pointer Windows parks where the finger was is no mouse on the bar, until the mouse moves.
 bool g_bar_by_touch = false;
-// The sound panel is open (the bar's Sound button): the bar stays down meanwhile. Its window's state is its own section's
-// (the sound panel, below).
-bool g_sound_open = false;
-void sound_close(const char* why);
-void sound_frame();
-void sound_open();
-Shown g_sound;
+// The panel that is open (the bar's Sound and Picture buttons): the bar stays down meanwhile. Its window's state is its own
+// section's (the panels, below).
+Panel g_panel = Panel::kNone;
+void panel_close(const char* why);
+void panel_frame();
+void panel_open(Panel which);
+Shown g_panel_shown;
+// The keys are the overlay's (F10 brought them): the bar stays down, and their choice is ringed, on the bar or in the panel.
+bool g_keys = false;
+int g_bar_keyed = kNone, g_panel_keyed = kNoControl;
+void keys_end(const char* why);
 // A press pulling the bar down (pull_to): the bar's place is the press's, not its way's, until it is let go
 // (pull_end), and then it settles from there.
 bool g_pull = false;
@@ -2044,8 +2154,8 @@ int under_bar(const Shown& s) { return piece_down(bar_in_sight(), s.room); }
 // The bar's look as text: its size, the scale, the chip under the pointer, the one held, full screen or not.
 std::string bar_key(const View& v) {
     char key[96];
-    std::snprintf(key, sizeof key, "bar %dx%d %.4f %d %d %d %d", v.w, v.h, static_cast<double>(v.dpi), g_bar_hover, g_bar_pressed, v.full ? 1 : 0,
-                  g_sound_open ? 1 : 0);
+    std::snprintf(key, sizeof key, "bar %dx%d %.4f %d %d %d %d %d", v.w, v.h, static_cast<double>(v.dpi), g_bar_hover, g_bar_pressed, v.full ? 1 : 0,
+                  static_cast<int>(g_panel), g_bar_keyed);
     return key;
 }
 
@@ -2065,7 +2175,8 @@ void order_bar() {
     o.view = v;
     o.hover = g_bar_hover;
     o.pressed = g_bar_pressed;
-    o.sound_open = g_sound_open;
+    o.panel = g_panel;
+    o.keyed = g_bar_keyed;
     o.key = key;
     order(kBarPiece, std::move(o));
 }
@@ -2091,8 +2202,9 @@ void move_for_bar() {
 // The bar gone: hidden at once wherever its way had it, its timer stopped, nothing under the pointer or held on it.
 void hide_bar() {
     if (!g_bar.window) return;
-    // The sound panel hangs from it: it goes first.
-    sound_close("the bar went up");
+    // The panel hangs from it: it goes first, and the keys with it.
+    panel_close("the bar went up");
+    keys_end("the bar went up");
     const bool was = g_bar.up, room = g_bar_room;
     hide(g_bar);
     // Put away at once in the middle of a way (the window minimised): the trace says so.
@@ -2309,8 +2421,8 @@ void bar_frame() {
     // Down until the later of its stay after the pointer and a reveal's own time (the pointer leaving it does not
     // shorten a reveal); the question takes it up.
     const UINT64 down_until = std::max(g_bar_since + g_bar_stay, g_bar_reveal_until);
-    // Down while its time lasts, and while the sound panel hangs from it.
-    const bool down = (now <= down_until || g_sound_open) && !asking();
+    // Down while its time lasts, while a panel hangs from it, and while the keys are on it.
+    const bool down = (now <= down_until || g_panel != Panel::kNone || g_keys) && !asking();
     if (!g_bar.up) {
         // Not on the screen, and no longer wanted there (its time ran out before its picture came, or the question
         // opened): nothing comes.
@@ -2442,6 +2554,7 @@ LRESULT CALLBACK bar_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_LBUTTONDOWN:
         // On its way up for the question: its chips no longer take a press.
         if (asking()) return 0;
+        keys_end("the pointer on the bar");
         // Held on a chip: it looks pressed, and the bar keeps the mouse until it is let go. The bar's place now kept: the
         // release is read against it, wherever the bar's way takes it meanwhile.
         g_bar_press_cut = g_bar.cut;
@@ -2494,10 +2607,11 @@ LRESULT CALLBACK bar_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (chip_now == kQuitChip) ask_quit();
         else if (chip_now == kScreenChip && g_hooks.toggle_fullscreen) g_hooks.toggle_fullscreen();
         else if (chip_now == kMinChip) ShowWindow(g_frame, SW_MINIMIZE);
-        else if (chip_now == kSoundChip) {
-            // The sound panel: open, or closed again.
-            if (g_sound_open) sound_close("its button again");
-            else sound_open();
+        else if (chip_now == kSoundChip || chip_now == kPictureChip) {
+            // A panel: open (in the place of the other), or closed again.
+            const Panel which = chip_now == kSoundChip ? Panel::kSound : Panel::kPicture;
+            if (g_panel == which) panel_close("its button again");
+            else panel_open(which);
         }
         return 0;
     }
@@ -2767,9 +2881,9 @@ void counter_show() {
 
 // The counter where its look and place are now: asked of the painter for a new look or a new read, on the screen once
 // its picture is ready, off it while its reading hides it.
-// Whether the counter's glass lies under the sound panel while that is open: it is hidden then rather than covered.
+// Whether the counter's glass lies under the panel that is open: it is hidden then rather than covered.
 bool counter_under_panel() {
-    if (!g_sound_open) return false;
+    if (g_panel == Panel::kNone) return false;
     FpsMetrics m{};
     POINT at{};
     {
@@ -2780,10 +2894,10 @@ bool counter_under_panel() {
         m = FpsMetrics{l.w, l.h};
         at = fps_place(g_fps_corner, static_cast<int>(m.w), static_cast<int>(m.h));
     }
-    const SoundScale cap;
-    const SoundLayout lay = sound_layout_now();
+    const PanelScale cap;
+    const Box panel = panel_box(g_panel);
     const float x0 = static_cast<float>(at.x), y0 = static_cast<float>(at.y), x1 = x0 + m.w, y1 = y0 + m.h;
-    return x1 > lay.panel.x && x0 < lay.panel.right() && y1 > lay.panel.y && y0 < lay.panel.bottom();
+    return x1 > panel.x && x0 < panel.right() && y1 > panel.y && y0 < panel.bottom();
 }
 
 // Whether the counter waits in the menus now: known to be in them, where no place is clear of the game's buttons and words
@@ -2890,11 +3004,11 @@ bool g_notice_stepping = false;
 int g_notice_drop = 0;
 
 // The notice's look as text: its words, live or not, the counter's corner beside it, its view.
-// The notice's room across: up to the sound panel's left edge, less a gap, while the panel is open; else the whole area.
+// The notice's room across: up to the open panel's left edge, less a gap; else the whole area.
 int notice_free_right() {
-    if (!g_sound_open) return area_w();
-    const SoundScale cap;
-    return static_cast<int>(sound_layout_now().panel.x) - px(8);
+    if (g_panel == Panel::kNone) return area_w();
+    const PanelScale cap;
+    return static_cast<int>(panel_box(g_panel).x) - px(8);
 }
 
 std::string notice_key(const View& v) {
@@ -3172,58 +3286,85 @@ glass::Rect with_reach(const Shown& s) {
     return glass::Rect{s.x - blur_reach(), s.y - blur_reach(), s.picture->w + 2 * blur_reach(), s.picture->h + 2 * blur_reach()};
 }
 
-// ---- the sound panel (the UI thread's)
+// ---- the panels (the UI thread's): the sound's and the picture's, in one window, one open at a time
 
-// The levels the panel shows and sets (sound_mix.h), the control under the pointer and the one held (a slider being
-// dragged, a chip pressed), and what was ordered of the painter last.
+// What each shows and sets (sound_mix.h's levels; the picture's as the window has them), the control under the pointer and
+// the one held (a slider being dragged, a chip pressed), and what was ordered of the painter last.
 audio::Levels g_levels;
-int g_sound_hover = kNoControl, g_sound_held = kNoControl;
-std::string g_sound_ordered;
-// The settings' keys the held control changed, written back to the settings file when it is let go.
-std::vector<std::pair<std::string, std::string>> g_sound_changes;
+PictureSet g_picture;
+int g_panel_hover = kNoControl, g_panel_held = kNoControl;
+std::string g_panel_ordered;
+// The settings' keys a control changed, written back to the settings file when it is let go, or a moment after the last key.
+std::vector<std::pair<std::string, std::string>> g_panel_changes;
 
-std::string sound_key(const View& v) {
-    char key[160];
+std::string panel_key(const View& v) {
+    char key[200];
+    if (g_panel == Panel::kPicture) {
+        const picture::Colour& c = g_picture.colour;
+        std::snprintf(key, sizeof key, "picture %dx%d %.4f %d %d %d %d %d %d %d %d %d", v.w, v.h, static_cast<double>(v.dpi), g_picture.hd ? 1 : 0,
+                      static_cast<int>(g_picture.says), c.brightness, c.contrast, c.saturation, c.gamma, g_panel_hover, g_panel_held, g_panel_keyed);
+        return key;
+    }
     const audio::EqBands b = g_levels.bands();
-    std::snprintf(key, sizeof key, "sound %dx%d %.4f %d %d %d %d %d %d %d %d %d", v.w, v.h, static_cast<double>(v.dpi), g_levels.master, g_levels.music,
-                  g_levels.effects, static_cast<int>(g_levels.eq), b.low, b.mid, b.high, g_sound_hover, g_sound_held);
+    std::snprintf(key, sizeof key, "sound %dx%d %.4f %d %d %d %d %d %d %d %d %d %d", v.w, v.h, static_cast<double>(v.dpi), g_levels.master, g_levels.music,
+                  g_levels.effects, static_cast<int>(g_levels.eq), b.low, b.mid, b.high, g_panel_hover, g_panel_held, g_panel_keyed);
     return key;
 }
 
 // The panel's picture as it should look now, asked of the painter unless asked already with the same read.
-void order_sound() {
+void order_panel() {
     const View v = view_now();
-    const std::string key = sound_key(v);
-    if (key == g_sound_ordered && g_sound.key == key) return;
-    g_sound_ordered = key;
+    const std::string key = panel_key(v);
+    if (key == g_panel_ordered && g_panel_shown.key == key) return;
+    g_panel_ordered = key;
     Order o;
     o.view = v;
+    o.panel = g_panel;
     o.levels = g_levels;
-    o.sound_hover = g_sound_hover;
-    o.sound_held = g_sound_held;
+    o.picture = g_picture;
+    o.panel_hover = g_panel_hover;
+    o.panel_held = g_panel_held;
+    o.keyed = g_panel_keyed;
     o.key = key;
-    order(kSoundPiece, std::move(o));
+    order(kPanelPiece, std::move(o));
 }
+
+// The panel's timers: a look again while its first picture waits for the frame behind it; what the keys changed written once
+// they have been still; the picture's settings looked at while its panel is open (the launcher's sliders beside the game).
+constexpr UINT_PTR kPanelTimer = 9, kPanelSaveTimer = 10, kPanelFollowTimer = 11;
+constexpr UINT kPanelSaveMs = 600, kPanelFollowMs = 250;
 
 // The panel on the screen as it should be now: its picture for its look asked for, shown once it is there (with the
 // frame behind it, or after the glass's wait).
-// The panel's timer: a look again while its first picture waits for the frame behind it.
-constexpr UINT_PTR kSoundTimer = 9;
-
-void sound_frame() {
-    if (!g_sound_open || !g_sound.window) return;
-    order_sound();
-    if (!g_sound.up && !ready(g_sound)) {
+void panel_frame() {
+    if (g_panel == Panel::kNone || !g_panel_shown.window) return;
+    order_panel();
+    if (!g_panel_shown.up && !ready(g_panel_shown)) {
         // Not on the screen yet: a look again soon (its picture with the frame behind it, or the glass's wait over).
-        SetTimer(g_sound.window, kSoundTimer, 15, nullptr);
+        SetTimer(g_panel_shown.window, kPanelTimer, 15, nullptr);
         return;
     }
-    KillTimer(g_sound.window, kSoundTimer);
-    if (g_sound.picture) show(g_sound);
+    KillTimer(g_panel_shown.window, kPanelTimer);
+    if (g_panel_shown.picture) show(g_panel_shown);
+}
+
+// Settings' keys a control changed, for the file: a key changed again before it is written keeps one entry, the latest value.
+void panel_changed(std::vector<std::pair<std::string, std::string>> keys) {
+    for (auto& kv : keys) {
+        bool found = false;
+        for (auto& had : g_panel_changes) {
+            if (had.first == kv.first) {
+                had.second = kv.second;
+                found = true;
+            }
+        }
+        if (!found) g_panel_changes.push_back(std::move(kv));
+    }
+    panel_frame();
 }
 
 // The levels set from now on: the master and the equaliser on the mix, the music's and the effects' shares in the game's
-// OpenAL, and the panel's look; `keys`, the settings' keys they change, for the file when the control is let go.
+// OpenAL, and the panel's look; `keys`, the settings' keys they change.
 void sound_set(const audio::Levels& l, std::vector<std::pair<std::string, std::string>> keys) {
     g_levels = l;
     audio::set_levels(l);
@@ -3237,34 +3378,32 @@ void sound_set(const audio::Levels& l, std::vector<std::pair<std::string, std::s
     st.eq_low = l.custom.low;
     st.eq_mid = l.custom.mid;
     st.eq_high = l.custom.high;
-    for (auto& kv : keys) {
-        // A key changed again during the same hold keeps one entry, the latest value.
-        bool found = false;
-        for (auto& had : g_sound_changes) {
-            if (had.first == kv.first) {
-                had.second = kv.second;
-                found = true;
-            }
-        }
-        if (!found) g_sound_changes.push_back(std::move(kv));
-    }
-    sound_frame();
+    panel_changed(std::move(keys));
+}
+
+// The picture set from now on: the game shows it at its next frames.
+void picture_set(const PictureSet& p, std::vector<std::pair<std::string, std::string>> keys) {
+    g_picture = p;
+    if (g_hooks.set_picture) g_hooks.set_picture(p);
+    panel_changed(std::move(keys));
 }
 
 // The keys changed since the last write, written back to the settings file (only those: what the launcher wrote
 // meanwhile stays), and said in the log.
-void sound_save() {
-    if (g_sound_changes.empty()) return;
-    const bool saved = save_settings_keys(settings_path(), g_sound_changes);
+void panel_save() {
+    if (g_panel_shown.window) KillTimer(g_panel_shown.window, kPanelSaveTimer);
+    if (g_panel_changes.empty()) return;
+    const bool saved = save_settings_keys(settings_path(), g_panel_changes);
     std::string said;
-    for (const auto& kv : g_sound_changes) said += (said.empty() ? "" : ", ") + kv.first + "=" + kv.second;
+    for (const auto& kv : g_panel_changes) said += (said.empty() ? "" : ", ") + kv.first + "=" + kv.second;
     char line[400];
-    std::snprintf(line, sizeof line, "player: sound: %s%s", said.c_str(), saved ? ", written to the settings" : " (the settings file could not be written)");
+    std::snprintf(line, sizeof line, "player: %s: %s%s", g_panel == Panel::kPicture ? "the picture" : "sound", said.c_str(),
+                  saved ? ", written to the settings" : " (the settings file could not be written)");
     note(line);
-    g_sound_changes.clear();
+    g_panel_changes.clear();
 }
 
-// A slider moved to `value`, or a chip pressed: the levels it makes, applied at once.
+// A slider of the sound panel moved to `value`, or a chip pressed: the levels it makes, applied at once.
 void sound_change(int control, int value) {
     audio::Levels l = g_levels;
     std::vector<std::pair<std::string, std::string>> keys;
@@ -3307,38 +3446,95 @@ void sound_change(int control, int value) {
     sound_set(l, std::move(keys));
 }
 
-// The panel opened (the bar's Sound button): its levels as they are now, the bar kept down while it is open.
-void sound_open() {
-    if (!g_sound.window || asking()) return;
-    g_sound_open = true;
-    g_levels = audio::levels();
-    g_sound_hover = g_sound_held = kNoControl;
-    g_sound.wanted = GetTickCount64();
-    note("player: the sound panel opens");
+// The settings' key of one of the four colours.
+const char* colour_setting(int c) { return c == kBrightness ? "brightness" : c == kContrast ? "contrast" : c == kSaturation ? "saturation" : "gamma"; }
+
+// A slider of the picture panel moved to `value`, or a chip pressed.
+void picture_change(int control, int value) {
+    PictureSet p = g_picture;
+    std::vector<std::pair<std::string, std::string>> keys;
+    if (control == kHdOff || control == kHdOn) {
+        p.hd = control == kHdOn;
+        if (p.hd == g_picture.hd) return;
+        keys.push_back({"hd_textures", p.hd ? "on" : "off"});
+    } else if (control == kColourReset) {
+        if (p.colour.own()) return;
+        p.colour = picture::Colour{};
+        for (int c = kBrightness; c <= kGamma; ++c) keys.push_back({colour_setting(c), "0"});
+    } else {
+        colour_part(p.colour, control) = value;
+        if (p.colour == g_picture.colour) return;
+        keys.push_back({colour_setting(control), std::to_string(value)});
+    }
+    picture_set(p, std::move(keys));
+}
+
+// ---- what both panels have, by the one that is open
+
+bool panel_slider(int c) { return g_panel == Panel::kPicture ? is_colour(c) : is_slider(c); }
+void panel_change(int c, int value) { g_panel == Panel::kPicture ? picture_change(c, value) : sound_change(c, value); }
+int panel_value(int c) { return g_panel == Panel::kPicture ? colour_part(g_picture.colour, c) : control_value(g_levels, c); }
+int panel_least(int c) { return g_panel == Panel::kPicture ? picture::kColourLeast : slider_least(c); }
+int panel_most(int c) { return g_panel == Panel::kPicture ? picture::kColourMost : slider_most(c); }
+
+// The control under a point of the panel's window, against the layout at the panel's own scale.
+int panel_at(LPARAM l) {
+    const PanelScale cap;
+    // The window's point in the game's area: its window's place plus the point.
+    const float x = static_cast<float>(g_panel_shown.x + static_cast<short>(LOWORD(l))), y = static_cast<float>(g_panel_shown.y + static_cast<short>(HIWORD(l)));
+    return g_panel == Panel::kPicture ? picture_control_at(picture_layout_now(), x, y) : sound_control_at(sound_layout_now(), x, y);
+}
+// A slider's value under a point of the panel's window.
+int panel_value_at(int control, LPARAM l) {
+    const PanelScale cap;
+    const float x = static_cast<float>(g_panel_shown.x + static_cast<short>(LOWORD(l)));
+    if (g_panel == Panel::kPicture) return colour_at(picture_layout_now(), control, x);
+    return slider_value_at(sound_layout_now(), control, x);
+}
+
+// The panel opened (its button on the bar), or the other one in its place: its levels as they are now, the bar kept down
+// while it is open.
+void panel_open(Panel which) {
+    if (!g_panel_shown.window || asking() || g_panel == which) return;
+    // What the other changed is written under its own name.
+    panel_save();
+    const bool other = g_panel != Panel::kNone;
+    g_panel = which;
+    if (which == Panel::kPicture) {
+        if (g_hooks.picture) g_picture = g_hooks.picture();
+        SetTimer(g_panel_shown.window, kPanelFollowTimer, kPanelFollowMs, nullptr);
+    } else {
+        g_levels = audio::levels();
+        KillTimer(g_panel_shown.window, kPanelFollowTimer);
+    }
+    g_panel_hover = g_panel_held = g_panel_keyed = kNoControl;
+    if (!other) g_panel_shown.wanted = GetTickCount64();
+    note(which == Panel::kPicture ? "player: the picture panel opens" : "player: the sound panel opens");
     // The counter in the top right corner would be under it: hidden while it is open (counter_place).
     counter_place();
     // The notice keeps clear of it.
     if (g_notice_up) notice_frame();
     glass_wish();
-    sound_frame();
+    panel_frame();
     bar_frame();
 }
 
-void sound_close(const char* why) {
-    if (!g_sound_open) return;
-    g_sound_open = false;
+void panel_close(const char* why) {
+    if (g_panel == Panel::kNone) return;
     // A hold still on it is let go: what it changed is written.
-    if (g_sound_held != kNoControl && GetCapture() == g_sound.window) ReleaseCapture();
-    g_sound_held = g_sound_hover = kNoControl;
-    sound_save();
-    KillTimer(g_sound.window, kSoundTimer);
-    hide(g_sound);
-    g_sound.picture.reset();
-    g_sound.key.clear();
-    g_sound_ordered.clear();
+    if (g_panel_held != kNoControl && GetCapture() == g_panel_shown.window) ReleaseCapture();
+    g_panel_held = g_panel_hover = g_panel_keyed = kNoControl;
+    panel_save();
     char line[120];
-    std::snprintf(line, sizeof line, "player: the sound panel closes (%s)", why);
+    std::snprintf(line, sizeof line, "player: the %s panel closes (%s)", g_panel == Panel::kPicture ? "picture" : "sound", why);
     note(line);
+    g_panel = Panel::kNone;
+    KillTimer(g_panel_shown.window, kPanelTimer);
+    KillTimer(g_panel_shown.window, kPanelFollowTimer);
+    hide(g_panel_shown);
+    g_panel_shown.picture.reset();
+    g_panel_shown.key.clear();
+    g_panel_ordered.clear();
     counter_place();
     if (g_notice_up) notice_frame();
     glass_wish();
@@ -3348,47 +3544,146 @@ void sound_close(const char* why) {
     bar_frame();
 }
 
-// The control under a point of the panel's window, against the layout at the panel's own scale.
-int sound_at(LPARAM l) {
-    const SoundScale cap;
-    const SoundLayout lay = sound_layout_now();
-    // The window's point in the game's area: its window's place plus the point.
-    const float x = static_cast<float>(g_sound.x + static_cast<short>(LOWORD(l))), y = static_cast<float>(g_sound.y + static_cast<short>(HIWORD(l)));
-    return sound_control_at(lay, x, y);
+// ---- the keys on the bar and in the panels, from F10 on
+
+// A panel's controls as the keys go: from row to row, and along a row of chips.
+struct KeyRow {
+    int first, count;
+};
+std::vector<KeyRow> key_rows(Panel p) {
+    if (p == Panel::kPicture) return {{kHdOff, 2}, {kColourReset, 1}, {kBrightness, 1}, {kContrast, 1}, {kSaturation, 1}, {kGamma, 1}};
+    return {{kMaster, 1}, {kMusic, 1}, {kEffects, 1}, {kChipFlat, kPresets}, {kLow, 1}, {kMid, 1}, {kHigh, 1}};
 }
-// A slider's value under a point of the panel's window.
-int sound_value_at(int control, LPARAM l) {
-    const SoundScale cap;
-    const SoundLayout lay = sound_layout_now();
-    return slider_value_at(lay, control, static_cast<float>(g_sound.x + static_cast<short>(LOWORD(l))));
+// The control the keys come to in a row: of chips, the chosen one.
+int row_start(const KeyRow& row) {
+    if (row.first == kHdOff && g_panel == Panel::kPicture) return g_picture.hd ? kHdOn : kHdOff;
+    if (row.count == kPresets) return kChipFlat + static_cast<int>(g_levels.eq);
+    return row.first;
 }
 
-LRESULT CALLBACK sound_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
-    if (system_reshow(g_sound, msg, w, l)) return 0;
+// The keys' choice on one of the bar's buttons, or on a control of the open panel (the other: none).
+void keyed(int chip, int control) {
+    g_bar_keyed = chip;
+    g_panel_keyed = control;
+    bar_frame();
+    panel_frame();
+}
+
+void keys_end(const char* why) {
+    if (!g_keys) return;
+    g_keys = false;
+    char line[100];
+    std::snprintf(line, sizeof line, "player: the keys are the game's again (%s)", why);
+    note(line);
+    panel_save();
+    // The bar goes up after its wait, as from under a pointer.
+    g_bar_since = GetTickCount64();
+    g_bar_stay = kBarStayMs;
+    keyed(kNone, kNoControl);
+}
+
+// One of the bar's buttons pressed by a key, as by the pointer.
+void key_chip(int chip) {
+    if (chip == kQuitChip) {
+        keys_end("the question before quitting");
+        ask_quit();
+    } else if (chip == kScreenChip) {
+        if (g_hooks.toggle_fullscreen) g_hooks.toggle_fullscreen();
+    } else if (chip == kMinChip) {
+        keys_end("minimised");
+        ShowWindow(g_frame, SW_MINIMIZE);
+    } else {
+        const Panel which = chip == kSoundChip ? Panel::kSound : Panel::kPicture;
+        if (g_panel == which) {
+            panel_close("its button again");
+        } else {
+            panel_open(which);
+            keyed(kNone, row_start(key_rows(which).front()));
+        }
+    }
+}
+
+// A key on the bar: along its buttons, one pressed, or down into the panel that hangs from it.
+void key_on_bar(UINT vk, bool back) {
+    constexpr int n = static_cast<int>(sizeof kChips / sizeof kChips[0]);
+    const int at = static_cast<int>(std::find(kChips, kChips + n, g_bar_keyed) - kChips);
+    if (vk == VK_LEFT || (vk == VK_TAB && back)) keyed(kChips[(at + n - 1) % n], kNoControl);
+    else if (vk == VK_RIGHT || vk == VK_TAB) keyed(kChips[(at + 1) % n], kNoControl);
+    else if (vk == VK_DOWN && g_panel != Panel::kNone) keyed(kNone, row_start(key_rows(g_panel).front()));
+    else if (vk == VK_RETURN || vk == VK_SPACE || (vk == VK_DOWN && (g_bar_keyed == kSoundChip || g_bar_keyed == kPictureChip))) key_chip(g_bar_keyed);
+    else if (vk == VK_ESCAPE) keys_end("Esc");
+}
+
+// A key in the open panel: from row to row (over the first, back to its button on the bar), along a row of chips, a slider
+// by one, by ten or to an end, a chip pressed; Esc closes the panel, and its button has the keys.
+void key_in_panel(UINT vk, bool back) {
+    const int chip = g_panel == Panel::kSound ? kSoundChip : kPictureChip, c = g_panel_keyed;
+    const std::vector<KeyRow> rows = key_rows(g_panel);
+    std::size_t row = 0;
+    while (row + 1 < rows.size() && !(c >= rows[row].first && c < rows[row].first + rows[row].count)) ++row;
+    if (vk == VK_ESCAPE) {
+        panel_close("Esc");
+        keyed(chip, kNoControl);
+    } else if (vk == VK_UP || (vk == VK_TAB && back)) {
+        if (row) keyed(kNone, row_start(rows[row - 1]));
+        else keyed(chip, kNoControl);
+    } else if (vk == VK_DOWN || vk == VK_TAB) {
+        if (row + 1 < rows.size()) keyed(kNone, row_start(rows[row + 1]));
+        else if (vk == VK_TAB) keyed(chip, kNoControl);
+    } else if (panel_slider(c)) {
+        const int v = panel_value(c), lo = panel_least(c), hi = panel_most(c);
+        const bool known = vk == VK_LEFT || vk == VK_RIGHT || vk == VK_PRIOR || vk == VK_NEXT || vk == VK_HOME || vk == VK_END;
+        if (!known) return;
+        panel_change(c, nudged(v, lo, hi,
+                               vk == VK_LEFT    ? Nudge::kLess
+                               : vk == VK_RIGHT ? Nudge::kMore
+                               : vk == VK_PRIOR ? Nudge::kTenMore
+                               : vk == VK_NEXT  ? Nudge::kTenLess
+                               : vk == VK_HOME  ? Nudge::kLeast
+                                                : Nudge::kMost));
+        // Written once the keys have been still for a moment.
+        SetTimer(g_panel_shown.window, kPanelSaveTimer, kPanelSaveMs, nullptr);
+    } else if (vk == VK_LEFT || vk == VK_RIGHT) {
+        keyed(kNone, std::clamp(c + (vk == VK_RIGHT ? 1 : -1), rows[row].first, rows[row].first + rows[row].count - 1));
+    } else if (vk == VK_RETURN || vk == VK_SPACE) {
+        panel_change(c, 0);
+        panel_save();
+    }
+}
+
+LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (system_reshow(g_panel_shown, msg, w, l)) return 0;
     switch (msg) {
     case WM_TIMER:
-        if (w == kSoundTimer) sound_frame();
+        if (w == kPanelTimer) panel_frame();
+        else if (w == kPanelSaveTimer) panel_save();
+        else if (w == kPanelFollowTimer && g_panel == Panel::kPicture && g_hooks.picture) {
+            // As it is now, unless it is being changed here: the launcher's own sliders, and what became of the pictures.
+            const PictureSet now = g_hooks.picture();
+            g_picture.says = now.says;
+            if (g_panel_held == kNoControl && g_panel_changes.empty()) g_picture = now;
+            panel_frame();
+        }
         return 0;
     case WM_NCHITTEST: {
         // Only the glass takes the pointer: its shadow's room is the game's.
         POINT p{static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l))};
         ScreenToClient(h, &p);
-        const SoundScale cap;
-        const SoundLayout lay = sound_layout_now();
-        const float x = static_cast<float>(g_sound.x + p.x), y = static_cast<float>(g_sound.y + p.y);
-        if (!lay.panel.contains(x, y)) return HTTRANSPARENT;
+        const PanelScale cap;
+        const float x = static_cast<float>(g_panel_shown.x + p.x), y = static_cast<float>(g_panel_shown.y + p.y);
+        if (!panel_box(g_panel).contains(x, y)) return HTTRANSPARENT;
         return HTCLIENT;
     }
     case WM_MOUSEMOVE: {
         // Held on a slider: it follows the pointer (a finger's moves too, Windows' copies); else what is under it lights.
-        if (g_sound_held != kNoControl && is_slider(g_sound_held)) {
-            sound_change(g_sound_held, sound_value_at(g_sound_held, l));
+        if (g_panel_held != kNoControl && panel_slider(g_panel_held)) {
+            panel_change(g_panel_held, panel_value_at(g_panel_held, l));
             return 0;
         }
-        const int now = sound_at(l);
-        if (now != g_sound_hover) {
-            g_sound_hover = now;
-            sound_frame();
+        const int now = panel_at(l);
+        if (now != g_panel_hover) {
+            g_panel_hover = now;
+            panel_frame();
         }
         // Told when it leaves, so that nothing stays lit.
         TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
@@ -3396,41 +3691,43 @@ LRESULT CALLBACK sound_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_MOUSELEAVE:
-        if (g_sound_hover != kNoControl && g_sound_held == kNoControl) {
-            g_sound_hover = kNoControl;
-            sound_frame();
+        if (g_panel_hover != kNoControl && g_panel_held == kNoControl) {
+            g_panel_hover = kNoControl;
+            panel_frame();
         }
         return 0;
     case WM_LBUTTONDOWN: {
-        const int c = sound_at(l);
+        // The pointer has it now: the keys' choice goes, and they are the game's again.
+        keys_end("the pointer on the panel");
+        const int c = panel_at(l);
         if (c == kNoControl) return 0;
         // A slider takes its value at once and follows the pointer while held; a chip acts when let go on it.
-        g_sound_held = c;
-        g_sound_hover = c;
+        g_panel_held = c;
+        g_panel_hover = c;
         SetCapture(h);
-        if (is_slider(c)) sound_change(c, sound_value_at(c, l));
-        else sound_frame();
+        if (panel_slider(c)) panel_change(c, panel_value_at(c, l));
+        panel_frame();
         return 0;
     }
     case WM_LBUTTONUP: {
-        const int held = g_sound_held;
-        g_sound_held = kNoControl;
+        const int held = g_panel_held;
+        g_panel_held = kNoControl;
         if (GetCapture() == h) ReleaseCapture();
-        if (held >= kChipFlat && sound_at(l) == held) sound_change(held, 0);
-        g_sound_hover = from_touch() ? kNoControl : sound_at(l);
+        if (held != kNoControl && !panel_slider(held) && panel_at(l) == held) panel_change(held, 0);
+        g_panel_hover = from_touch() ? kNoControl : panel_at(l);
         // Let go: what it changed goes to the settings file.
-        sound_save();
-        sound_frame();
+        panel_save();
+        panel_frame();
         // The keyboard back to the game's window: the panel never takes it, another program may have.
         SetForegroundWindow(g_frame);
         return 0;
     }
     case WM_CAPTURECHANGED:
         // Taken away while held: let go where it is, what it changed written.
-        if (g_sound_held != kNoControl && reinterpret_cast<HWND>(l) != h) {
-            g_sound_held = kNoControl;
-            sound_save();
-            sound_frame();
+        if (g_panel_held != kNoControl && reinterpret_cast<HWND>(l) != h) {
+            g_panel_held = kNoControl;
+            panel_save();
+            panel_frame();
         }
         return 0;
     case WM_SETCURSOR:
@@ -3468,12 +3765,12 @@ void glass_wish() {
             rects.push_back(r);
         }
         if (g_fps_corner && g_reading.shown && g_fps.picture) rects.push_back(with_reach(g_fps));
-        // The sound panel while it is open: its glass and its shadow's room under the bar.
-        if (g_sound_open) {
-            const SoundScale cap;
-            const SoundLayout lay = sound_layout_now();
-            rects.push_back(glass::Rect{static_cast<int>(lay.panel.x) - blur_reach(), static_cast<int>(lay.panel.y) - blur_reach(),
-                                        static_cast<int>(lay.panel.w) + 2 * blur_reach(), static_cast<int>(lay.panel.h) + 2 * blur_reach()});
+        // The panel that is open: its glass and its shadow's room under the bar.
+        if (g_panel != Panel::kNone) {
+            const PanelScale cap;
+            const Box panel = panel_box(g_panel);
+            rects.push_back(glass::Rect{static_cast<int>(panel.x) - blur_reach(), static_cast<int>(panel.y) - blur_reach(),
+                                        static_cast<int>(panel.w) + 2 * blur_reach(), static_cast<int>(panel.h) + 2 * blur_reach()});
         }
         // A piece that moved: its new place too, until its picture there has the frame behind it.
         if (g_notice_up && g_notice.moving) rects.push_back(g_notice.next);
@@ -3645,10 +3942,10 @@ void take_painted() {
         take(g_handle, got[kHandlePiece]);
         handle_update();
     }
-    if (got[kSoundPiece].ready && g_sound_open) {
-        const bool placed = g_sound.picture != nullptr;
-        take(g_sound, got[kSoundPiece]);
-        sound_frame();
+    if (got[kPanelPiece].ready && g_panel != Panel::kNone) {
+        const bool placed = g_panel_shown.picture != nullptr;
+        take(g_panel_shown, got[kPanelPiece]);
+        panel_frame();
         // Its first picture says where it goes: the frame behind it is read for that place from now on.
         if (!placed) glass_wish();
     }
@@ -4001,8 +4298,8 @@ void start(HWND frame, HWND game, const Hooks& hooks, bool korean) {
     g_fps.window = make_window(L"OpenDMTQFrameCounter", fps_proc, true);
     g_notice.window = make_window(L"OpenDMTQNotice", notice_proc, true);
     g_bar.window = make_window(L"OpenDMTQBar", bar_proc, false);
-    // The sound panel above the notice and the counter, under the handle and the question.
-    g_sound.window = make_window(L"OpenDMTQSound", sound_proc, false);
+    // The panels' window above the notice and the counter, under the handle and the question.
+    g_panel_shown.window = make_window(L"OpenDMTQPanel", panel_proc, false);
     g_handle.window = make_window(L"OpenDMTQBarHandle", handle_proc, true);
     g_ask.window = make_window(L"OpenDMTQQuestion", ask_proc, false);
     // The glass's clock: a window for messages alone, never on the screen.
@@ -4026,10 +4323,10 @@ void start(HWND frame, HWND game, const Hooks& hooks, bool korean) {
     if (g_clock && g_hooks.stats) SetTimer(g_clock, kStatsTimer, 5000, nullptr);
 }
 
-std::vector<HWND> pressed_windows() { return {g_bar.window, g_sound.window, g_ask.window}; }
+std::vector<HWND> pressed_windows() { return {g_bar.window, g_panel_shown.window, g_ask.window}; }
 
 bool press_bar_button(int which) {
-    if (!g_bar.window || !g_bar.up || which < kQuitChip || which > kSoundChip) return false;
+    if (!g_bar.window || !g_bar.up || which < kQuitChip || which > kPictureChip) return false;
     // The button's middle in the bar's window, where the bar's way has it now (its picture's rows cut above the edge).
     const RectF r = chip_rect(which, area_w());
     const int x = static_cast<int>(r.X + r.Width / 2), y = static_cast<int>(r.Y + r.Height / 2) - g_bar.cut;
@@ -4113,9 +4410,12 @@ void pointer_moved(int x, int y, bool pressed) {
 }
 
 void game_pressed(bool down) {
-    // A press on the game outside the sound panel closes it, as a press outside any open menu does; the game has the
-    // press all the same.
-    if (down) sound_close("a press on the game");
+    // A press on the game outside the open panel closes it, as a press outside any open menu does, and takes the keys back;
+    // the game has the press all the same.
+    if (down) {
+        panel_close("a press on the game");
+        keys_end("a press on the game");
+    }
     // A press or a release on the game: the game is played, and no rest at the edge or on the handle brings the bar
     // until the pointer moves there again with the game quiet.
     g_game_down = down;
@@ -4188,8 +4488,9 @@ bool asking() { return g_ask.window && g_asking; }
 
 void ask_quit() {
     if (!g_ask.window || g_asking) return;
-    // The sound panel goes before the question comes over the game.
-    sound_close("the question before quitting");
+    // The panel and the keys' choice go before the question comes over the game.
+    panel_close("the question before quitting");
+    keys_end("the question before quitting");
     g_asking = true;
     // The keys pressed on the game let go now, while the game may still go on for a few frames before it is held.
     if (g_hooks.question) g_hooks.question();
@@ -4261,16 +4562,57 @@ bool ask_key(UINT vk) {
     return true;
 }
 
+bool key(UINT vk, bool shift, bool repeat) {
+    if (!g_bar.window || asking()) return false;
+    if (vk == VK_F10) {
+        // To the bar, or into the panel that is open; again, and all of it goes.
+        if (repeat) return true;
+        if (g_keys) {
+            panel_close("F10");
+            keys_end("F10");
+            return true;
+        }
+        g_keys = true;
+        note("player: the keys are the bar's now, by F10");
+        if (g_hooks.keys) g_hooks.keys();
+        g_bar_by_touch = false;
+        rest_cancel();
+        if (!g_bar.up) g_bar_why = "F10";
+        if (g_panel != Panel::kNone) keyed(kNone, row_start(key_rows(g_panel).front()));
+        else keyed(kChips[0], kNoControl);
+        return true;
+    }
+    if (!g_keys) {
+        // A panel the pointer opened: Esc closes it; every other key is the game's.
+        if (vk != VK_ESCAPE || g_panel == Panel::kNone) return false;
+        if (!repeat) panel_close("Esc");
+        return true;
+    }
+    // The ones that mean something here; the others (a lane's, a letter) stay the game's.
+    const bool moves = vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN || vk == VK_TAB || vk == VK_PRIOR || vk == VK_NEXT || vk == VK_HOME || vk == VK_END;
+    const bool acts = vk == VK_RETURN || vk == VK_SPACE || vk == VK_ESCAPE;
+    if (!moves && !acts) return false;
+    // Held, the first go on; the second act once a press.
+    if (acts && repeat) return true;
+    if (g_panel_keyed != kNoControl) key_in_panel(vk, shift);
+    else key_on_bar(vk, shift);
+    return true;
+}
+
+bool keys() { return g_keys; }
+
+void keys_gone() { keys_end("the game's window lost the keyboard"); }
+
 void place() {
     // The question over the game's area as it is now: made again for a new size, moved with the window.
     if (asking() && !g_ask_waiting) {
         if (g_ask.up) show(g_ask);
         draw_ask();
     }
-    // The bar across the game's top at its new width, if it is down, and the sound panel hanging from it.
+    // The bar across the game's top at its new width, if it is down, and the panel hanging from it.
     if (g_bar.up || g_bar_wanted) bar_frame();
-    if (g_sound_open) {
-        sound_frame();
+    if (g_panel != Panel::kNone) {
+        panel_frame();
         glass_wish();
     }
     if (g_notice_up) notice_frame();
@@ -4521,16 +4863,24 @@ void test_save(const std::wstring& prefix, const std::wstring& frame_png, bool w
         struct BarLook {
             int hover, pressed;
             const wchar_t* suffix;
+            // The panel that hangs from it, and the keys' choice.
+            Panel panel = Panel::kNone;
+            int keyed = kNone;
         };
         for (const BarLook& b : {BarLook{kNone, kNone, L""}, BarLook{kScreenChip, kNone, L"-screen"}, BarLook{kQuitChip, kNone, L"-quit"},
                                  BarLook{kMinChip, kNone, L"-min"}, BarLook{kScreenChip, kScreenChip, L"-screen-pressed"},
-                                 BarLook{kQuitChip, kQuitChip, L"-quit-pressed"}, BarLook{kMinChip, kMinChip, L"-min-pressed"}}) {
+                                 BarLook{kQuitChip, kQuitChip, L"-quit-pressed"}, BarLook{kMinChip, kMinChip, L"-min-pressed"},
+                                 BarLook{kSoundChip, kNone, L"-sound"}, BarLook{kPictureChip, kNone, L"-picture"},
+                                 BarLook{kSoundChip, kNone, L"-sound-open", Panel::kSound}, BarLook{kPictureChip, kNone, L"-picture-open", Panel::kPicture},
+                                 BarLook{kNone, kNone, L"-keys-picture", Panel::kNone, kPictureChip}, BarLook{kNone, kNone, L"-keys-quit", Panel::kNone, kQuitChip}}) {
             Order o;
             o.view = base;
             o.view.full = full;
             o.shots = shots;
             o.hover = b.hover;
             o.pressed = b.pressed;
+            o.panel = b.panel;
+            o.keyed = b.keyed;
             o.key = "probe bar " + narrow_ascii(state + b.suffix);
             Paint p;
             g_test_texts = &g_test_words;
@@ -4680,6 +5030,64 @@ void test_save(const std::wstring& prefix, const std::wstring& frame_png, bool w
             std::fprintf(layout, "handle-reach %d %d %d\n", y, first, last);
         }
     }
+    // The panels under the bar, in the states a player meets: the sound's and the picture's as they come, a control under the
+    // pointer, one held, the keys on a chip and on a slider, values at both ends, and the HD textures off and held back.
+    struct PanelLook {
+        const char* name;
+        Panel panel;
+        int hover, held, keyed;
+        picture::Colour colour;
+        bool hd = true;
+        PictureSays says = PictureSays::kNothing;
+    };
+    const picture::Colour set{20, -35, 100, -100};
+    for (const PanelLook& n : {PanelLook{"panel-sound", Panel::kSound, kNoControl, kNoControl, kNoControl, {}},
+                               PanelLook{"panel-sound-keys-chip", Panel::kSound, kNoControl, kNoControl, kChipFlat, {}},
+                               PanelLook{"panel-sound-keys-band", Panel::kSound, kNoControl, kNoControl, kMid, {}},
+                               PanelLook{"panel-picture", Panel::kPicture, kNoControl, kNoControl, kNoControl, {}},
+                               PanelLook{"panel-picture-set", Panel::kPicture, kColourReset, kNoControl, kNoControl, set},
+                               PanelLook{"panel-picture-held", Panel::kPicture, kContrast, kContrast, kNoControl, set},
+                               PanelLook{"panel-picture-keys-chip", Panel::kPicture, kNoControl, kNoControl, kHdOn, {}},
+                               PanelLook{"panel-picture-keys-reset", Panel::kPicture, kNoControl, kNoControl, kColourReset, set},
+                               PanelLook{"panel-picture-keys-slider", Panel::kPicture, kNoControl, kNoControl, kGamma, set},
+                               PanelLook{"panel-picture-off", Panel::kPicture, kHdOff, kNoControl, kNoControl, {}, false},
+                               PanelLook{"panel-picture-memory", Panel::kPicture, kNoControl, kNoControl, kNoControl, {}, true, PictureSays::kMemory},
+                               PanelLook{"panel-picture-software", Panel::kPicture, kNoControl, kNoControl, kNoControl, {}, true, PictureSays::kSoftware},
+                               PanelLook{"panel-picture-cannot", Panel::kPicture, kNoControl, kNoControl, kNoControl, {}, true, PictureSays::kCannot},
+                               PanelLook{"panel-picture-film", Panel::kPicture, kNoControl, kNoControl, kNoControl, {}, true, PictureSays::kFilmSlow}}) {
+        Order o;
+        o.view = base;
+        o.shots = shots;
+        o.panel = n.panel;
+        o.picture = {n.colour, n.hd, n.says};
+        o.panel_hover = n.hover;
+        o.panel_held = n.held;
+        o.keyed = n.keyed;
+        o.key = std::string("probe ") + n.name;
+        Paint p;
+        g_test_texts = &g_test_words;
+        Painted got = paint_panel(o, p);
+        g_test_texts = nullptr;
+        if (!got.picture) continue;
+        save_png(*got.picture, prefix + wide(n.name) + L".png");
+        layout_line(layout, n.name, got.x, got.y, got.picture.get());
+        words_lines(layout, n.name, got.x, got.y);
+        if (layout) std::fprintf(layout, "glass %s %d\n", n.name, got.glass ? 1 : 0);
+    }
+    if (layout) {
+        // Where the picture panel's pieces are, for the checks of the words' room.
+        const PanelScale cap;
+        const PictureLayout l = picture_layout_now();
+        const auto line = [&](const char* name, const Box& b) { std::fprintf(layout, "%s %.1f %.1f %.1f %.1f\n", name, b.x, b.y, b.w, b.h); };
+        line("picture-glass", l.panel);
+        line("picture-hd-label", l.hd_label);
+        line("picture-chip-off", l.hd_chip[0]);
+        line("picture-chip-on", l.hd_chip[1]);
+        line("picture-reset", l.reset);
+        for (int i = 0; i < 4; ++i) line(("picture-label-" + std::to_string(i)).c_str(), l.label[i]);
+        for (int i = 0; i < 4; ++i) line(("picture-track-" + std::to_string(i)).c_str(), l.track[i]);
+        for (int i = 0; i < 4; ++i) line(("picture-value-" + std::to_string(i)).c_str(), l.value[i]);
+    }
     // The question: each choice of the keys, the pointer on each button and on the thin X, each button held; over the
     // dimmed game (the dim saved once, the card's window over it for each look).
     struct Ask {
@@ -4761,9 +5169,10 @@ void test_save(const std::wstring& prefix, const std::wstring& frame_png, bool w
         }
     }
     if (layout) {
-        for (int which : {kMinChip, kScreenChip, kQuitChip}) {
+        for (int which : kChips) {
             const RectF r = chip_rect(which, area_w());
-            std::fprintf(layout, "%s %.0f %.0f %.0f %.0f\n", which == kQuitChip ? "chip-quit" : which == kScreenChip ? "chip-screen" : "chip-min", r.X, r.Y,
+            static const char* const names[] = {"chip-quit", "chip-screen", "chip-min", "chip-sound", "chip-picture"};
+            std::fprintf(layout, "%s %.0f %.0f %.0f %.0f\n", names[which], r.X, r.Y,
                          r.Width, r.Height);
         }
         std::fclose(layout);

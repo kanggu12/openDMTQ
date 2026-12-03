@@ -46,6 +46,9 @@ constexpr float kTrackTall = 4, kThumb = 16;
 constexpr float kBandHzSize = 11, kValueSize = 13, kGreyWordsLeast = 10;
 // A grey word's size in pixels at the panel's scale `k`: its size at 720 lines times the scale, never under the least.
 inline float sound_grey_px(float size, float k) { return std::max(size * k, kGreyWordsLeast); }
+// A value's column at the panel's scale: its width at 720 lines times the scale, never narrower than the longest value
+// ("+12 dB", 3.1 times its size) in the words' least size, which would reach into the track's end.
+inline float value_wide(float k) { return std::max(kValueWide * k, 3.2f * sound_grey_px(kValueSize, k)); }
 // The most the glass may light those words from under them (relative luminance), for the overlay's tint to deepen to over
 // a light frame: the counter's bound for its small grey words (counter_look.h's kCounterUnder), under which SemiBold
 // strokes of 10 pixels and more (0.46 at the least, measured) keep 5 to 1. At the 0.074 the overlay holds its larger grey
@@ -115,7 +118,7 @@ inline SoundLayout sound_layout(int area_w, int area_h, float overlay_scale, int
     auto slider = [&](int i, float at) {
         l.row[i] = Box{left, at, inner, kSliderRow * k};
         l.label[i] = Box{left, at, kLabelWide * k, kSliderRow * k};
-        l.value[i] = Box{left + inner - kValueWide * k, at, kValueWide * k, kSliderRow * k};
+        l.value[i] = Box{left + inner - value_wide(k), at, value_wide(k), kSliderRow * k};
         const float tx = left + (kLabelWide + kLabelGap) * k, tw = l.value[i].x - kValueGap * k - tx;
         l.track[i] = Box{tx, at + (kSliderRow - kTrackTall) / 2 * k, tw, kTrackTall * k};
     };
@@ -167,19 +170,17 @@ inline int sound_control_at(const SoundLayout& l, float x, float y) {
 inline int slider_least(int c) { return is_band(c) ? -12 : 0; }
 inline int slider_most(int c) { return is_band(c) ? 12 : 100; }
 
-// The value a slider takes at x across its track: whole steps, held to its range.
-inline int slider_value_at(const SoundLayout& l, int c, float x) {
-    const Box& t = l.track[c];
+// The value at x across a track that goes from `lo` to `hi`: whole steps, held to its range; and where a value is on it.
+inline int track_value(const Box& t, int lo, int hi, float x) {
     const float share = t.w > 0 ? std::clamp((x - t.x) / t.w, 0.0f, 1.0f) : 0.0f;
-    const int lo = slider_least(c), hi = slider_most(c);
     return lo + static_cast<int>(std::lround(share * static_cast<float>(hi - lo)));
 }
-
-// Where a slider's thumb's middle is for a value.
-inline float slider_x(const SoundLayout& l, int c, int value) {
-    const Box& t = l.track[c];
-    const int lo = slider_least(c), hi = slider_most(c);
+inline float track_x(const Box& t, int lo, int hi, int value) {
     return t.x + t.w * static_cast<float>(std::clamp(value, lo, hi) - lo) / static_cast<float>(hi - lo);
 }
+
+// The value a slider takes at x across its track, and where its thumb's middle is for a value.
+inline int slider_value_at(const SoundLayout& l, int c, float x) { return track_value(l.track[c], slider_least(c), slider_most(c), x); }
+inline float slider_x(const SoundLayout& l, int c, int value) { return track_x(l.track[c], slider_least(c), slider_most(c), value); }
 
 }  // namespace player::overlay
