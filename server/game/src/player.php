@@ -260,7 +260,7 @@ const OPENDMTQ_PLAYER_CALLS = [
     'game.getlinescoremyrankwithnext', 'game.getownachievementlist', 'game.getownitemlist', 'game.getownpatternscore',
     'game.getownquestlist', 'game.getownsonglist', 'game.getpatternurl', 'game.getpreviewplayinfo', 'game.getsongurl',
     'game.getuserasset', 'game.saveplayresult', 'game.saveplayresultfaillog', 'game.setslotitem', 'memo.getmemolist',
-    'shop.buyfreeproduct', 'shop.buyproductbyqpoint', 'shop.getownitemlist', 'shop.getpackageinfobyguid',
+    'shop.buyfreeproduct', 'shop.buymultiproductbyqpoint', 'shop.buyproductbyqpoint', 'shop.getownitemlist', 'shop.receiveitem', 'shop.getpackageinfobyguid',
     'shop.getproductforunlock', 'shop.getunlockedproductlist', 'shop.upgradeingameitem', 'shop.usecoupon',
     'user.getconnectuuid', 'user.setconnectuuid', 'user.setnickname',
 ];

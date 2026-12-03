@@ -110,6 +110,10 @@ function odq_game_default_setting(array $p)
         // The key "1" must stay text: PHP turns a numeric array key into a number.
         $list[] = ['key' => (string)$key, 'value' => $value];
     }
+    // What the app's own edits read beside them: the words of what is locked for this player (goals.php).
+    foreach (odq_goal_words(odq_batch_player()) as $key => $value) {
+        $list[] = ['key' => (string)$key, 'value' => $value];
+    }
     return ['defaultKeyValue' => $list];
 }
 
@@ -170,7 +174,13 @@ function odq_game_old_rank_range(array $p)
  */
 function odq_game_point_charts(array $p)
 {
-    return ['getPatternUsePointData' => array_values(odq_catalog()['point_charts'])];
+    $charts = odq_catalog()['point_charts'];
+    // A locked chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own.
+    foreach (odq_locked_of(odq_batch_player(), 'chart') as $pattern => $_) {
+        $charts = array_filter($charts, fn (array $chart): bool => (int)($chart['pattern_id'] ?? 0) !== $pattern);
+        $charts[] = ['pattern_id' => $pattern, 'song_id' => odq_chart_song($pattern), 'point_type' => 1, 'point_value' => OPENDMTQ_CHART_WORDS + 10 * $pattern];
+    }
+    return ['getPatternUsePointData' => array_values($charts)];
 }
 
 /* game.getOwnItemList [guid]: an older item call the client no longer makes; shop.getOwnItemList is the real one. */
@@ -213,7 +223,7 @@ function odq_game_own_pattern_scores(array $p)
  */
 function odq_game_own_quests(array $p)
 {
-    return ['period_quest' => null, 'repeat_quest' => null, 'level_quest' => null];
+    return odq_quest_list(odq_intval($p[0] ?? null));
 }
 
 /*
@@ -222,7 +232,10 @@ function odq_game_own_quests(array $p)
  */
 function odq_game_own_songs(array $p)
 {
-    return ['song_ids' => range(1, max(1, odq_max_song_id()))];
+    $songs = range(1, max(1, odq_max_song_id()));
+    // Without what is locked for this player; the game shows those after the others, with what opens them.
+    $locked = odq_locked_of(odq_intval($p[0] ?? null), 'song');
+    return ['song_ids' => $locked ? array_values(array_diff($songs, array_keys($locked))) : $songs];
 }
 
 /* game.getPatternUrl [guid, patternId, earphoneMode, deviceType]: where a chart's file is. "e" asks for the earphone timing. */
@@ -487,7 +500,7 @@ function odq_game_save_play(array $p)
     // currency), waiting out other writers (SQLite's busy timeout, a lock's wait elsewhere). The work runs again whole on a
     // deadlock, so what it found comes back as its result, never through a variable of the request.
     try {
-        [$first, $record, $earned, $took] = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p, $play_mpoint, $play_exp) {
+        [$first, $record, $earned, $took, $quests] = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p, $play_mpoint, $play_exp) {
             // The player's best on this chart so far.
             $row = $db->row('SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g', [':p' => $pattern, ':g' => $guid]);
             $last = $row ? $row['score'] : null;
@@ -530,7 +543,12 @@ function odq_game_save_play(array $p)
             // what it earned: a failure here throws, and the client offers to retry, which sends the same result again.
             $took = odq_play_take($db, $guid, $pattern, $p[7] ?? null);
             $after = $took ? odq_state_add($db, $guid, $play_mpoint, 0, $play_exp) : $before;
-            return [$first, $record, [$before, $after], $took];
+            // The player's quests this play counts for, and what one it finishes gives (goals.php); their figures above are the
+            // play's own. A play that earns nothing counts for none.
+            $quests = $took ? odq_quests_play($db, $guid, ['pattern' => $pattern, 'song' => odq_chart_song($pattern), 'line' => (int)odq_chart_kinds()[$pattern][0],
+                'signature' => (int)odq_chart_kinds()[$pattern][1], 'grade' => $grade, 'combo' => odq_intval($p[3] ?? null), 'all_combo' => $allCombo, 'perfect' => $perfect])
+                : ['complete' => odq_quest_places([]), 'going' => odq_quest_places([])];
+            return [$first, $record, [$before, $after], $took, $quests];
         });
     } catch (Throwable $e) {
         // Kept only when the best row was written and the commit worked; otherwise nothing of it.
@@ -566,11 +584,8 @@ function odq_game_save_play(array $p)
         'lev' => $earned[1]['level'],
         // What this play earned, shown by the game at once; always a list.
         'new_achievements' => odq_new_achievements($guid, $had),
-        // No quests run here (game.getOwnQuestList), so none completes or goes on.
-        'own_quests' => [
-            'complete' => ['period_quest' => null, 'level_quest' => null, 'repeat_quest' => null],
-            'going' => ['period_quest' => null, 'level_quest' => null, 'repeat_quest' => null],
-        ],
+        // The quests this play finished, and those it moved on.
+        'own_quests' => $quests,
     ];
 }
 

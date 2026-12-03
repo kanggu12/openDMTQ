@@ -35,6 +35,12 @@ function odq_shop_buy_free(array $p)
  */
 function odq_shop_buy_with_points(array $p)
 {
+    // A locked song bought from its popup for MAX POINT (goals.php); null for anything that is not one.
+    $song = odq_buy_songs(odq_intval($p[0] ?? null), [odq_intval($p[1] ?? null)], 'max');
+    if ($song !== null) {
+        return $song ? ['status' => true, 'product_id' => $p[1] ?? null, 'message' => 'SUCCESS']
+            : odq_error('SVC.05008', 'OpenDMTQ: this purchase is not possible on this server; nothing was bought');
+    }
     if (!odq_shop_buy(odq_intval($p[0] ?? null), odq_intval($p[1] ?? null), $p[2] ?? null)) {
         return odq_error('SVC.05008', 'OpenDMTQ: this purchase is not possible on this server; nothing was bought');
     }
@@ -58,7 +64,8 @@ function odq_shop_buy(int $guid, int $product_id, $extra): bool
     $cash = max(0, (int)($product['cash'] ?? 0));
     $currency = $point > 0 ? 'max' : ($cash > 0 ? 'q' : 'free');
     $price = $point > 0 ? $point : $cash;
-    if (!is_array($product) || $guid <= 0 || odq_account_known($guid) !== true) {
+    // An item locked for this player is not for sale, whatever a game asks (goals.php).
+    if (!is_array($product) || $guid <= 0 || odq_account_known($guid) !== true || isset(odq_locked_of($guid, 'item')[(int)($product['item'] ?? 0)])) {
         // Monitoring counts every purchase asked, by its currency and what came of it.
         OdqMetrics::purchase($currency, 'refused');
         return false;
@@ -147,7 +154,12 @@ function odq_shop_unlock_product(array $p)
 function odq_shop_own_items(array $p)
 {
     $items = [];
+    $locked = odq_locked_of(odq_intval($p[0] ?? null), 'item');
     foreach (odq_owned_items(odq_intval($p[0] ?? null)) as $id) {
+        // An item locked for this player is in the shop, with what opens it.
+        if (isset($locked[(int)$id])) {
+            continue;
+        }
         $items[] = ['item_id' => (int)$id, 'own_count' => 99, 'repeat_count' => 999, 'using_yn' => 'Y',
                     'reg_date' => '20170709025007', 'end_date' => ''];
     }
@@ -165,7 +177,8 @@ function odq_shop_unlocked(array $p)
     foreach (odq_try_rows(odq_db(), 'SELECT product_id FROM PlayerUnlock WHERE guid = :g ORDER BY product_id', [':g' => odq_intval($p[0] ?? null)]) ?? [] as $row) {
         $ids[] = (int)$row['product_id'];
     }
-    return $ids;
+    // An item the server locks says the server's words alone: without the client's own level lock over them (goals.php).
+    return array_values(array_unique(array_merge($ids, array_keys(odq_locked_of(odq_intval($p[0] ?? null), 'item')))));
 }
 
 /*

@@ -34,7 +34,7 @@ import sys
 import threading
 import zipfile
 
-from . import axml, client_marks, filelock, il2cpp, pack_arm64, qr, unity_assets
+from . import axml, client_marks, filelock, goal_edits, il2cpp, pack_arm64, qr, unity_assets
 
 # Tool version stamped into the manifest: a server whose app was made by another one builds it again at its next start
 # (builder.py), so it rises with every change of what an app is given (.github/patcher_number.py holds a release to it).
@@ -527,7 +527,7 @@ IL2CPP_EDITS = [
         "1.3.5": [(0xC0B54C, bytes.fromhex("f510c0e5" "050055e3" "2f00001a" "1c0098e5"),
                    bytes.fromhex("f510c0e5" "090055e3" "2f00001a" "1c0098e5"))],
     }),
-]
+] + goal_edits.GOAL_EDITS
 
 
 def code_versions(code):
@@ -591,7 +591,12 @@ SETTING_EDITS = {
 #     resolution graphics (the game wrote it on at every start, whatever was picked here; it is decided by itself now);
 #   the shop: its Q tab (real money through Google Play, see IL2CPP_EDITS); the other three, which take the points every
 #     player has, close up.
-ASSET_EDITS = client_marks.SCREEN_EDITS
+#   the lobby's QUEST and MUSIC SHOP: hidden under HOW TO PLAY, where the code edit that shows them finds them (goal_edits).
+_LOBBY_PLACES = {"QUEST": -230, "MusicShop": -305}
+ASSET_EDITS = {
+    name: edits + [("move", edit[1], None, y) for edit in edits for button, y in _LOBBY_PLACES.items()
+                   if edit[0] == "hide" and edit[1].endswith("_BTN_" + button)]
+    for name, edits in client_marks.SCREEN_EDITS.items()}
 
 
 # Screen edits that go with a code edit (path prefix -> the code edit's name): a client the code edit does not fit keeps

@@ -20,6 +20,7 @@ require_once __DIR__ . '/achievement.php';
 require_once __DIR__ . '/live.php';
 require_once __DIR__ . '/player.php';
 require_once __DIR__ . '/signin.php';
+require_once __DIR__ . '/goals.php';
 
 /*
  * Every method this server answers, by its name in lower case (the game sends them in camel case; the name is
@@ -66,11 +67,13 @@ function odq_methods(): array
         'game.saveplayresultfaillog' => 'odq_game_save_fail_log',
         'game.setslotitem' => 'odq_game_set_slots',
         'shop.buyfreeproduct' => 'odq_shop_buy_free',
+        'shop.buymultiproductbyqpoint' => 'odq_shop_buy_songs',
         'shop.buyproductbyqpoint' => 'odq_shop_buy_with_points',
         'shop.getpackageinfobyguid' => 'odq_shop_packages',
         'shop.getproductforunlock' => 'odq_shop_unlock_product',
         'shop.getownitemlist' => 'odq_shop_own_items',
         'shop.getunlockedproductlist' => 'odq_shop_unlocked',
+        'shop.receiveitem' => 'odq_shop_receive',
         'shop.upgradeingameitem' => 'odq_shop_upgrade_item',
         'shop.usecoupon' => 'odq_shop_use_coupon',
         'user.getconnectuuid' => 'odq_user_transfer_code',
@@ -259,6 +262,8 @@ function odq_rpc(string $body): array
         return [200, json_encode([['result' => null, 'error' => odq_unknown_method(null)->error, 'id' => null]])];
     }
     $out = [];
+    // Whose game it is, for the calls that do not say (the settings, the charts' prices).
+    odq_batch_player($data);
     // By position: a JSON object instead of a list has no call at position 0, 1, ..., and each of its places
     // answers as an unknown call without an id.
     $count = count($data);

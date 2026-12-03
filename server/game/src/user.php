@@ -163,10 +163,10 @@ function odq_board_news(array $p)
     return [['news_id' => 1, 'link_url' => '', 'image_url' => '', 'content' => '0', 'news_type' => 'N']];
 }
 
-/* memo.getMemoList [guid, fromMemoId, limit]: in-game mail. None. */
+/* memo.getMemoList [guid, fromMemoId, limit]: the mails waiting for the player (goals.php). */
 function odq_memo_list(array $p)
 {
-    return [];
+    return odq_mail_list(odq_intval($p[0] ?? null));
 }
 
 /*
