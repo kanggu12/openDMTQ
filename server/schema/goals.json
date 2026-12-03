@@ -25,6 +25,33 @@
   "stars": [1, 10],
   "count": [1, 500]
  },
+ "record_what": ["clear", "grade", "all_combo", "perfect", "score", "accuracy"],
+ "achievements": {
+  "1": ["QUEST", 10, 1], "2": ["QUEST", 20, 1], "3": ["QUEST", 30, 1], "4": ["QUEST", 40, 1], "5": ["QUEST", 50, 1],
+  "6": ["QUEST", 60, 1], "7": ["QUEST", 70, 1], "8": ["QUEST", 80, 1], "9": ["QUEST", 90, 1], "10": ["QUEST", 99, 1],
+  "11": ["LINE", 3, 1], "12": ["LINE", 4, 1], "13": ["ALL_COMBO", 1, 1], "14": ["PERFECT", 1, 1],
+  "19": ["TOTAL_MPOINT", 10000, 1], "20": ["TOTAL_MPOINT", 50000, 1], "21": ["TOTAL_MPOINT", 100000, 1],
+  "23": ["SIGNATURE", 1, 50], "24": ["SIGNATURE", 2, 50], "25": ["SIGNATURE", 3, 50],
+  "29": ["TOTAL_SCORE", 1000000, 1], "30": ["TOTAL_SCORE", 2000000, 1], "31": ["TOTAL_SCORE", 4000000, 1],
+  "32": ["TOTAL_SCORE", 7500000, 1], "33": ["TOTAL_SCORE", 10000000, 1], "34": ["TOTAL_SCORE", 15000000, 1], "35": ["TOTAL_SCORE", 30000000, 1]
+ },
+ "places": {
+  "weekly": {"reply": "period_quest", "first": 129, "many": 25, "each": "week", "day": 1, "hour": 5, "name": {"ko": "주간", "en": "Weekly"}},
+  "game": {"reply": "repeat_quest", "first": 14, "many": 30, "each": "day", "day": 1, "hour": 5, "name": {"ko": "게임", "en": "Game"}},
+  "level": {"reply": "level_quest", "first": 46, "many": 10, "each": "done", "day": 1, "hour": 5, "name": {"ko": "레벨", "en": "Level"}}
+ },
+ "goal": {
+  "what": ["play", "clear", "grade", "all_combo", "perfect", "score", "accuracy", "combo"],
+  "combo": [1, 9999],
+  "count": [1, 1000],
+  "most": 5
+ },
+ "gift": {
+  "max": [1, 99999999],
+  "q": [1, 99999999],
+  "exp": [1, 130408],
+  "most": 3
+ },
  "words": {
   "level": {
    "short": {"ko": "LV.{n}", "en": "LV.{n}"},
@@ -116,6 +143,33 @@
    "now": {"ko": " (지금 {have}곡)", "en": " (now {have})"},
    "say": {"ko": "{chart}{n}곡 클리어로 열립니다.", "en": "Opens once you clear {n} songs{chart}."},
    "say_now": {"ko": "지금은 {have}곡입니다.", "en": "You have {have}."}
+  },
+  "record_different": {
+   "line": {"ko": "{chart}서로 다른 {n}곡에서 {what}", "en": "{What} on {n} different songs{chart}"}
+  },
+  "record_times": {
+   "line": {"ko": "'{name}'{chart}에서 {what} {n}번", "en": "{What} on '{name}'{chart}, {n} times"}
+  },
+  "clear_different": {
+   "line": {"ko": "{chart}서로 다른 {n}곡 클리어", "en": "Clear {n} different songs{chart}"}
+  },
+  "clear_times": {
+   "line": {"ko": "'{name}'{chart} {n}번 클리어", "en": "Clear '{name}'{chart} {n} times"}
+  },
+  "play_here": {
+   "line": {"ko": "'{name}'{chart} 플레이", "en": "Play '{name}'{chart}"}
+  },
+  "play_times": {
+   "line": {"ko": "'{name}'{chart} {n}번 플레이", "en": "Play '{name}'{chart} {n} times"}
+  },
+  "play_any": {
+   "line": {"ko": "{chart}한 곡 플레이", "en": "Play one song{chart}"}
+  },
+  "play_many": {
+   "line": {"ko": "{chart}{n}곡 플레이", "en": "Play {n} songs{chart}"}
+  },
+  "play_different": {
+   "line": {"ko": "{chart}서로 다른 {n}곡 플레이", "en": "Play {n} different songs{chart}"}
   }
  },
  "what": {
@@ -152,7 +206,73 @@
    "many": {"ko": "[sub]{value}% x{n}[/sub]", "en": "[sub]{value}% x{n}[/sub]"},
    "what": {"ko": "정확도 {value}% 이상", "en": "an accuracy of {value}% or more"},
    "if": {"ko": "정확도 {value}% 이상이면"}
+  },
+  "combo": {
+   "what": {"ko": "콤보 {value} 이상", "en": "a combo of {value} or more"}
+  },
+  "play": {
   }
+ },
+ "sets": {
+  "weekly": {"place": "weekly", "each": "week", "name": {"ko": "이번 주의 도전", "en": "This week's challenge"},
+   "quests": [
+    {"name": {"ko": "가볍게 시작", "en": "An easy start"}, "goals": [{"what": "clear", "signature": 1, "count": 10}, {"what": "grade", "value": "B", "count": 5}, {"what": "clear", "different": 1, "line": 4, "count": 3}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "2 LINE 주간", "en": "2 LINE week"}, "goals": [{"what": "clear", "line": 3, "count": 10}, {"what": "grade", "value": "A", "line": 3, "count": 3}, {"what": "combo", "value": 200, "line": 3}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "3 LINE 주간", "en": "3 LINE week"}, "goals": [{"what": "clear", "line": 4, "count": 10}, {"what": "grade", "value": "A", "line": 4, "count": 3}, {"what": "combo", "value": 200, "line": 4}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "4 LINE 주간", "en": "4 LINE week"}, "goals": [{"what": "clear", "line": 5, "count": 8}, {"what": "grade", "value": "B", "line": 5, "count": 3}, {"what": "combo", "value": 150, "line": 5}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "콤보 주간", "en": "Combo week"}, "goals": [{"what": "combo", "value": 100, "count": 10}, {"what": "combo", "value": 250, "count": 3}, {"what": "all_combo"}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "정확하게", "en": "Right on the line"}, "goals": [{"what": "accuracy", "value": 90, "count": 5}, {"what": "accuracy", "value": 95, "count": 3}, {"what": "grade", "value": "S"}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "새로운 곡", "en": "Songs you have not met"}, "goals": [{"what": "clear", "different": 1, "count": 15}, {"what": "grade", "value": "A", "different": 1, "count": 5}, {"what": "clear", "different": 1, "signature": 2, "count": 5}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "HARD 주간", "en": "HARD week"}, "goals": [{"what": "clear", "signature": 2, "count": 10}, {"what": "grade", "value": "A", "signature": 2, "count": 3}, {"what": "combo", "value": 300, "signature": 2}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "S 랭크 주간", "en": "Rank S week"}, "goals": [{"what": "grade", "value": "S", "count": 5}, {"what": "grade", "value": "S", "signature": 2, "count": 2}, {"what": "accuracy", "value": 99}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "EXPERT 주간", "en": "EXPERT week"}, "goals": [{"what": "clear", "signature": 3, "count": 10}, {"what": "grade", "value": "A", "signature": 3, "count": 3}, {"what": "combo", "value": 300, "signature": 3}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "별 여덟 개", "en": "Eight stars"}, "goals": [{"what": "clear", "stars": 8, "count": 8}, {"what": "grade", "value": "A", "stars": 8, "count": 3}, {"what": "all_combo", "count": 3}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "마지막 관문", "en": "The last gate"}, "goals": [{"what": "clear", "stars": 9, "count": 5}, {"what": "grade", "value": "S", "signature": 3, "count": 3}, {"what": "all_combo", "signature": 3}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]}
+   ]},
+  "daily": {"place": "game", "each": "day", "name": {"ko": "오늘의 세 곡", "en": "Three songs a day"},
+   "quests": [
+    {"name": {"ko": "오늘의 세 곡", "en": "Three songs a day"}, "goals": [{"what": "clear", "count": 3}], "gifts": [{"type": "max", "value": 500}]}
+   ]},
+  "steps": {"place": "game", "each": "done", "name": {"ko": "하나씩", "en": "Step by step"},
+   "quests": [
+    {"name": {"ko": "첫 클리어", "en": "The first clear"}, "goals": [{"what": "clear"}], "gifts": [{"type": "max", "value": 300}]},
+    {"name": {"ko": "2 LINE에서", "en": "In 2 LINE"}, "goals": [{"what": "clear", "line": 3}], "gifts": [{"type": "max", "value": 300}]},
+    {"name": {"ko": "3 LINE에서", "en": "In 3 LINE"}, "goals": [{"what": "clear", "line": 4}], "gifts": [{"type": "max", "value": 300}]},
+    {"name": {"ko": "4 LINE에서", "en": "In 4 LINE"}, "goals": [{"what": "clear", "line": 5}], "gifts": [{"type": "max", "value": 500}]},
+    {"name": {"ko": "다섯 곡", "en": "Five songs"}, "goals": [{"what": "clear", "count": 5}], "gifts": [{"type": "max", "value": 500}]},
+    {"name": {"ko": "첫 A 랭크", "en": "The first rank A"}, "goals": [{"what": "grade", "value": "A"}], "gifts": [{"type": "max", "value": 500}]},
+    {"name": {"ko": "콤보 100", "en": "A combo of 100"}, "goals": [{"what": "combo", "value": 100}], "gifts": [{"type": "max", "value": 500}]},
+    {"name": {"ko": "서로 다른 열 곡", "en": "Ten different songs"}, "goals": [{"what": "clear", "different": 1, "count": 10}], "gifts": [{"type": "max", "value": 1000}, {"type": "q", "value": 5}]},
+    {"name": {"ko": "첫 HARD", "en": "The first HARD"}, "goals": [{"what": "clear", "signature": 2}], "gifts": [{"type": "max", "value": 1000}]},
+    {"name": {"ko": "첫 S 랭크", "en": "The first rank S"}, "goals": [{"what": "grade", "value": "S"}], "gifts": [{"type": "max", "value": 1000}, {"type": "q", "value": 5}]},
+    {"name": {"ko": "콤보 200", "en": "A combo of 200"}, "goals": [{"what": "combo", "value": 200, "count": 3}], "gifts": [{"type": "max", "value": 1000}]},
+    {"name": {"ko": "HARD 다섯 곡", "en": "Five in HARD"}, "goals": [{"what": "clear", "signature": 2, "count": 5}], "gifts": [{"type": "max", "value": 1500}]},
+    {"name": {"ko": "첫 ALL COMBO", "en": "The first ALL COMBO"}, "goals": [{"what": "all_combo"}], "gifts": [{"type": "max", "value": 1500}, {"type": "q", "value": 10}]},
+    {"name": {"ko": "정확도 95%", "en": "An accuracy of 95%"}, "goals": [{"what": "accuracy", "value": 95, "count": 3}], "gifts": [{"type": "max", "value": 1500}]},
+    {"name": {"ko": "첫 EXPERT", "en": "The first EXPERT"}, "goals": [{"what": "clear", "signature": 3}], "gifts": [{"type": "max", "value": 2000}]},
+    {"name": {"ko": "서로 다른 서른 곡", "en": "Thirty different songs"}, "goals": [{"what": "clear", "different": 1, "count": 30}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "S 랭크 열 번", "en": "Rank S, ten times"}, "goals": [{"what": "grade", "value": "S", "count": 10}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "EXPERT 다섯 곡", "en": "Five in EXPERT"}, "goals": [{"what": "clear", "signature": 3, "count": 5}], "gifts": [{"type": "max", "value": 3000}]},
+    {"name": {"ko": "콤보 300", "en": "A combo of 300"}, "goals": [{"what": "combo", "value": 300, "count": 5}], "gifts": [{"type": "max", "value": 4000}, {"type": "q", "value": 30}]},
+    {"name": {"ko": "ALL COMBO 열 번", "en": "ALL COMBO, ten times"}, "goals": [{"what": "all_combo", "count": 10}], "gifts": [{"type": "max", "value": 5000}, {"type": "q", "value": 50}]}
+   ]},
+  "licences": {"place": "level", "each": "done", "name": {"ko": "라이선스", "en": "Licences"},
+   "quests": [
+    {"name": {"ko": "LV.10 라이선스", "en": "LV.10 licence"}, "goals": [{"what": "clear", "signature": 1, "count": 3}], "level": 10, "gifts": [{"type": "max", "value": 1000}, {"type": "q", "value": 5}]},
+    {"name": {"ko": "LV.20 라이선스", "en": "LV.20 licence"}, "goals": [{"what": "clear", "signature": 2, "count": 3}], "level": 20, "gifts": [{"type": "max", "value": 1500}, {"type": "q", "value": 5}]},
+    {"name": {"ko": "LV.30 라이선스", "en": "LV.30 licence"}, "goals": [{"what": "grade", "value": "A", "signature": 2, "count": 2}], "level": 30, "gifts": [{"type": "max", "value": 2000}, {"type": "q", "value": 10}]},
+    {"name": {"ko": "LV.40 라이선스", "en": "LV.40 licence"}, "goals": [{"what": "clear", "signature": 3, "line": 3, "count": 2}], "level": 40, "gifts": [{"type": "max", "value": 2500}, {"type": "q", "value": 10}]},
+    {"name": {"ko": "LV.50 라이선스", "en": "LV.50 licence"}, "goals": [{"what": "grade", "value": "A", "signature": 2, "count": 3}, {"what": "combo", "value": 200}], "level": 50, "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 15}]},
+    {"name": {"ko": "LV.60 라이선스", "en": "LV.60 licence"}, "goals": [{"what": "grade", "value": "S", "signature": 2, "count": 2}], "level": 60, "gifts": [{"type": "max", "value": 4000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "LV.70 라이선스", "en": "LV.70 licence"}, "goals": [{"what": "clear", "signature": 3, "stars": 7, "count": 3}], "level": 70, "gifts": [{"type": "max", "value": 5000}, {"type": "q", "value": 25}]},
+    {"name": {"ko": "LV.80 라이선스", "en": "LV.80 licence"}, "goals": [{"what": "grade", "value": "A", "signature": 3, "count": 3}], "level": 80, "gifts": [{"type": "max", "value": 6000}, {"type": "q", "value": 30}]},
+    {"name": {"ko": "LV.90 라이선스", "en": "LV.90 licence"}, "goals": [{"what": "grade", "value": "S", "signature": 3, "count": 2}, {"what": "clear", "stars": 9}], "level": 90, "gifts": [{"type": "max", "value": 8000}, {"type": "q", "value": 40}]},
+    {"name": {"ko": "LV.99 라이선스", "en": "LV.99 licence"}, "goals": [{"what": "grade", "value": "S", "signature": 3, "count": 3}, {"what": "all_combo", "signature": 3}], "level": 99, "gifts": [{"type": "max", "value": 10000}, {"type": "q", "value": 99}]}
+   ]}
+ },
+ "mails": {
+  "welcome": {"who": "new", "gift": {"type": "max", "value": 5000},
+   "words": {"line": {"ko": "환영합니다", "en": "Welcome"}, "text": {"ko": "{server}에 오신 것을 환영합니다.\nMAX POINT 5,000을 선물로 드립니다.", "en": "Welcome to {server}.\nHere are 5,000 MAX POINT as a gift."}}}
  },
  "chart": {"ko": "{chart} ", "en": " in {chart}"},
  "stars": {"ko": "별 {n}개 이상 ", "en": ", {n} stars or more"},
@@ -160,6 +280,7 @@
   "any": {"ko": "다음 중 하나로 열립니다.", "en": "Opens with any one of these."},
   "all": {"ko": "다음이 모두 되면 열립니다.", "en": "Opens once all of these are so."}
  },
+ "goals": {"ko": "목표 {n}가지", "en": "{n} goals"},
  "unnamed": {
   "song": {"ko": "없는 곡", "en": "a song that is gone"},
   "quest": {"ko": "지운 퀘스트", "en": "a deleted quest"},

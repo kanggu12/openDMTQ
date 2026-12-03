@@ -43,7 +43,7 @@ class Facts:
 def play_meets(asked, play, chart):
     """Whether a best play or a play of now is one a rule or a goal asks for: play as a row of "records", chart as
     (song, line, signature, stars)."""
-    _, grade, score, accuracy, combo, perfect = play
+    _, grade, score, accuracy, combo, perfect = play[:6]
     # The chart: its song, LINE, difficulty and at least so many stars, each only when asked.
     if ("song" in asked and chart[0] != asked["song"]) or ("line" in asked and chart[1] != asked["line"]) \
             or ("signature" in asked and chart[2] != asked["signature"]) or ("stars" in asked and chart[3] < asked["stars"]):
@@ -53,8 +53,10 @@ def play_meets(asked, play, chart):
         grades = book()["grades"]
         return grade in grades and value in grades and grades.index(grade) >= grades.index(value)
     # A part a later version knows is not met here.
-    return {"clear": grade != "F", "all_combo": bool(combo), "perfect": bool(perfect),
-            "score": what == "score" and score >= value, "accuracy": what == "accuracy" and accuracy >= value * 10}.get(what, False)
+    return {"clear": grade != "F", "all_combo": bool(combo), "perfect": bool(perfect), "play": True,
+            "score": what == "score" and score >= value, "accuracy": what == "accuracy" and accuracy >= value * 10,
+            # A play's alone: a best keeps no combo.
+            "combo": what == "combo" and len(play) > 6 and play[6] >= value}.get(what, False)
 
 
 def rule_have(rule, facts, charts):
@@ -172,6 +174,33 @@ def name_of(of, key, names):
     return {"ko": ko or en or gone["ko"], "en": en or gone["en"]}
 
 
+def record_kind(what):
+    """Which sentences a result of a play is said with: a clear and a play have their own, any other is named in those of a
+    record."""
+    return f"{what}_" if what in ("clear", "play") else "record_"
+
+
+def record_marks(asked, what, many, names):
+    """The marks of a sentence about a play: how many, the result it names, the song's title, the chart it has to be."""
+    value, own = asked.get("value", ""), book()["what"][what]
+    marks = {"n": f"{many:,}", "value": f"{value:,}" if what == "score" else value}
+    for part in ("what", "if"):
+        if part in own:
+            # English has the same words in both places, so its "if" is not in the file.
+            marks[part] = {"en": "", **fill(own[part], marks)}
+    if "what" in marks:
+        # At the beginning of an English line.
+        marks["What"] = {"ko": marks["what"]["ko"], "en": marks["what"]["en"][:1].upper() + marks["what"]["en"][1:]}
+    # The chart's LINE and difficulty: after a song's title, else before the number of songs in Korean, after it in English.
+    chart = " ".join(x for x in (book()["lines"].get(str(asked.get("line", ""))), book()["signatures"].get(str(asked.get("signature", "")))) if x)
+    if "song" in asked:
+        return {**marks, "name": name_of("song", asked["song"], names), "chart": f" {chart}" if chart else ""}
+    none = {"ko": "", "en": ""}
+    of = fill(book()["chart"], {"chart": chart}) if chart else none
+    stars = fill(book()["stars"], {"n": asked["stars"]}) if "stars" in asked else none
+    return {**marks, "chart": {lang: of[lang] + stars[lang] for lang in none}}
+
+
 def rule_words(rule, have, names, now):
     """A rule in words, with how far a player is (have; None for the rule alone, as the admin pages say it): {short: a word or
     two for a jacket, line: its line among several, say: its sentence when it is the only one, ask: a price's question}, each
@@ -196,27 +225,10 @@ def rule_words(rule, have, names, now):
         kind = "date" if at.tm_year == time.localtime(now).tm_year else "date_year"
     elif kind == "record":
         many = 1 if "song" in rule else max(1, rule.get("count", 1))
-        where = "here" if "song" in rule else "many" if many > 1 else "any"
         what = rule.get("what") if rule.get("what") in what_words else "clear"
-        asked = what_words[what]
-        inner = {"value": f"{value:,}" if what == "score" else value, "n": f"{many:,}"}
-        marks["n"] = inner["n"]
-        # A clear has sentences of its own; any other result is named in those of a record.
-        kind = ("clear_" if what == "clear" else "record_") + where
-        if what != "clear":
-            says = fill(asked["what"], inner)
-            marks.update({"what": says, "What": {"ko": says["ko"], "en": says["en"][:1].upper() + says["en"][1:]},
-                          "if": {"en": "", **fill(asked["if"], inner)}})
-        # The chart's LINE and difficulty: after a song's title, else before the number of songs in Korean, after it in English.
-        chart = " ".join(x for x in (book()["lines"].get(str(rule.get("line", ""))), book()["signatures"].get(str(rule.get("signature", "")))) if x)
-        if where == "here":
-            marks.update(name=name_of("song", rule["song"], names), chart=f" {chart}" if chart else "")
-        else:
-            none = {"ko": "", "en": ""}
-            of = fill(book()["chart"], {"chart": chart}) if chart else none
-            stars = fill(book()["stars"], {"n": rule["stars"]}) if "stars" in rule else none
-            marks["chart"] = {lang: of[lang] + stars[lang] for lang in none}
-        short = fill(asked["many" if many > 1 else "short"], inner)
+        marks.update(record_marks(rule, what, many, names))
+        kind = record_kind(what) + ("here" if "song" in rule else "many" if many > 1 else "any")
+        short = fill(what_words[what]["many" if many > 1 else "short"], marks)
     own = words.get(kind, words["nobody"])
     out = {"short": short or fill(own["short"], marks)}
     for part, beside, between in (("line", "now", ""), ("say", "say_now", "\n")):
@@ -272,18 +284,20 @@ def whole(value, low, high, code, **values):
     return value
 
 
-def clean_record(asked, known, count=True):
+def clean_record(asked, known, whats=(), most=0):
     """What a record rule or a quest's goal asks of a play, in its one shape: {what, value?, song?, line?, signature?, stars?,
-    count?}. known: {charts, songs (titles by id)}. Parts left out or empty are left out."""
-    limits, data = book()["record"], book()
+    count?}. known: {charts, songs (titles by id)}; whats: the results that can be asked for (a record's own without it); most:
+    the highest count, for a goal that counts plays and not songs. Parts left out or empty are left out."""
+    limits, data = {**book()["record"], "combo": book()["goal"]["combo"]}, book()
+    whats = whats or data["record_what"]
     out = {"what": asked.get("what") or "clear"}
-    if out["what"] not in data["what"]:
+    if out["what"] not in whats:
         raise BadRule("what")
     if out["what"] == "grade":
         out["value"] = str(asked.get("value", "")).upper()
         if out["value"] not in limits["grade"]:
             raise BadRule("grade")
-    elif out["what"] in ("score", "accuracy"):
+    elif out["what"] in ("score", "accuracy", "combo"):
         out["value"] = whole(asked.get("value"), *limits[out["what"]], out["what"])
     given = {k: v for k, v in asked.items() if v not in (None, "", [])}
     if "song" in given:
@@ -295,16 +309,16 @@ def clean_record(asked, known, count=True):
             if str(given[part]) not in data[names]:
                 raise BadRule(part)
             out[part] = int(given[part])
-    # On one song the stars and a number of songs have nothing to say.
-    if "song" not in out:
-        if "stars" in given:
-            out["stars"] = whole(given["stars"], *limits["stars"], "stars")
-        if count and "count" in given and whole(given["count"], *limits["count"], "count") > 1:
-            out["count"] = whole(given["count"], *limits["count"], "count")
+    # On one song the stars have nothing to say, and a record no number of songs.
+    if "song" not in out and "stars" in given:
+        out["stars"] = whole(given["stars"], *limits["stars"], "stars")
+    if "count" in given and ("song" not in out or most):
+        n = whole(given["count"], 1, most or limits["count"][1], "count")
+        out.update({"count": n} if n > 1 else {})
     # Something no chart of this server is: it would never open.
     fits = {c[0] for c in known["charts"].values() if ("song" not in out or c[0] == out["song"]) and ("line" not in out or c[1] == out["line"])
             and ("signature" not in out or c[2] == out["signature"]) and ("stars" not in out or c[3] >= out["stars"])}
-    if len(fits) < out.get("count", 1):
+    if len(fits) < (1 if most else out.get("count", 1)):
         raise BadRule("no_chart", have=len(fits))
     return out
 

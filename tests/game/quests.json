@@ -1,0 +1,201 @@
+{
+ "about": "Cases of quests, in the time zone Europe/Berlin (its clocks change on 29 March and 25 October 2026): the game server's rules (tests/game/quests.php) and the admin pages' (tools/tests/test_quest_rules.py) both give exactly these.",
+ "zone": "Europe/Berlin",
+ "names": {
+  "charts": {
+   "101": [
+    1,
+    3,
+    1,
+    3
+   ],
+   "102": [
+    1,
+    3,
+    2,
+    5
+   ],
+   "103": [
+    1,
+    5,
+    3,
+    9
+   ],
+   "201": [
+    2,
+    3,
+    0,
+    1
+   ],
+   "202": [
+    2,
+    4,
+    2,
+    7
+   ],
+   "203": [
+    2,
+    4,
+    3,
+    10
+   ],
+   "301": [
+    3,
+    3,
+    1,
+    2
+   ],
+   "302": [
+    3,
+    5,
+    2,
+    8
+   ],
+   "401": [
+    4,
+    4,
+    3,
+    9
+   ]
+  },
+  "songs": {
+   "1": "Made Up One",
+   "2": "둘째 곡 ",
+   "3": "Third, the Longer",
+   "4": "Fourth"
+  },
+  "quests": {
+   "7": {
+    "ko": "오늘의 세 곡",
+    "en": "Three songs a day"
+   },
+   "8": {
+    "ko": "첫걸음",
+    "en": "First steps"
+   }
+  },
+  "achievements": {
+   "ko": {
+    "13": "미스터 하나",
+    "14": ""
+   },
+   "en": {
+    "13": "Mr. One",
+    "14": "Mr. Two"
+   }
+  }
+ },
+ "now": 1796382000,
+ "rounds": [
+  {"about": "the day's hour", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1796356800, "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}},
+  {"about": "a minute before it, yesterday's goes on", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1796356740, "round": {"id": 20261203, "number": 20790, "from": 1796270400, "until": 1796356800}},
+  {"about": "the first of a month before the hour", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1796080200, "round": {"id": 20261130, "number": 20787, "from": 1796011200, "until": 1796097600}},
+  {"about": "New Year's night", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1798768800, "round": {"id": 20261231, "number": 20818, "from": 1798689600, "until": 1798776000}},
+  {"about": "from midnight", "rule": {"each": "day", "day": 1, "hour": 0}, "now": 1796338800, "round": {"id": 20261204, "number": 20791, "from": 1796338800, "until": 1796425200}},
+  {"about": "the week's day and hour", "rule": {"each": "week", "day": 1, "hour": 5}, "now": 1796011200, "round": {"id": 20261130, "number": 2970, "from": 1796011200, "until": 1796616000}},
+  {"about": "the Monday before the hour is last week's", "rule": {"each": "week", "day": 1, "hour": 5}, "now": 1796011140, "round": {"id": 20261123, "number": 2969, "from": 1795406400, "until": 1796011200}},
+  {"about": "a Sunday", "rule": {"each": "week", "day": 1, "hour": 5}, "now": 1796597940, "round": {"id": 20261130, "number": 2970, "from": 1796011200, "until": 1796616000}},
+  {"about": "a week from Thursday", "rule": {"each": "week", "day": 4, "hour": 18}, "now": 1796317140, "round": {"id": 20261126, "number": 2969, "from": 1795712400, "until": 1796317200}},
+  {"about": "a week over New Year", "rule": {"each": "week", "day": 1, "hour": 5}, "now": 1798887600, "round": {"id": 20261228, "number": 2974, "from": 1798430400, "until": 1799035200}},
+  {"about": "the day the clocks go forward", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1774778400, "round": {"id": 20260329, "number": 20541, "from": 1774753200, "until": 1774839600}},
+  {"about": "the hour that is not there that day", "rule": {"each": "day", "day": 1, "hour": 2}, "now": 1774747800, "round": {"id": 20260329, "number": 20541, "from": 1774746000, "until": 1774828800}},
+  {"about": "the day the clocks go back", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1792926000, "round": {"id": 20261025, "number": 20751, "from": 1792900800, "until": 1792987200}},
+  {"about": "the week with it", "rule": {"each": "week", "day": 1, "hour": 5}, "now": 1793185200, "round": {"id": 20261026, "number": 2965, "from": 1792987200, "until": 1793592000}},
+  {"about": "done once, no round", "rule": {"each": "done"}, "now": 1796382000, "round": null}
+ ],
+ "turns": [
+  {"about": "no quest", "last": null, "quests": [], "number": 5, "turn": null},
+  {"about": "the first turn", "last": null, "quests": [{"id": 3, "pos": 30}, {"id": 4, "pos": 40}], "number": 5, "turn": 3},
+  {"about": "the same round", "last": {"number": 5, "quest": 4, "pos": 40}, "quests": [{"id": 3, "pos": 30}, {"id": 4, "pos": 40}], "number": 5, "turn": 4},
+  {"about": "the next round, from the top again", "last": {"number": 5, "quest": 4, "pos": 40}, "quests": [{"id": 3, "pos": 30}, {"id": 4, "pos": 40}], "number": 6, "turn": 3},
+  {"about": "a server that stood still for five rounds", "last": {"number": 5, "quest": 3, "pos": 30}, "quests": [{"id": 3, "pos": 30}, {"id": 4, "pos": 40}, {"id": 5, "pos": 50}], "number": 10, "turn": 5},
+  {"about": "one added in the middle changes nothing now", "last": {"number": 5, "quest": 4, "pos": 40}, "quests": [{"id": 3, "pos": 30}, {"id": 9, "pos": 35}, {"id": 4, "pos": 40}, {"id": 5, "pos": 50}], "number": 5, "turn": 4},
+  {"about": "its quest gone within the round", "last": {"number": 5, "quest": 4, "pos": 40}, "quests": [{"id": 3, "pos": 30}, {"id": 5, "pos": 50}], "number": 5, "turn": 5},
+  {"about": "its quest gone, the round after", "last": {"number": 5, "quest": 4, "pos": 40}, "quests": [{"id": 3, "pos": 30}, {"id": 5, "pos": 50}], "number": 6, "turn": 5},
+  {"about": "the last one gone", "last": {"number": 5, "quest": 5, "pos": 50}, "quests": [{"id": 3, "pos": 30}, {"id": 4, "pos": 40}], "number": 5, "turn": 3},
+  {"about": "a clock set back", "last": {"number": 9, "quest": 4, "pos": 40}, "quests": [{"id": 3, "pos": 30}, {"id": 4, "pos": 40}, {"id": 5, "pos": 50}], "number": 7, "turn": 4}
+ ],
+ "lines": [
+  {"about": "nothing on", "line": [], "round": null, "turn": null, "guid": 7, "level": 9, "done": [], "now": null},
+  {"about": "one after the other: the first", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 7, "level": 9, "done": [], "now": [1, 0, 0]},
+  {"about": "the next when that is done", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 7, "level": 9, "done": ["1:0"], "now": [2, 0, 1]},
+  {"about": "all done", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 7, "level": 9, "done": ["1:0", "2:0"], "now": null},
+  {"about": "the line waits for its level", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": 10, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 7, "level": 9, "done": [], "now": null},
+  {"about": "and goes on at it", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": 10, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 7, "level": 10, "done": [], "now": [1, 0, 0]},
+  {"about": "the day's", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}, "turn": 2, "guid": 7, "level": 9, "done": [], "now": [2, 20261204, 1]},
+  {"about": "the day's, done: it stays for the day", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}, "turn": 2, "guid": 7, "level": 9, "done": ["2:20261204"], "now": [2, 20261204, 1]},
+  {"about": "done on an earlier day", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}, "turn": 2, "guid": 7, "level": 9, "done": ["2:20261203"], "now": [2, 20261204, 1]},
+  {"about": "one for this player comes first", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "some", "since_guid": 0, "players": [5, 7], "level": null, "from_at": null, "until_at": null}], "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}, "turn": 1, "guid": 7, "level": 9, "done": [], "now": [2, 0, 1]},
+  {"about": "until it is done", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "some", "since_guid": 0, "players": [5, 7], "level": null, "from_at": null, "until_at": null}], "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}, "turn": 1, "guid": 7, "level": 9, "done": ["2:0"], "now": [1, 20261204, 0]},
+  {"about": "and never for another", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "some", "since_guid": 0, "players": [5, 7], "level": null, "from_at": null, "until_at": null}], "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}, "turn": 1, "guid": 8, "level": 9, "done": [], "now": [1, 20261204, 0]},
+  {"about": "one for new players", "line": [{"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "new", "since_guid": 100, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 101, "level": 1, "done": [], "now": [2, 0, 0]},
+  {"about": "not for those before", "line": [{"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "new", "since_guid": 100, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 100, "level": 1, "done": [], "now": [1, 0, 1]},
+  {"about": "not yet, and over", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": 1796382001, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": 1796382000}, {"id": 3, "pos": 3, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": 1796382000, "until_at": 1796382001}], "round": null, "turn": null, "guid": 7, "level": 9, "done": [], "now": [3, 0, 0]}
+ ],
+ "counted": [
+  {"about": "a clear", "goals": [{"what": "clear", "count": 3}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [1], "moved": true, "reached": false},
+  {"about": "a play below it", "goals": [{"what": "clear", "count": 3}], "counts": [2], "play": [101, "F", 70000, 812, 0, 0, 80], "after": [2], "moved": false, "reached": false},
+  {"about": "any play", "goals": [{"what": "play", "count": 3}], "counts": [2], "play": [101, "F", 70000, 812, 0, 0, 80], "after": [3], "moved": true, "reached": true},
+  {"about": "not past its count", "goals": [{"what": "clear", "count": 3}, {"what": "grade", "value": "A"}], "counts": [3, 0], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [3, 0], "moved": false, "reached": false},
+  {"about": "two goals at once, one left", "goals": [{"what": "clear", "count": 2}, {"what": "combo", "value": 80}, {"what": "combo", "value": 81}], "counts": [1], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [2, 1, 0], "moved": true, "reached": false},
+  {"about": "the chart is another", "goals": [{"what": "clear", "line": 4}, {"what": "clear", "signature": 1}, {"what": "clear", "stars": 3}, {"what": "clear", "song": 1}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [0, 1, 1, 1], "moved": true, "reached": false},
+  {"about": "each song once", "goals": [{"what": "clear", "count": 3, "different": 1}], "counts": [[2, 1]], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [[2, 1]], "moved": false, "reached": false},
+  {"about": "a new song", "goals": [{"what": "clear", "count": 3, "different": 1}], "counts": [[2, 4]], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [[2, 4, 1]], "moved": true, "reached": true},
+  {"about": "its first", "goals": [{"what": "clear", "count": 3, "different": 1}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [[1]], "moved": true, "reached": false},
+  {"about": "an accuracy and a score", "goals": [{"what": "accuracy", "value": 81}, {"what": "accuracy", "value": 82}, {"what": "score", "value": 70000}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [1, 0, 1], "moved": true, "reached": false},
+  {"about": "ALL COMBO and PERFECT PLAY", "goals": [{"what": "all_combo"}, {"what": "perfect"}], "counts": [], "play": [301, "S", 139000, 1000, 1, 1, 700], "after": [1, 1], "moved": true, "reached": true},
+  {"about": "no goal is never done", "goals": [], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [], "moved": false, "reached": false}
+ ],
+ "words": [
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡 플레이", "en": "Play one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡 플레이", "en": "Play one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play", "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡 플레이", "en": "Play 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡 플레이", "en": "Play 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play", "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡 플레이", "en": "Play 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡 플레이", "en": "Play 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play", "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 플레이", "en": "Play 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 플레이", "en": "Play 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play", "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD 5번 플레이", "en": "Play 'Made Up One' 2 LINE HARD 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD 5번 플레이", "en": "Play 'Made Up One' 2 LINE HARD 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play", "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡 플레이", "en": "Play 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡 플레이", "en": "Play 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "clear"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡 클리어", "en": "Clear one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡 클리어", "en": "Clear one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "clear", "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡 클리어", "en": "Clear 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡 클리어", "en": "Clear 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "clear", "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡 클리어", "en": "Clear 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡 클리어", "en": "Clear 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "clear", "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 클리어", "en": "Clear 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 클리어", "en": "Clear 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "clear", "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD 5번 클리어", "en": "Clear 'Made Up One' 2 LINE HARD 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD 5번 클리어", "en": "Clear 'Made Up One' 2 LINE HARD 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "clear", "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡 클리어", "en": "Clear 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡 클리어", "en": "Clear 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "grade", "value": "S"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡에서 S 랭크", "en": "Rank S on one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡에서 S 랭크", "en": "Rank S on one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "grade", "value": "S", "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡에서 S 랭크", "en": "Rank S on 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡에서 S 랭크", "en": "Rank S on 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "grade", "value": "S", "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡에서 S 랭크", "en": "Rank S on 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡에서 S 랭크", "en": "Rank S on 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "grade", "value": "S", "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One'에서 S 랭크", "en": "Rank S on 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One'에서 S 랭크", "en": "Rank S on 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "grade", "value": "S", "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD에서 S 랭크 5번", "en": "Rank S on 'Made Up One' 2 LINE HARD, 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD에서 S 랭크 5번", "en": "Rank S on 'Made Up One' 2 LINE HARD, 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "grade", "value": "S", "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡에서 S 랭크", "en": "Rank S on 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡에서 S 랭크", "en": "Rank S on 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "all_combo"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡에서 ALL COMBO", "en": "ALL COMBO on one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡에서 ALL COMBO", "en": "ALL COMBO on one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "all_combo", "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡에서 ALL COMBO", "en": "ALL COMBO on 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡에서 ALL COMBO", "en": "ALL COMBO on 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "all_combo", "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡에서 ALL COMBO", "en": "ALL COMBO on 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡에서 ALL COMBO", "en": "ALL COMBO on 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "all_combo", "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One'에서 ALL COMBO", "en": "ALL COMBO on 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One'에서 ALL COMBO", "en": "ALL COMBO on 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "all_combo", "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD에서 ALL COMBO 5번", "en": "ALL COMBO on 'Made Up One' 2 LINE HARD, 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD에서 ALL COMBO 5번", "en": "ALL COMBO on 'Made Up One' 2 LINE HARD, 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "all_combo", "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡에서 ALL COMBO", "en": "ALL COMBO on 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡에서 ALL COMBO", "en": "ALL COMBO on 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "perfect"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡에서 PERFECT PLAY", "en": "PERFECT PLAY on one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡에서 PERFECT PLAY", "en": "PERFECT PLAY on one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "perfect", "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡에서 PERFECT PLAY", "en": "PERFECT PLAY on 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡에서 PERFECT PLAY", "en": "PERFECT PLAY on 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "perfect", "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡에서 PERFECT PLAY", "en": "PERFECT PLAY on 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡에서 PERFECT PLAY", "en": "PERFECT PLAY on 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "perfect", "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One'에서 PERFECT PLAY", "en": "PERFECT PLAY on 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One'에서 PERFECT PLAY", "en": "PERFECT PLAY on 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "perfect", "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD에서 PERFECT PLAY 5번", "en": "PERFECT PLAY on 'Made Up One' 2 LINE HARD, 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD에서 PERFECT PLAY 5번", "en": "PERFECT PLAY on 'Made Up One' 2 LINE HARD, 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "perfect", "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡에서 PERFECT PLAY", "en": "PERFECT PLAY on 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡에서 PERFECT PLAY", "en": "PERFECT PLAY on 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "score", "value": 100000}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡에서 100,000점 이상", "en": "100,000 points or more on one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡에서 100,000점 이상", "en": "100,000 points or more on one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "score", "value": 100000, "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡에서 100,000점 이상", "en": "100,000 points or more on 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡에서 100,000점 이상", "en": "100,000 points or more on 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "score", "value": 100000, "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡에서 100,000점 이상", "en": "100,000 points or more on 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡에서 100,000점 이상", "en": "100,000 points or more on 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "score", "value": 100000, "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One'에서 100,000점 이상", "en": "100,000 points or more on 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One'에서 100,000점 이상", "en": "100,000 points or more on 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "score", "value": 100000, "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD에서 100,000점 이상 5번", "en": "100,000 points or more on 'Made Up One' 2 LINE HARD, 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD에서 100,000점 이상 5번", "en": "100,000 points or more on 'Made Up One' 2 LINE HARD, 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "score", "value": 100000, "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡에서 100,000점 이상", "en": "100,000 points or more on 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡에서 100,000점 이상", "en": "100,000 points or more on 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "accuracy", "value": 95}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "accuracy", "value": 95, "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "accuracy", "value": 95, "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "accuracy", "value": 95, "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One'에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One'에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "accuracy", "value": 95, "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD에서 정확도 95% 이상 5번", "en": "An accuracy of 95% or more on 'Made Up One' 2 LINE HARD, 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD에서 정확도 95% 이상 5번", "en": "An accuracy of 95% or more on 'Made Up One' 2 LINE HARD, 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "accuracy", "value": 95, "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡에서 정확도 95% 이상", "en": "An accuracy of 95% or more on 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "combo", "value": 300}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡에서 콤보 300 이상", "en": "A combo of 300 or more on one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡에서 콤보 300 이상", "en": "A combo of 300 or more on one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "combo", "value": 300, "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡에서 콤보 300 이상", "en": "A combo of 300 or more on 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡에서 콤보 300 이상", "en": "A combo of 300 or more on 3 songs"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "combo", "value": 300, "count": 12, "different": 1, "signature": 2}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "HARD 서로 다른 12곡에서 콤보 300 이상", "en": "A combo of 300 or more on 12 different songs in HARD"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "HARD 서로 다른 12곡에서 콤보 300 이상", "en": "A combo of 300 or more on 12 different songs in HARD"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "combo", "value": 300, "song": 1}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One'에서 콤보 300 이상", "en": "A combo of 300 or more on 'Made Up One'"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One'에서 콤보 300 이상", "en": "A combo of 300 or more on 'Made Up One'"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "combo", "value": 300, "song": 1, "line": 3, "signature": 2, "count": 5}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "'Made Up One' 2 LINE HARD에서 콤보 300 이상 5번", "en": "A combo of 300 or more on 'Made Up One' 2 LINE HARD, 5 times"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "'Made Up One' 2 LINE HARD에서 콤보 300 이상 5번", "en": "A combo of 300 or more on 'Made Up One' 2 LINE HARD, 5 times"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "combo", "value": 300, "count": 3, "line": 5, "stars": 8}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "4 LINE 별 8개 이상 3곡에서 콤보 300 이상", "en": "A combo of 300 or more on 3 songs in 4 LINE, 8 stars or more"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "4 LINE 별 8개 이상 3곡에서 콤보 300 이상", "en": "A combo of 300 or more on 3 songs in 4 LINE, 8 stars or more"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "clear"}, {"what": "play"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "목표 2가지", "en": "2 goals"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡 클리어", "en": "Clear one song"}, {"ko": "한 곡 플레이", "en": "Play one song"}]},
+  {"quest": {"id": 1, "pos": 1, "words": {"name": {"ko": " 첫걸음 ", "en": ""}, "text": {"ko": "", "en": "Play."}}, "goals": [{"what": "clear"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "첫걸음", "en": "첫걸음"}, "text": {"ko": "Play.", "en": "Play."}}, "goals": [{"ko": "한 곡 클리어", "en": "Clear one song"}]}
+ ]
+}

@@ -83,6 +83,11 @@ function odq_play_meets(array $asked, array $play, array $chart): bool
             return $score >= (int)$value;
         case 'accuracy':
             return $accuracy >= (int)$value * 10;
+        case 'play':
+            return true;
+        case 'combo':
+            // A play's alone: a best keeps no combo.
+            return ($play[6] ?? 0) >= (int)$value;
     }
     // A part a later version knows: not met here.
     return false;
@@ -255,6 +260,37 @@ function odq_goal_name(string $of, int $id, array $names): array
     return ['ko' => $ko !== '' ? $ko : ($en !== '' ? $en : $gone['ko']), 'en' => $en !== '' ? $en : $gone['en']];
 }
 
+/* Which sentences a result of a play is said with: a clear and a play have their own, any other is named in those of a record. */
+function odq_record_kind(string $what): string
+{
+    return $what === 'clear' || $what === 'play' ? $what . '_' : 'record_';
+}
+
+/* The marks of a sentence about a play: how many, the result it names, the song's title, the chart it has to be. */
+function odq_record_marks(array $asked, string $what, int $many, array $names): array
+{
+    $book = odq_goal_book();
+    $value = $asked['value'] ?? '';
+    $marks = ['n' => number_format($many), 'value' => $what === 'score' ? number_format((int)$value) : (string)$value];
+    foreach (['what', 'if'] as $part) {
+        if (isset($book['what'][$what][$part])) {
+            $marks[$part] = odq_goal_fill($book['what'][$what][$part], $marks);
+        }
+    }
+    if (isset($marks['what'])) {
+        // At the beginning of an English line.
+        $marks['What'] = ['ko' => $marks['what']['ko'], 'en' => ucfirst($marks['what']['en'])];
+    }
+    // The chart's LINE and difficulty: after a song's title, else before the number of songs in Korean and after it in English.
+    $chart = trim(($book['lines'][(string)($asked['line'] ?? '')] ?? '') . ' ' . ($book['signatures'][(string)($asked['signature'] ?? '')] ?? ''));
+    if (isset($asked['song'])) {
+        return $marks + ['name' => odq_goal_name('song', (int)$asked['song'], $names), 'chart' => $chart === '' ? '' : " $chart"];
+    }
+    $of = $chart === '' ? ['ko' => '', 'en' => ''] : odq_goal_fill($book['chart'], ['chart' => $chart]);
+    $stars = isset($asked['stars']) ? odq_goal_fill($book['stars'], ['n' => (int)$asked['stars']]) : ['ko' => '', 'en' => ''];
+    return $marks + ['chart' => ['ko' => $of['ko'] . $stars['ko'], 'en' => $of['en'] . $stars['en']]];
+}
+
 /*
  * A rule in words, with how far a player is ($have, null for the rule alone, as the admin pages say it):
  *   short  a word or two for a jacket or a price's place
@@ -287,28 +323,10 @@ function odq_rule_words(array $rule, ?int $have, array $names, int $now): array
         $type = date('Y', $at) === date('Y', $now) ? 'date' : 'date_year';
     } elseif ($type === 'record') {
         $many = isset($rule['song']) ? 1 : max(1, (int)($rule['count'] ?? 1));
-        $where = isset($rule['song']) ? 'here' : ($many > 1 ? 'many' : 'any');
         $what = isset($book['what'][$rule['what'] ?? '']) ? $rule['what'] : 'clear';
-        $asked = $book['what'][$what];
-        $inner = ['value' => $what === 'score' ? number_format((int)$value) : (string)$value, 'n' => number_format($many)];
-        $marks['n'] = $inner['n'];
-        // A clear has sentences of its own; any other result is named in those of a record.
-        $type = ($what === 'clear' ? 'clear_' : 'record_') . $where;
-        if ($what !== 'clear') {
-            $says = odq_goal_fill($asked['what'], $inner);
-            $marks += ['what' => $says, 'What' => ['ko' => $says['ko'], 'en' => ucfirst($says['en'])], 'if' => odq_goal_fill($asked['if'], $inner)];
-        }
-        // The chart's LINE and difficulty: after a song's title, else before the number of songs in Korean and after it in English.
-        $chart = trim(($book['lines'][(string)($rule['line'] ?? '')] ?? '') . ' ' . ($book['signatures'][(string)($rule['signature'] ?? '')] ?? ''));
-        if ($where === 'here') {
-            $marks['name'] = odq_goal_name('song', (int)$rule['song'], $names);
-            $marks['chart'] = $chart === '' ? '' : " $chart";
-        } else {
-            $of = $chart === '' ? ['ko' => '', 'en' => ''] : odq_goal_fill($book['chart'], ['chart' => $chart]);
-            $stars = isset($rule['stars']) ? odq_goal_fill($book['stars'], ['n' => (int)$rule['stars']]) : ['ko' => '', 'en' => ''];
-            $marks['chart'] = ['ko' => $of['ko'] . $stars['ko'], 'en' => $of['en'] . $stars['en']];
-        }
-        $short = odq_goal_fill($asked[$many > 1 ? 'many' : 'short'], $inner);
+        $marks = odq_record_marks($rule, $what, $many, $names) + $marks;
+        $type = odq_record_kind($what) . (isset($rule['song']) ? 'here' : ($many > 1 ? 'many' : 'any'));
+        $short = odq_goal_fill($book['what'][$what][$many > 1 ? 'many' : 'short'], $marks);
     }
     $words = $book['words'][$type] ?? $book['words']['nobody'];
     $out = ['short' => $short ?? odq_goal_fill($words['short'], $marks)];
