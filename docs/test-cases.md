@@ -623,6 +623,7 @@ it runs ([testing.md](testing.md)):
 
 ## TS-GAME: the patched client
 
+| API-371 | A body with half of an emoji in a text, on routes of every age | 400 `bad_json` and nothing kept (before, a 500 where it was stored); the whole emoji is kept | `tools/tests/test_api.py#Half of an emoji is no text` | unit |
 | ID | Scenario | Expected | Checked by | Stage |
 |:---|:---|:---|:---|:---:|
 | GAME-01 | Every code edit on the real clients | Finds its bytes in the client's own version, and no other version's | `tools/tests/test_real_client.py#test_every_code_edit_fits_in_the_clients_own_version` | qa |

@@ -898,6 +898,11 @@ def CASES():
         C("maintenance_set", "PUT", "/maintenance", 400, "message_too_long", json={"message": "x" * 201},
           check=lambda t, inst, r: t.assertEqual(r.get_json()["error"]["message"], "The message is longer than 200 characters.")),
         C("maintenance_set", "PUT", "/maintenance", 400, "bad_json", data="message=x", content_type="application/x-www-form-urlencoded"),
+        # Half of an emoji is no text: refused on every route that takes a body, as JSON names it and as its bytes; both halves are one.
+        *[C(route, method, path, 400, "bad_json", data=body, content_type="application/json") for route, method, path, body in (
+            ("maintenance_set", "PUT", "/maintenance", b'{"message": "\\ud83d"}'), ("maintenance_set", "PUT", "/maintenance", b'{"message": "\xed\xa0\xbd"}'),
+            ("player_rename", "POST", "/players/7/rename", b'{"name": "\\udc00x"}'), ("mails_send", "POST", "/game/mails", b'{"line": {"en": "\\ud800"}}'))],
+        C("maintenance_set", "PUT", "/maintenance", 200, data=b'{"message": "\\ud83d\\ude00"}', content_type="application/json", check=lambda t, inst, r: t.assertEqual(r.get_json()["message"], "\U0001f600")),
         C("maintenance_clear", "DELETE", "/maintenance", 200),
         # On with no message of the owner's: the usual words are no message ("").
         C("maintenance_set", "PUT", "/maintenance", 200, json={"message": ""},

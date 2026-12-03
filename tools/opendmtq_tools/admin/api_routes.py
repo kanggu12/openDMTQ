@@ -2343,7 +2343,7 @@ ERROR_FIELDS = ("nearest", "fields", "choices", "linked")
 
 # The largest whole number the database keeps (SQLite's 64-bit integers): the most a number in a path may be.
 INT_MAX = 2 ** 63 - 1
-BODY_ERRORS = [(400, "bad_json", "A body that is not a JSON object."), (400, "bad_field", "A field missing, of the wrong type, or not one of its values.")]
+BODY_ERRORS = [(400, "bad_json", "A body that is not a JSON object, or has half of a character in it (\\ud800 alone)."), (400, "bad_field", "A field missing, of the wrong type, or not one of its values.")]
 QUERY_ERRORS = [(400, "bad_query", "A parameter of the wrong type, or not one of its values.")]
 
 

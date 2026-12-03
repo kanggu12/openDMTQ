@@ -236,6 +236,10 @@ def read_body(route):
             raise bad("bad_json", "Send the body as JSON (Content-Type: application/json).")
         try:
             data = json.loads(raw)
+            # JSON can name half of an emoji (\ud83d alone), which is no text: nothing could keep it or show it.
+            json.dumps(data, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:
+            raise bad("bad_json", "The body has half of a character in it (\\ud800 to \\udfff alone).")
         except ValueError:
             raise bad("bad_json", "The body is not JSON.")
     if not isinstance(data, dict):
