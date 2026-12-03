@@ -31,13 +31,17 @@ Each service signs people in where its owner chooses: the players' site, the PC 
 | **Service** | Which one |
 | **Address** | Where it is. For a service with a page of its own the step shows the **Redirect address** to register there, with **Copy** |
 | **Client** or **Service account** | The client's ID and secret from the service, or the account the directory is read with. What else there is to set (scopes, claims, filters, attributes) is under **More settings**, filled in for the service chosen |
-| **Check** | Nothing: the server goes through what a sign-in will need, line by line, and says in words where it stops. A service whose certificate an authority of your own signed stops there the first time, and the step of its certificates comes next |
+| **Check** | Nothing: the server goes through what a sign-in will need, line by line, and says in words where it stops, with a button to the step that puts it right. A service whose certificate an authority of your own signed stops there the first time, and the step of its certificates comes next |
 | **People** | Who can sign in, where, and which group gets admin rights |
 | **Turn on** | The name on the sign-in pages |
 
-A new service with a page of its own then has **Try signing in** on its tile: one sign-in of your own in a new window,
-which signs nobody in here and says which ID, groups and rights it came to. A directory's check looks one person up by
-their ID, without a password.
+**Try signing in**, in the last step and under the tile's **Details**, is one sign-in of your own at a service with a
+page of its own: in a new window, which signs nobody in here and says which ID, groups and rights it came to. A
+directory's check looks one person up by their ID, without a password: their name, their groups, and whether they are
+disabled or locked there.
+
+A service that passed its check and was not turned on stays as a tile, **Not finished**, with **Continue** and
+**Remove**.
 
 ### The redirect address
 
@@ -71,8 +75,8 @@ In the realm of the people:
 2. **Client authentication** on, **Standard flow** alone ticked. **Next**.
 3. **Valid redirect URIs**: the redirect address. **Save**.
 4. **Credentials**: the **Client Secret**, to copy.
-5. For groups: **Client scopes**, `opendmtq-dedicated`, **Configure a new mapper**, **Group Membership**. Its **Token
-   Claim Name** is `groups`, and **Add to ID token** is on.
+5. For groups: the client's own tab **Client scopes**, `opendmtq-dedicated`, **Configure a new mapper**, **Group
+   Membership**. **Name** and **Token Claim Name** are `groups`, and **Add to ID token** is on. **Save**.
 
 | Here | From there |
 | :--- | :--- |
@@ -142,8 +146,8 @@ In its admin interface:
 | Application slug | The slug |
 | Client ID, Client secret | As above |
 
-Its groups come with it, by their names: those a person is in themselves. Where a group is within another, both are named
-here.
+Its groups come with it, by their names: those a person is in themselves. Where a group is within another, both are
+named here.
 
 With **Signing out signs out of the service too**, the provider's **Invalidation flow** (**Advanced flow settings**) is
 `default-invalidation-flow`, and no address of the type **Post Logout** is registered: people are signed out there and
@@ -192,8 +196,8 @@ names another; a dot goes into an object, as in `realm_access.roles`, and where 
 in it are the groups. A service that gives groups for a scope of that name (Authelia, Dex) is asked for it where the
 client may have it.
 
-With **Signing out signs out of the service too**, the redirect address is registered a second time where a service has a
-list of its own for it: **Post Logout URIs** in Zitadel, **Sign-out redirect URIs** in Okta.
+With **Signing out signs out of the service too**, the redirect address is registered a second time where a service has
+a list of its own for it: **Post Logout URIs** in Zitadel, **Sign-out redirect URIs** in Okta.
 
 In Zitadel the roles of a project are the groups: **Assert Roles on Authentication** is on in the project, and the claim
 here is `urn:zitadel:iam:org:project:roles`.
@@ -246,6 +250,20 @@ A group is one under `cn=groups,cn=accounts`, by its name alone. Groups within g
 
 What never changes of a person is `nsUniqueId`.
 
+Where it locks people, it shows an account that reads it neither how nor what it has counted. Two rights let the service
+account see both, so that [no wrong password typed here locks anybody](#wrong-passwords-in-a-directory). On the entry of
+the whole directory (`dc=example,dc=com`), with the service account's own name in both:
+
+```
+aci: (targetattr="passwordRetryCount || retryCountResetTime || accountUnlockTime")(version 3.0; acl "OpenDMTQ reads the lock"; allow (read,search,compare) userdn="ldap:///uid=reader,dc=example,dc=com";)
+```
+
+and on `cn=config`:
+
+```
+aci: (targetattr="objectClass || passwordLockout || passwordMaxFailure || passwordResetFailureCount")(version 3.0; acl "OpenDMTQ reads how it locks"; allow (read,search,compare) userdn="ldap:///uid=reader,dc=example,dc=com";)
+```
+
 ### Another LDAP directory
 
 As OpenLDAP. Under **More settings** are the places of the people and the groups, the filter that finds a person
@@ -273,12 +291,19 @@ it one. Someone who is disabled or locked at the service, or in none of its grou
 next sign-in; in the last case their other sign-ins here end with it. Disabling, deleting and banning work as with every
 account.
 
+A service's page signs a person in by itself with the account it has in that browser. Where that one is refused here,
+**Sign in with another account** asks the service for another.
+
 ### An account that is there already
 
 **Accounts**, the account's **More**, **Link a sign-in service**. In a directory the person is looked up by their ID and
-linked. For a service with a page of its own the step makes a link for the person: they open it, sign in there once, and
-the account is theirs with both. The link works once, for a week. A person has one account, and an account one person at
-each service; **Unlink** takes the link away.
+linked. For a service with a page of its own the step makes a message for the person, to copy and send, with a link in
+it: they open it, sign in there once, and the account is theirs with both. The link works once, for a week. A person has
+one account, and an account one person at each service; **Unlink** takes the link away.
+
+An account with a password of its own keeps its ID when a directory has somebody else with the same one. That person
+signs in with their domain, `CORP\sena` or `sena@corp.example`, or once the account here has another ID. A new ID, on MY
+PAGE or on the Accounts page, is never one that a directory knows as somebody else's.
 
 ### Groups
 
@@ -301,20 +326,46 @@ What a group gave lasts for 30 days from the person's last sign-in through the s
 never comes back keeps nothing. The account's line on the Accounts page has the service and the day. **Admin rights
 without an end**, under its **More**, keeps them as if they were given there.
 
+Where the account has a password of its own too, a group's admin rights come with a sign-in through the service alone:
+that password signs in to the players' site, and at the admin pages it is answered with the service's button.
+
+### Wrong passwords in a directory
+
+Most directories lock a person after a number of wrong passwords, and one typed here counts there too.
+
+- A password is not sent on where it could be the last wrong one before the lock. For that the service account reads the
+  directory's limit and what it has counted:
+
+  | Directory | Shows them |
+  | :--- | :--- |
+  | Active Directory | To every account. Each domain controller counts by itself: tries at another one are seen once the primary one has them |
+  | OpenLDAP | Where its access rules let the account read the password policy's entry and people's `pwdFailureTime` |
+  | 389 Directory Server | With [two rights](#389-directory-server) |
+
+- In every directory, four wrong passwords of one person in 30 minutes (two in 389 Directory Server), typed at any of
+  this server's doors, are the last that are sent on before those 30 minutes are over. **More settings** has another
+  number for it, up to 20 of them. Where the directory's limit is no higher than that number and cannot be read, wrong
+  passwords typed here can lock somebody there.
+- Whoever knows a person's ID can use these tries up. The person then waits until the 30 minutes are over, at this
+  directory's doors alone: a service with a page of its own and an account's own password sign in as always.
+
 ## When something does not work
 
-- The service's tile says what is wrong and has the button that puts it right.
-- **Test** goes through the check again. **Details** has the last sign-ins: who, when, where, and why one did not go
-  through.
+- The service's tile says what is wrong, and its button is the one that puts it right: **Change** opens at the step of
+  the address, the secret or the certificate it is about, and **Test the connection** asks a service again that did not
+  answer.
+- **Test** under **Details** goes through the whole check again. The last sign-ins are there too, the newest of each
+  person: who, when, where, how many more, and why one did not go through.
 - What the person reads on the sign-in page is short, and says no more of the service than they need. The reason in full
   is in those last sign-ins, and the [log of changes](admin.md#the-pages) has who signed in with what.
 
 | It says | What it is |
 | :--- | :--- |
-| Its certificate is signed by an authority this server does not know | The authority's certificate goes into the step of certificates: a file, or a path on the server PC |
+| Its certificate is signed by an authority this server does not know | The authority's certificate goes into the step of certificates |
 | The redirect address is not registered there | The service has another one, or none: the address is on the tile and in **Change** |
 | Its clock and this server's differ by more than 90 seconds | One of the two clocks is wrong |
-| Too many failed sign-ins for a person | After four wrong passwords for one person in 30 minutes, wherever they were typed, a directory is not asked for that person until the time is over, so that nobody can lock them out of the directory from here |
+| Too many failed sign-ins for a person | The directory is [not asked for that person](#wrong-passwords-in-a-directory) until the time it names is over. Where it names none, the directory counts until the person signs in: on another computer or page that takes the same account, or after somebody who runs the directory has reset the count |
+| Cannot connect | An address, a secret, an account or a certificate does not fit: the line under it says which |
 | Not answering | Nobody waits for it: its people are told at once, and everyone else signs in as always |
 
 ## What changes later
