@@ -172,10 +172,13 @@ function odq_quest_places(array $replies): array
     return $out;
 }
 
-/* How many messages the result screen has about a save's quests: one for each thing a finished one gives, one for a quest that went on or is new. */
+/*
+ * How many messages the result screen has about a save's quests: one for each thing a finished one gives and one for the next one in its
+ * place, which the game finds in the list it asks for again; one for a quest that went on.
+ */
 function odq_quest_bands(array $quests): int
 {
-    $given = array_map(static fn (array $quest): int => count($quest['quest_rewards']), array_filter($quests['complete']));
+    $given = array_map(static fn (array $quest): int => count($quest['quest_rewards']) + 1, array_filter($quests['complete']));
     return array_sum($given) + count(array_filter($quests['going']));
 }
 

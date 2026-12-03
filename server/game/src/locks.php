@@ -161,8 +161,8 @@ function odq_buy_song(int $guid, int $product): ?array
 /*
  * After a play: what it opened, against what was closed before it ($before, odq_closed()'s). What a rule opened is noted for the
  * owner's webhooks (PlayerOpen, "told": it settles nothing), and the player's game gets a notice of all of it: the game shows
- * no name of its own accord. The result screen says a new level, the quests and the achievements of the play first, one after another in
- * the same place ($bands of them, from five seconds after the save, two and a half each): the notice waits, as it would lie over them.
+ * no name of its own accord. The result screen says a new rank, a new level, the quests and the achievements of the play first, one
+ * after another ($bands of them, from five seconds after the save, two and a half each): the notice waits, as it would lie over them.
  * Never in the way of the save, which is kept by then.
  */
 function odq_opened_now(int $guid, array $before, int $bands = 0): void

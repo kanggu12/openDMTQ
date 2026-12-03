@@ -289,10 +289,12 @@ lock('chart', 31, [['type' => 'record', 'what' => 'clear', 'song' => 3]]);
 notice(9571);
 // Three songs' first charts: 19 is song 3's.
 check('GAME-319 closed before the play', !in_array(2, songs(9571), true));
+$level = asset(9571)[2];
 $r = save(9571, 19, start(9571, 19));
 check('GAME-319 the play that fulfils it opens it at once', is_array($r) && in_array(2, songs(9571), true) && $prices(1) === [61 => 350], $prices(1));
-// The play is the player's first of some achievements, which the result screen says first.
-waited(9571);
+// The play is a new best and the player's next level: the result screen says the rank first, then the level, as long as two.
+$wait = waited(9571);
+check('GAME-319 its notice waits for the new best and the new level', asset(9571)[2] > $level && ($r['new_achievements'] ?? null) === [] && abs($wait - 12) <= 1, [$wait, $level, asset(9571)]);
 [$said, $kind] = notice(9571, 'ko');
 check('GAME-319 the player\'s game is told by name, once', $kind === 'open' && str_starts_with($said, "새로 열렸어요\n") && str_contains($said, 'Paper Planes')
     && str_contains($said, 'Glass Garden 3 LINE NORMAL') && notice(9571)[0] === '', $said);
@@ -342,10 +344,10 @@ $token = start(9571, 10);
 $two = save(9571, 10, $token);
 check('GAME-320 the play that finishes it says so and gives it in the same moment', ($two['own_quests']['complete']['level_quest']['quest_complete_yn'] ?? null) === 'Y'
     && asset(9571)[0] === $max + 2 * 150 + 500 && in_array(5, songs(9571), true), [$two['own_quests'] ?? $two, asset(9571), $max]);
-// The result screen says the quest first: one message for each of the two gifts, so ten seconds.
+// The result screen says the quest first: one message for each of the two gifts, one for the quest that may come next, one for the day's, which went on.
 $none = notice(9571);
 $wait = waited(9571);
-check('GAME-320 the notice of the song it gave waits for the result\'s own messages', $none === ['', ''] && abs($wait - 10) <= 3, [$none, $wait]);
+check('GAME-320 the notice of the song it gave waits for the result\'s own messages', $none === ['', ''] && abs($wait - 15) <= 1, [$none, $wait]);
 check('GAME-320 the song it gave is in the notice', notice(9571)[0] === "Unlocked\nMidnight Relay");
 save(9571, 10, $token);
 check('GAME-320 the same save again counts for nothing and gives nothing', asset(9571)[0] === $max + 2 * 150 + 500
