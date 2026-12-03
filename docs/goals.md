@@ -78,6 +78,30 @@ It can have a picture as well, which the mailbox on the site shows: the game's o
 A mail is not changed once it is written: it is taken back, and another is written. What was opened stays with whoever
 opened it.
 
+## On the admin pages
+
+<img src="images/admin-game.jpg" width="900" alt="The Game page of the admin pages: the three places of the QUEST screen with the quest that is on in each, its gift, how many did it and when the next one comes; the mails with how many opened them and the welcome mail; what is locked, a jacket for each condition with the game's word on it and for how many it is open">
+
+- **Game** has the three places of the QUEST screen, the mails and what is locked, by what opens it. A place's switch turns it off, and on
+  again with the quests it had on.
+- **A place** opens as its line: the quest that is on as the game shows it, who did it and how far the others are, and the quests
+  after it with their days, in an order that can be changed.
+- **A quest** takes up to four steps: its goals, its rewards, its words, whose it is and when. It can be saved at each of them: it then
+  has a name from its goals, the place's usual reward, and comes after the quest that is on.
+- **A mail** takes three: its words and its picture, its gift, whom it is for and how long.
+
+<img src="images/admin-quest.jpg" width="900" alt="A quest being made: its four steps at the top, at the left the game's QUEST screen with the quest as it is so far, at the right what finishes it, how many, in which LINE, difficulty and stars">
+
+- **Songs** says at each song what opens it and for how many players it is open. Songs are ticked one by one, or all that a search, a genre
+  or the key **Locked** leaves; then **Lock** asks what opens them, **Charts** takes their charts by LINE, difficulty and stars, with what a
+  play of them costs, and **Open** takes their locks away. The sheet has the jacket and the window as the game will show them, and for how
+  many players it would be open now.
+
+<img src="images/admin-lock.jpg" width="900" alt="Two songs being locked on the Songs page: the jacket with LV.20 on it and the game's window saying Opens at level 20, open now for 14 of 16 players, then the ten conditions with Level chosen, the level, and that it stays open for players with a record on it">
+
+- **A player's page** has what is closed for them and how far they are with it, each with the button that opens it for them alone; their
+  quests, goal by goal; their mails, and one to them alone.
+
 ## On the players' site
 
 <img src="images/site-songs.jpg" width="900" alt="The song list of the site: closed songs with a dark jacket, what opens each on it and how far the player is along its foot; three keys for all, the open and the locked ones">

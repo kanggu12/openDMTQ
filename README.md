@@ -92,6 +92,8 @@ the server's one port.
 - **The game's online features.** Accounts, scores, monthly and per-song rankings, achievements and maintenance
   notices.
 - **Your own songs.** Add songs as packages or hide others; phones get what changed at their next start.
+- **Something to play for.** Songs, charts and items that open with a level, a price, a record or a day, quests on the
+  game's QUEST screen, and mails with a gift: none of it until you set it ([locks, quests and mails](docs/goals.md)).
 - **Your players, in the game and around it.** Each player's currency, level, items and a ban the game itself shows, on
   the admin pages; a notice on the site, maintenance in the game, and messages to Discord or Slack when someone goes
   live or takes a chart's #1.
