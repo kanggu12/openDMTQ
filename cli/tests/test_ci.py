@@ -200,6 +200,11 @@ class LocalRunnerTest(unittest.TestCase):
         self.assertFalse(self.ci.condition("needs.changes.outputs.code == 'true'", self.context, self.functions))
         self.assertTrue(self.ci.condition("${{ always() }}", self.context, self.functions))
 
+    def test_a_jobs_variables_have_the_matrix_in_them(self):
+        # A job's own env may say which of the matrix it is, for every step of it.
+        self.assertEqual(self.ci.filled({"LANGS": "${{ matrix.lang }}", "NO_BUILD": 1}, self.context, self.functions), {"LANGS": "en", "NO_BUILD": "1"})
+        self.assertEqual(self.ci.filled(None, self.context, self.functions), {})
+
     def test_a_matrix_makes_one_instance_each(self):
         jobs = {"client": {"strategy": {"matrix": {"lang": ["en", "ko"]}}},
                 "ui": {"strategy": {"matrix": {"stages": ["empty full", "flows mine"]}}}, "test": {}}

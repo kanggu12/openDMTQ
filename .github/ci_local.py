@@ -199,6 +199,11 @@ def condition(text, context, functions):
 
 # ------------------------------------------------------------------------------------------------------- the jobs
 
+def filled(env, context, functions):
+    """A workflow's or a job's env with its expressions filled in, as GitHub does before the job's first step."""
+    return {k: substitute(shown(v), context, functions) for k, v in (env or {}).items()}
+
+
 class Instance:
     """One run of a job: the job itself, or one of its matrix's combinations."""
 
@@ -357,20 +362,19 @@ class Job:
 
     def context(self, step_env=None):
         """The contexts the workflow's expressions read, as GitHub gives them to this job's step."""
-        # The workflow's env, the job's, what earlier steps added, the step's own, then this job's own names and ports.
-        env = {}
-        env.update({k: shown(v) for k, v in (self.run.workflow.get("env") or {}).items()})
-        env.update({k: shown(v) for k, v in (self.inst.spec.get("env") or {}).items()})
-        env.update(self.env_added)
-        env.update(step_env or {})
-        env.update(self.own())
         # The jobs this one needs, with their results and outputs (a matrix's last instance speaks for it).
         needs = {j.job: {"result": j.result, "outputs": j.outputs} for j in self.run.instances
                  if j.job in needs_of(self.inst.spec) and j.result is not None}
-        return {"github": self.run.github, "env": env, "matrix": self.inst.matrix, "needs": needs,
-                "strategy": {"job-index": self.inst.index, "job-total": self.inst.total},
-                "steps": self.steps, "runner": {"os": "Linux", "arch": "X64", "temp": self.temp}, "secrets": {},
-                "inputs": {}, "vars": {}}
+        known = {"github": self.run.github, "matrix": self.inst.matrix, "needs": needs,
+                 "strategy": {"job-index": self.inst.index, "job-total": self.inst.total}, "secrets": {}, "inputs": {}, "vars": {}}
+        # The workflow's env, the job's, what earlier steps added, the step's own, then this job's own names and ports.
+        env = {}
+        env.update(filled(self.run.workflow.get("env"), known, self.functions()))
+        env.update(filled(self.inst.spec.get("env"), known, self.functions()))
+        env.update(self.env_added)
+        env.update(step_env or {})
+        env.update(self.own())
+        return {**known, "env": env, "steps": self.steps, "runner": {"os": "Linux", "arch": "X64", "temp": self.temp}}
 
     def functions(self):
         """The expressions' functions, the step's status ones by whether a step before it failed."""
