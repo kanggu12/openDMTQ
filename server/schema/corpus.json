@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "d9b5db1b",
+ "commit": "1c46047d",
  "dialects": [
   "mysql",
   "mariadb",
@@ -651,7 +651,7 @@
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\"",
    "where": [
     "host/opendmtq_host/database.py:277",
-    "server/portal/auth.php:444"
+    "server/portal/auth.php:452"
    ]
   },
   {
@@ -1445,10 +1445,10 @@
    ]
   },
   {
-   "sqlite": "SELECT name, pass, off, admin, guid, signed_out_at FROM SiteUser WHERE name = :name",
-   "mysql": "SELECT name, pass, off, admin, guid, signed_out_at FROM SiteUser WHERE name = :name",
-   "mariadb": "SELECT name, pass, off, admin, guid, signed_out_at FROM SiteUser WHERE name = :name",
-   "pgsql": "SELECT name, pass, off, admin, guid, signed_out_at FROM \"SiteUser\" WHERE name = :name",
+   "sqlite": "SELECT name, pass, off, admin, admin_until, guid, signed_out_at FROM SiteUser WHERE name = :name",
+   "mysql": "SELECT name, pass, off, admin, admin_until, guid, signed_out_at FROM SiteUser WHERE name = :name",
+   "mariadb": "SELECT name, pass, off, admin, admin_until, guid, signed_out_at FROM SiteUser WHERE name = :name",
+   "pgsql": "SELECT name, pass, off, admin, admin_until, guid, signed_out_at FROM \"SiteUser\" WHERE name = :name",
    "where": [
     "server/portal/auth.php:62"
    ]
@@ -1459,7 +1459,7 @@
    "mariadb": "UPDATE SiteUser SET signed_in_at = :at WHERE name = :name",
    "pgsql": "UPDATE \"SiteUser\" SET signed_in_at = :at WHERE name = :name",
    "where": [
-    "server/portal/auth.php:255"
+    "server/portal/auth.php:263"
    ]
   },
   {
@@ -1468,7 +1468,7 @@
    "mariadb": "DELETE FROM OneTimeLink WHERE expires < :now",
    "pgsql": "DELETE FROM \"OneTimeLink\" WHERE expires < :now",
    "where": [
-    "server/portal/auth.php:313"
+    "server/portal/auth.php:321"
    ]
   },
   {
@@ -1477,7 +1477,7 @@
    "mariadb": "INSERT INTO OneTimeLink (hash, account, next, expires) VALUES (:h, :a, :n, :e)",
    "pgsql": "INSERT INTO \"OneTimeLink\" (hash, account, next, expires) VALUES (:h, :a, :n, :e)",
    "where": [
-    "server/portal/auth.php:314"
+    "server/portal/auth.php:322"
    ]
   },
   {
@@ -1486,7 +1486,7 @@
    "mariadb": "SELECT account, next, expires FROM OneTimeLink WHERE hash = :h",
    "pgsql": "SELECT account, next, expires FROM \"OneTimeLink\" WHERE hash = :h",
    "where": [
-    "server/portal/auth.php:334"
+    "server/portal/auth.php:342"
    ]
   },
   {
@@ -1495,7 +1495,7 @@
    "mariadb": "DELETE FROM OneTimeLink WHERE hash = :h",
    "pgsql": "DELETE FROM \"OneTimeLink\" WHERE hash = :h",
    "where": [
-    "server/portal/auth.php:338"
+    "server/portal/auth.php:346"
    ]
   },
   {
@@ -1504,7 +1504,7 @@
    "mariadb": "DELETE FROM SignInTry WHERE door = :door AND at < :since",
    "pgsql": "DELETE FROM \"SignInTry\" WHERE door = :door AND at < :since",
    "where": [
-    "server/portal/auth.php:394"
+    "server/portal/auth.php:402"
    ]
   },
   {
@@ -1513,7 +1513,7 @@
    "mariadb": "SELECT COUNT(*) FROM SignInTry WHERE door = :door AND address = :ip AND at >= :since",
    "pgsql": "SELECT COUNT(*) FROM \"SignInTry\" WHERE door = :door AND address = :ip AND at >= :since",
    "where": [
-    "server/portal/auth.php:395"
+    "server/portal/auth.php:403"
    ]
   },
   {
@@ -1522,7 +1522,7 @@
    "mariadb": "SELECT COUNT(*) FROM SignInTry WHERE door = :door AND at_admin = 1 AND at >= :since",
    "pgsql": "SELECT COUNT(*) FROM \"SignInTry\" WHERE door = :door AND at_admin = 1 AND at >= :since",
    "where": [
-    "server/portal/auth.php:401"
+    "server/portal/auth.php:409"
    ]
   },
   {
@@ -1531,7 +1531,7 @@
    "mariadb": "INSERT INTO SignInTry (door, address, attempt, at_admin, at) VALUES (:door, :ip, :id, :admin, :now)",
    "pgsql": "INSERT INTO \"SignInTry\" (door, address, attempt, at_admin, at) VALUES (:door, :ip, :id, :admin, :now)",
    "where": [
-    "server/portal/auth.php:405"
+    "server/portal/auth.php:413"
    ]
   },
   {
@@ -1540,7 +1540,7 @@
    "mariadb": "DELETE FROM SignInTry WHERE door = :door AND attempt = :id",
    "pgsql": "DELETE FROM \"SignInTry\" WHERE door = :door AND attempt = :id",
    "where": [
-    "server/portal/auth.php:428"
+    "server/portal/auth.php:436"
    ]
   },
   {
@@ -2081,13 +2081,12 @@
    ]
   },
   {
-   "sqlite": "SELECT name, note, admin, created_at, signed_in_at, off, guid FROM SiteUser ORDER BY name COLLATE NOCASE",
-   "mysql": "SELECT name, note, admin, created_at, signed_in_at, off, guid FROM SiteUser ORDER BY LOWER(name) COLLATE utf8mb4_0900_bin",
-   "mariadb": "SELECT name, note, admin, created_at, signed_in_at, off, guid FROM SiteUser ORDER BY LOWER(name) COLLATE utf8mb4_nopad_bin",
-   "pgsql": "SELECT name, note, admin, created_at, signed_in_at, off, guid FROM \"SiteUser\" ORDER BY lower(name) COLLATE \"C\" NULLS FIRST",
+   "sqlite": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY u.name COLLATE NOCASE",
+   "mysql": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY LOWER(u.name) COLLATE utf8mb4_0900_bin",
+   "mariadb": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY LOWER(u.name) COLLATE utf8mb4_nopad_bin",
+   "pgsql": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM \"IdentityProvider\" p WHERE p.id = u.admin_by), '') AS admin_service FROM \"SiteUser\" u ORDER BY lower(u.name) COLLATE \"C\" NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:141",
-    "tools/opendmtq_tools/admin/api.py:1001"
+    "tools/opendmtq_tools/admin/accounts.py:161"
    ]
   },
   {
@@ -2096,8 +2095,8 @@
    "mariadb": "UPDATE SiteUser SET pass = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET pass = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:266",
-    "tools/opendmtq_tools/signin/mapping.py:252"
+    "tools/opendmtq_tools/admin/accounts.py:276",
+    "tools/opendmtq_tools/signin/mapping.py:279"
    ]
   },
   {
@@ -2106,7 +2105,7 @@
    "mariadb": "DELETE FROM SiteUser WHERE name = ?",
    "pgsql": "DELETE FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:268"
+    "tools/opendmtq_tools/admin/accounts.py:278"
    ]
   },
   {
@@ -2115,17 +2114,16 @@
    "mariadb": "DELETE FROM IdentityLink WHERE account = ?",
    "pgsql": "DELETE FROM \"IdentityLink\" WHERE account = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:272"
+    "tools/opendmtq_tools/admin/accounts.py:282"
    ]
   },
   {
-   "sqlite": "UPDATE SiteUser SET admin = ? WHERE name = ?",
-   "mysql": "UPDATE SiteUser SET admin = ? WHERE name = ?",
-   "mariadb": "UPDATE SiteUser SET admin = ? WHERE name = ?",
-   "pgsql": "UPDATE \"SiteUser\" SET admin = ? WHERE name = ?",
+   "sqlite": "UPDATE SiteUser SET admin = ?, admin_by = '', admin_until = NULL WHERE name = ?",
+   "mysql": "UPDATE SiteUser SET admin = ?, admin_by = '', admin_until = NULL WHERE name = ?",
+   "mariadb": "UPDATE SiteUser SET admin = ?, admin_by = '', admin_until = NULL WHERE name = ?",
+   "pgsql": "UPDATE \"SiteUser\" SET admin = ?, admin_by = '', admin_until = NULL WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:274",
-    "tools/opendmtq_tools/signin/mapping.py:247"
+    "tools/opendmtq_tools/admin/accounts.py:284"
    ]
   },
   {
@@ -2134,7 +2132,7 @@
    "mariadb": "UPDATE SiteUser SET off = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET off = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:276"
+    "tools/opendmtq_tools/admin/accounts.py:286"
    ]
   },
   {
@@ -2143,7 +2141,7 @@
    "mariadb": "UPDATE SiteUser SET guid = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET guid = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:319"
+    "tools/opendmtq_tools/admin/accounts.py:329"
    ]
   },
   {
@@ -2152,7 +2150,7 @@
    "mariadb": "SELECT live FROM LiveSwitch WHERE guid = ?",
    "pgsql": "SELECT live FROM \"LiveSwitch\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/api.py:1669"
+    "tools/opendmtq_tools/admin/api.py:1670"
    ]
   },
   {
@@ -2193,12 +2191,12 @@
    ]
   },
   {
-   "sqlite": "SELECT {', '.join(ACCOUNT_COLUMNS)} FROM SiteUser WHERE name = ?",
-   "mysql": "SELECT {', '.join(ACCOUNT_COLUMNS)} FROM SiteUser WHERE name = ?",
-   "mariadb": "SELECT {', '.join(ACCOUNT_COLUMNS)} FROM SiteUser WHERE name = ?",
-   "pgsql": "SELECT {', '.join(ACCOUNT_COLUMNS)} FROM \"SiteUser\" WHERE name = ?",
+   "sqlite": "SELECT name, pass, note, {ADMIN_NOW}, created_at, signed_in_at, off, guid, signed_out_at, admin_until FROM SiteUser WHERE name = ?",
+   "mysql": "SELECT name, pass, note, {ADMIN_NOW}, created_at, signed_in_at, off, guid, signed_out_at, admin_until FROM SiteUser WHERE name = ?",
+   "mariadb": "SELECT name, pass, note, {ADMIN_NOW}, created_at, signed_in_at, off, guid, signed_out_at, admin_until FROM SiteUser WHERE name = ?",
+   "pgsql": "SELECT name, pass, note, {ADMIN_NOW}, created_at, signed_in_at, off, guid, signed_out_at, admin_until FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:412"
+    "tools/opendmtq_tools/admin/auth.py:418"
    ]
   },
   {
@@ -2207,7 +2205,7 @@
    "mariadb": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:424"
+    "tools/opendmtq_tools/admin/auth.py:427"
    ]
   },
   {
@@ -2216,7 +2214,7 @@
    "mariadb": "INSERT INTO SiteUser (name, pass, note, admin, created_at, guid) VALUES (?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"SiteUser\" (name, pass, note, admin, created_at, guid) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:446"
+    "tools/opendmtq_tools/admin/auth.py:449"
    ]
   },
   {
@@ -2225,7 +2223,7 @@
    "mariadb": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN off = 0 THEN 1 ELSE 0 END), 0) FROM SiteUser",
    "pgsql": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN off = 0 THEN 1 ELSE 0 END), 0) FROM \"SiteUser\"",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:462"
+    "tools/opendmtq_tools/admin/auth.py:465"
    ]
   },
   {
@@ -2234,8 +2232,8 @@
    "mariadb": "UPDATE SiteUser SET signed_in_at = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET signed_in_at = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:516",
-    "tools/opendmtq_tools/signin/mapping.py:258"
+    "tools/opendmtq_tools/admin/auth.py:519",
+    "tools/opendmtq_tools/signin/mapping.py:285"
    ]
   },
   {
@@ -3098,12 +3096,12 @@
    ]
   },
   {
-   "sqlite": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser",
-   "mysql": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser",
-   "mariadb": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser",
-   "pgsql": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM \"SiteUser\"",
+   "sqlite": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END), 0) FROM SiteUser",
+   "mysql": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END), 0) FROM SiteUser",
+   "mariadb": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END), 0) FROM SiteUser",
+   "pgsql": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END), 0) FROM \"SiteUser\"",
    "where": [
-    "tools/opendmtq_tools/admin/signin_page.py:346"
+    "tools/opendmtq_tools/admin/signin_page.py:347"
    ]
   },
   {
@@ -3372,10 +3370,10 @@
    ]
   },
   {
-   "sqlite": "SELECT name, admin, off, created_at FROM SiteUser",
-   "mysql": "SELECT name, admin, off, created_at FROM SiteUser",
-   "mariadb": "SELECT name, admin, off, created_at FROM SiteUser",
-   "pgsql": "SELECT name, admin, off, created_at FROM \"SiteUser\"",
+   "sqlite": "SELECT name, {auth.ADMIN_NOW}, off, created_at FROM SiteUser",
+   "mysql": "SELECT name, {auth.ADMIN_NOW}, off, created_at FROM SiteUser",
+   "mariadb": "SELECT name, {auth.ADMIN_NOW}, off, created_at FROM SiteUser",
+   "pgsql": "SELECT name, {auth.ADMIN_NOW}, off, created_at FROM \"SiteUser\"",
    "where": [
     "tools/opendmtq_tools/admin/tokens.py:107"
    ]
@@ -4371,8 +4369,8 @@
    "pgsql": "SELECT 1 FROM \"IdentityProvider\" WHERE id = ?",
    "where": [
     "tools/opendmtq_tools/signin/links.py:65",
-    "tools/opendmtq_tools/signin/mapping.py:230",
-    "tools/opendmtq_tools/signin/mapping.py:266"
+    "tools/opendmtq_tools/signin/mapping.py:252",
+    "tools/opendmtq_tools/signin/mapping.py:293"
    ]
   },
   {
@@ -4417,25 +4415,34 @@
    "mariadb": "SELECT 1 FROM SiteUser WHERE name = ?",
    "pgsql": "SELECT 1 FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/signin/mapping.py:224"
+    "tools/opendmtq_tools/signin/mapping.py:246"
    ]
   },
   {
-   "sqlite": "SELECT name, pass, admin, off FROM SiteUser WHERE name = ?",
-   "mysql": "SELECT name, pass, admin, off FROM SiteUser WHERE name = ?",
-   "mariadb": "SELECT name, pass, admin, off FROM SiteUser WHERE name = ?",
-   "pgsql": "SELECT name, pass, admin, off FROM \"SiteUser\" WHERE name = ?",
+   "sqlite": "SELECT name, pass, admin, off, admin_until FROM SiteUser WHERE name = ?",
+   "mysql": "SELECT name, pass, admin, off, admin_until FROM SiteUser WHERE name = ?",
+   "mariadb": "SELECT name, pass, admin, off, admin_until FROM SiteUser WHERE name = ?",
+   "pgsql": "SELECT name, pass, admin, off, admin_until FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/signin/mapping.py:234"
+    "tools/opendmtq_tools/signin/mapping.py:256"
    ]
   },
   {
-   "sqlite": "INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at) VALUES (?, ?, ?, ?, ?, ?)",
-   "mysql": "INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at) VALUES (?, ?, ?, ?, ?, ?)",
-   "mariadb": "INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at) VALUES (?, ?, ?, ?, ?, ?)",
-   "pgsql": "INSERT INTO \"SiteUser\" (name, pass, note, admin, created_at, signed_in_at) VALUES (?, ?, ?, ?, ?, ?)",
+   "sqlite": "UPDATE SiteUser SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?",
+   "mysql": "UPDATE SiteUser SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?",
+   "mariadb": "UPDATE SiteUser SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?",
+   "pgsql": "UPDATE \"SiteUser\" SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/signin/mapping.py:271"
+    "tools/opendmtq_tools/signin/mapping.py:270"
+   ]
+  },
+  {
+   "sqlite": "INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+   "mysql": "INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+   "mariadb": "INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+   "pgsql": "INSERT INTO \"SiteUser\" (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+   "where": [
+    "tools/opendmtq_tools/signin/mapping.py:299"
    ]
   },
   {
