@@ -38,7 +38,8 @@ def used_keys():
     # The admin's modules (its pages and the setup), songs.py and the song file checks it raises from, and every
     # template.
     sources = [read(os.path.join(ADMIN, name)) for name in sorted(os.listdir(ADMIN)) if name.endswith(".py")]
-    sources += [read(os.path.join(TOOLS, "opendmtq_tools", name)) for name in ("songs.py", "song_files.py")]
+    # (signin/owner.py names what a service's state and its sign-ins are called, for the pages and the command line.)
+    sources += [read(os.path.join(TOOLS, "opendmtq_tools", *name)) for name in (("songs.py",), ("song_files.py",), ("signin", "owner.py"))]
     templates = os.path.join(ADMIN, "templates")
     sources += [read(os.path.join(templates, name)) for name in sorted(os.listdir(templates))]
     found = set()

@@ -87,13 +87,19 @@ class Pages(unittest.TestCase):
     def test_a_tile_says_what_stops_a_service_and_offers_what_helps(self):
         self.install.sign_in()
         moved = {"now": BACK, "moved": True}
+        tried = {"at": int(time.time()), "who": "mina", "door": "test", "outcome": "ok", "why": "", "values": {}, "account": ""}
         for name, row, says, offers in [
                 ("in use", service(), "In use", 'data-sheet="sheet-keycloak"'),
                 ("nobody yet", service(ok_at=None), "Nobody has signed in with it yet", 'value="try"'),
+                ("nobody yet, and tried", service(ok_at=None, events=[tried]), "Nobody has signed in with it yet", 'data-sheet="sheet-keycloak"'),
                 ("off", service(on=False), "Off", 'value="on"'),
                 ("another server's secret", service(problem="secret_unreadable"), "client secret", 'data-at="client"'),
                 ("another server's password", service("ad", problem="secret_unreadable"), "password", 'data-at="account"'),
                 ("this server moved", service(returns=moved), "The new redirect address to register", 'value="try"'),
+                ("its address is not registered there", service(returns=moved, fail_at=int(time.time()), fail_why="return_refused", fail_values={"return_url": BACK}),
+                 "Redirect address not registered The address to register at the service:", 'value="try"'),
+                ("the one before was not registered", service(returns=moved, fail_at=int(time.time()), fail_why="return_refused", fail_values={"return_url": "https://old"}),
+                 "Redirect address changed", 'value="try"'),
                 ("no answer", service("ad", fail_at=int(time.time()), fail_why="no_answer"), "Nothing answers at dc1.corp.example:636", 'value="test"')]:
             with self.subTest(name), self.serving(row):
                 words, markup = self.tile(self.page(), row["id"])
@@ -201,7 +207,7 @@ class Pages(unittest.TestCase):
         # What a step is called in the forms is what it is called here.
         with open(os.path.join(os.path.dirname(admin.__file__), "templates", "signin_macros.html"), encoding="utf-8") as f:
             page = f.read()
-        for put in (*signin_page.PUT_RIGHT, "where_ldap"):
+        for put in (*owner.PUT_RIGHT, "where_ldap"):
             self.assertIn(f'data-page="{put}"', page)
 
     def test_the_last_sign_ins_are_people(self):
@@ -219,8 +225,9 @@ class Pages(unittest.TestCase):
             self.assertEqual([(e["lamp"], e["door"]) for e in shown[2:]], [("off", "Players' site"), ("on", "Try signing in")])
             self.assertEqual(signin_page.event(rows[-1])["words"], "Linked")
             self.assertEqual(signin_page.event(rows[-2])["words"], "Could not sign in")
-            # A wrong password that was not even sent says why.
-            stopped = signin_page.event(one("juno", "wrong", "person_stopped"))
+            # A password that was not even sent is no wrong one, and no trouble of the service's.
+            stopped = signin_page.event(one("juno", "refused", "person_stopped"))
+            self.assertEqual((stopped["words"], stopped["lamp"]), ("Not checked", "off"))
             self.assertIn("juno", str(stopped["why"]))
             many = [one(f"person-{n}", "ok", ago=n) for n in range(30)]
             self.assertEqual(len(signin_page.by_person(many)), signin_page.PEOPLE_SHOWN)

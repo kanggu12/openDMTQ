@@ -310,6 +310,59 @@ def state_of(one):
     return "down" if one.get("fail_at") and one.get("fail_why") != "return_refused" else "on"
 
 
+# A state's words, which the pages and the command line have from here: the names of their texts.
+STATE_WORDS = {"unfinished": "sso.state_unfinished", "off": "sso.state_off", "secret": "sso.state_secret", "cannot": "sso.state_cannot",
+               "address": "sso.state_address", "down": "sso.state_down", "on": "sso.state_on"}
+
+# The reasons a certificate of the owner's own can end: a check that stops on one offers the certificates' step.
+CERT_WHYS = ("tls_authority", "client_cert_needed", "client_cert_refused", "ca_unreadable", "client_cert_unreadable")
+# The step of the owner's own that puts right what a service was stopped by. What is in no line here is the service's own to
+# put right, or nobody's: it is asked again.
+PUT_RIGHT = {"certs": CERT_WHYS, "client": ("client_wrong",), "account": ("bind_wrong", "bind_needed", "base_unknown", "base_empty", "filter_bad"),
+             "where": ("bad_address", "name_unknown", "tls_name", "tls_none", "not_ldap", "not_oidc", "issuer_differs", "issuer_shared", "return_refused")}
+
+
+def put_right(why, kind):
+    """The step (its page's name) that puts right what stopped a service of a kind; "" for none."""
+    step = next((step for step, whys in PUT_RIGHT.items() if why in whys), "")
+    return "where_ldap" if step == "where" and kind == "ldap" else step
+
+
+def unregistered(one):
+    """Whether the service of a row() was found not to know this server's redirect address, which may be the one it always had."""
+    return one.get("fail_why") == "return_refused" and (one.get("fail_values") or {}).get("return_url") == (one.get("returns") or {}).get("now")
+
+
+def state_words(one):
+    """The name of the words a row()'s state is called by. A directory has a password where the others have a secret; one that
+    answers, and not as it should, is told from one that does not; an address nobody registered from one that changed."""
+    state = state_of(one)
+    if state == "secret" and one["kind"] == "ldap":
+        return "sso.state_password"
+    if state == "down" and put_right(one.get("fail_why"), one["kind"]):
+        return "sso.state_stopped"
+    return "sso.state_unregistered" if state == "address" and unregistered(one) else STATE_WORDS[state]
+
+
+# What came of a sign-in (the record's outcomes), and of the owner's own trials and links, where nobody signs in: their doors'
+# words, and their own for what came of them.
+CAME = {"ok": "sso.came_ok", "wrong": "sso.came_wrong", "off": "sso.came_off", "not_allowed": "sso.came_not_allowed", "down": "sso.came_down",
+        "refused": "sso.came_refused"}
+OWNERS = {"test": ("sso.door_test", {"ok": "sso.came_can", "not_allowed": "sso.came_cannot"}), "link": ("sso.door_link", {"ok": "sso.came_linked"})}
+
+
+def came(event):
+    """The name of the words for what came of one of a service's last sign-ins."""
+    if event.get("why") == "cancelled":
+        # Their own choice, and no fault of anyone's.
+        return "sso.came_cancelled"
+    if event.get("why") in events.NOT_ASKED:
+        # Nobody looked at that password: it may have been right.
+        return "sso.came_not_asked"
+    own = OWNERS.get(event.get("door"), ("", {}))[1]
+    return own.get(event["outcome"]) or CAME.get(event["outcome"], "sso.came_refused")
+
+
 def shown(one):
     """A row() as the API and the command line answer it: the settings by the names they are given in."""
     oidc = one["kind"] == "oidc"

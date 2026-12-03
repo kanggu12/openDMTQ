@@ -14,6 +14,7 @@ from flask import render_template, request, session
 from markupsafe import Markup, escape
 
 from .. import strings
+from ..signin import events as record
 from ..signin import links as kept_links
 from ..signin import owner, presets, providers
 from . import core, signin_forms, signin_work
@@ -63,11 +64,9 @@ ASKS = {"address": ("sso.f_address", 300, True), "realm": ("sso.f_realm", 100, F
 # Where people sign in, in the one order every screen has them: their words and their mark (the sprite of signin.html).
 DOORS = (("site", "sso.door_site", "window"), ("launcher", "sso.door_launcher", "screen"), ("admin", "sso.door_admin", "shield"))
 
-# What came of a sign-in (the record's outcomes), with its lamp.
-OUTCOMES = {"ok": ("sso.came_ok", "on"), "wrong": ("sso.came_wrong", "off"), "off": ("sso.came_off", "off"),
-            "not_allowed": ("sso.came_not_allowed", "off"), "down": ("sso.came_down", "bad"), "refused": ("sso.came_refused", "bad")}
-# The owner's own doors, where nobody signs in: what a trial and a link came to in their own words.
-OWNERS = {"test": ("sso.door_test", {"ok": "sso.came_can", "not_allowed": "sso.came_cannot"}), "link": ("sso.door_link", {"ok": "sso.came_linked"})}
+# The lamp of what came of a sign-in: what the service or this server did not bring to its end is red, what a person was
+# refused for is neither.
+LAMPS = {"ok": "on", "wrong": "off", "off": "off", "not_allowed": "off", "down": "bad", "refused": "bad"}
 # The last sign-ins a service's details have: how many people, and among how many sign-ins they are looked for.
 PEOPLE_SHOWN, AMONG = 10, 300
 
@@ -78,18 +77,6 @@ CHECK_LINES = {"oidc": (("reach",), ("tls",), ("document", "keys"), ("client",),
 ASKED_FOR = ("person", "rights")
 # How many of a person's groups are named; the rest is a number. (A person of a company's directory can be in hundreds.)
 GROUPS_NAMED = 5
-# The reasons a certificate of the owner's own can end: the list then offers the certificates' step.
-CERT_WHYS = ("tls_authority", "client_cert_needed", "client_cert_refused", "ca_unreadable", "client_cert_unreadable")
-# The step of the owner's own that puts right what a service was stopped by. What is in no line here is the service's own to
-# put right, or nobody's: it is asked again.
-PUT_RIGHT = {"certs": CERT_WHYS, "client": ("client_wrong",), "account": ("bind_wrong", "bind_needed", "base_unknown", "base_empty", "filter_bad"),
-             "where": ("bad_address", "name_unknown", "tls_name", "tls_none", "not_ldap", "not_oidc", "issuer_differs", "issuer_shared", "return_refused")}
-
-
-def put_right(why, kind):
-    """The step (its page's name) that puts right what stopped a service of a kind; "" for none."""
-    step = next((step for step, whys in PUT_RIGHT.items() if why in whys), "")
-    return "where_ldap" if step == "where" and kind == "ldap" else step
 
 
 def service_name(preset):
@@ -168,7 +155,7 @@ def check_lines(kind, answer):
             values = stopped["values"]
             note = sentence(why_words(stopped["why"], values), values.values())
             fix = f"sso.fix_{stopped['why']}"
-            put, certs = put_right(stopped["why"], kind), stopped["why"] in CERT_WHYS
+            put, certs = owner.put_right(stopped["why"], kind), stopped["why"] in owner.CERT_WHYS
             # Where the list offers the certificates' step itself, its words are the offer.
             if fix in strings.STRINGS["en"] and not certs:
                 note = note + Markup("<br>") + filled(fix, values)
@@ -217,31 +204,32 @@ def who_words(row):
 def state(row):
     """A service's state (owner.STATES) as its tile shows it: its lamp, its word, what the tile says, and the one thing its
     button does (finish, change, on, try, test, secret, put: changed at the step that puts it right)."""
-    ldap, key = row["kind"] == "ldap", owner.state_of(row)
+    ldap, key, words = row["kind"] == "ldap", owner.state_of(row), t(owner.state_words(row))
     if key == "unfinished":
         # The steps that add it were closed before their end.
-        return {"key": "unfinished", "lamp": "wait", "words": t("sso.state_unfinished"), "sum": t("sso.sum_unfinished"), "go": "finish"}
+        return {"key": "unfinished", "lamp": "wait", "words": words, "sum": t("sso.sum_unfinished"), "go": "finish"}
     if key == "off":
-        return {"key": "off", "lamp": "off", "words": t("sso.state_off"), "sum": t("sso.sum_off"), "go": "on"}
+        return {"key": "off", "lamp": "off", "words": words, "sum": t("sso.sum_off"), "go": "on"}
     if key == "secret":
-        return {"key": "secret", "lamp": "wait", "go": "secret",
-                "words": t("sso.state_password") if ldap else t("sso.state_secret"),
-                "sum": t("sso.sum_password") if ldap else t("sso.sum_secret")}
+        return {"key": "secret", "lamp": "wait", "words": words, "go": "secret", "sum": t("sso.sum_password") if ldap else t("sso.sum_secret")}
     if key == "cannot":
         # A part of this server the kind needs is not installed.
-        return {"key": "cannot", "lamp": "bad", "words": t("sso.state_cannot"), "go": "test",
+        return {"key": "cannot", "lamp": "bad", "words": words, "go": "test",
                 "sum": stop_words(row["problem"], {"library": "ldap3" if ldap else "PyJWT"})}
     if key == "address":
-        return {"key": "address", "lamp": "wait", "words": t("sso.state_address"), "sum": t("sso.sum_address"), "go": "try"}
+        # What puts it right is done at the service, with the address the tile has: the button tries it.
+        return {"key": "address", "lamp": "wait", "words": words, "go": "try",
+                "sum": t("sso.sum_unregistered") if owner.unregistered(row) else t("sso.sum_address")}
     if key == "down":
         # What the owner can put right is one press away, at its step; a service that does not answer is asked again.
-        step = put_right(row.get("fail_why"), row["kind"])
-        return {"key": "down", "lamp": "bad", "words": t("sso.state_stopped") if step else t("sso.state_down"), "go": "put" if step else "test", "step": step,
+        step = owner.put_right(row.get("fail_why"), row["kind"])
+        return {"key": "down", "lamp": "bad", "words": words, "go": "put" if step else "test", "step": step,
                 "sum": stop_words(row.get("fail_why"), {**owner.known(row), **(row.get("fail_values") or {})}),
                 "since": t("sso.since", ago=ago(row["fail_at"]))}
-    # In use: its button changes it; a service nobody has signed in with yet is tried first (a return address that is not
-    # registered there shows only then).
-    return {"key": "on", "lamp": "on", "words": t("sso.state_on"), "go": "change" if ldap or row.get("ok_at") else "try",
+    # In use: its button changes it; a service with a page of its own that nobody came back from yet is tried first (only then
+    # is it known for certain that it sends people back here).
+    came = row.get("ok_at") or any(e["outcome"] == "ok" for e in row.get("events") or [])
+    return {"key": "on", "lamp": "on", "words": words, "go": "change" if ldap or came else "try",
             "sum": t("sso.sum_ldap", host=owner.host_of(row)) if ldap else t("sso.sum_oidc", host=owner.host_of(row))}
 
 
@@ -253,16 +241,14 @@ def stop_words(why, values):
 
 def event(e):
     """One of a service's last sign-ins: when, who, where, and what came of it with its lamp."""
-    words, lamp = OUTCOMES.get(e["outcome"], OUTCOMES["refused"])
     who, why = e.get("who") or "", e.get("why") or ""
-    if why == "cancelled":
-        # Their own choice, and no fault of anyone's.
-        words, lamp = "sso.came_cancelled", "off"
-    door, own = OWNERS.get(e.get("door"), ("", {}))
+    # Somebody's change of mind and their many tries are no trouble of the service's.
+    lamp = "off" if why == "cancelled" or why in record.NOT_ASKED else LAMPS.get(e["outcome"], "bad")
+    door = owner.OWNERS.get(e.get("door"), ("",))[0]
     # Its reason under it, but for those the outcome says whole.
-    told = why != "cancelled" and (e["outcome"] in ("refused", "down", "not_allowed", "off") or why in ("person_tries", "person_stopped"))
+    told = why != "cancelled" and e["outcome"] in ("refused", "down", "not_allowed", "off")
     return {"ago": ago(e["at"]), "at": datetime.datetime.fromtimestamp(e["at"]).strftime("%Y-%m-%d %H:%M"), "who": who,
-            "door": t(door) if door else next((d["words"] for d in doors([e.get("door")])), ""), "words": t(own.get(e["outcome"], words)), "lamp": lamp,
+            "door": t(door) if door else next((d["words"] for d in doors([e.get("door")])), ""), "words": t(owner.came(e)), "lamp": lamp,
             "why": sentence(why_words(why, {"login": who, **(e.get("values") or {})}), (who,)) if told else "", "more": e.get("more", 0)}
 
 
@@ -273,7 +259,7 @@ def by_person(events):
     newest = {}
     for e in events:
         who = (e.get("who") or "").casefold()
-        seen = newest.setdefault((who, e.get("door") in OWNERS, "" if who else (e["outcome"], e.get("why"))), {**e, "more": -1})
+        seen = newest.setdefault((who, e.get("door") in owner.OWNERS, "" if who else (e["outcome"], e.get("why"))), {**e, "more": -1})
         seen["more"] += 1
     return list(newest.values())[:PEOPLE_SHOWN]
 

@@ -416,7 +416,7 @@ class Steps(OnAServer):
         # PAGE-343: the step with the address, the certificates or the client where the owner can put it right there; else it is
         # asked again.
         one = self.added()
-        for why, step in (("tls_authority", "certs"), ("client_wrong", "client"), ("name_unknown", "where"), ("return_refused", "where"),
+        for why, step in (("tls_authority", "certs"), ("client_wrong", "client"), ("name_unknown", "where"),
                           ("timeout", ""), ("answered_badly", "")):
             with self.subTest(why):
                 with admin.core.db() as con:

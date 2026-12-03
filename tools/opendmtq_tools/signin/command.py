@@ -17,14 +17,7 @@ from .errors import BadFields, LinksAsked, SignInError
 # The page's words in the terminal's language.
 say = functools.partial(strings.text, "en")
 
-# A service's state in the page's word for it (a directory has a password where the others have a secret).
-STATES = {"unfinished": "sso.state_unfinished", "off": "sso.state_off", "secret": "sso.state_secret", "cannot": "sso.state_cannot",
-          "address": "sso.state_address", "down": "sso.state_down", "on": "sso.state_on"}
 DOORS = {"site": "sso.door_site", "launcher": "sso.door_launcher", "admin": "sso.door_admin"}
-# The owner's own trials and links, where nobody signs in, and what came of them.
-OWNERS = {"test": ("sso.door_test", {"ok": "sso.came_can", "not_allowed": "sso.came_cannot"}), "link": ("sso.door_link", {"ok": "sso.came_linked"})}
-CAME = {"ok": "sso.came_ok", "wrong": "sso.came_wrong", "off": "sso.came_off", "not_allowed": "sso.came_not_allowed", "down": "sso.came_down",
-        "refused": "sso.came_refused"}
 ASKS = {"address": "sso.f_address", "realm": "sso.f_realm", "tenant": "sso.f_tenant", "application": "sso.f_slug", "issuer": "sso.f_issuer"}
 FITS = {"https": "sso.fit_https", "domain": "sso.fit_domain", "both": "sso.fit_both"}
 
@@ -64,8 +57,7 @@ def view(db, provider, base):
     row = owner.row(db, provider, base)
     out, known = owner.shown(row), owner.known(row)
     values = out.pop("fail_values") or {}
-    ldap = row["kind"] == "ldap"
-    out["state_words"] = say("sso.state_password" if out["state"] == "secret" and ldap else STATES[out["state"]])
+    out["state_words"] = say(owner.state_words(row))
     out["service"] = presets.preset(row["preset"])["name"]
     out["where"] = known["address"]
     out["door_words"] = [say(key) for door, key in DOORS.items() if door in out["doors"]]
@@ -77,8 +69,8 @@ def view(db, provider, base):
     # Where a directory's are, under their names.
     out["who_places"], out["admin_places"] = owner.places(people["groups"] if people["who"] == "groups" else ()), owner.places(people["admin_groups"])
     out["fail_says"] = reason(out["fail_why"], {**known, **values}, row["name"]) if out["fail_why"] else ""
-    out["signins"] = [{**{k: e[k] for k in ("at", "who", "account")}, "door_words": say(DOORS.get(e["door"]) or OWNERS[e["door"]][0]),
-                       "came": say("sso.came_cancelled" if e["why"] == "cancelled" else OWNERS.get(e["door"], ("", {}))[1].get(e["outcome"]) or CAME.get(e["outcome"], "sso.came_refused")),
+    out["signins"] = [{**{k: e[k] for k in ("at", "who", "account")}, "door_words": say(DOORS.get(e["door"]) or owner.OWNERS[e["door"]][0]),
+                       "came": say(owner.came(e)),
                        "says": reason(e["why"], {"login": e["who"], **e["values"]}, row["name"]) if e["why"] else ""} for e in out["signins"]]
     return out
 
