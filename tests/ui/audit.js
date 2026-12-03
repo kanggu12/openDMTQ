@@ -92,6 +92,7 @@ const FULL = [
   ['admin-player-banned', `${A}/players/6`],
   ['admin-player-no-plays', `${A}/players/10`],
   ['admin-accounts', `${A}/accounts`],
+  ['admin-signin', `${A}/signin`],
   ['admin-recordings', `${A}/recordings`],
   ['admin-backups', `${A}/backups`],
   ['admin-maintenance', `${A}/maintenance`],
@@ -121,6 +122,7 @@ const EMPTY = [
   ['admin-songs', `${A}/songs`],
   ['admin-players', `${A}/players`],
   ['admin-accounts', `${A}/accounts`],
+  ['admin-signin', `${A}/signin`],
   ['admin-recordings', `${A}/recordings`],
   ['admin-backups', `${A}/backups`],
   ['admin-requests', `${A}/logs`],
@@ -169,6 +171,7 @@ const DOWN = [
   ['admin-songs', `${A}/songs`],
   ['admin-players', `${A}/players`],
   ['admin-accounts', `${A}/accounts`],
+  ['admin-signin', `${A}/signin`],
   ['admin-recordings', `${A}/recordings`],
   ['admin-backups', `${A}/backups`],
   ['admin-maintenance', `${A}/maintenance`],
@@ -516,7 +519,7 @@ const BACKGROUND_PAGES = [
   ['song', `${P}/song.php?id=1`], ['player', `${P}/player.php?id=1`], ['live', `${P}/live.php`], ['download', `${P}/download.php`],
   ['my page', `${P}/me.php`], ['licenses', `${P}/licenses.php`],
   ['admin-status', `${A}/`], ['admin-app', `${A}/app`], ['admin-songs', `${A}/songs`], ['admin-players', `${A}/players`],
-  ['admin-player', `${A}/players/1`], ['admin-accounts', `${A}/accounts`], ['admin-recordings', `${A}/recordings`],
+  ['admin-player', `${A}/players/1`], ['admin-accounts', `${A}/accounts`], ['admin-signin', `${A}/signin`], ['admin-recordings', `${A}/recordings`],
   ['admin-backups', `${A}/backups`], ['admin-notices', `${A}/maintenance`], ['admin-server', `${A}/server`],
   ['admin-requests', `${A}/logs`], ['admin-setup', `${A}/setup?step=files`],
 ];
@@ -1061,7 +1064,8 @@ async function dataParts(contexts) {
   for (const [name, url] of FULL.filter(([, u]) => u.startsWith(A))) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const found = await page.evaluate(look => [...document.querySelectorAll('body *')].filter(el => {
-      if (el.closest('dialog.sheet .picks')) return false;
+      // The services to choose from on the Sign-in page are such cards, two in a row.
+      if (el.closest('dialog.sheet .picks, dialog.sheet .services-grid')) return false;
       const s = getComputedStyle(el);
       return [s.clipPath, s.backgroundImage, s.boxShadow].join(' | ') === look;
     }).map(el => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`), look);
@@ -1797,6 +1801,7 @@ const PATTERN_PAGES = [
   ['songs', `${P}/songs.php`], ['live', `${P}/live.php`], ['download', `${P}/download.php`],
   ['admin-status', `${A}/`], ['admin-players', `${A}/players`], ['admin-player', `${A}/players/2`], ['admin-player-banned', `${A}/players/6`],
   ['admin-accounts', `${A}/accounts`],
+  ['admin-signin', `${A}/signin`],
   ['admin-recordings', `${A}/recordings`], ['admin-songs', `${A}/songs`], ['admin-requests', `${A}/logs`],
   ['admin-plays', `${A}/logs?tab=plays`], ['admin-changes', `${A}/logs?tab=changes`], ['admin-maintenance', `${A}/maintenance`],
   ['admin-backups', `${A}/backups`], ['admin-app', `${A}/app`],
