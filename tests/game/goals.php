@@ -753,6 +753,41 @@ foreach ([[['type' => 'nobody']], []] as $other) {
     check("GAME-346 $with everything is open once it is left to the locks again", in_array(1, songs(9571), true) && !isset($prices(1)[13]) && is_array(save(9571, 2, start(9571, 2))));
 }
 
+// ------------------------------------------------------------------ GAME-350: what of a player's plays counts for a lock
+
+// Chart 22 is song 3's, and of no other check. START begins a play; a save is counted once for it, as quests and money are.
+$db->run('DELETE FROM Play WHERE user_id = 9572');
+$db->run("DELETE FROM PlayerOpen");
+lock('song', 4, [['type' => 'plays', 'value' => 3, 'song' => 3]]);
+lock('song', 5, [['type' => 'record', 'what' => 'all_combo', 'song' => 3]]);
+lock('song', 6, [['type' => 'record', 'what' => 'clear', 'song' => 3]]);
+// Whoever has played it keeps it; from later on, so that it is open for now.
+lock('chart', 22, [['type' => 'nobody']], 'any', 1);
+$db->run("UPDATE PlayLock SET from_at = " . (time() + 9000) . " WHERE kind = 'chart'");
+$open = static fn (): array => array_values(array_intersect([4, 5, 6], songs(9572)));
+$row = static fn (): array => array_values($db->row('SELECT isAllCombo, isPerfectPlay, judgement, plays, counted FROM Play WHERE user_id = 9572 AND pattern_id = 22') ?? []);
+$made = save(9572, 22, 'made-up');
+check('GAME-350 a save no START began is kept as a best, and opens nothing', is_array($made) && $made['is_new_record'] === true && $row() === ['Y', 'Y', 1000, 0, '[]'] && $open() === [], [$row(), $open()]);
+$token = start(9572, 22);
+$play = save(9572, 22, $token, 80, 20);
+check('GAME-350 one that a START began counts: its own result, not the best of the other', is_array($play) && $play['is_new_record'] === false && array_slice($row(), 0, 4) === ['Y', 'Y', 1000, 1]
+    && str_starts_with($row()[4] ?? '', '["B",') && $open() === [6], [$row(), $open()]);
+foreach (range(1, 5) as $_) {
+    save(9572, 22, $token, 80, 20);
+}
+check('GAME-350 sent again, as the game does when the answer was lost, it counts once', $row()[3] === 1 && $open() === [6], [$row(), $open()]);
+save(9572, 22, start(9572, 22), 90, 10);
+save(9572, 22, start(9572, 22));
+check('GAME-350 an all combo in a play of three opens both, and the best is one again', $row() === ['Y', 'Y', 1000, 3, null] && $open() === [4, 5, 6], [$row(), $open()]);
+$db->run("UPDATE PlayLock SET from_at = NULL WHERE kind = 'chart'");
+check('GAME-350 who has played it keeps it by a play that counts', is_array(save(9572, 22, start(9572, 22))) && (function () use ($db): bool {
+    $db->run("UPDATE Play SET counted = '[]' WHERE user_id = 9572 AND pattern_id = 22");
+    return save(9572, 22, start(9572, 22)) === 'SVC.05008';
+})(), $row());
+foreach (['PlayLock', 'PlayerOpen'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
 // ------------------------------------------------------------------ GAME-345: a mail without a text, and one before the first play
 
 $db->run('DELETE FROM LiveSwitch WHERE guid IN (9571, 9572)');

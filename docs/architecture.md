@@ -1097,7 +1097,8 @@ erDiagram
     CHAR isPerfectPlay
     INTEGER judgement "accuracy in tenths of a percent"
     INTEGER keys "1: the play that set the score used the keyboard"
-    INTEGER plays "how often the player has played the chart"
+    INTEGER plays "how often the player has played the chart, by plays a START began"
+    TEXT counted "JSON, the best of those plays where it is another, null: the row's"
   }
   PlayLog {
     INTEGER id PK
@@ -1322,7 +1323,7 @@ erDiagram
 | Table | Holds |
 |---|---|
 | `Member` | One row per account and phone: the player's ids, the phone's device id, the name, the equipped items |
-| `Play` | Each player's best on each chart (one row, `Play_one` keeps it so), with the keyboard's mark of the play that set its score, and how often the player has played the chart |
+| `Play` | Each player's best on each chart (one row, `Play_one` keeps it so), with the keyboard's mark of the play that set its score, how often the player has played the chart, and the best that counts for a lock where a save no START began set the row's |
 | `PlayLog` | Every saved play, a year of them: the monthly rankings, the site's recent plays and new records; whether each was played with the keyboard |
 | `AchievementDate` | When each player earned each achievement |
 | `BoardStamp` | The rankings' change number: what the kept boards were worked out at (one row on SQLite, 16 on a database server) |

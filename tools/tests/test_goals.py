@@ -83,6 +83,8 @@ class LocksTest(unittest.TestCase):
                 inst.level(guid, 10 * guid, 5000 * guid)
                 for chart in dice.sample([p["pattern_id"] for s in SONGS for p in s["song_patterns"]], 25):
                     inst.play(guid, chart, dice.choice("SABCF"), dice.randint(100000, 1200000), dice.randint(500, 1000), dice.choice("YN"), "N", dice.randint(1, 4))
+            # Some bests that do not count, or another one does.
+            inst.put("UPDATE Play SET counted = ?, plays = plays - 1 WHERE pattern_id % 7 = ?", [("[]", 0), ('["C",500000,710,false,false]', 1)])
             inst.put("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (?, 1, 0, '[1]', 1, 1)", [(2,), (4,)])
             # By hand, over nothing and over a payment, and what was paid, given and told.
             inst.put("INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, ?, ?, ?, 1)",
@@ -123,6 +125,27 @@ class LocksTest(unittest.TestCase):
                 self.assertEqual({3, 12, 14} & held, set())
                 # A new player of this server has what the server starts with.
                 self.assertIn(10, everyone.facts[5].get("achievements"))
+
+    def test_a_best_of_no_started_play_opens_nothing(self):
+        with Server() as inst:
+            # The best of one is another play's than the one that counts; of two no play counts at all.
+            for guid, counted, plays in ((1, None, 2), (2, '["B",800000,810,false,false]', 1), (3, "[]", 0)):
+                inst.play(guid, 10, "S", 1000000, 990, combo="Y", plays=plays or 1)
+                inst.put("UPDATE Play SET counted = ?, plays = ? WHERE user_id = ?", [(counted, plays, guid)])
+
+            def opened(rule, keep=0):
+                with admin.core.db() as con:
+                    return goals.Everyone(con, goals.Known(con)).open_for([({"mode": "any", "rules": [rule], "keep_played": keep, "from_at": None, "until_at": None}, "song", 1)])[0]
+
+            self.assertEqual([opened({"type": "record", "what": "grade", "value": rank}) for rank in "SB"], [1, 2])
+            self.assertEqual([opened({"type": "record", "what": "all_combo"}), opened({"type": "record", "what": "clear"})], [1, 2])
+            self.assertEqual([opened({"type": "plays", "value": n}) for n in (1, 2, 3)], [2, 1, 0])
+            # Who has played it keeps it: by a play that counts.
+            self.assertEqual((opened({"type": "nobody"}, 1), opened({"type": "nobody"})), (2, 0))
+            # MY PAGE has the achievements of every best.
+            with admin.core.db() as con:
+                held = goals.Everyone(con, goals.Known(con))
+                self.assertEqual([13 in held.facts[guid].get("achievements") for guid in (1, 2, 3, 4)], [True, True, True, False])
 
     def test_one_lock_on_many_things_and_off_again(self):
         with Server() as inst:

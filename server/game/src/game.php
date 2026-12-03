@@ -336,6 +336,22 @@ function odq_pay_for_play(int $guid, int $pattern): string
     }
 }
 
+/*
+ * What of a player's best on a chart counts for a lock once this play is in it: null where that is the row's own best, else the best of
+ * the plays that count, as JSON ([] for none). $row: their row before the play, null for a first one; $play: [grade, score,
+ * accuracy, all combo, perfect play]; $counts: whether the play does.
+ */
+function odq_best_counted(?array $row, array $play, bool $counts): ?string
+{
+    // As the row's own UPDATE does it: the score and the accuracy keep their best, the grade follows the accuracy, the marks stay.
+    $with = static fn (?array $best): array => $best === null ? $play
+        : [$play[2] > $best[2] ? $play[0] : $best[0], max($best[1], $play[1]), max($best[2], $play[2]), $best[3] || $play[3], $best[4] || $play[4]];
+    $best = $row === null ? null : [(string)$row['grade'], (int)$row['score'], (int)$row['judgement'], $row['isAllCombo'] === 'Y', $row['isPerfectPlay'] === 'Y'];
+    $counted = ($row['counted'] ?? null) === null ? $best : (odq_json_row($row['counted']) ?: null);
+    $counted = $counts ? $with($counted) : $counted;
+    return $counted === $with($best) ? null : json_encode($counted ?? []);
+}
+
 /* game.getSongList []: every song the server offers, as the list has it (hidden ones marked hidden_yn Y). */
 function odq_game_song_list(array $p)
 {
@@ -514,17 +530,19 @@ function odq_game_save_play(array $p)
                 return null;
             }
             // The player's best on this chart so far.
-            $row = $db->row('SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g', [':p' => $pattern, ':g' => $guid]);
+            $row = $db->row('SELECT score, grade, judgement, isAllCombo, isPerfectPlay, counted FROM Play WHERE pattern_id = :p AND user_id = :g', [':p' => $pattern, ':g' => $guid]);
             $last = $row ? $row['score'] : null;
             $first = $last === null;
             $record = $first || $total > $last;
             $values = [':p' => $pattern, ':g' => $guid, ':score' => $total, ':grade' => $grade, ':combo' => $allCombo ? 'Y' : 'N',
-                       ':perfect' => $perfect ? 'Y' : 'N', ':ratio' => $ratio, ':keys' => $keys];
+                       ':perfect' => $perfect ? 'Y' : 'N', ':ratio' => $ratio, ':keys' => $keys,
+                       // For the locks (goals.php's odq_facts()) a play counts as for quests: once, and only one the game started.
+                       ':plays' => $took ? 1 : 0, ':counted' => odq_best_counted($row, [$grade, $total, $ratio, $allCombo, $perfect], $took)];
             if ($first) {
                 // The first play on the chart is its best: its keyboard mark with it. A second save of the same first play at
                 // the same moment is refused by the index Play_one, and nothing of it kept.
-                $db->run('INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys, plays)
-                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)', $values);
+                $db->run('INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys, plays, counted)
+                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :counted)', $values);
             } else {
                 // Every expression sees the old row: the score and the accuracy keep their best, the grade follows the best
                 // accuracy, and the two marks only ever turn on. The keyboard's mark follows the best score: the mark of the
@@ -536,7 +554,7 @@ function odq_game_save_play(array $p)
                           grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,
                           isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,
                           isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,
-                          score = max(score, :score), judgement = max(judgement, :ratio), plays = plays + 1
+                          score = max(score, :score), judgement = max(judgement, :ratio), plays = plays + :plays, counted = :counted
                           WHERE pattern_id = :p AND user_id = :g", $values);
             }
             // Every play is logged, for the monthly rankings and the achievements' dates; a failure here loses no score (a

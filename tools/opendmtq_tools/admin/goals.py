@@ -119,14 +119,15 @@ class Everyone:
         return out
 
     def _bests(self):
-        """Every best play, by player: as the judge's records have them, with how often each chart was played at the end."""
+        """Every best play, by player: as the judge's records have them, then how often each chart was played, and the best that counts for
+        a lock where that is another (game.php's odq_best_counted(): [] for none)."""
         out = collections.defaultdict(list)
-        for r in self.rows("SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays FROM Play", "user_id"):
-            out[r[0]].append([r[1], str(r[2]), int(r[3] or 0), int(r[4] or 0), r[5] == "Y", r[6] == "Y", int(r[7] or 0)])
+        for r in self.rows("SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play", "user_id"):
+            out[r[0]].append([r[1], str(r[2]), int(r[3] or 0), int(r[4] or 0), r[5] == "Y", r[6] == "Y", int(r[7] or 0), None if r[8] is None else load(r[8], [])])
         return out
 
     def _records(self):
-        return collections.defaultdict(list, {guid: [row[:6] for row in rows] for guid, rows in self.part("bests").items()})
+        return collections.defaultdict(list, {guid: [row[:6] if row[7] is None else [row[0], *row[7]] for row in rows if row[7] != []] for guid, rows in self.part("bests").items()})
 
     def _plays(self):
         return collections.defaultdict(dict, {guid: {row[0]: row[6] for row in rows} for guid, rows in self.part("bests").items()})
@@ -146,7 +147,8 @@ class Everyone:
         for guid, chart, n in clear.fetchall():
             clears[guid][self.known.charts.get(chart, (0, 0, -1))[2]] += n
         for guid in self.players:
-            player, rows = self.part("player")[guid], self.part("records")[guid]
+            # Of every best, as MY PAGE has them.
+            player, rows = self.part("player")[guid], self.part("bests")[guid]
             lines = {self.known.charts[row[0]][1] for row in rows if row[1] != "F" and row[0] in self.known.charts}
             has = {"QUEST": player["level"], "TOTAL_MPOINT": game.POINTS_UNLIMITED if player["unlimited"] else player["mpoint"],
                    "ALL_COMBO": int(any(row[4] for row in rows)), "PERFECT": int(any(row[5] for row in rows)),
@@ -191,9 +193,9 @@ class Everyone:
         return out
 
     def _played(self):
-        """Who has a record on each song and chart: {"song:1": {players}}."""
+        """Who has a record that counts on each song and chart: {"song:1": {players}}."""
         out = collections.defaultdict(set)
-        for guid, rows in self.part("bests").items():
+        for guid, rows in self.part("records").items():
             if guid in self.players:
                 for row in rows:
                     out[f"chart:{row[0]}"].add(guid)

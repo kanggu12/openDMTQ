@@ -92,15 +92,18 @@ function odq_facts(int $guid, ?OdqDb $db = null, array $known = []): OdqFacts
                 return odq_player_state($guid, $db);
             case 'records':
             case 'plays':
-                $bests ??= odq_try_rows($db, 'SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays FROM Play WHERE user_id = :g',
+                $bests ??= odq_try_rows($db, 'SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play WHERE user_id = :g',
                     [':g' => $guid]) ?? [];
                 $out = [];
                 foreach ($bests as $row) {
                     if ($part === 'plays') {
                         $out[(int)$row['pattern_id']] = (int)$row['plays'];
-                    } else {
+                    } elseif ($row['counted'] === null) {
                         $out[] = [(int)$row['pattern_id'], (string)$row['grade'], (int)$row['score'], (int)$row['judgement'],
                                   $row['isAllCombo'] === 'Y', $row['isPerfectPlay'] === 'Y'];
+                    } elseif (odq_json_row($row['counted'])) {
+                        // Their best is of a play no START began (game.php's odq_best_counted()): the best of the others.
+                        $out[] = [(int)$row['pattern_id'], ...odq_json_row($row['counted'])];
                     }
                 }
                 return $out;
