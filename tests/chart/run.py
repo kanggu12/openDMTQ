@@ -194,6 +194,9 @@ def network_case(reader):
           ae.get("SERVER_URL") == "http://t-opendmtq-site-pods.game.svc.cluster.local:8080", ae.get("SERVER_URL"))
     check("MariaDB: the site passes the admin pages to their Service", env(container(site, "server")).get("ADMIN_URL")
           == "http://t-opendmtq-admin.game.svc.cluster.local:8000")
+    check("MariaDB: the site knows the owner's ID, and the owner's password is the admin pages' pods' alone",
+          env(container(site, "server")).get("ADMIN_USER") == "admin" and "ADMIN_PASSWORD" in ae
+          and all("ADMIN_PASSWORD" not in env(container(obj, name)) for obj, name in ((site, "server"), (game, "server"), (worker, "worker"))))
     w = container(worker, "worker")
     check("MariaDB: the worker runs on its own port with its probes", w["args"] == ["opendmtq_tools.worker", "--port", "8001"]
           and w["readinessProbe"]["httpGet"]["port"] == "worker")

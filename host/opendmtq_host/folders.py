@@ -52,6 +52,8 @@ def server_env(values, found):
         "ROLE": "api",
         "ADMIN_URL": f"http://127.0.0.1:{admin_port(values)}",
         "ADMIN_ON_PUBLIC_PORT": values.get("ADMIN_ON_PUBLIC_PORT", "yes"),
+        # The owner's ID, which no account may take on MY PAGE ("admin" unless set).
+        "ADMIN_USER": values.get("ADMIN_USER", ""),
     })
     # The database (DATABASE_URL: unset, the SQLite file above), the cache and the behaviour settings, from .env as the
     # rest; what the process's own environment sets counts over .env.

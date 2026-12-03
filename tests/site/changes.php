@@ -16,7 +16,9 @@
  *   PAGE-314  the one-time links (the PC client's My page, the admin API's), kept in the database: taken once, on any
  *             copy of the site; of two takings at once one gets it; run out, none; one the admin pages wrote, taken
  *   PAGE-316  the owner's site account as the admin pages keep it in the database: signs in, has its ID for itself, a new
- *             password taken by every copy of the site at once, and the owner's Sign out everywhere else kept there too
+ *             password taken by every copy of the site at once, and the owner's Sign out everywhere else kept there too;
+ *             while nothing is kept there (no password set, or the admin pages not started on this database yet), the ID is
+ *             the owner's all the same, as the server was told it
  *   PAGE-317  the owner's notice as the admin pages keep it in the database: on every copy of the site, gone at its end
  *   PAGE-318  MY PAGE's changes and the launcher's claims in the server's record of changes, in the database
  *   LIVE-201  the recordings' limits as the Broadcasts page keeps them among the broadcasts' settings
@@ -265,6 +267,14 @@ check('PAGE-316 its moment kept in the database', (int)$db->value("SELECT secret
 check_same('PAGE-316 a cookie of before signs in nowhere', 'nobody', $one(['who', $before]));
 check_same('PAGE-316 this browser\'s own, made again, still signs in', 'boss', $one(['who', $after]));
 check('PAGE-316 no file beside the database holds the owner', !is_file(odq_state_dir() . '/owner.pass') && !is_file(odq_state_dir() . '/owner-signed-out'));
+// Nothing kept of the owner: no account may take the ID on MY PAGE for that (before, it could, and the owner's own sign-in
+// was then in its way). The ID is the one the server was told (ADMIN_USER), "admin" where it was told none.
+$db->run("DELETE FROM ServerKey WHERE name = 'owner'");
+account($db, 'newcomer');
+$as = fn(string $owner, string $new, string $now = 'newcomer') => at_once(1, fn($i) => ['new-id', $now, 'pass-newcomer', $new], fn($i) => ['ADMIN_USER' => $owner])[0];
+check_same('PAGE-316 without it, no account takes the owner\'s ID', '["id","me.id_taken"]', $as('boss', 'BOSS'));
+check_same('PAGE-316 nor "admin" where no other ID is set', '["id","me.id_taken"]', $as('', 'Admin'));
+check_same('PAGE-316 and "admin" is an ID as any other where the owner\'s is another', '""', $as('boss', 'admin'));
 
 // ---------------------------------------------------------------------------------------------- PAGE-317 the notice
 // A notice file beside the database is no notice (0.12.0 reads it no more); the row the admin pages write is.

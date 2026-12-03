@@ -49,6 +49,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - On Windows a server whose PC was switched off while it ran could say at its next start that it already runs in another
   window, and start nothing.
 - A database that refuses the client certificate was said to have no TLS on a busy server PC.
+- On Kubernetes with a database server the owner could not sign in to the players' site, only to the admin pages, and a
+  player could take the owner's ID on MY PAGE. An account that has taken it signs in no more: delete it on the Accounts
+  page and give its player another.
 
 ## [0.12.0] - 2026-12-03
 

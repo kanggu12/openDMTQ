@@ -42,6 +42,8 @@ spec:
             # The admin pages through the router or not (admin.onPublicPort; see _helpers.tpl).
             - {name: ADMIN_ON_PUBLIC_PORT, value: {{ include "opendmtq.adminOnPublicPort" . | quote }}}
             {{- end }}
+            # The owner's ID, which no account may take on MY PAGE.
+            - {name: ADMIN_USER, value: {{ .Values.admin.user | default "admin" | quote }}}
             {{- include "opendmtq.block" (dict "n" 12 "text" (include "opendmtq.dataEnv" $parts)) }}
           ports: [{name: http, containerPort: 8080}]
           {{- include "opendmtq.serverProbes" . | nindent 10 }}

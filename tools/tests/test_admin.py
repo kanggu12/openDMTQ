@@ -135,8 +135,12 @@ class OwnerOnSiteTest(unittest.TestCase):
                 admin.auth.owner_file_write()
             self.assertNotEqual(self.read(inst), first)
             self.assertTrue(admin.auth.account_pass_ok(self.read(inst)[1], "new-pw"))
-            # No password at all: no owner on the site either.
-            with mock.patch.object(admin.core, "PASSWORD", ""):
+            # A process that was given no password knows nothing of the owner's account: it stays.
+            with mock.patch.object(admin.core, "PASSWORD", ""), mock.patch.object(admin.core, "PASSWORD_GIVEN", False):
+                self.assertEqual(admin.auth.owner_file_write(), "kept")
+            self.assertTrue(admin.auth.account_pass_ok(self.read(inst)[1], "new-pw"))
+            # An empty one given, where none is set any more: no owner on the site either.
+            with mock.patch.object(admin.core, "PASSWORD", ""), mock.patch.object(admin.core, "PASSWORD_GIVEN", True):
                 admin.auth.owner_file_write()
             self.assertIsNone(self.read(inst))
 

@@ -291,6 +291,36 @@ class WorkerTest(unittest.TestCase):
                     p.stderr.close()
                 self.assertEqual(admin_db.rows(inst.db, "SELECT holder FROM Lease WHERE name = 'worker'"), [], kind)
 
+    def test_a_worker_of_its_own_leaves_the_owners_sign_in_alone(self):
+        # SVC-090: the worker's pod beside a database server is not given the owner's password. Its start loads the admin
+        # pages' modules, whose start's work writes the owner's sign-in for the players' site from that password: without
+        # one it leaves the row as the admin pages wrote it (before: it deleted it, so the owner could not sign in to the
+        # site, and a player could take the owner's ID).
+        tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        kept = '{"name":"admin","pass":"pbkdf2_sha256$120000$00$11"}'
+        for what, given, stays in (("not given", {}, True), ("given empty: none is set any more", {"ADMIN_PASSWORD": ""}, False)):
+            with self.subTest(password=what), Install() as inst:
+                admin_db.run(inst.db, "INSERT INTO ServerKey (name, secret, made_at) VALUES ('owner', ?, 1)", (kept,))
+                env = {k: v for k, v in os.environ.items()
+                       if not k.startswith(("LOG_", "DATABASE_", "CACHE_", "WORKER", "ADMIN_", "OPENDMTQ_ENV"))}
+                env.update(OPENDMTQ_DB=inst.db, OPENDMTQ_STATE=inst.path("state"), OPENDMTQ_APK=inst.path("apk"),
+                           OPENDMTQ_BACKUPS=inst.path("backups"), PUBLIC_HOST="192.168.1.10:8791", PYTHONDONTWRITEBYTECODE="1", **given)
+                script = "\n".join([
+                    "import time",
+                    "from opendmtq_tools import worker",
+                    "core, _, _ = worker.admin()",
+                    "core._prepared.wait(120)",
+                    # The start's work runs right after, in the prepare's own thread: the row's is the first of it.
+                    "for _ in range(600):",
+                    "    if not core._start_work:",
+                    "        break",
+                    "    time.sleep(0.1)",
+                    "print('left', len(core._start_work))",
+                ])
+                done = subprocess.run([sys.executable, "-c", script], cwd=tools, env=env, capture_output=True, text=True, timeout=180)
+                self.assertIn("left 0", done.stdout, done.stderr[-500:])
+                self.assertEqual(admin_db.rows(inst.db, "SELECT secret FROM ServerKey WHERE name = 'owner'"), [(kept,)] if stays else [])
+
     def test_the_clean_up_without_the_runner_clears_what_ran_out(self):
         with Install() as inst:
             old = int(time.time()) - 7200

@@ -108,6 +108,8 @@ spec:
             # The admin pages through the router or not (admin.onPublicPort; see _helpers.tpl).
             - {name: ADMIN_ON_PUBLIC_PORT, value: {{ $adminPublic | quote }}}
             {{- end }}
+            # The owner's ID, which no account may take on MY PAGE.
+            - {name: ADMIN_USER, value: {{ .Values.admin.user | default "admin" | quote }}}
             # on: a new player's broadcast starts on, until the owner chooses on the Broadcasts page (docs/live.md).
             - {name: LIVE_DEFAULT, value: {{ include "opendmtq.liveDefault" . | quote }}}
             {{- /* The cache, the figures and the logs, where the values set them (the SQLite file is the image's own). */}}

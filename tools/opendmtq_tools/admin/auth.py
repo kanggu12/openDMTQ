@@ -558,7 +558,11 @@ def sign_in_as(account, stamp, by=""):
 def owner_file_write():
     """The owner's account for the site made right for the owner's account as it is in .env now (gone when no password is
     set). Quietly does nothing when the database cannot take it: the admin pages still work, and the site keeps its own
-    accounts. Returns what it did ("kept", "written", "removed", "failed"), which the repair and the Server page report."""
+    accounts. Returns what it did ("kept", "written", "removed", "failed"), which the repair and the Server page report.
+    A process that was not given the password at all (a worker of its own beside a database server) knows nothing of the
+    owner's account: the row stays as the admin pages wrote it."""
+    if not core.PASSWORD and not core.PASSWORD_GIVEN:
+        return "kept"
     try:
         with db() as con:
             # The account's own rules (owner.py, which the repair uses too), with these pages' own way of keeping a

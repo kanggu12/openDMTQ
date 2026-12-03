@@ -8,6 +8,7 @@
  *   sign-in ADDRESS NAME     a sign-in attempt (dl_attempt_begin()): "granted" or "throttled"
  *   claim ACCOUNT DEVICE     the launcher's link of the account to the device's player (client_claim()): its answer as JSON
  *   rename OLD PASS NEW      MY PAGE's change of the ID (me_rename()): moved, taken or failed
+ *   new-id ACCOUNT PASSWORD NEW   MY PAGE's form for a new ID, signed in as the account (me_change_id()): its answer as JSON
  *   take TOKEN               a one-time link taken (once_take()): its account, or "none"
  *   cookie NAME              the site's sign-in cookie for the account (dl_cookie()), as a browser would keep it
  *   who COOKIE               the account a browser with that cookie is signed in as (site_user()), or "nobody"
@@ -41,6 +42,11 @@ switch ($what) {
         break;
     case 'rename':
         echo me_rename($argv[3], $argv[4], $argv[5]), "\n";
+        break;
+    case 'new-id':
+        $_SERVER['REMOTE_ADDR'] = '192.0.2.60';
+        dl_cookie($argv[3]);
+        echo json_encode(me_change_id($argv[5], $argv[4])), "\n";
         break;
     case 'take':
         echo once_take($argv[3])['account'] ?? 'none', "\n";

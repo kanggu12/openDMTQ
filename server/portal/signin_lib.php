@@ -63,8 +63,7 @@ function sign_in_name(string $id): string
    admin service holds to the same rule; this look saves the question. */
 function directory_asked(string $user, string $door): bool
 {
-    $owner = site_owner();
-    if (!in_array('ldap', array_column(sign_in_ways($door), 'kind'), true) || ($owner !== null && strcasecmp($owner['name'], $user) === 0)) {
+    if (!in_array('ldap', array_column(sign_in_ways($door), 'kind'), true) || is_owner_id($user)) {
         return false;
     }
     $row = site_account($user);

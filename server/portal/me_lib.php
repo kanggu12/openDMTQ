@@ -248,8 +248,7 @@ function me_change_id(string $new, string $current)
     }
     // The owner's ID opens the server's own account: no account may have it, whatever its letter case. Said as another
     // account's would be, and counted as a try (the attempt keeps its place).
-    $owner = site_owner();
-    if ($owner !== null && strcasecmp($owner['name'], $new) === 0) {
+    if (is_owner_id($new)) {
         sleep(1);
         return ['id', 'me.id_taken'];
     }

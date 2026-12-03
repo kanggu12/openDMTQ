@@ -425,6 +425,18 @@ def main():
         login = visit(base + "/opendmtq/admin/login")
         check("the admin pages through the router and the site's pods", login["code"] == 200 and "<form" in login["body"],
               login["code"])
+
+        def owner_signs_in():
+            """What the players' site answers the owner's ID and password (the Secret the chart made): 303 for signed in."""
+            return visit(base + "/opendmtq/login.php", "POST",
+                         urllib.parse.urlencode({"user": "admin", "next": "/opendmtq/",
+                                                 "password": cluster.secret(f"{RELEASE}-opendmtq-admin", "ADMIN_PASSWORD")}),
+                         "Content-Type: application/x-www-form-urlencoded")["code"]
+
+        # SVC-091: the owner's ID and password at the site, which reads what the admin pages' pods wrote from the Secret. The
+        # worker's pod, which has not got the Secret, starts after them. (Before, its start deleted what they wrote.)
+        signed = owner_signs_in()
+        check("the owner signs in to the players' site, the worker's pod started after the admin pages'", signed == 303, signed)
         image = visit(base + "/viewImg/eye/fixture1.png")
         check("a game's file through the router, from an asset pod",
               image["code"] == 200 and any(h.lower().startswith("content-type: image/png") for h in image["headers"]),
@@ -477,6 +489,8 @@ def main():
                     break
                 time.sleep(1)
             check("after the server's address changed, the new worker's pod holds the work for it", holder == "192.168.1.11:8791", holder)
+            signed = owner_signs_in()
+            check("and the owner still signs in to the players' site after the new worker's start", signed == 303, signed)
             name = f"{PREFIX}-pods-game-later"
             container = template["game"]["spec"]["containers"][0]
             later.start(template["game"], name)

@@ -48,6 +48,8 @@ services:
       # PC only.
       ADMIN_URL: http://admin:8000
       ADMIN_ON_PUBLIC_PORT: ${ADMIN_ON_PUBLIC_PORT:-yes}
+      # The owner's ID, which no account may take on MY PAGE ("admin" unless set); the password is the admin service's alone.
+      ADMIN_USER: ${ADMIN_USER:-}
       # gateway: a visit from this stack's network gateway is the server PC's own (Docker Engine); the CLI says none under
       # Docker Desktop, which passes every visit that way.
       ADMIN_LOCAL: ${ADMIN_LOCAL:-none}

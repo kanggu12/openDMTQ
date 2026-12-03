@@ -100,6 +100,9 @@ def configured_password():
 
 
 PASSWORD = configured_password()
+# Whether this process was given a password at all, an empty one too (none is set: these pages are off). The worker's pod is
+# given none, as it signs nobody in: what its modules' start would do with the owner's sign-in is not its to do.
+PASSWORD_GIVEN = env_file_value("ADMIN_PASSWORD") is not None or "ADMIN_PASSWORD" in os.environ
 CHECK_UDID = "opendmtq-check"
 
 # One row per player: scores are saved under the guid, and a transfer code gives a second phone's

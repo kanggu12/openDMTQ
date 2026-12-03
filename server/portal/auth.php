@@ -94,6 +94,17 @@ function site_owner(): ?array
     return $owner;
 }
 
+/* Whether an ID is the owner's, in any letter case: as the admin pages wrote it with the password (site_owner()) or, as none
+   is kept while no password is set or the admin pages have not started on this database yet, as the server was told it
+   (ADMIN_USER, "admin" unless set). No account may take it: it would be in the way of the owner's own sign-in. */
+function is_owner_id(string $name): bool
+{
+    $owner = site_owner();
+    // The process's own environment first, then Apache's, as the other settings are read.
+    $told = trim((string)(getenv('ADMIN_USER', true) ?: getenv('ADMIN_USER'))) ?: 'admin';
+    return strcasecmp($told, $name) === 0 || ($owner !== null && strcasecmp($owner['name'], $name) === 0);
+}
+
 /* The moment the owner's sign-ins count from (Sign out everywhere else), or null when the owner never pressed it: the
    owner's account has no row in the accounts' table to keep it in (it lives in .env), so it is a key of the server's own
    (owner_signed_out_at: the Unix time), which the admin pages read too, for the owner's sign-ins there. Read afresh each
