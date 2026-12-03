@@ -91,7 +91,10 @@ class Known:
         if gift["type"] in ("song", "chart", "item"):
             gone = {"ko": f"{gift['value']}", "en": f"{gift['value']}"}
             return {**gift, "name": self.target(gift["type"], gift["value"]) or gone}
-        of = {"max": "MAX POINT", "q": "Q POINT", "exp": "EXP"}[gift["type"]]
+        of = {"max": "MAX POINT", "q": "Q POINT", "exp": "EXP"}.get(gift["type"])
+        if of is None:
+            # A kind only a later version knows, in a database that came back from one.
+            return {**gift, "name": {"ko": str(gift["type"]), "en": str(gift["type"])}}
         return {**gift, "name": {"ko": f"{of} {gift['value']:,}", "en": f"{gift['value']:,} {of}"}}
 
 

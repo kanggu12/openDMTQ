@@ -230,6 +230,14 @@ class LocksTest(unittest.TestCase):
             self.assertEqual(mails.send({"line": {"en": "Nearly late"}, "from": gone - 6 * 86400})["state"], "on")
             self.assertEqual(mails.send({"line": {"en": "It stays"}, "from": "2026-01-01", "days": None})["state"], "on")
 
+    def test_a_goal_and_a_gift_only_a_later_version_knows(self):
+        with Server() as inst:
+            quest, mail = quests.save(None, {"goals": [{}]})["id"], mails.send({"line": {"en": "Later"}, "gift": {"type": "q", "value": 5}})["id"]
+            inst.put("UPDATE Quest SET goals = ?, gifts = ? WHERE id = ?", [('[{"what": "dance", "count": 2}]', '[{"type": "skin", "value": "red"}]', quest)])
+            inst.put("UPDATE Mail SET gift = ? WHERE id = ?", [('{"type": "skin", "value": "red"}', mail)])
+            there = next(q for place in quests.listed()["places"] for q in place["quests"] if q["id"] == quest)
+            self.assertEqual((there["can"], there["gifts"][0]["name"]["en"], mails.listed()["items"][0]["gift"]["name"]["ko"]), (False, "skin", "skin"))
+
     def test_what_is_for_players_who_were_deleted(self):
         with Server() as inst:
             mail, quest = mails.send({"line": {"en": "For two"}, "who": "some", "players": [2, 4]})["id"], quests.save(None, {"goals": [{}], "who": "some", "players": [4]})["id"]
