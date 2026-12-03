@@ -336,8 +336,9 @@ of a lane's two keys, and **Reset keys** puts back F J, D F J and D F J K. A key
 waits a Korean or Japanese input method is off, so that a letter goes in by its place. The game reads the keys at the
 next **PLAY**; `--set` sets them too (`keys_3line`, above).
 
-A player that does not find the game's input where it expects it (another version of the game) leaves keyboard play
-off, says why in its log, and the game plays by touch as before.
+The keys play in versions 1.3.5 and 1.3.4 of the game. In another version, where the player finds the game's input at
+neither's places, keyboard play stays off, the player's log says which part is elsewhere, and the game plays by touch as
+before.
 
 ## The picture
 

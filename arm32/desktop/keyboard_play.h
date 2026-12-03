@@ -1,12 +1,14 @@
 // Keyboard play's rules, apart from the game (keyplay.cpp is the game's side; settingstest.cpp checks these): the names
 // of the keys a lane can have and the place of each on the keyboard, a mode's lanes as the settings file names them, the
 // lane a key plays, the lane keys' state as the window's thread keeps it, when the lane keys play at all, what the hook on
-// the game's input is for with keyboard play on and off, and which request of the game's saves a play.
+// the game's input is for with keyboard play on and off, where the game's code it reaches is in each version of the
+// client, and which request of the game's saves a play.
 #pragma once
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -226,6 +228,51 @@ private:
     std::atomic<unsigned> presses_[4][2]{};
     std::atomic<unsigned> epoch_{0};
 };
+
+// The game's code the hook on its input reaches (keyplay.cpp), by what each method does: the input's four it takes over,
+// then the four it calls.
+enum Method { kReset, kUpdate, kPause, kStop, kPress, kPlaceAtTick, kDragPoint, kTickTime, kMethods };
+// What each is, for the log.
+inline constexpr const char* kMethodRoles[kMethods] = {"the input's reset", "the input's update", "the input's pause", "the input's stop",
+                                                       "the input base's press", "the score player's place at a tick", "the score player's drag point",
+                                                       "the clock's time of a tick"};
+// Where they are in libil2cpp.so (offsets from its start) in each version of the client this player was written for. The
+// methods themselves are the same in both, instruction by instruction, as are the slots and the fields keyplay.cpp reads;
+// the code around them is not, so every place moved, and not all by the same distance.
+struct Client {
+    const char* version;
+    std::uint32_t at[kMethods];
+};
+inline constexpr Client kClients[] = {
+    {"1.3.5", {0x69d1bc, 0x69d1c4, 0x69d3b0, 0x69d3b8, 0x67d680, 0x683db4, 0x687e48, 0xcfd780}},
+    {"1.3.4", {0x10b597c, 0x10b5984, 0x10b5b70, 0x10b5b78, 0x1095e40, 0x109c574, 0x10a0608, 0xbc8050}},
+};
+// The client whose every method is where the running game has it (`found`, offsets as above): nullptr when none is, with
+// why for the log. A method elsewhere is another version's code or changed code, and nothing of it is taken over.
+inline const Client* client_of(const std::uint32_t (&found)[kMethods], std::string& why) {
+    // The version with the most methods in their places, whose first method elsewhere is the one to name.
+    const Client* nearest = nullptr;
+    int most = -1, elsewhere = 0;
+    for (const Client& c : kClients) {
+        int fit = 0, first = kMethods;
+        for (int m = 0; m < kMethods; ++m) {
+            if (found[m] == c.at[m]) ++fit;
+            else if (first == kMethods) first = m;
+        }
+        if (fit == kMethods) return &c;
+        if (fit > most) {
+            most = fit;
+            nearest = &c;
+            elsewhere = first;
+        }
+    }
+    // Two offsets in hex, as the code's places are written above.
+    char places[64];
+    std::snprintf(places, sizeof places, "libil2cpp+%#x, in client %s +%#x", static_cast<unsigned>(found[elsewhere]), nearest->version,
+                  static_cast<unsigned>(nearest->at[elsewhere]));
+    why = std::string(kMethodRoles[elsewhere]) + " is not where this player expects it (" + places + ")";
+    return nullptr;
+}
 
 // When the lane keys play a song's lanes. Otherwise every key is the game's as it was, a phone's key.
 struct When {

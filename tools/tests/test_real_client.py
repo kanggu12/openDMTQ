@@ -5,11 +5,15 @@ and every APK in the folder OPENDMTQ_CLIENTS (tests/qa.sh: CLIENTS=<folder>), ot
 server. Each test runs per client, in a subtest of its own, so that one client's failure does not hide another's."""
 
 import os
+import re
+import struct
 import unittest
 import zipfile
 
 from opendmtq_tools import axml, patch_apk, unity_assets
 
+# Where the player keeps the places it reaches the game's code at (arm32/desktop/keyplay.cpp reads them).
+KEYBOARD_PLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "arm32", "desktop", "keyboard_play.h")
 BASE = os.environ.get("OPENDMTQ_BASE_APK", "")
 MORE = os.environ.get("OPENDMTQ_CLIENTS", "")
 
@@ -60,6 +64,26 @@ class RealClientTest(unittest.TestCase):
                     for offset, old, new in versions[version]:
                         self.assertEqual(code[offset:offset + len(old)], old, what)
                         self.assertEqual(len(old), len(new), what)
+
+    def test_keyboard_plays_table_has_the_clients_own_version_and_its_methods_places(self):
+        # WIN-601: the player for Windows reaches the game's input at places of its code that are each version's own
+        # (keyboard_play.h's table); a version with no row would be played by touch alone.
+        with open(KEYBOARD_PLAY, encoding="utf-8") as f:
+            rows = re.findall(r'\{"([\d.]+)", \{((?:0x[0-9a-f]+(?:, )?){8})\}\}', f.read())
+        places = {version: [int(at, 16) for at in at8.split(", ")] for version, at8 in rows}
+        for path, apk in self.apks.items():
+            with self.subTest(client=os.path.basename(path)):
+                version = axml.manifest_info(apk.read("AndroidManifest.xml"))["version"]
+                self.assertIn(version, places)
+                code = apk.read(patch_apk.CODE_FILE)
+                # The methods are the same in every version, so each starts as it does in the others: the reset, the pause
+                # and the stop are a return alone (bx lr); the rest save their registers and set their frame (push, add fp).
+                for i, at in enumerate(places[version]):
+                    first, second = struct.unpack_from("<II", code, at)
+                    if i in (0, 2, 3):
+                        self.assertEqual(first, 0xE12FFF1E, hex(at))
+                    else:
+                        self.assertEqual((first & 0xFFFFF000, second & 0xFFFFFF00), (0xE92D4000, 0xE28DB000), hex(at))
 
     def test_every_setting_edit_finds_its_byte(self):
         for path, apk in self.apks.items():

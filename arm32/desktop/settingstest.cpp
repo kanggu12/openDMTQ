@@ -30,7 +30,9 @@
 #include "sound_mix.h"
 #include "typed_text.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include <cstdio>
 // The counter's looks given one after another to its light (counter_look_checks).
@@ -1180,6 +1182,30 @@ void keyboard_play_checks() {
         check(off.hook && !off.lanes && off.follows,
               "keyboard play off: the hook goes in only to follow a song's start and end, and no lane key plays");
         check(!off.bar_knows, "keyboard play off: the bar keeps the rule it has with no hook (only with the game quiet), no press elsewhere");
+    }
+    // The client the running game is, by where its code has what the hook reaches (WIN-600): each version this player was
+    // written for by its own places, and any other left alone, saying which method is elsewhere.
+    {
+        std::string why;
+        bool each_known = true, none_shared = true;
+        for (const keys::Client& c : keys::kClients) {
+            each_known = each_known && keys::client_of(c.at, why) == &c;
+            // Every method moved between the versions: no place of one is the place of the same method in another.
+            for (const keys::Client& other : keys::kClients) {
+                for (int m = 0; &other != &c && m < keys::kMethods; ++m) none_shared = none_shared && c.at[m] != other.at[m];
+            }
+        }
+        check(each_known && why.empty(), "each version of the client the player was written for is known by its methods' places");
+        check(none_shared, "no method is at the same place in two versions, so one version is never taken for another");
+        // 1.3.5 with its last method at 1.3.4's place, as a player that had 1.3.4's places alone found the two.
+        std::uint32_t mixed[keys::kMethods];
+        std::copy(std::begin(keys::kClients[0].at), std::end(keys::kClients[0].at), mixed);
+        mixed[keys::kTickTime] = keys::kClients[1].at[keys::kTickTime];
+        check(keys::client_of(mixed, why) == nullptr && why == "the clock's time of a tick is not where this player expects it (libil2cpp+0xbc8050, "
+                                                              "in client 1.3.5 +0xcfd780)",
+              "one method elsewhere is no client the player knows, and the log says which method and where it is");
+        const std::uint32_t unknown[keys::kMethods] = {};
+        check(keys::client_of(unknown, why) == nullptr && !why.empty(), "a client with no method in its place is left alone, saying so");
     }
     // The request that saves a play.
     const std::string save = R"([{"id":0,"method":"game.savePlayResult","params":[1,15,[0,0,279],279,0,[0,0,0],[0,0,0],"t"]}])";

@@ -16,8 +16,9 @@
 // stop (10).
 // The score player skips the input's update while paused, so the pause and the stop let every lane key go: a key held
 // through them is no press until it comes up and down again. The game's code is found by name through IL2CPP's API and
-// checked against the places this player was written for: each method's address, the slots that hold them and the
-// fields read. Anything else, and keyboard play stays out (said once in the log): the game plays by touch as before.
+// checked against the places this player was written for, client 1.3.5's or 1.3.4's (keyboard_play.h's table): each
+// method's address, the slots that hold them and the fields read. Anything else, and keyboard play stays out (said once in
+// the log): the game plays by touch as before.
 //
 // With keyboard play off (keyboard=off) the hook goes in all the same, with the same checks, only to follow a song's
 // start and end (keyboard_play.h's hook_use), which the overlay places its pieces by: the stubs call the game's own
@@ -56,30 +57,23 @@ using arm32::gaddr;
 using arm32::Guest;
 using arm32::Thread;
 
-// The game's code as this player was written for it: places in libil2cpp.so (RVAs, offsets from its start), checked
-// at the start, never trusted.
+// The game's code as this player was written for it, the same in every client of keyboard_play.h's table but for the
+// methods' places, which are there: checked at the start, never trusted.
 // Where an Il2CppClass's virtual table starts in this IL2CPP (metadata 23, 32-bit): each slot two words, the code and
 // its method's information.
 constexpr std::uint32_t kVtable = 0xb4;
-// The input class's slots keyboard play takes, each with its method's name (client_names.h), what the method is for and
-// the RVA of the input class's override in it (all but the update's are empty: the class has nothing to do there). The
-// update is kSlots[1].
+// The input class's slots keyboard play takes, each with its method's name (client_names.h): the input class's overrides
+// (all but the update's are empty: the class has nothing to do there), in the order of keyboard_play.h's first four methods.
 struct Slot {
     std::uint32_t slot;
     const char* name;
-    const char* role;
-    std::uint32_t rva;
 };
-constexpr Slot kSlots[] = {{5, client_names::kReset, "reset", 0x10b597c},
-                           {7, client_names::kUpdate, "update", 0x10b5984},
-                           {8, client_names::kPause, "pause", 0x10b5b70},
-                           {10, client_names::kStop, "stop", 0x10b5b78}};
+constexpr Slot kSlots[] = {{5, client_names::kReset}, {7, client_names::kUpdate}, {8, client_names::kPause}, {10, client_names::kStop}};
 constexpr int kSlotCount = sizeof kSlots / sizeof kSlots[0];
+static_assert(kSlotCount == keys::kPress, "the methods taken over come first in keyboard_play.h's table, one a slot");
 // The host functions behind the stubs, one a slot: reentrant ones (they call the game's code), at a range nothing else
 // of the runtime's uses (the JNI and the bridges are below 0x4000).
 constexpr std::uint32_t kHookNumber = arm32::kReentrantBase + 0x7000;
-// The methods keyboard play calls, by class, name and their count of arguments, and their RVAs.
-constexpr std::uint32_t kRvaSetPress = 0x1095e40, kRvaTickToReal = 0x109c574, kRvaDragPos = 0x10a0608, kRvaTickToTime = 0xbc8050;
 
 // The fields read, at their offsets in the objects (checked by name at the start). The score player (its class and its
 // base): the song's tick and its time as the game judges by (the calibration in it), its state
@@ -583,6 +577,16 @@ std::uint64_t on_stop(Thread& t) {
 }
 constexpr arm32::HostFn kHooks[kSlotCount] = {&on_reset, &on_update, &on_pause, &on_stop};
 
+// Where the library whose code is at `inside` starts: its ELF header, back from there a page at a time (32 MB at most, the
+// game's code is 20). 0 when it is not found.
+gaddr library_start(gaddr inside) {
+    gaddr page = inside & ~0xfffu;
+    for (int pages = 0; pages < 8192 && readable(page, 4); ++pages, page -= 0x1000) {
+        if (u32(page) == 0x464c457f) return page;
+    }
+    return 0;
+}
+
 // Out for good, said once: the game plays by touch as before.
 void stay_out(const std::string& why) {
     g_hook.store(kOff, std::memory_order_release);
@@ -633,40 +637,39 @@ void install(Thread& th) {
         return call(method_from_name, {cls, guest_string(client_names::text(name)), static_cast<std::uint32_t>(args)});
     };
     auto code = [&](gaddr info) -> gaddr { return info ? u32(info) : 0; };
-    // Where libil2cpp.so starts, from the update's place: every other method is checked against its RVA from there.
-    const gaddr update_info = method(input, client_names::kUpdate, 1);
-    if (!code(update_info)) {
-        stay_out("the game's input has no update");
-        return;
-    }
-    const gaddr lib = code(update_info) - kSlots[1].rva;
-    gaddr infos[kSlotCount] = {};
-    for (int i = 0; i < kSlotCount; ++i) {
-        const Slot& s = kSlots[i];
-        infos[i] = method(input, s.name, 1);
-        const gaddr at = input + kVtable + s.slot * 8;
-        // The override at its RVA, and in its slot as the class's virtual table holds it (its code and its information).
-        if (!code(infos[i]) || code(infos[i]) - lib != s.rva || u32(at) != code(infos[i]) || u32(at + 4) != infos[i]) {
-            stay_out(std::string("the input's ") + s.role + " is not where this player expects it (libil2cpp+" + hex(code(infos[i]) - lib) + ", expected " +
-                     hex(s.rva) + " in slot " + std::to_string(s.slot) + ")");
+    // Every method this player reaches, by its class, its name and its count of arguments: the four it takes over, then the
+    // four it calls.
+    gaddr infos[keys::kMethods] = {};
+    for (int i = 0; i < kSlotCount; ++i) infos[i] = method(input, kSlots[i].name, 1);
+    infos[keys::kPress] = method(base, client_names::kSetPress, 4);
+    infos[keys::kPlaceAtTick] = method(player, client_names::kTickToPlace, 2);
+    infos[keys::kDragPoint] = method(player, client_names::kDragPlace, 1);
+    infos[keys::kTickTime] = method(section, client_names::kTickToTime, 1);
+    for (int m = 0; m < keys::kMethods; ++m) {
+        if (!code(infos[m])) {
+            stay_out(std::string("the game has not ") + keys::kMethodRoles[m]);
             return;
         }
     }
-    // The calls keyboard play makes, each at its RVA.
-    struct Call {
-        const char* name;
-        gaddr code;
-        std::uint32_t rva;
-        gaddr* into;
-    } calls[] = {
-        {"the input base's press", code(method(base, client_names::kSetPress, 4)), kRvaSetPress, &g_set_press},
-        {"the score player's place at a tick", code(method(player, client_names::kTickToPlace, 2)), kRvaTickToReal, &g_tick_to_real},
-        {"the score player's drag point", code(method(player, client_names::kDragPlace, 1)), kRvaDragPos, &g_drag_pos},
-        {"the clock's time of a tick", code(method(section, client_names::kTickToTime, 1)), kRvaTickToTime, &g_tick_to_time},
-    };
-    for (const Call& c : calls) {
-        if (!c.code || c.code - lib != c.rva) {
-            stay_out(std::string(c.name) + " is not where this player expects it (libil2cpp+" + hex(c.code - lib) + ", expected " + hex(c.rva) + ")");
+    // Where each is from the start of libil2cpp.so, and the client that has them all there.
+    const gaddr lib = library_start(code(infos[keys::kUpdate]));
+    if (!lib) {
+        stay_out("libil2cpp's start is not found");
+        return;
+    }
+    std::uint32_t found[keys::kMethods] = {};
+    for (int m = 0; m < keys::kMethods; ++m) found[m] = code(infos[m]) - lib;
+    std::string why;
+    const keys::Client* client = keys::client_of(found, why);
+    if (!client) {
+        stay_out(why);
+        return;
+    }
+    // Each override in its slot, as the input class's virtual table holds it (its code and its information).
+    for (int i = 0; i < kSlotCount; ++i) {
+        const gaddr at = input + kVtable + kSlots[i].slot * 8;
+        if (u32(at) != code(infos[i]) || u32(at + 4) != infos[i]) {
+            stay_out(std::string(keys::kMethodRoles[i]) + " is not in slot " + std::to_string(kSlots[i].slot) + " of its class, where this player expects it");
             return;
         }
     }
@@ -681,7 +684,10 @@ void install(Thread& th) {
             return;
         }
     }
-    for (const Call& c : calls) *c.into = c.code;
+    g_set_press = code(infos[keys::kPress]);
+    g_tick_to_real = code(infos[keys::kPlaceAtTick]);
+    g_drag_pos = code(infos[keys::kDragPoint]);
+    g_tick_to_time = code(infos[keys::kTickTime]);
     // The guest memory the calls hand their points back in, and the press method its result (16 bytes each).
     g_scratch = gg.malloc(64);
     // The stubs, in a page of their own: push {r7, lr}; movw r7, #number; movt r7, #number >> 16; svc 0; pop {r7, pc}.
@@ -705,12 +711,12 @@ void install(Thread& th) {
     }
     g_hook.store(kIn, std::memory_order_release);
     if (g_watch.load(std::memory_order_relaxed)) {
-        jvm::log("player: keyboard play is off: the game's input is hooked only to follow its songs (the input's reset, update, pause and "
-                 "stop, every method and field at its place); every key is the game's");
+        jvm::log("player: keyboard play is off: the game's input is hooked only to follow its songs (client %s: the input's reset, update, "
+                 "pause and stop, every method and field at its place); every key is the game's", client->version);
         return;
     }
-    jvm::log("player: keyboard play: the game's input is hooked (the input's reset, update, pause and stop, every method and field at its "
-             "place); the lane keys play while a song is played");
+    jvm::log("player: keyboard play: the game's input is hooked (client %s: the input's reset, update, pause and stop, every method and "
+             "field at its place); the lane keys play while a song is played", client->version);
 }
 
 }  // namespace

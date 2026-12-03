@@ -788,8 +788,10 @@ in the same frame. [Keyboard play](windows-player.md#keyboard-play) takes that u
 methods: the game's own update runs first, as always, then each lane key that is down gives the game one press, at the
 place the game will judge the lane's next note (a repeat point at its group's first note, a drag along its curve), or
 where the judgment line crosses the lane when no note is near. Three more of the game's methods say when a play starts
-and when its song pauses or stops. The player first finds these methods and the fields it reads by their names and
-checks each against the place it was written for; when one differs, keyboard play stays off and the log says which. With
+and when its song pauses or stops. The player first finds these methods and the fields it reads by their names, then
+looks for the version of the game that has every one of the methods at its own place (`kClients` in
+`arm32/desktop/keyboard_play.h`: 1.3.5 and 1.3.4, whose eight methods are the same code at other places). When none has
+them all, keyboard play stays off and the log says which method is elsewhere, with the version that is nearest. With
 keyboard play off (`keyboard=off`) the player puts the same hook in, with the same checks, only to follow when a play
 starts and when its song stops or ends: the overlay knows a song from the menus by it (the FPS counter waits in the
 menus, the notice and the question before quitting know a song). It then takes no key, reads no note and makes no press,
