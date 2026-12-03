@@ -174,13 +174,14 @@ def settle(db, provider, person, owner="", door=""):
     accounts; its admin rights set from the rules where they say who has them; the sign-in noted on the link and the account
     (signed_in_at). One transaction under the account's guard (site-user:<account>). owner: the owner's ID, which no account
     may have in any letter case. door: where they sign in; the admin pages ("admin") take nobody without admin rights, and
-    make no account for one. Raises SignInError rules_refuse (an account linked to them then has its sessions ended),
-    no_account, account_off, not_admin, no_free_id or provider_gone."""
+    make no account for one. Raises SignInError rules_refuse (an account linked to them then has its sessions ended, and its
+    admin rights where the rules say who has them), no_account, owners_id, account_off, not_admin, no_free_id or
+    provider_gone."""
     role = role_of(provider.rules, person)
     for _ in range(AGAIN):
         account = links.account_of(db, provider.id, person.subject)
         if account is not None:
-            came = db.write("site-user:" + account, lambda tx: _linked(tx, provider, person, account, role, door))
+            came = db.write("site-user:" + account, lambda tx: _linked(tx, provider, person, account, role, door, owner))
         elif role == "refuse":
             raise SignInError("rules_refuse", login=person.who)
         elif not provider.make_accounts:
@@ -191,7 +192,7 @@ def settle(db, provider, person, owner="", door=""):
             name = free_id(id_base(person), lambda one: one.casefold() == owner.casefold() or is_taken(db, one))
             came = db.write("site-user:" + name, lambda tx: _made(tx, provider, person, name, role))
         if isinstance(came, str):
-            raise SignInError(came, login=person.who)
+            raise SignInError(came, login=person.who, **({"account": account} if came == "owners_id" else {}))
         if came is not None:
             return came
     # Twenty times someone was there first: as good as none free.
@@ -203,7 +204,7 @@ def is_taken(db, name):
     return db.value("SELECT 1 FROM SiteUser WHERE name = ?", (name,)) is not None
 
 
-def _linked(tx, provider, person, account, role, door):
+def _linked(tx, provider, person, account, role, door, owner):
     """The sign-in of a person who has an account, inside its guard: Settled, the reason they may not come in, or None where
     the link or the account changed since they were read."""
     if tx.value("SELECT 1 FROM IdentityProvider WHERE id = ?", (provider.id,)) is None:
@@ -216,6 +217,14 @@ def _linked(tx, provider, person, account, role, door):
         links.unlink(tx, provider.id, account)
         return None
     name, kept, admin, off = row[0], row[1], bool(row[2]), bool(row[3])
+    if name.casefold() == owner.casefold():
+        # Made or linked before the owner took that ID: whoever signs in by it on the site is the owner.
+        return "owners_id"
+    if rules_give_admin(provider.rules) and admin != (role == "admin"):
+        # Given or taken away before anything else is decided: rights that are gone at the provider are gone here too, with the
+        # account's sessions on the admin pages and its API tokens, which go by them.
+        admin = role == "admin"
+        tx.execute("UPDATE SiteUser SET admin = ? WHERE name = ?", (int(admin), name))
     if role == "refuse":
         # They may not come in any more: what they are signed in with elsewhere ends too. An account with a password of its
         # own keeps it, as that way in is not the provider's.
@@ -224,10 +233,6 @@ def _linked(tx, provider, person, account, role, door):
         return "rules_refuse"
     if off:
         return "account_off"
-    if rules_give_admin(provider.rules) and admin != (role == "admin"):
-        # Given or taken away before anything else is decided: rights that are gone at the provider are gone here too.
-        admin = role == "admin"
-        tx.execute("UPDATE SiteUser SET admin = ? WHERE name = ?", (int(admin), name))
     if door == "admin" and not admin:
         return "not_admin"
     tx.execute("UPDATE SiteUser SET signed_in_at = ? WHERE name = ?", (int(time.time()), name))

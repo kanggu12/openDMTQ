@@ -73,6 +73,9 @@ WHYS = {
     "no_account": ("not_allowed", ("login",)),      # the provider makes no accounts, and none here is linked to them
     "account_off": ("off", ("login",)),             # the account here is switched off
     "no_free_id": ("not_allowed", ("login",)),      # no ID could be made of their name here
+    "owners_id": ("not_allowed", ("login", "account")),  # their account's ID is the owner's now
+    "person_linked": ("not_allowed", ("login", "account")),  # an account's link: they sign in to another account already
+    "account_linked": ("not_allowed", ("login", "account")),  # an account's link: the account has its person there already
     "not_admin": ("not_allowed", ("login",)),       # signed in at the admin pages' door without admin rights
     # -------- the sign-in under way
     "provider_gone": ("refused", ()),               # no such provider (removed meanwhile)
@@ -89,7 +92,8 @@ OUTCOMES = ("ok", "wrong", "off", "not_allowed", "down", "refused")
 # What a person at a door may read of why, beside the outcome's own words: their own sign-in's, never one of the
 # provider's setup (that is the owner's, on the Sign-in page).
 PERSONS = ("cancelled", "ran_out", "person_off", "person_locked", "password_expired", "account_off", "no_account",
-           "rules_refuse", "not_admin", "no_free_id", "provider_off", "door_closed", "token_time", "too_many")
+           "rules_refuse", "not_admin", "no_free_id", "owners_id", "person_linked", "account_linked", "provider_off", "door_closed",
+           "token_time", "too_many")
 
 
 class SignInError(Exception):
@@ -109,6 +113,16 @@ class SignInError(Exception):
     def __str__(self):
         # For a log: the name and its values, which hold no secret.
         return self.why + (f" ({', '.join(f'{k}: {v}' for k, v in sorted(self.values.items()))})" if self.values else "")
+
+
+class LinksAsked(SignInError):
+    """A change that makes a provider another one (another issuer, another directory) while accounts are linked to its people:
+    it is kept once fields["links"] says whether they are the same people ("keep": the service has a new address) or others
+    ("drop": the links go, the accounts stay). linked: how many accounts."""
+
+    def __init__(self, linked):
+        super().__init__("links_asked", linked=linked)
+        self.linked = linked
 
 
 class BadFields(SignInError):

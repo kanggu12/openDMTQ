@@ -147,11 +147,11 @@ def sentence(words, names=()):
     return Markup(text if as_is else text[:1].upper() + text[1:])
 
 
-def said(outcome, why, name, who=""):
+def said(outcome, why, name, who="", account=""):
     """What a person at a sign-in page is told of a sign-in that did not go through: the words of their own sign-in's reason
     (the sign-in module's errors.PERSONS), else the outcome's, which say nothing of the service's setup."""
     key = f"sso.person_{why}"
-    return filled(key if key in strings.STRINGS["en"] else f"sso.out_{outcome}", {"name": name, "who": who})
+    return filled(key if key in strings.STRINGS["en"] else f"sso.out_{outcome}", {"name": name, "who": who, "account": account})
 
 
 def check_lines(kind, answer):
@@ -371,7 +371,7 @@ def ways(door, listed=None):
 def landing(state, name="", mark=None, outcome="", why="", who="", account="", to="", form=None, result=None):
     """The page a browser lands on between a service and this server (templates/signin_land.html), by its state:
         hand      signed in at the service, on the way to the site (to, with the fields its form takes: the one-time sign-in)
-        open      a one-time link opened: its key, which is in the address behind the # alone, sent on (to)
+        open      a one-time link opened: its key, which is in the address behind the # alone, sent on (to) with form's fields
         refused   a sign-in that did not go through: what its person is told of it (said()), and the way back (to)
         tried     what the owner's trial sign-in came to: who it is there and what they are here, or why it stopped
         link      an account about to be linked: the button that goes to the service (to, with the link's fields)
@@ -383,9 +383,9 @@ def landing(state, name="", mark=None, outcome="", why="", who="", account="", t
     if state == "hand":
         out.update(title=t("sso.land_hand"), line=t("sso.land_hand_line", name=name), to=to, form=form, auto=True, go=t("sso.land_go"))
     elif state == "open":
-        out.update(title=t("sso.land_open"), to=to, form={"key": ""}, auto=True, go=t("sso.land_go"))
+        out.update(title=t("sso.land_open"), to=to, form={**(form or {}), "key": ""}, auto=True, go=t("sso.land_go"))
     elif state == "refused":
-        out.update(tone="bad", title=t("sso.land_refused"), line=said(outcome, why, name, who), to=to, go=t("sso.land_again"))
+        out.update(tone="bad", title=t("sso.land_refused"), line=said(outcome, why, name, who, account), to=to, go=t("sso.land_again"))
     elif state == "tried":
         out.update(title=t("sso.land_tried" if result["ok"] else "sso.land_tried_not"), tone="ok" if result["ok"] else "bad", after=t("sso.land_close"))
         if not result["ok"]:

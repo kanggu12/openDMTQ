@@ -437,7 +437,7 @@ class OpenIdConnect(SignedIn):
         for _ in range(5):
             self.assertEqual(self.go().why, "")
         self.assertEqual([p.rsplit("/", 1)[1] for p in self.there.asked if not p.endswith("token")], ["openid-configuration", "certs"])
-        providers.change(self.db, self.p.id, {"settings": {"issuer": self.there.issuer + "x"}})
+        providers.change(self.db, self.p.id, {"settings": {"issuer": self.there.issuer + "x"}, "secrets": {"client_secret": "s3cret"}, "links": "keep"})
         self.assertEqual(self.why_of(handoff.start, self.db, self.p.id, "site", BASE), "issuer_differs")
 
     def test_the_test_of_a_provider(self):
@@ -871,6 +871,7 @@ class Directories(SignedIn):
                 self.assertEqual(check("sena-2", "pw2").why, "nobody")
                 # A local account linked to the directory's person signs in with either password, and only that directory is
                 # asked for it.
+                links.unlink(db, office.id, "sena")
                 links.link(db, office.id, "o1", "local", "sena")
                 self.asked.clear()
                 self.assertEqual(check("local", "pw").account, "local")

@@ -19,4 +19,4 @@ players' site and the PC launcher, beside the server's own accounts.
 The libraries (cryptography, PyJWT, ldap3) are imported where they are used: a host install updated without its new packages
 runs as before, and a provider there says that its library is not installed."""
 
-from .errors import BadFields, SignInError  # noqa: F401
+from .errors import BadFields, LinksAsked, SignInError  # noqa: F401

@@ -83,6 +83,16 @@ class Doors(unittest.TestCase):
         """The button of the service pressed at a door."""
         return self.get(f"{at}/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": self.p.id, "door": door, **more}), browser)
 
+    def opens(self, key, browser=None, home=HOME, **more):
+        """A one-time address opened: its page posts the key behind the #, with what the page has for this browser."""
+        sent = hidden(self.get(home + "/opendmtq/sso/open", browser))
+        return self.post("/opendmtq/sso/open", {**sent, "key": key, **more}, browser, home)
+
+    def link_for(self, account, home=HOME):
+        """The key of a one-time address that links account."""
+        with admin.core.db() as con:
+            return handoff.open_once(con, home, "link", self.p.id, account)["url"].split("#")[1]
+
     def there_and_back(self, left, browser=None, **answer):
         """The service's answer to a browser that left for it, brought back by it."""
         self.assertEqual(left.status_code, 302, left.get_data(as_text=True)[:500])
@@ -130,7 +140,7 @@ class Doors(unittest.TestCase):
         self.assertTrue(0 < row[2] - time.time() <= 60)
         # No session of the admin pages, and no address that another site is told.
         self.assertNotIn("session=", page.headers.get("Set-Cookie", ""))
-        self.assertEqual((page.headers["Cache-Control"], page.headers["Referrer-Policy"]), ("no-store", "no-referrer"))
+        self.assertEqual((page.headers["Cache-Control"], page.headers["Referrer-Policy"]), ("no-store", "strict-origin"))
         # Two tabs of one browser, each ends.
         first, second = self.start(), self.start()
         self.assertEqual(query(first.location)["state"] == query(second.location)["state"], False)
@@ -207,7 +217,7 @@ class Doors(unittest.TestCase):
 
         self.there.claims = {"groups": ["/boss"]}
         moved = self.start("admin", at=LOCAL, next="/opendmtq/admin/songs")
-        self.assertEqual(query(moved.location)["from"], LOCAL)
+        self.assertNotIn("localhost", urllib.parse.unquote(moved.location))
         self.assertIn("opendmtq_sso=", moved.headers["Set-Cookie"])
         back = self.there_and_back(self.get(moved.location))
         self.assertTrue(back.location.startswith(LOCAL + "/opendmtq/sso/open#"), back.location)
@@ -215,10 +225,10 @@ class Doors(unittest.TestCase):
         key = back.location.split("#")[1]
         # Not for a browser that was sent the address: the admin account would be someone else's choice.
         stranger = admin.app.test_client()
-        self.assertEqual(self.post("/opendmtq/sso/open", {"key": key}, stranger, LOCAL).status_code, 400)
-        self.assertEqual(self.post("/opendmtq/sso/open", {"key": key}, home=LOCAL).status_code, 400, "used")
+        self.assertEqual(self.opens(key, stranger, LOCAL).status_code, 400)
+        self.assertEqual(self.opens(key, home=LOCAL).status_code, 400, "used")
         key = self.there_and_back(self.get(self.start("admin", at=LOCAL, next="/opendmtq/admin/songs").location)).location.split("#")[1]
-        inside = self.post("/opendmtq/sso/open", {"key": key}, home=LOCAL)
+        inside = self.opens(key, home=LOCAL)
         self.assertEqual((inside.status_code, inside.location), (302, "/opendmtq/admin/songs"))
         self.assertEqual(self.get(LOCAL + "/opendmtq/admin/accounts").status_code, 200)
         self.assertEqual(self.get("/opendmtq/admin/accounts").status_code, 302, "signed in at the server's own address too")
@@ -227,12 +237,132 @@ class Doors(unittest.TestCase):
         no = self.there_and_back(self.get(self.start("admin", at=LOCAL).location))
         self.assertTrue(no.location.startswith(LOCAL + "/opendmtq/admin/login?"), no.location)
         self.assertEqual(self.told(no, admin.app.test_client()), "sena of Office has no admin rights on this server.")
-        # No other address is gone back to.
-        for other in ("https://elsewhere.example.com", "http://localhost.elsewhere.example.com", "http://localhost@elsewhere.example.com",
-                      "http://127.0.0.1:8791/x", "http://192.168.0.10:8791"):
-            left = self.get("/opendmtq/sso/start?" + urllib.parse.urlencode({
-                "provider": self.p.id, "door": "admin", "from": other, "fit": flows.challenge_of("x" * 43)}))
-            self.assertTrue(self.there_and_back(left).location.startswith("/opendmtq/admin/login?"), other)
+
+    def test_no_address_names_where_the_key_goes(self):
+        # SSO-066: an admin's browser sent to a link that names an address on their own computer, where another program waits:
+        # the key to the admin pages goes nowhere but to a page of this server's that was really left from there.
+        self.there.claims = {"groups": ["/boss"]}
+        mine = flows.challenge_of("x" * 43)
+        for other in ("http://localhost:41999", LOCAL, "https://elsewhere.example.com", "http://localhost.elsewhere.example.com",
+                      "http://localhost@elsewhere.example.com", "http://127.0.0.1:8791/x", "http://192.168.0.10:8791"):
+            left = self.get("/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": self.p.id, "door": "admin", "from": other, "fit": mine}))
+            self.assertEqual(self.there_and_back(left).location, "/opendmtq/admin/", other)
+        # Whoever says localhost from another computer, through a proxy, or with another port than the server's own.
+        through = {"X-Forwarded-Host": "localhost:8791", "X-Real-IP": "172.18.0.1"}
+        with mock.patch.dict("os.environ", {"LISTEN_PORT": "8791", "ADMIN_PROXY": "1"}):
+            for headers, at_home in (({**through, "X-Real-IP": "203.0.113.9"}, True), ({**through, "X-Server-PC": "no"}, True),
+                                     ({**through, "X-Forwarded-Host": "localhost:41999"}, True), (through, False)):
+                with mock.patch.object(admin.this_pc, "from_the_stack_gateway", lambda ip: ip == "172.18.0.1"), \
+                        mock.patch.object(admin.auth, "client_ip", lambda headers=headers: headers["X-Real-IP"]), \
+                        mock.patch.object(admin.this_pc, "passed_on_by_a_proxy", lambda headers=headers: "X-Server-PC" in headers):
+                    moved = self.browser.get("/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": self.p.id, "door": "admin"}),
+                                             base_url="http://admin:8792", headers=headers)
+                came = self.there_and_back(self.get(moved.location)).location
+                self.assertEqual(came.startswith("/opendmtq/admin/") if at_home else came.startswith(LOCAL + "/opendmtq/sso/open#"), True,
+                                 (headers, came))
+
+    def test_another_sites_page(self):
+        # SSO-066: a page of another site that sends an account's link of its own maker, with the button already pressed: the
+        # visitor, who is signed in at the service, goes on signing in to their own account, and the other one never is theirs.
+        self.there.claims = {"groups": ["/boss"]}
+        self.assertEqual(self.there_and_back(self.start()).status_code, 200)
+        with admin.core.db() as con:
+            con.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES ('mallory', 'pbkdf2_sha256$x', '', 1)")
+        key = self.link_for("mallory")
+        # Mallory's own page's field is no use in another browser.
+        hers = hidden(self.get("/opendmtq/sso/open", admin.app.test_client()))["fit"]
+        mine = hidden(self.get("/opendmtq/sso/open"))["fit"]
+        for headers, fit in (({"Sec-Fetch-Site": "cross-site", "Origin": "https://elsewhere.example.com"}, mine), ({"Sec-Fetch-Site": "same-site"}, mine),
+                             ({"Origin": "https://elsewhere.example.com"}, mine), ({"Origin": "null"}, mine), ({}, hers), ({}, ""), ({}, None)):
+            for more in ({}, {"go": "1"}):
+                sent = self.browser.post("/opendmtq/sso/open", data={"key": key, **more, **({"fit": fit} if fit is not None else {})},
+                                         base_url=HOME, headers=headers)
+                self.assertEqual((sent.status_code, sent.location), (400, None), (headers, fit, more))
+        # Sent by her as a message instead, and the button pressed: their person is not moved, and they read why.
+        said = self.there_and_back(self.opens(key, go="1"))
+        self.assertEqual(self.told(said), "sena of Office signs in to the account sena already. The server's owner can take that link away first.")
+        with admin.core.db() as con:
+            self.assertEqual((links.account_of(con, self.p.id, "person-1"), links.of_account(con, "mallory")), ("sena", []))
+        self.assertEqual(self.one("SELECT admin FROM SiteUser WHERE name = 'mallory'"), 0)
+        # Another person at an account that has its own there.
+        self.there.claims = {"sub": "person-2", "preferred_username": "juno"}
+        other = admin.app.test_client()
+        said = self.there_and_back(self.opens(self.link_for("sena"), other, go="1"), other)
+        self.assertEqual(self.told(said, other), "The account sena is linked to someone else at Office already. The server's owner can take that link "
+                                                 "away first.")
+        # The same person again is no one else's; a browser that says the form is of this server's own page, in either way.
+        self.there.claims = {}
+        for headers in ({"Sec-Fetch-Site": "same-origin", "Origin": HOME}, {"Origin": HOME}, {"Origin": "http://dmtq.example.test"}):
+            left = self.browser.post("/opendmtq/sso/open", data={"key": self.link_for("sena"), "fit": mine, "go": "1"}, base_url=HOME, headers=headers)
+            self.assertEqual(self.there_and_back(left).status_code, 200)
+
+    def test_a_links_account(self):
+        # SSO-066: a link works for the account it was made for: not for whoever has that ID after it was renamed or deleted,
+        # whether the address was opened before that or after.
+        for before in (False, True):
+            with self.subTest(opened_before=before):
+                with admin.core.db() as con:
+                    con.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES ('juno', 'pbkdf2_sha256$x', '', 1000)")
+                key = self.link_for("juno")
+                asked = self.opens(key)
+                self.assertIn("juno", asked.get_data(as_text=True))
+                left = self.post("/opendmtq/sso/open", hidden(asked)) if before else None
+                with admin.core.db() as con:
+                    con.execute("UPDATE SiteUser SET name = 'mallory' WHERE name = 'juno'")
+                if not before:
+                    self.assertEqual(self.opens(key).status_code, 400, "no such ID now")
+                with admin.core.db() as con:
+                    con.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES ('juno', 'pbkdf2_sha256$y', '', 2000)")
+                if before:
+                    self.assertEqual(self.told(self.there_and_back(left)), "No account of this server is linked to sena of Office. "
+                                                                             "The server's owner can link one.")
+                else:
+                    self.assertEqual(self.opens(key, go="1").status_code, 400)
+                with admin.core.db() as con:
+                    self.assertIsNone(links.account_of(con, self.p.id, "person-1"))
+                    con.execute("DELETE FROM SiteUser")
+
+    def test_rights_that_are_gone(self):
+        # SSO-067: an admin taken out of the group of a server that lets no one else in: at their next sign-in, which is refused,
+        # the rights are gone too, with the admin pages they have open, their API tokens and what their own password opens.
+        with admin.core.db() as con:
+            providers.change(con, self.p.id, {"rules": {"default": "refuse"}})
+        self.there.claims = {"groups": ["/boss"]}
+        with admin.core.db() as con:
+            con.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at) VALUES ('sena', ?, '', 1, 7)",
+                        (admin.auth.account_hash("her own one"),))
+            links.link(con, self.p.id, "person-1", "sena")
+        self.there_and_back(self.start("admin"))
+        with admin.core.db() as con:
+            since = con.value("SELECT created_at FROM SiteUser WHERE name = 'sena'")
+        with admin.app.test_request_context():
+            row, token = admin.tokens.make("deploy", "write", ("sena", False, since))
+        ask = lambda: self.get("/opendmtq/api/v1/accounts", admin.app.test_client(), headers={"Authorization": "Bearer " + token}).status_code
+        self.assertEqual((ask(), self.get("/opendmtq/admin/accounts").status_code), (200, 200))
+        self.there.claims = {"groups": ["/others"]}
+        other = admin.app.test_client()
+        self.assertEqual(self.told(self.there_and_back(self.start("site", other), other)), "sena of Office may not sign in to this server.")
+        self.assertEqual(self.one("SELECT admin FROM SiteUser WHERE name = 'sena'"), 0)
+        self.assertEqual((ask(), self.get("/opendmtq/admin/accounts").status_code), (401, 302))
+        self.post("/opendmtq/admin/login", {"name": "sena", "password": "her own one"}, other)
+        self.assertEqual(self.get("/opendmtq/admin/accounts", other).status_code, 302)
+
+    def test_the_owners_id(self):
+        # SSO-067: an account of someone else that the owner's new ID is the same as: its person is told so at every door, and
+        # nobody is signed in as the owner; nor can a link make one such.
+        self.assertEqual(self.there_and_back(self.start()).status_code, 200)
+        owner = self.one("SELECT COUNT(*) FROM OneTimeLink")
+        with mock.patch.object(admin.core, "ADMIN_USER", "Sena"):
+            for door, more in (("site", {}), ("admin", {}), ("launcher", {"port": 49152, "challenge": flows.challenge_of("v" * 43)})):
+                said = self.there_and_back(self.start(door, **more))
+                if door == "launcher":
+                    self.assertEqual(said.location, f"http://127.0.0.1:49152/done?error=owners_id&provider={self.p.id}")
+                else:
+                    self.assertEqual(self.told(said), "sena of Office is linked to an account with the same ID as the server's owner, and cannot "
+                                                      "sign in to it.", door)
+            self.there.claims = {"sub": "person-2", "preferred_username": "juno"}
+            self.assertIn("same ID as the server's owner", self.told(self.there_and_back(self.opens(self.link_for("sena"), go="1"))))
+        self.assertEqual(self.one("SELECT COUNT(*) FROM OneTimeLink"), owner)
 
     def test_over_https(self):
         # SSO-036: the cookies of a server over HTTPS stay there, also behind the server's own doors, which say how the visit came.
@@ -279,7 +409,8 @@ class Doors(unittest.TestCase):
         self.assertEqual((no.status_code, self.told(no)), (403, "sena of Office may not sign in to this server."))
         # One that does not answer: told, kept in its record once with what its words take, and the figures count every one.
         with admin.core.db() as con:
-            providers.change(con, self.p.id, {"settings": {"issuer": "http://127.0.0.1:9/x"}})
+            providers.change(con, self.p.id, {"settings": {"issuer": "http://127.0.0.1:9/x"}, "secrets": {"client_secret": "s3cret"},
+                                                       "links": "keep"})
         for _ in range(2):
             no = self.start()
             self.assertEqual((no.status_code, self.told(no)),
@@ -296,36 +427,36 @@ class Doors(unittest.TestCase):
             providers.turn(con, self.p.id, False)
             made_for = handoff.open_once(con, HOME, "trial", self.p.id)
         opened = self.get("/opendmtq/sso/open")
-        self.assertEqual((opened.status_code, hidden(opened)), (200, {"key": ""}))
+        self.assertEqual((opened.status_code, sorted(hidden(opened)), hidden(opened)["key"]), (200, ["fit", "key"], ""))
         self.assertIn("location.hash", opened.get_data(as_text=True))
         key = made_for["url"].split("#")[1]
-        tried = self.there_and_back(self.post("/opendmtq/sso/open", {"key": key}))
+        tried = self.there_and_back(self.opens(key))
         self.assertEqual(tried.status_code, 200)
         with admin.core.db() as con:
             self.assertEqual(handoff.trial_result(con, made_for["result"])["who"], "sena")
         self.assertEqual(self.one("SELECT COUNT(*) FROM SiteUser"), 0)
-        self.assertEqual(self.post("/opendmtq/sso/open", {"key": key}).status_code, 400)
+        self.assertEqual(self.opens(key).status_code, 400)
         # A trial that cannot even begin: the sheet that waits for it is told too.
         with admin.core.db() as con:
             made_for = handoff.open_once(con, HOME, "trial", self.p.id)
         with mock.patch.object(oidc, "discover_for_sign_in", side_effect=SignInError("timeout", address="x", seconds=10)):
-            self.assertEqual(self.post("/opendmtq/sso/open", {"key": made_for["url"].split("#")[1]}).status_code, 200)
+            self.assertEqual(self.opens(made_for["url"].split("#")[1]).status_code, 200)
         with admin.core.db() as con:
             self.assertEqual(handoff.trial_result(con, made_for["result"])["why"], "timeout")
             con.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES ('mina', 'pbkdf2_sha256$x', '', 1)")
             link = handoff.open_once(con, HOME, "link", self.p.id, "mina")["url"].split("#")[1]
         for _ in range(2):
             # Whatever reads a message's links opens it, and posts the key as the page does: it is still there.
-            asks = self.post("/opendmtq/sso/open", {"key": link})
+            asks = self.opens(link)
             self.assertEqual((asks.status_code, asks.location), (200, None))
         self.assertIn("mina", asks.get_data(as_text=True))
         linked = self.there_and_back(self.post("/opendmtq/sso/open", hidden(asks)))
         self.assertEqual(linked.status_code, 200)
         with admin.core.db() as con:
             self.assertEqual(links.account_of(con, self.p.id, "person-1"), "mina")
-        self.assertEqual(self.post("/opendmtq/sso/open", {"key": link, "go": "1"}).status_code, 400)
+        self.assertEqual(self.opens(link, go="1").status_code, 400)
         for key in ("", "x", "x" * 5000):
-            self.assertEqual(self.post("/opendmtq/sso/open", {"key": key}).status_code, 400)
+            self.assertEqual(self.opens(key).status_code, 400)
 
     def test_signing_out_there(self):
         # SSO-039: only where it is set, to the service this browser came in with, and back to the page it left.
@@ -342,7 +473,7 @@ class Doors(unittest.TestCase):
                     self.there_and_back(self.start(door))
                 else:
                     key = self.there_and_back(self.get(self.start(door, at=at).location)).location.split("#")[1]
-                    self.post("/opendmtq/sso/open", {"key": key}, home=at)
+                    self.opens(key, home=at)
                 out = self.get(f"{at}/opendmtq/sso/out?door={door}")
                 self.assertTrue(out.location.startswith(self.there.issuer + "/logout?"), out.location)
                 sent = query(out.location)
@@ -432,7 +563,7 @@ class Doors(unittest.TestCase):
                         "/opendmtq/sso/callback?state=" + query(left.location)["state"] + "&code=c"):
                 answer = self.get(url)
                 self.assertIn(answer.status_code, (302, 503), url)
-            self.assertEqual(self.post("/opendmtq/sso/open", {"key": "x"}).status_code, 503)
+            self.assertEqual(self.opens("x").status_code, 503)
 
 
 if __name__ == "__main__":

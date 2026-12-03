@@ -202,7 +202,7 @@ class Pages(unittest.TestCase):
             self.assertIn('method="post" action="/opendmtq/login.php"', handed)
             self.assertNotIn("a-token", "".join(re.findall(r'(?:href|action)="[^"]*"', handed)))
             for one in (opened, handed):
-                self.assertIn('<meta name="referrer" content="no-referrer">', one)
+                self.assertIn('<meta name="referrer" content="strict-origin">', one)
 
 
 @unittest.skipUnless(HAVE_FLASK, "Flask is not installed here")

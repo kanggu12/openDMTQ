@@ -36,6 +36,7 @@ OPEN_KIND = "sso_open"
 TRIAL_KIND = "sso_trial"
 ADMIN_KIND = "sso_admin"
 TOLD_KIND = "sso_told"
+FROM_KIND = "sso_from"
 # How long the address that links an account works (a message someone reads tomorrow), and a trial's.
 LINK_LIFE = 7 * 86400
 TRIAL_LIFE = 600
@@ -178,7 +179,7 @@ def back(db, query, mark, owner="", address=""):
             arrived = _arrived("ok", "", flow, provider, person)
         elif flow.door == "link":
             account = str(flow.carry.get("account") or "")
-            links.link(db, provider.id, person.subject, account, person.who)
+            links.link(db, provider.id, person.subject, account, person.who, flow.carry.get("since"), owner)
             arrived = _arrived("ok", "", flow, provider, person, account=account)
         else:
             settled = mapping.settle(db, provider, person, owner, flow.door)
@@ -408,21 +409,38 @@ def open_once(db, base, what, provider_id, account=""):
     if what not in ("trial", "link"):
         raise ValueError(what)
     provider = _for_browser(db, provider_id, "test" if what == "trial" else "link")
-    if what == "link" and not mapping.is_taken(db, account):
+    since = links.made_at(db, account) if what == "link" else None
+    if what == "link" and since is None:
         raise SignInError("no_account", login=str(account))
     life = TRIAL_LIFE if what == "trial" else LINK_LIFE
     result = secrets.token_urlsafe(24) if what == "trial" else ""
     # The result's token as its hash: what is kept here finds nobody's result.
-    key = shared.keep_once(db, OPEN_KIND, {"do": what, "provider": provider.id, "account": str(account),
+    key = shared.keep_once(db, OPEN_KIND, {"do": what, "provider": provider.id, "account": str(account), "since": since,
                                            "result": shared.token_hash(result) if result else ""}, life)
     return {"url": f"{base.rstrip('/')}/opendmtq/sso/open#{key}", "expires": int(time.time()) + life, "result": result}
 
 
 def opened(db, key, look=False):
-    """What a one-time address was made for, taken: {"do": "trial" | "link", "provider", "account", "result"}, or None for a
-    key that is none, was used or ran out. Its way on is start() with the door "test" or "link" and it as carry. look: only
-    looked at, for the page that says what it is before the person goes on."""
-    return (shared.look_once if look else shared.take_once)(db, OPEN_KIND, key)
+    """What a one-time address was made for, taken: {"do": "trial" | "link", "provider", "account", "since", "result"}, or None
+    for a key that is none, was used or ran out, and for a link whose account is gone or has another ID by now: whoever has
+    that ID is someone else. Its way on is start() with the door "test" or "link" and it as carry. look: only looked at, for
+    the page that says what it is before the person goes on."""
+    kept = (shared.look_once if look else shared.take_once)(db, OPEN_KIND, key)
+    if kept is not None and kept["do"] == "link" and links.made_at(db, kept["account"]) != kept["since"]:
+        return None
+    return kept
+
+
+def keep_from(db, origin, mark=""):
+    """The address on the server PC itself (http://localhost:8791) that a sign-in of the admin pages, or a sign-out, leaves from:
+    the token its way on carries, so that no address can name another one. mark: the browser's there."""
+    return shared.keep_once(db, FROM_KIND, {"from": origin, "fit": flows.challenge_of(mark) if mark else ""}, flows.LIFE)
+
+
+def came_from(db, token):
+    """keep_from()'s {"from": the address, "fit": the challenge of its browser's mark or ""}, or None. It stays for its ten
+    minutes: a browser may load the way on twice."""
+    return shared.look_once(db, FROM_KIND, token)
 
 
 def admin_key(db, account, provider, page, fit):
@@ -442,14 +460,14 @@ def admin_opened(db, key, mark):
     return kept if fits else None
 
 
-def keep_told(db, outcome, why, name, who):
+def keep_told(db, outcome, why, name, who, account=""):
     """What came of a sign-in that did not go through, kept for the sign-in page the browser goes back to, which says it once:
     a token for its address, which itself has nothing of the person."""
-    return shared.keep_once(db, TOLD_KIND, [outcome, why, name, who], CODE_LIFE)
+    return shared.keep_once(db, TOLD_KIND, [outcome, why, name, who, account], CODE_LIFE)
 
 
 def told(db, token):
-    """keep_told()'s [outcome, why, the service's name, who], taken, or None."""
+    """keep_told()'s [outcome, why, the service's name, who, the account], taken, or None."""
     return shared.take_once(db, TOLD_KIND, token)
 
 

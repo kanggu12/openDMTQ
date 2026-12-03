@@ -43,17 +43,35 @@ def put(tx, provider_id, subject, account, name=""):
                (str(provider_id), str(subject), str(account), str(name)[:255], int(time.time())))
 
 
-def link(db, provider_id, subject, account, name=""):
-    """A provider's person linked to an account that is there (the Accounts page's Link). Raises SignInError provider_gone or
-    no_account."""
+def made_at(db, account):
+    """When an account was made, which tells it from another that has its ID later; None for no such account."""
+    return db.value("SELECT created_at FROM SiteUser WHERE name = ?", (str(account),))
+
+
+def link(db, provider_id, subject, account, name="", since=None, owner=""):
+    """A provider's person linked to an account that is there (the Accounts page's Link). Nothing is taken from anyone for it: a
+    person who signs in to another account goes on doing so until that link is taken away, and so does the account's own
+    person. since: when the account was made (made_at), where it was chosen a while ago; owner: the owner's ID. Raises
+    SignInError provider_gone, no_account, owners_id, person_linked, account_linked."""
     def work(tx):
-        """The account and the provider still there, then the link, under the account's guard."""
+        """The account and the provider still there and neither linked elsewhere, then the link, under the account's guard."""
         if tx.value("SELECT 1 FROM IdentityProvider WHERE id = ?", (str(provider_id),)) is None:
             raise SignInError("provider_gone")
-        here = tx.value("SELECT name FROM SiteUser WHERE name = ?", (str(account),))
-        if here is None:
-            raise SignInError("no_account", login=str(account))
+        row = tx.row("SELECT name, created_at FROM SiteUser WHERE name = ?", (str(account),))
+        if row is None or (since is not None and row[1] != since):
+            raise SignInError("no_account", login=name or str(account))
         # The account's ID as its row has it, whatever case it was asked with.
+        here = row[0]
+        if owner and here.casefold() == owner.casefold():
+            raise SignInError("owners_id", login=name, account=here)
+        theirs = account_of(tx, provider_id, subject)
+        # (A link whose account is gone is nobody's.)
+        if theirs is not None and theirs.casefold() != here.casefold() and made_at(tx, theirs) is not None:
+            raise SignInError("person_linked", login=name, account=theirs)
+        other = tx.value("SELECT name FROM IdentityLink WHERE provider = ? AND account = ? AND subject <> ?",
+                         (str(provider_id), here, str(subject)))
+        if other is not None:
+            raise SignInError("account_linked", login=other, account=here)
         put(tx, provider_id, subject, here, name)
 
     db.write("site-user:" + str(account), work)

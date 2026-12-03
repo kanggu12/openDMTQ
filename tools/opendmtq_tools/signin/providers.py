@@ -14,6 +14,10 @@ A provider's fields, as the page's sheet, the API and the command line give them
     make_accounts   whether a new person gets an account at their first sign-in (else only accounts linked to them sign in)
     rules           {"rules": [...], "default": "player" | "refuse"} (mapping.py reads them)
     on              whether it signs anyone in; a provider is added switched off unless on says otherwise
+    links           for a change that makes it another service while accounts are linked to its people (other_service()):
+                    "keep" where they are the same people, "drop" where they are others
+
+A kept secret stays with the place it was typed for: a change (or a test) that sends it somewhere else needs it again.
 
 The column off says it: 0 on, 1 switched off, 2 never switched on yet (a sheet that was closed before its end left it)."""
 
@@ -26,7 +30,7 @@ import unicodedata
 import urllib.parse
 
 from . import certs, presets, reach, secrets
-from .errors import BadFields, SignInError
+from .errors import BadFields, LinksAsked, SignInError
 
 KINDS = ("oidc", "ldap")
 DOORS = ("admin", "site", "launcher")
@@ -58,6 +62,7 @@ FIELD_WHYS = (
     "key_wrong",        # another certificate's key
     "key_password",     # an encrypted key its password does not open
     "needs_password",   # a service account with no password: a directory takes that for nobody at all
+    "secret_again",     # kept for another address: it is typed again for this one
 )
 
 # More providers than any sign-in page could show.
@@ -214,6 +219,46 @@ def _plain(text, most=TEXT_MAX):
     return ""
 
 
+def _issuer_of(settings):
+    """An issuer to compare: a slash at its end is no other one."""
+    return settings["issuer"].rstrip("/")
+
+
+def _ldap_places(settings):
+    """Where a directory's addresses lead: {(host, port)}."""
+    out = set()
+    for url in settings["urls"] if isinstance(settings["urls"], list) else []:
+        if not _ldap_url(url):
+            at = urllib.parse.urlsplit(url)
+            out.add((at.hostname, at.port or (636 if at.scheme == "ldaps" else 389)))
+    return out
+
+
+def moved_secret(kind, old, new):
+    """The secret that new settings would send to another place than old ones did, "" for none: a client's secret goes where
+    the issuer's document says, a service account's password to the directory's addresses. (A client certificate's key is
+    sent nowhere.) The other usual port of the same directory is the same place: LDAPS and StartTLS are two ways to it."""
+    if kind == "oidc":
+        return "client_secret" if _issuer_of(old) != _issuer_of(new) else ""
+    known = _ldap_places(old)
+    known |= {(host, port) for host, _ in known for port in (389, 636)}
+    return "bind_password" if new["bind_dn"] and _ldap_places(new) - known else ""
+
+
+def other_service(kind, old, new):
+    """Whether new settings may be another service's, whose people only look like the ones of old: another issuer; another
+    directory's tree, or another directory where none is named. Their lasting ids are compared letter for letter, and at
+    another service the same one may be someone else."""
+    if kind == "oidc":
+        return _issuer_of(old) != _issuer_of(new)
+    # The tree is a place's end: dc=example,dc=com of ou=people,dc=example,dc=com, or its last part where it has no dc.
+    parts = [re.sub(r"\s*([,=])\s*", r"\1", s["base"]).casefold().split(",") for s in (old, new)]
+    trees = [[p for p in names if p.startswith("dc=")] or names[-1:] for names in parts]
+    if all(s["base"] for s in (old, new)):
+        return trees[0] != trees[1]
+    return not {host for host, _ in _ldap_places(old)} & {host for host, _ in _ldap_places(new)}
+
+
 def _issuer(value):
     """Why an issuer cannot be kept, or ""."""
     if not value:
@@ -345,8 +390,11 @@ def check_fields(kind, fields, old=None, names=()):
     bad = {}
     whole = whole_fields(kind, fields, old)
     for name in fields:
-        if name not in ("kind", "name", "doors", "settings", "secrets", "make_accounts", "rules", "on"):
+        if name not in ("kind", "name", "doors", "settings", "secrets", "make_accounts", "rules", "on") \
+                and (name != "links" or old is None):
             bad[name] = "unknown"
+    if old is not None and fields.get("links") not in (None, "keep", "drop"):
+        bad["links"] = "unknown"
     name = whole["name"]
     bad["name"] = _plain(name, NAME_MAX) or ("missing" if not name.strip() else "")
     if not bad["name"] and name.strip().casefold() in {str(n).casefold() for n in names}:
@@ -393,6 +441,10 @@ def _check_kept(kind, whole, typed, old, bad):
         return bool(typed[name]) if name in typed else bool(old is not None and old.sealed.get(name))
 
     settings = whole["settings"]
+    moved = moved_secret(kind, old.settings, settings) if old is not None and not bad.get("settings.issuer") and not bad.get("settings.urls") else ""
+    if moved and old.sealed.get(moved) and moved not in typed:
+        # Else whoever may change a provider could read a secret that no page shows: by having it sent to them.
+        bad["secrets." + moved] = "secret_again"
     if kind == "ldap" and settings.get("bind_dn") and not has("bind_password"):
         # A directory takes a name with an empty password for an unnamed reader, and says it signed in.
         bad["secrets.bind_password"] = "needs_password"
@@ -485,7 +537,7 @@ def add(db, fields):
 
 def change(db, provider_id, fields):
     """A provider's fields changed, what fields leaves out as it was: the Provider as kept. Raises SignInError provider_gone,
-    and what add() raises."""
+    LinksAsked where it becomes another service and fields does not say what its people's links are, and what add() raises."""
     old = one(db, provider_id)
     if old is None:
         raise SignInError("provider_gone")
@@ -513,6 +565,21 @@ def change(db, provider_id, fields):
         whole = whole_fields(here.kind, fields, here)
         if whole["name"].casefold() in {p.name.casefold() for p in listed(tx) if p.id != provider_id}:
             raise BadFields({"name": "taken"})
+        moved = moved_secret(here.kind, here.settings, whole["settings"])
+        if moved and here.sealed.get(moved) and moved not in typed:
+            # Typed on another page since the first look, for the address it had then.
+            raise BadFields({"secrets." + moved: "secret_again"})
+        if other_service(here.kind, here.settings, whole["settings"]):
+            linked = int(tx.value("SELECT COUNT(*) FROM IdentityLink WHERE provider = ?", (here.id,), 0) or 0)
+            if linked and fields.get("links") not in ("keep", "drop"):
+                raise LinksAsked(linked)
+            if fields.get("links") != "keep":
+                tx.execute("DELETE FROM IdentityLink WHERE provider = ?", (here.id,))
+                # Nobody has told the other service this server's return address yet.
+                if here.kind == "oidc" and "return_url" not in fields.get("settings", {}):
+                    whole["settings"]["return_url"] = ""
+            # What was begun at the service it was is answered there.
+            tx.execute("DELETE FROM SignInFlow WHERE provider = ?", (here.id,))
         sealed = {k: v for k, v in {**here.sealed, **new}.items() if typed.get(k, v)}
         tx.execute("UPDATE IdentityProvider SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, "
                    "rules = ?, changed_at = ? WHERE id = ?",

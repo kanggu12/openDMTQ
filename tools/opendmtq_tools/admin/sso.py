@@ -11,8 +11,6 @@ host/opendmtq_host/apache.py), also where the admin pages are kept to the server
 What a sign-in comes to is signin/handoff.py's; here it becomes a cookie, a redirect or a page. No answer is kept by a cache or
 named to another site, and the request logs leave the callback out (its address has the service's one-time code)."""
 
-import base64
-import binascii
 import functools
 import hashlib
 import hmac
@@ -40,6 +38,8 @@ HOME = {"admin": core.BASE + "/", "site": "/opendmtq/"}
 
 # A page of the players' site, as its own sign-in takes one (server/portal/auth.php safe_next()).
 SITE_PAGE = re.compile(r"/(?!/)[A-Za-z0-9/_.?=&%-]*\Z")
+# How long a one-time address' page may stand before its button is pressed.
+OPEN_LIFE = 86400
 # The longest address of a page that is kept for a sign-in.
 PAGE_MOST = 1000
 # The server PC's own names for itself, whose pages nobody else can be sent to: a sign-in begun there goes back there.
@@ -50,7 +50,8 @@ CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 # Which service this browser signed in with, for signing out there too (out); as long as the site's own sign-in lasts.
 OUT_COOKIE = "opendmtq_sso_with"
 OUT_LIFE = 30 * 86400
-# A state that is no sign-in's: back from a service's sign-out (out), with the door and the address it goes back to.
+# A state that is no sign-in's: back from a service's sign-out (out), with the door and the token of the address it goes back
+# to (handoff.keep_from).
 SIGNED_OUT = re.compile(r"signed-out\.(admin|site)(?:\.([A-Za-z0-9_-]{1,120}))?\Z")
 
 # What the internal check takes: a form's two fields are a few hundred bytes.
@@ -80,7 +81,9 @@ def never_kept(response):
     """Every answer here is for this browser in this moment."""
     if request.path.startswith(SSO + "/"):
         response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # No page is told an address of here, which may have a one-time code in it: the server's name alone. With "no-referrer" a
+        # browser hides even from this server that a form is of its own page, and an older one has nothing else to say it with.
+        response.headers["Referrer-Policy"] = "strict-origin"
     return response
 
 
@@ -102,6 +105,29 @@ def same_server(a, b):
     return (a.scheme, (a.hostname or "").lower()) == (b.scheme, (b.hostname or "").lower())
 
 
+def on_this_pc(here):
+    """Whether a visit to here is one to the server PC's own localhost, made on it, and here is an address of this server's: its
+    own port, or this service's own one, which nobody reaches from elsewhere (Kubernetes' port-forward takes any port). The
+    name alone says nothing: whoever asks writes it, and another program of that computer may listen at another port."""
+    if not LOOPBACK.match(here) or not this_pc.from_this_pc():
+        return False
+    at = urllib.parse.urlsplit(here)
+    return not request.headers.get("X-Forwarded-Host") or (at.port or (443 if at.scheme == "https" else 80)) == core.own_port()
+
+
+def from_another_site():
+    """Whether the browser says that another site's page sent this: as the players' site asks of every sign-in there
+    (server/portal/auth.php from_another_site()). A form there would go on in the visitor's name with a key of its own."""
+    site = request.headers.get("Sec-Fetch-Site")
+    if site is not None:
+        return site not in ("same-origin", "none")
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return False
+    # A browser too old to say it names the page a form came from; the ports aside, as a proxy in front may leave them out.
+    return (urllib.parse.urlsplit(origin).hostname or "") != (urllib.parse.urlsplit(visited()).hostname or "").lower()
+
+
 def page_of(door, page):
     """page where it is one this door may go on to, else the door's first one: a path of this server, never an address."""
     page = str(page or "")
@@ -109,9 +135,9 @@ def page_of(door, page):
     return page if fits else HOME.get(door, "/opendmtq/")
 
 
-def mark_kept(response, mark):
+def mark_kept(response, mark, life=flows.LIFE):
     """The browser's mark in its cookie: to these addresses alone, never to a script or another site's request."""
-    response.set_cookie(flows.COOKIE, mark, max_age=flows.LIFE, path=SSO, secure=visited().startswith("https:"), httponly=True,
+    response.set_cookie(flows.COOKIE, mark, max_age=life, path=SSO, secure=visited().startswith("https:"), httponly=True,
                         samesite="Lax")
     return response
 
@@ -146,7 +172,7 @@ def person_why(why):
     return "provider_off" if why == "provider_gone" else why
 
 
-def stopped(door, outcome, why, provider_id, carry, who=""):
+def stopped(door, outcome, why, provider_id, carry, who="", account=""):
     """The way on from a sign-in that did not go through: the PC client's listener, with one word for it (the reason where it
     is the person's own to know, else the outcome); the admin pages' sign-in page, where it was begun at the server PC's
     localhost the one there, which says it above its form; for everyone else a page that says it, and the way back."""
@@ -157,11 +183,11 @@ def stopped(door, outcome, why, provider_id, carry, who=""):
     back = "?" + urllib.parse.urlencode({"next": page_of(door, carry.get("next"))}) if door in PAGES else ""
     if door == "admin":
         with db() as con:
-            token = handoff.keep_told(con, outcome, why, named(provider_id)["name"], who)
+            token = handoff.keep_told(con, outcome, why, named(provider_id)["name"], who, account)
         return redirect(f"{carry.get('from', '')}{PAGES[door]}{back}&" + urllib.parse.urlencode({"sso": token}))
     # A service that does not answer is the server's trouble; everything else is this sign-in's.
     status = {"down": 503, "refused": 400}.get(outcome, 403)
-    return landing("refused", status, outcome=outcome, why=why, who=who, to=PAGES["site"] + back if door == "site" else "", **named(provider_id))
+    return landing("refused", status, outcome=outcome, why=why, who=who, account=account, to=PAGES["site"] + back if door == "site" else "", **named(provider_id))
 
 
 def answers_always(view):
@@ -201,16 +227,18 @@ def sso_start():
         # Once (moved): behind a proxy that hides the address the visitor came to, it goes on from wherever it is.
         query = {k: v for k, v in request.args.items() if k in ("provider", "door", "next", "port", "challenge")}
         answer = redirect("")
-        if door == "admin" and LOOPBACK.match(here):
+        if door == "admin" and on_this_pc(here):
             # Begun on the server PC's localhost, where alone the admin pages may open: it goes back there (callback), to this
-            # browser alone, which has the mark that the challenge is of.
+            # browser alone, whose mark there is kept with the address. The way there has no more than a token for both.
             mark = mark_here() or flows.new_mark()
             mark_kept(answer, mark)
-            query.update({"from": here, "fit": flows.challenge_of(mark)})
+            with db() as con:
+                query["from"] = handoff.keep_from(con, here, mark)
         answer.location = home + SSO + "/start?" + urllib.parse.urlencode({**query, "moved": "1"})
         return answer
-    if door == "admin" and LOOPBACK.match(request.args.get("from", "")) and CHALLENGE.match(request.args.get("fit", "")):
-        carry.update({"from": request.args["from"], "fit": request.args["fit"]})
+    if door == "admin" and request.args.get("from"):
+        with db() as con:
+            carry.update(handoff.came_from(con, request.args["from"]) or {})
     if door == "admin" and not core.PASSWORD:
         # These pages are off (no owner's password is set): their sign-in page says so.
         return redirect(url_for("login"))
@@ -255,12 +283,12 @@ def sso_callback():
     if came.door == "link":
         if came.ok:
             return landing("linked", account=came.account, **named(came.provider))
-        return stopped("", came.outcome, came.why, came.provider, {}, came.who)
+        return stopped("", came.outcome, came.why, came.provider, {}, came.who, came.values.get("account") or came.account)
     if not came.ok:
         metrics.signin(came.door, came.outcome)
         if came.door == "admin":
             changed("login:failed", ", ".join(x for x in (came.who, auth.client_ip(), came.name) if x))
-        return stopped(came.door, came.outcome, came.why, came.provider, came.carry, came.who)
+        return stopped(came.door, came.outcome, came.why, came.provider, came.carry, came.who, came.values.get("account") or came.account)
     return {"admin": admin_in, "site": site_in, "launcher": launcher_in}[came.door](came)
 
 
@@ -321,12 +349,16 @@ def launcher_in(came):
 @app.route(SSO + "/open", methods=["GET", "POST"])
 @answers_always
 def sso_open():
-    """A one-time address. Its key is behind the #, which no server sees: the page posts it. An account's link says first whose
-    account it links to what, and goes on with a button: whatever reads a message's links before its reader does not use
-    it up."""
+    """A one-time address. Its key is behind the #, which no server sees: the page posts it, with what only this browser's own
+    page here can know (the challenge of its mark). An account's link says first whose account it links to what, and goes on
+    with a button: whatever reads a message's links before its reader does not use it up, and no other site's page presses
+    it."""
     if request.method != "POST":
-        return landing("open", to=SSO + "/open")
-    if (request.content_length or 0) > CHECK_MOST:
+        mark = mark_here() or flows.new_mark()
+        return mark_kept(landing("open", to=SSO + "/open", form={"fit": flows.challenge_of(mark)}), mark, OPEN_LIFE)
+    fit = flows.challenge_of(mark_here())
+    if (request.content_length or 0) > CHECK_MOST or from_another_site() or not mark_here() \
+            or not hmac.compare_digest(request.form.get("fit", "").encode("utf-8", "replace"), fit.encode("ascii")):
         return landing("gone", 400)
     key = request.form.get("key", "")[:200]
     with db() as con:
@@ -339,7 +371,7 @@ def sso_open():
     if not once:
         return landing("gone", 400)
     if once["do"] == "link" and not request.form.get("go"):
-        return landing("link", account=once["account"], to=SSO + "/open", form={"key": key, "go": "1"}, **named(once["provider"]))
+        return landing("link", account=once["account"], to=SSO + "/open", form={"key": key, "go": "1", "fit": fit}, **named(once["provider"]))
     return leave(once["provider"], "test" if once["do"] == "trial" else "link", once)
 
 
@@ -356,9 +388,8 @@ def sso_out():
     with db() as con:
         provider = providers.one(con, request.cookies.get(OUT_COOKIE, "")[:64])
         if provider is not None and provider.on:
-            here = visited()
             # The admin pages on the server PC's localhost: back to there.
-            origin = "." + base64.urlsafe_b64encode(here.encode("ascii", "replace")).rstrip(b"=").decode("ascii") if LOOPBACK.match(here) else ""
+            origin = "." + handoff.keep_from(con, visited()) if on_this_pc(visited()) else ""
             try:
                 to = oidc.sign_out_url(con, provider, handoff.return_url(this_pc.site_url()), f"signed-out.{door}{origin}") or to
             except SignInError as e:
@@ -369,13 +400,11 @@ def sso_out():
     return answer
 
 
-def signed_out(door, origin):
+def signed_out(door, token):
     """Back from a service's own sign-out: the door's page, at the address it was left from."""
-    try:
-        origin = base64.urlsafe_b64decode((origin or "") + "=" * (-len(origin or "") % 4)).decode("ascii")
-    except (binascii.Error, ValueError):
-        origin = ""
-    return redirect((origin if LOOPBACK.match(origin) else "") + PAGES[door])
+    with db() as con:
+        left = handoff.came_from(con, token) if token else None
+    return redirect((left["from"] if left else "") + PAGES[door])
 
 
 # ------------------------------------------------------------------------------------------------ the site's own question

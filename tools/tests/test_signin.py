@@ -231,7 +231,7 @@ class Certificates(unittest.TestCase):
 
 @unittest.skipUnless(HAVE, "needs the cryptography library (the tools image has it)")
 class Providers(FreshDatabases):
-    """SSO-020 to SSO-027: the providers kept."""
+    """SSO-020 to SSO-027, SSO-068: the providers kept."""
 
     def each(self):
         """Every database of the run, each in its own subtest."""
@@ -335,6 +335,67 @@ class Providers(FreshDatabases):
             self.assertEqual(why_of(providers.change(d, p.id, {"secrets": {"client_secret": ""}}).secret, d, "client_secret"), "secret_missing")
             self.assertEqual(why_of(providers.change, d, p.id, {"kind": "ldap"}), "bad_fields")
             self.assertEqual(why_of(providers.change, d, "none", {"name": "x"}), "provider_gone")
+
+    def test_a_kept_secret_goes_nowhere_else(self):
+        # SSO-068: a secret typed for one address is asked for again before anything is sent to another, when it is tested as
+        # when it is saved; what is no other place asks for nothing.
+        directory = {"kind": "ldap", "name": "Directory", "settings": {
+            "preset": "openldap", "urls": ["ldaps://ldap.example.com"], "base": "ou=people,dc=example,dc=com", "bind_dn": "cn=reader,dc=example,dc=com"},
+            "secrets": {"bind_password": "reader-typed"}}
+        for d in self.each():
+            p, q = providers.add(d, OIDC), providers.add(d, directory)
+            issuer = p.settings["issuer"]
+            again = lambda at, settings, **more: (why_of(trial.run, d, at.kind, {"settings": settings, **more}, at),
+                                                  why_of(providers.change, d, at.id, {"settings": settings, **more}))
+            for at, secret, settings in ((p, "client_secret", {"issuer": "https://listener.example.net/realms/main"}),
+                                         (p, "client_secret", {"issuer": issuer + "/x"}),
+                                         (q, "bind_password", {"urls": ["ldaps://listener.example.net"]}),
+                                         (q, "bind_password", {"urls": ["ldaps://ldap.example.com", "ldaps://listener.example.net"]}),
+                                         (q, "bind_password", {"urls": ["ldaps://ldap.example.com:41999"]}),
+                                         (q, "bind_password", {"urls": ["ldap://listener.example.net"]})):
+                with self.subTest(d.dialect, settings=settings):
+                    with mock.patch("socket.getaddrinfo") as asked:
+                        self.assertEqual(again(at, settings), ("bad_fields", "bad_fields"))
+                        asked.assert_not_called()
+                    with self.assertRaises(BadFields) as bad:
+                        providers.change(d, at.id, {"settings": settings})
+                    self.assertEqual(bad.exception.fields, {"secrets." + secret: "secret_again"})
+                    self.assertEqual(providers.one(d, at.id).settings, at.settings)
+            # The same place: a slash, the other way to the same directory, one of its addresses less, no service account at all.
+            for at, settings in ((p, {"issuer": issuer + "/"}), (p, {"issuer": issuer}), (q, {"urls": ["ldap://ldap.example.com"]}),
+                                 (q, {"urls": ["ldaps://ldap.example.com:636"]})):
+                self.assertIsNone(why_of(providers.change, d, at.id, {"settings": settings}), settings)
+            # Typed again, or taken off.
+            self.assertEqual(providers.change(d, p.id, {"settings": {"issuer": "https://id2.example.com"}, "secrets": {"client_secret": "new"}})
+                             .secret(d, "client_secret"), "new")
+            self.assertIsNone(why_of(providers.change, d, p.id, {"settings": {"issuer": "https://id3.example.com"}, "secrets": {"client_secret": ""}}))
+
+    def test_another_service_under_the_same_name(self):
+        # SSO-068: another issuer, or another directory, while accounts are linked to its people: the owner says whether they are
+        # the same people; what was begun at the one it was is over.
+        directory = {"kind": "ldap", "name": "Directory", "settings": {"preset": "openldap", "urls": ["ldaps://ldap.example.com"],
+                                                                       "base": "ou=people,dc=example,dc=com"}}
+        for d in self.each():
+            d.execute("INSERT INTO SiteUser (name, pass, created_at) VALUES ('sena', 'x', 1)")
+            for fields, elsewhere, same in ((OIDC, {"issuer": "https://id2.example.com"}, {"scopes": "openid"}),
+                                            (directory, {"base": "dc=school,dc=example"}, {"base": "dc=example, DC=com", "urls": ["ldaps://ldap2.example.com"]})):
+                p = providers.add(d, {**fields, "on": True})
+                links.link(d, p.id, "s1", "sena", "sena")
+                if p.kind == "oidc":
+                    flows.begin(d, p.id, "site", "http://x/cb", {}, flows.new_mark())
+                typed = {"secrets": {"client_secret": "x"}} if p.kind == "oidc" else {}
+                change = lambda settings, **more: providers.change(d, p.id, {"settings": settings, **typed, **more})
+                self.assertEqual((why_of(change, same), links.count(d, p.id)), (None, 1))
+                with self.assertRaises(errors.LinksAsked) as asked:
+                    change(elsewhere)
+                self.assertEqual((asked.exception.why, asked.exception.linked), ("links_asked", 1))
+                self.assertEqual(why_of(change, elsewhere, links="some"), "bad_fields")
+                self.assertEqual(change(elsewhere, links="keep").settings | elsewhere, providers.one(d, p.id).settings)
+                self.assertEqual((links.count(d, p.id), d.value("SELECT COUNT(*) FROM SignInFlow WHERE provider = ?", (p.id,))), (1, 0))
+                change({k: fields["settings"][k] for k in elsewhere}, links="drop")
+                self.assertEqual((links.count(d, p.id), d.value("SELECT COUNT(*) FROM SiteUser")), (0, 1))
+                # Nobody is linked any more: nothing to ask.
+                self.assertIsNone(why_of(change, elsewhere))
 
     def test_a_file_that_went_missing_holds_up_nothing_else(self):
         # SSO-024: an authority's file that is gone is named where it is used; the provider's name, its switch and its return
@@ -508,10 +569,21 @@ class Records(FreshDatabases):
                                  ("Sena", "Sena", None))
                 self.assertEqual(sorted(x["provider"] for x in links.of_account(d, "sena")), ["p1", "p2"])
                 self.assertEqual(links.by_account(d), {"sena": [{"provider": "p1", "name": "sena@example.com"}, {"provider": "p2", "name": ""}]})
-                # The same person to another account, then another person to that account: one each.
-                links.link(d, "p1", "s1", "bob")
+                # The same person to another account, or another person to that account: not before the link that is there is
+                # taken away. The same link again is none of these.
+                links.link(d, "p1", "s1", "sena", "sena@example.com")
                 links.link(d, "p1", "s2", "bob")
-                self.assertEqual((links.account_of(d, "p1", "s1"), links.account_of(d, "p1", "s2"), links.count(d, "p1")), (None, "bob", 1))
+                self.assertEqual((why_of(links.link, d, "p1", "s1", "bob"), why_of(links.link, d, "p1", "s3", "SENA")), ("person_linked", "account_linked"))
+                self.assertEqual((links.account_of(d, "p1", "s1"), links.account_of(d, "p1", "s2"), links.count(d, "p1")), ("Sena", "bob", 2))
+                links.unlink(d, "p1", "sena")
+                self.assertEqual((links.account_of(d, "p1", "s1"), links.count(d, "p1")), (None, 1))
+                # The owner's ID, and an account that another has the ID of by now.
+                self.assertEqual((why_of(links.link, d, "p1", "s1", "sena", owner="SENA"), why_of(links.link, d, "p1", "s1", "sena", since=2)),
+                                 ("owners_id", "no_account"))
+                # A link whose account is gone holds nobody.
+                d.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at) VALUES ('p1', 's1', 'gone', '', 1)")
+                links.link(d, "p1", "s1", "sena", since=1)
+                self.assertEqual(links.account_of(d, "p1", "s1"), "Sena")
                 links.seen(d, "p1", "s2", "Bob B.")
                 self.assertEqual([(x["name"], bool(x["last_at"])) for x in links.of_account(d, "bob")], [("Bob B.", True)])
                 self.assertEqual((why_of(links.link, d, "p1", "s3", "nobody"), why_of(links.link, d, "p9", "s3", "bob")), ("no_account", "provider_gone"))
