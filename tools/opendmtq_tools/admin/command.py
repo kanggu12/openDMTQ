@@ -13,7 +13,8 @@ def call(name, who, parts=None, body=None):
     route = api_routes.by_name()[name]
     sent = {"json": body} if body is not None else {}
     with core.app.test_request_context(core.API_V1 + route.path.replace("{", "").replace("}", ""), method=route.method, **sent):
-        g.api_who = who
+        # api_here: what is asked comes from this program and not over the network, with no token to pass.
+        g.api_who, g.api_here = who, True
         # The response as the app sends it: the changes are noted at its end (core.note_changes).
         response = core.app.process_response(core.app.make_response(api.dispatch(route, **(parts or {}))))
         answer = response.get_json()

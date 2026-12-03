@@ -8,6 +8,7 @@ import base64
 import contextlib
 import io
 import os
+import random
 import sys
 import unittest
 from unittest import mock
@@ -22,6 +23,7 @@ if CLI not in sys.path:
 from opendmtq_cli import db, game  # noqa: E402  (after the path above)
 
 if HAVE_FLASK:
+    from opendmtq_tools.admin import goals
     from tests.test_goals import Server
 
 
@@ -111,6 +113,11 @@ class GameCommandTest(unittest.TestCase):
         self.assertIn("a record is a best play", self.run_it("lock", "song:1", "--record", "combo=5")[1])
         self.assertIn("ok 1 lock taken off", self.said("unlock", "song:2"))
         self.assertIn("ok 4 locks taken off", self.said("unlock", "--all"))
+        # As many songs at once as a server has.
+        many = [{"song_id": n, "name": f"made{n}", "full_name": f"Made {n}", "artist_name": "Ann", "genre": "Pop", "song_patterns": []} for n in range(1, 1501)]
+        with mock.patch.object(goals.song_pages, "served_song_list", lambda: many):
+            self.assertIn("ok 1,500 locks kept", self.said("lock", *(f"song:{n}" for n in range(1, 1501)), "--nobody"))
+            self.assertIn("ok 1,500 locks taken off", self.said("unlock", "--all"))
         self.assertIn("nothing of that was locked", self.said("unlock", "song:2"))
         # The log of changes says who: the command.
         self.assertEqual({(line["what"], line["who"]) for line in admin_db.changes(self.inst.db)}, {("locks:save", "./opendmtq"), ("locks:remove", "./opendmtq"), ("locks:remove-all", "./opendmtq")})
@@ -172,6 +179,11 @@ class GameCommandTest(unittest.TestCase):
         self.assertIn("Picture: 1 x 1", self.said("mail", "send", "Look", "--picture", picture))
         self.assertEqual(self.run_it("mail", "send", "Look", "--picture", __file__), (1, "error This file cannot be read as a picture (PNG, JPEG, WebP or GIF)."))
         self.assertIn("cannot be read", self.run_it("mail", "send", "Look", "--picture", picture + ".none")[1])
+        # A drawing as large as people's are.
+        from PIL import Image
+        Image.frombytes("RGB", (400, 300), random.Random(5).randbytes(400 * 300 * 3)).save(picture, "PNG")
+        self.assertGreater(os.path.getsize(picture), 300000)
+        self.assertIn("Picture: 400 x 300", self.said("mail", "send", "Large", "--picture", picture))
         self.assertRegex(self.said("mails"), r"1 +there +Thanks +50 Q POINT +opened by 0 of 2 +P2, P4 +until ")
         self.inst.put("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, 1, 5, 'game')", [(2,)])
         self.assertIn("in the game", self.said("mail", "opened", "1"))

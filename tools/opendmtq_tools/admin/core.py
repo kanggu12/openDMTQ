@@ -167,9 +167,10 @@ class AdminRequest(Request):
 
     @property
     def max_content_length(self):
-        # The API: a caller whose token has not passed sends nothing big either; past it, each route's own limit.
+        # The API: a caller whose token has not passed sends nothing big either; past it, each route's own limit. The command line on
+        # the server PC has no token (admin/command.py).
         if is_api(self.path):
-            return API_LIMITS.get(self.endpoint, API_MAX_JSON) if g.get("api_token") else MAX_SIGNED_OUT
+            return API_LIMITS.get(self.endpoint, API_MAX_JSON) if g.get("api_token") or g.get("api_here") else MAX_SIGNED_OUT
         if not auth.signed_in():
             return MAX_SIGNED_OUT
         return MAX_BACKUP if self.endpoint == "backups_page" else songs.MAX_PACKAGE
