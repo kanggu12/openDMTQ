@@ -1,0 +1,323 @@
+// The Sign-in page and its steps in a browser, on the admin service with made-up services (tests/signin/stand.py): each
+// moment's tiles and details, and every step of adding a service and of changing one, walked with real presses, at a
+// laptop's width and a phone's, in both languages. Measured by the pages' own measurers (tests/ui layout.js and spacing.js),
+// and held to the page's rules: one main button on the screen, an open sheet on top, the steps' parts following the choice.
+// The sign-in pages, the page between a service and this server and the Accounts page's links are look_doors.js's.
+//   node look.js [scene ...]     the scenes to look at (none: all). Reads ADMIN, OUT (pictures), UI (tests/ui), LANGS, VIEWS.
+// Prints PASS and FAIL lines; exit status 1 when one failed.
+const puppeteer = require('puppeteer');
+const fs = require('fs');
+const path = require('path');
+
+const HOST = process.env.ADMIN;
+const A = `${HOST}/opendmtq/admin`;
+const OUT = process.env.OUT || '/out';
+const UI = process.env.UI || '/ui';
+const only = process.argv.slice(2);
+const measurers = `${fs.readFileSync(path.join(UI, 'layout.js'), 'utf8')}\n${fs.readFileSync(path.join(UI, 'spacing.js'), 'utf8')}`;
+const VIEWS = [
+  { tag: '1280', width: 1280, height: 860, scale: 1 },
+  { tag: '360', width: 360, height: 780, scale: 2, mobile: true },
+  { tag: '768', width: 768, height: 1024, scale: 1, mobile: true },
+  { tag: '1024', width: 1024, height: 768, scale: 1 },
+  { tag: '1100', width: 1100, height: 800, scale: 1 },
+].filter(v => (process.env.VIEWS || '1280,360').split(',').includes(v.tag));
+const LANGS = (process.env.LANGS || 'ko,en').split(',');
+
+let failed = 0;
+const check = (name, ok, detail = '') => {
+  if (!ok || process.env.LOUD) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` (${String(detail).slice(0, 600)})`}`);
+  if (ok) passed++; else failed++;
+};
+let passed = 0;
+const pause = ms => new Promise(done => setTimeout(done, ms));
+
+(async () => {
+  const browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage();
+    page.on('pageerror', e => check('the page runs without an error of its own', false, e));
+    await page.goto(`${A}/login`, { waitUntil: 'domcontentloaded' });
+    await page.type('input[name=name]', 'admin');
+    await page.type('input[name=password]', 'pw');
+    await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('form button[type=submit]')]);
+
+    let tag = '';
+    let file = '';
+    const shot = async (name, whole, where = page) => {
+      // The bar stays at the top of a whole page's picture, where it stands.
+      if (whole) await where.addStyleTag({ content: '.bar { position: static !important; }' });
+      await where.screenshot({ path: path.join(OUT, `${name}-${file}.png`), fullPage: !!whole });
+    };
+    const measure = async (label, where = page, but = []) => {
+      await where.addScriptTag({ content: measurers });
+      const found = await where.evaluate(() => [...window.layoutAudit(), ...window.spacingAudit()]);
+      // With a sheet open, the page darkened behind it is not looked at again.
+      const mine = found.filter(f => !/^(a|span|div|p)?\.?(facets|foot-)/.test(f.at) && !but.includes(f.kind));
+      check(`${tag} ${label}: the measurers find nothing`, mine.length === 0, mine.slice(0, 6).map(f => `${f.kind} ${f.at} ${f.detail}`).join(' ; '));
+    };
+    const mains = async label => {
+      const found = await page.evaluate(() => {
+        const sheet = document.querySelector('dialog.sheet[open]');
+        return [...document.querySelectorAll('.btn-primary')].filter(b => {
+          const s = getComputedStyle(b), r = b.getBoundingClientRect();
+          return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && (!sheet || sheet.contains(b));
+        }).length;
+      });
+      check(`${tag} ${label}: one main button`, found === 1, found);
+    };
+    const onTop = async label => {
+      const hit = await page.evaluate(() => {
+        const sheet = document.querySelector('dialog.sheet[open]');
+        if (!sheet) return 'no sheet open';
+        const r = sheet.getBoundingClientRect();
+        return sheet.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) ? 'sheet' : 'something else';
+      });
+      check(`${tag} ${label}: the sheet is on top`, hit === 'sheet', hit);
+    };
+    // A page at a moment, twice: the faces are font-display: optional, so a first visit may draw with the fallback.
+    const at = async (name, where = '/signin') => {
+      await page.goto(`${HOST}/stand/${name}`, { waitUntil: 'networkidle0' });
+      await page.goto(`${A}${where}`, { waitUntil: 'networkidle0' });
+      await page.evaluate(() => document.fonts.ready);
+      await pause(120);
+    };
+    const open = async (sel) => {
+      await page.$eval(sel, a => a.scrollIntoView({ block: 'center' }));
+      await page.click(sel);
+      await pause(320);
+    };
+    const next = async () => { await page.click('dialog.sheet[open] [data-next]'); await pause(220); };
+    const at_step = () => page.$eval('dialog.sheet[open] .on[data-page]', p => p.dataset.page);
+    const checked = async () => {
+      await page.waitForFunction(() => {
+        const w = document.querySelector('dialog.sheet[open] .step.on .check-wrap');
+        return w && w.dataset.ok !== '' && w.dataset.state !== 'running';
+      }, { timeout: 20000 }).catch(() => {});
+      await pause(150);
+    };
+    const type = async (sel, text) => {
+      await page.$eval(`dialog.sheet[open] ${sel}`, f => { f.value = ''; });
+      await page.type(`dialog.sheet[open] ${sel}`, text);
+    };
+    const step = async (name, label, want) => {
+      if (want) check(`${tag} ${label}: the step ${want}`, await at_step() === want, await at_step());
+      await onTop(label);
+      // The steps' line at the head: each number and the name of the one now on it, beside the one before, none over another.
+      const line = await page.$$eval('dialog.sheet[open] .sheet-steps li:not([hidden])', all => {
+        const parts = all.flatMap(li => [...li.querySelectorAll('.n, .name')]).map(e => e.getBoundingClientRect()).filter(r => r.width);
+        const head = all[0].parentElement;
+        const end = head.getBoundingClientRect().right - parseFloat(getComputedStyle(head).paddingRight);
+        return parts.every((r, i) => r.right <= (i + 1 < parts.length ? parts[i + 1].left : end + 1));
+      });
+      check(`${tag} ${label}: the steps' line has room`, line);
+      await measure(label);
+      await mains(label);
+      await shot(name);
+    };
+    const pick = async value => { await page.$eval(`dialog.sheet[open] input[value="${value}"]`, f => f.closest('.pick-card').scrollIntoView({ block: 'center' })); await page.click(`dialog.sheet[open] .pick-card:has(input[value="${value}"]) b`); await pause(120); };
+    const toggle = async value => { await page.click(`dialog.sheet[open] .switch:has(input[value="${value}"]) .track`); await pause(150); };
+
+    const scenes = {
+      // The tiles of each moment.
+      tiles: async () => {
+        for (const name of ['none', 'one', 'three', 'trouble', 'seven']) {
+          await at(name);
+          await measure(`tiles ${name}`);
+          await mains(`tiles ${name}`);
+          await shot(`signin-tiles-${name}`, true);
+        }
+      },
+      // A service's details: OpenID Connect's, a directory's with its authority, one that does not answer, one with nothing yet.
+      details: async () => {
+        for (const [name, id, word] of [['three', 'keycloak', 'keycloak'], ['three', 'ad', 'directory'], ['three', 'google', 'new'], ['trouble', 'ad', 'down']]) {
+          await at(name);
+          await open(`.tile-more[aria-controls="way-${id}-more-wrap"]`);
+          await measure(`details ${word}`);
+          await shot(`signin-details-${word}`, true);
+        }
+      },
+      // Adding Keycloak, step by step, with the groups and the admin pages chosen on the way.
+      add: async () => {
+        await at('none');
+        await open('[data-sheet="sheet-add"]');
+        await step('signin-add-1-service', 'add service', 'service');
+        await next();
+        check(`${tag} add: no service chosen is said`, !!(await page.$('dialog.sheet[open] .field-error')));
+        await shot('signin-add-1-service-none-chosen');
+        await pick('keycloak');
+        await shot('signin-add-1-service-chosen');
+        await next();
+        await step('signin-add-2-where', 'add where', 'where');
+        await next();
+        check(`${tag} add: an empty address is said`, !!(await page.$('dialog.sheet[open] .field-error')));
+        await shot('signin-add-2-where-empty');
+        await type('input[name=keycloak_address]', 'https://auth.example.com');
+        await type('input[name=keycloak_realm]', 'studio');
+        await shot('signin-add-2-where-typed');
+        // Enter goes on, as Next does.
+        await page.keyboard.press('Enter');
+        await pause(250);
+        await step('signin-add-3-client', 'add client', 'client');
+        await page.click('dialog.sheet[open] .step.on details summary');
+        await pause(120);
+        await step('signin-add-3-client-more', 'add client more');
+        await page.click('dialog.sheet[open] .step.on details summary');
+        await type('input[name=client_id]', 'opendmtq');
+        await type('input[name=client_secret]', 'kq7Yb1vTz0wPn4');
+        await next();
+        await checked();
+        await step('signin-add-4-check', 'add check', 'check');
+        await next();
+        await step('signin-add-5-who', 'add who', 'who');
+        await pick('groups');
+        await toggle('admin');
+        await type('input[name=groups]', 'dmtq-players, Studio');
+        await type('input[name=admins]', 'dmtq-admins');
+        await page.$eval('dialog.sheet[open] .sheet-body', b => { b.scrollTop = 0; });
+        await step('signin-add-5-who-groups', 'add who groups', 'who');
+        await page.$eval('dialog.sheet[open] .sheet-body', b => { b.scrollTop = b.scrollHeight; });
+        await pause(80);
+        await shot('signin-add-5-who-groups-foot');
+        // No place chosen: said under the places.
+        for (const v of ['site', 'launcher', 'admin']) await toggle(v);
+        await next();
+        check(`${tag} add: no place chosen is said`, !!(await page.$('dialog.sheet[open] .switches .field-error')));
+        await shot('signin-add-5-who-nowhere');
+        for (const v of ['site', 'launcher', 'admin']) await toggle(v);
+        await next();
+        await step('signin-add-6-go', 'add go', 'go');
+      },
+      // Adding a directory: its own steps, one person looked up, the summary with its line.
+      directory: async () => {
+        await at('none');
+        await open('[data-sheet="sheet-add"]');
+        await pick('ad');
+        await next();
+        await step('signin-add-ad-2-where', 'ad where', 'where_ldap');
+        await type('input[name=host]', 'dc1.corp.example');
+        await next();
+        await step('signin-add-ad-3-account', 'ad account', 'account');
+        await page.click('dialog.sheet[open] .step.on details summary');
+        await pause(120);
+        await step('signin-add-ad-3-account-more', 'ad account more');
+        await type('input[name=bind_dn]', 'dmtq@corp.example');
+        await type('input[name=bind_password]', 'Summer-rain-42');
+        await next();
+        await checked();
+        await step('signin-add-ad-4-check', 'ad check', 'check_ldap');
+        await type('input[name=try_login]', 'dohyun.lee');
+        await page.click('dialog.sheet[open] .try-one button');
+        await pause(300);
+        await checked();
+        await step('signin-add-ad-4-check-person', 'ad person', 'check_ldap');
+        await next();
+        await next();
+        await step('signin-add-ad-6-go', 'ad go', 'go');
+      },
+      // Where a check stops: nothing there, an authority not known (and its certificate given), a wrong secret.
+      stops: async () => {
+        const fill = async (host, secret) => {
+          await at('none');
+          await open('[data-sheet="sheet-add"]');
+          await pick('keycloak');
+          await next();
+          await type('input[name=keycloak_address]', `https://${host}`);
+          await type('input[name=keycloak_realm]', 'studio');
+          await next();
+          await type('input[name=client_id]', 'opendmtq');
+          await type('input[name=client_secret]', secret);
+          await next();
+          await checked();
+        };
+        await fill('down.example.com', 'x');
+        await step('signin-stop-no-answer', 'stop no answer', 'check');
+        await fill('auth.example.com', 'wrong');
+        await step('signin-stop-client', 'stop client', 'check');
+        await fill('tls.example.com', 'x');
+        await step('signin-stop-authority', 'stop authority', 'check');
+        await page.click('dialog.sheet[open] .step.on [data-add=certs]');
+        await pause(200);
+        await step('signin-stop-certs', 'stop certs', 'certs');
+        await page.click('dialog.sheet[open] .step.on details summary');
+        await pause(120);
+        await step('signin-stop-certs-client', 'stop certs client');
+      },
+      // The other presets' addresses, and what a service takes where this server's address does not fit it.
+      where: async () => {
+        for (const [name, list] of [['none', ['entra', 'google', 'authentik', 'adfs', 'okta', 'oidc']], ['lan', ['google', 'entra']]]) {
+          for (const preset of list) {
+            await at(name === 'lan' ? 'lan' : 'none');
+            await open('[data-sheet="sheet-add"]');
+            await pick(preset);
+            await next();
+            await step(`signin-where-${preset}${name === 'lan' ? '-lan' : ''}`, `where ${preset} ${name}`, 'where');
+          }
+        }
+        // Google's people: a company's domain in place of groups.
+        await at('none');
+        await open('[data-sheet="sheet-add"]');
+        await pick('google');
+        await next();
+        await next();
+        await type('input[name=client_id]', '401822-dmtq.apps.googleusercontent.com');
+        await type('input[name=client_secret]', 'made-up-secret-1');
+        await next();
+        await checked();
+        await next();
+        await pick('domain');
+        await type('input[name=domain]', 'corp.example');
+        await step('signin-where-google-who', 'google who', 'who');
+        await next();
+        await step('signin-where-google-go', 'google go', 'go');
+        // Microsoft's own words for the client.
+        await at('none');
+        await open('[data-sheet="sheet-add"]');
+        await pick('entra');
+        await next();
+        await type('input[name=entra_tenant]', '8f0c2a41-5b7e-4d39-9a16-2c53d7e0b4f8');
+        await next();
+        await step('signin-where-entra-client', 'entra client', 'client');
+      },
+      // Changing one: what changes, the connection's last page, the people, the name; and a secret to type again.
+      change: async () => {
+        await at('three');
+        await open('#way-keycloak [data-sheet]');
+        await step('signin-change-1-what', 'change what', 'what');
+        await next(); await next(); await next(); await checked(); await next();
+        await step('signin-change-2-apply', 'change apply', 'apply');
+        await at('three');
+        await open('#way-ad [data-sheet]');
+        await pick('who');
+        await next();
+        await step('signin-change-3-who', 'change who', 'who');
+        await next();
+        await step('signin-change-4-name', 'change name', 'name');
+        await at('trouble');
+        await open('#way-entra [data-sheet]');
+        await step('signin-change-5-secret', 'change secret', 'client');
+        await at('password');
+        await open('#way-ad [data-sheet]');
+        await step('signin-change-6-password', 'change password', 'account');
+      },
+    };
+    const extra = path.join(__dirname, 'look_doors.js');
+    if (fs.existsSync(extra)) require(extra)({ scenes, page, at, open, next, step, shot, measure, mains, check, pause, HOST, A, tagged: () => tag });
+    for (const lang of LANGS) {
+      for (const v of VIEWS) {
+        await page.setViewport({ width: v.width, height: v.height, deviceScaleFactor: v.scale, isMobile: !!v.mobile, hasTouch: !!v.mobile });
+        await page.setCookie({ name: 'opendmtq_lang', value: lang, url: HOST });
+        tag = `${lang} ${v.tag}`;
+        file = `${lang}-${v.tag}`;
+        for (const [name, look] of Object.entries(scenes)) {
+          if (only.length && !only.includes(name)) continue;
+          try { await look(); } catch (e) { check(`${tag} ${name}: walked to its end`, false, e.stack || e); }
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log(`${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.log(`FAIL the look itself (${String(e).slice(0, 300)})`); process.exit(2); });

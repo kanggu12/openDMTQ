@@ -1,0 +1,111 @@
+// The sign-in pages and what hangs on them, for look.js: the admin pages' own and the site's with none, one, three and seven
+// services and with a directory, and what they say when a sign-in does not go through; the page between a service and this
+// server in each state; the Accounts page's links. Adds its scenes to look.js's.
+module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, check, pause, HOST, A, tagged }) => {
+  // The admin pages' sign-in page is for a browser that is not signed in: another one beside, with the same size and language.
+  const outside = async work => {
+    const context = await (page.browser().createBrowserContext || page.browser().createIncognitoBrowserContext).call(page.browser());
+    const own = await context.newPage();
+    await own.setViewport(page.viewport());
+    await own.setCookie(...(await page.cookies(HOST)).filter(c => c.name === 'opendmtq_lang').map(c => ({ name: c.name, value: c.value, url: HOST })));
+    try { await work(own); } finally { await context.close(); }
+  };
+  const see = async (own, url, name, label, whole = true) => {
+    await own.goto(url, { waitUntil: 'networkidle0' });
+    await own.goto(own.url(), { waitUntil: 'networkidle0' });
+    await own.evaluate(() => document.fonts.ready);
+    await pause(120);
+    await measure(label, own);
+    await shot(name, whole, own);
+  };
+  scenes.door = async () => {
+    for (const [moment, word] of [['none', '0'], ['one', '1'], ['trio', '3-directory'], ['seven', '7'], ['ldap', 'directory'], ['eight', '7-directory']]) {
+      await page.goto(`${HOST}/stand/${moment}`, { waitUntil: 'domcontentloaded' });
+      await outside(own => see(own, `${A}/login`, `door-admin-${word}`, `admin sign-in ${word}`));
+    }
+  };
+  scenes.said = async () => {
+    await page.goto(`${HOST}/stand/three`, { waitUntil: 'domcontentloaded' });
+    for (const why of ['rules_refuse', 'not_admin', 'timeout']) {
+      await outside(async own => {
+        await own.goto(`${A}/login`, { waitUntil: 'networkidle0' });
+        await own.goto(`${HOST}/stand-said/${why}`, { waitUntil: 'networkidle0' });
+        await own.evaluate(() => document.fonts.ready);
+        await pause(120);
+        await measure(`admin sign-in says ${why}`, own);
+        await shot(`door-admin-says-${why.replace('_', '-')}`, true, own);
+      });
+    }
+  };
+  // The players' site, on the server's own image (SITE): its services by the cookie tests/signin/ways.php reads.
+  if (process.env.SITE) scenes.site = async () => {
+    const SITE = process.env.SITE, at = `${SITE}/opendmtq/login.php`;
+    const there = async (own, moment) => own.setCookie({ name: 'stand', value: moment, url: SITE }, ...(await own.cookies(HOST)).filter(c => c.name === 'opendmtq_lang').map(c => ({ name: c.name, value: c.value, url: SITE })));
+    for (const [moment, word] of [['none', '0'], ['one', '1'], ['trio', '3-directory'], ['seven', '7'], ['ldap', 'directory']]) {
+      await outside(async own => { await there(own, moment); await see(own, at, `door-site-${word}`, `site sign-in ${word}`); });
+    }
+    // A directory's person whose sign-in does not go through, told in the form itself.
+    for (const [login, word] of [['seoyeon', 'rules'], ['dohyun.lee', 'locked'], ['haneul.kim', 'account'], ['jiho', 'down']]) {
+      await outside(async own => {
+        await there(own, 'trio');
+        await own.goto(at, { waitUntil: 'networkidle0' });
+        await own.type('#signin-user', login);
+        await own.type('#signin-password', 'not-it-1');
+        await Promise.all([own.waitForNavigation({ waitUntil: 'networkidle0' }), own.click('.signin-form button[type=submit]')]);
+        await own.evaluate(() => document.fonts.ready);
+        await pause(120);
+        const said = await own.$eval('.signin .error', p => p.textContent).catch(() => '');
+        check(`${tagged()} site says ${word}`, said.includes('Active Directory'), said);
+        await measure(`site sign-in says ${word}`, own);
+        await shot(`door-site-says-${word}`, true, own);
+      });
+    }
+  };
+  scenes.land = async () => {
+    for (const state of ['hand', 'open', 'refused-rules', 'refused-account', 'refused-late', 'refused-owner', 'tried', 'tried-nowhere', 'tried-return', 'link', 'linked', 'gone']) {
+      await outside(own => see(own, `${HOST}/stand-land/${state}`, `land-${state}`, `landing ${state}`));
+    }
+  };
+  scenes.accounts = async () => {
+    await at('three', '/accounts');
+    await measure('accounts');
+    await shot('accounts-linked', true);
+    const more = async who => {
+      await page.$eval(`#acc-${who.replace('.', '\\.')} .row-more summary`, s => { s.scrollIntoView({ block: 'center' }); s.click(); });
+      await pause(300);
+    };
+    await more('dohyun.lee');
+    // The panel floats over the rows under it: what it covers is meant to be.
+    await measure('accounts more', page, ['covered']);
+    await shot('accounts-more');
+    const link = async who => {
+      await page.$eval(`#acc-${who.replace('.', '\\.')} [data-sheet="sheet-link"]`, a => a.click());
+      await pause(350);
+    };
+    await link('dohyun.lee');
+    await step('accounts-link-1-service', 'link service', 'service');
+    const title = await page.$eval('#sheet-link-title', h => h.textContent);
+    check(`${tagged()} the sheet names the account`, title.includes('dohyun.lee'), title);
+    // At a service of its own page: the link.
+    await next();
+    await step('accounts-link-2-once', 'link once', 'once');
+    await next();
+    await page.waitForSelector('.account-made .copy-box', { timeout: 10000 }).catch(() => {});
+    await pause(300);
+    await measure('link made');
+    await shot('accounts-link-3-made');
+    // In a directory: the person looked up, then linked.
+    for (const [login, word] of [['dohyun.lee', 'found'], ['taken', 'taken'], ['nobody', 'nobody']]) {
+      await at('three', '/accounts');
+      await link('taemin');
+      await page.click('#sheet-link .pick-card:has(input[value="ad"]) b');
+      await next();
+      if (word === 'found') await step('accounts-link-4-login', 'link login', 'login');
+      await page.type('#link-login', login);
+      await next();
+      await page.waitForFunction(() => { const w = document.querySelector('#link-check'); return w && w.dataset.ok !== '' && w.dataset.state !== 'running'; }, { timeout: 15000 }).catch(() => {});
+      await pause(200);
+      await step(`accounts-link-5-${word}`, `link ${word}`, 'found');
+    }
+  };
+};
