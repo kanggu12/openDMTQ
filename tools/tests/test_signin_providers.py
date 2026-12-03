@@ -855,6 +855,21 @@ class OpenIdConnect(SignedIn):
             self.assertEqual(scope(), whole)
             oidc.forget(self.p.id)
             self.assertEqual(self.why_of(handoff.start, self.db, self.p.id, "site", BASE), "timeout")
+        # A crowd that comes before it is known waits at the service's gate, as for every other question.
+        oidc.forget(self.p.id)
+        reach._gates.clear()
+        handoff.start(self.db, self.p.id, "site", BASE)
+        oidc._kept[self.p.id]["groups"] = None
+        self.there.asked = []
+        with mock.patch.object(reach, "pass_through", side_effect=SignInError("timeout", address="x", seconds=4)):
+            self.assertEqual(self.why_of(handoff.start, self.db, self.p.id, "site", BASE), "timeout")
+        self.assertNotIn(page, self.there.asked)
+        # Another client is asked about anew.
+        self.assertEqual(scope(), whole)
+        self.there.scopes = usual.split()
+        providers.change(self.db, self.p.id, {"settings": {"client_id": "other"}})
+        self.assertEqual(scope(), usual)
+        self.there.scopes = None
         # What an owner typed is what is asked for, and so is a service's own preset.
         for settings in ({"scopes": "openid email"}, {"claim_groups": "roles"}, {"preset": "keycloak"}):
             oidc.forget(self.p.id)

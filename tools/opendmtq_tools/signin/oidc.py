@@ -284,7 +284,7 @@ def _listed(document, name, otherwise):
 
 def _entry(provider):
     """What is kept of the provider, made anew when a setting it was read with changed."""
-    of = (provider.settings["issuer"], provider.settings["ca"], provider.settings["client_cert"])
+    of = tuple(provider.settings[name] for name in ("issuer", "ca", "client_cert", "client_id"))
     with _kept_lock:
         here = _kept.get(provider.id)
         if here is None or here["of"] != of:
@@ -460,20 +460,29 @@ def asks_groups(provider, db, document, return_url):
     if kept["page"] is False:
         # A sign-in page that this server cannot ask.
         return False
-    if kept["groups"] is not None and time.monotonic() - kept["groups_at"] < GROUPS_KEEP:
-        return kept["groups"]
-    try:
-        status, headers, _ = ask(provider, db, address_for(provider, document, Nobody(return_url), True), headers={"Accept": "text/html"}, until=reach.within(LEAVING))
-    except SignInError:
-        if kept["groups"] is None:
-            raise
-        return kept["groups"]
-    error = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(headers.get("Location") or "").query)).get("error")
-    if status >= 400 or (error and error != "invalid_scope"):
-        # Refused for something else, which the person's own browser is about to be told: nothing is known of the scope.
-        return bool(kept["groups"])
-    kept.update(groups=not error, groups_at=time.monotonic())
-    return kept["groups"]
+
+    def known():
+        """Whether it was answered in the last minutes."""
+        return kept["groups"] is not None and time.monotonic() - kept["groups_at"] < GROUPS_KEEP
+
+    def look(until):
+        """Asked, unless another visitor's question was answered while this one waited for the gate."""
+        if known():
+            return
+        url = address_for(provider, document, Nobody(return_url), True)
+        status, headers, _ = ask(provider, db, url, headers={"Accept": "text/html"}, until=until)
+        error = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(headers.get("Location") or "").query)).get("error")
+        # (Refused for something else, which the person's own browser is about to be told, it says nothing of the scope.)
+        if status < 400 and error in (None, "invalid_scope"):
+            kept.update(groups=error is None, groups_at=time.monotonic())
+
+    if not known():
+        try:
+            _through(provider, reach.within(LEAVING), look)
+        except SignInError:
+            if kept["groups"] is None:
+                raise
+    return bool(kept["groups"])
 
 
 class Nobody:
