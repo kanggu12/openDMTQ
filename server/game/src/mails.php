@@ -58,6 +58,27 @@ function odq_mail_words(array $mail, string $part): array
     return array_map(static fn (string $text): string => strtr($text, ['{server}' => server_name()]), $out);
 }
 
+/*
+ * What the game's window says of a mail as it is opened, in both languages: its text, or its line and what it gives where the owner wrote
+ * none. The game has a sentence of its own for an empty one, which speaks of a gift with every mail.
+ */
+function odq_mail_says(array $mail): array
+{
+    $text = odq_mail_words($mail, 'text');
+    if ($text['ko'] !== '') {
+        return $text;
+    }
+    ['type' => $type, 'value' => $value] = $mail['gift'] + ['type' => '', 'value' => 0];
+    $book = odq_goal_book();
+    $gift = match ($type) {
+        'max', 'q' => odq_goal_fill($book['words'][$type]['line'], ['n' => number_format((int)$value)]),
+        'exp' => odq_goal_fill($book['rewards']['exp'], ['n' => number_format((int)$value)]),
+        'song', 'chart', 'item' => odq_target_name($type, (int)$value),
+        default => ['ko' => '', 'en' => ''],
+    };
+    return odq_goal_fill(['ko' => "{line}\n{gift}", 'en' => "{line}\n{gift}"], ['line' => odq_mail_words($mail, 'line'), 'gift' => $gift]);
+}
+
 /* memo.getMemoList [guid, fromMemoId, limit]: the mails waiting for the player. */
 function odq_memo_list(array $p)
 {
@@ -70,7 +91,7 @@ function odq_memo_list(array $p)
     foreach (odq_mails_for($guid) as $mail) {
         // Never an empty line: the row would be a blank one.
         $line = odq_mail_words($mail, 'line');
-        $out[] = ['memo_id' => $mail['id'], 'sender_guid' => 1, 'sender_display_name' => odq_both($line), 'content' => odq_both(odq_mail_words($mail, 'text')),
+        $out[] = ['memo_id' => $mail['id'], 'sender_guid' => 1, 'sender_display_name' => odq_both($line), 'content' => odq_both(array_map('trim', odq_mail_says($mail))),
                   'memo_type' => 'G', 'btn_type' => 'C',
                   // The row's picture is the same for every gift, and its words are the line's.
                   'product_id' => 0, 'admin_yn' => 'Y',

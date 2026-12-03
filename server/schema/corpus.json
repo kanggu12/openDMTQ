@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "a8f9fba8",
+ "commit": "48fdd2e8",
  "dialects": [
   "mysql",
   "mariadb",
@@ -698,7 +698,7 @@
    "pgsql": "SELECT toast_id FROM \"LiveSwitch\" WHERE guid = :g",
    "where": [
     "server/game/live/state.php:163",
-    "server/game/live/state.php:198"
+    "server/game/live/state.php:205"
    ]
   },
   {
@@ -729,12 +729,21 @@
    ]
   },
   {
+   "sqlite": "INSERT OR IGNORE INTO LiveSwitch (guid, live, toast_id) VALUES (:g, 0, 0)",
+   "mysql": "INSERT INTO LiveSwitch (guid, live, toast_id) VALUES (:g, 0, 0) /* odq-ignore */",
+   "mariadb": "INSERT INTO LiveSwitch (guid, live, toast_id) VALUES (:g, 0, 0) /* odq-ignore */",
+   "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast_id) VALUES (:g, 0, 0) ON CONFLICT DO NOTHING",
+   "where": [
+    "server/game/live/state.php:199"
+   ]
+  },
+  {
    "sqlite": "UPDATE LiveSwitch SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told",
    "mysql": "UPDATE LiveSwitch SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told",
    "mariadb": "UPDATE LiveSwitch SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told",
    "pgsql": "UPDATE \"LiveSwitch\" SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told",
    "where": [
-    "server/game/live/state.php:194"
+    "server/game/live/state.php:201"
    ]
   },
   {
@@ -1289,7 +1298,7 @@
    "mariadb": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "pgsql": "INSERT INTO \"PlayerMail\" (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "where": [
-    "server/game/src/mails.php:108"
+    "server/game/src/mails.php:129"
    ]
   },
   {

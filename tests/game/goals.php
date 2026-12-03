@@ -600,5 +600,19 @@ foreach (['PlayLock', 'PlayerOpen', 'Mail', 'PlayerMail'] as $table) {
     $db->run("DELETE FROM $table");
 }
 
+// ------------------------------------------------------------------ GAME-345: a mail without a text, and one before the first play
+
+$db->run('DELETE FROM LiveSwitch WHERE guid IN (9571, 9572)');
+$bare = [mail_to(['line' => ['ko' => '고마워요', 'en' => 'Thank you']], ['type' => 'q', 'value' => 1500]), mail_to(['line' => ['en' => 'A new song']], ['type' => 'chart', 'value' => 13]),
+         mail_to(['line' => ['ko' => '경험', 'en' => 'Experience']], ['type' => 'exp', 'value' => 20]), mail_to(['line' => ['ko' => '안녕', 'en' => 'Hello']], null, ['notice' => 1])];
+$says = array_column(call('memo.getMemoList', [9571, 0, 20]), 'content', 'memo_id');
+check('GAME-345 a mail without a text says its line and what it gives', [$says[$bare[0]], $says[$bare[2]], $says[$bare[3]]] === ["고마워요\nQ POINT 1,500\x1eThank you\n1,500 Q POINT", "경험\nEXP 20\x1eExperience\n20 EXP",
+    "안녕\x1eHello"] && $says[$bare[1]] === "A new song\nPaper Planes 3 LINE NORMAL", $says);
+check('GAME-345 a player who has not played yet is told of a mail, once', notice(9571)[0] === "You have a mail\nHello" && notice(9571)[0] === '' && notice(9572, 'ko')[0] === "우편이 왔어요\n안녕",
+    $db->rows('SELECT guid, live, toast_id, mail_at, changed_at FROM LiveSwitch WHERE guid IN (9571, 9572)'));
+foreach (['Mail', 'PlayerMail'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
 echo $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);

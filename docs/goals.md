@@ -67,8 +67,9 @@ asks for a song only the quest itself opens is refused.
 ## Mails
 
 A mail goes to everybody, to players who come from now on, or to some by name. It has a line for the list, a text, and one
-gift or none, and waits for a number of days or until it is taken back. A player has the gift as they open the mail, once, in
-the game's MESSAGE or on their MY PAGE of the site. A welcome mail for new players is ready-made.
+gift or none, and waits for a number of days or until it is taken back. Without a text the game's window says its line and its
+gift. A player has the gift as they open the mail, once, in the game's MESSAGE or on their MY PAGE of the site. A welcome mail
+for new players is ready-made.
 
 It can have a picture as well, which the mailbox on the site shows: the game's own window has text alone.
 

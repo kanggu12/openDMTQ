@@ -191,7 +191,14 @@ function live_take_mail(array $row): array
     }
     $app = odq_try_rows($db, 'SELECT 1 AS one FROM Member JOIN PlayerDevice ON PlayerDevice.puid = Member.puid WHERE Member.guid = :g AND PlayerDevice.app > 0 LIMIT 1', [':g' => (string)$guid]) ?? [];
     $opened = $app ? odq_try_rows($db, 'SELECT 1 AS one FROM PlayerMail WHERE guid = :g AND mail_id = :m', [':g' => $guid, ':m' => $new[0]['id']]) ?? [] : [];
-    if (!$app || $opened || !odq_try_run($db, 'UPDATE LiveSwitch SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told',
+    if (!$app || $opened) {
+        return ['', 0, ''];
+    }
+    // A player who has not played yet has no row of the live view: one with the switch off, untouched, as a play makes it.
+    if ((int)$row['mail_at'] === 0) {
+        odq_try_run($db, 'INSERT OR IGNORE INTO LiveSwitch (guid, live, toast_id) VALUES (:g, 0, 0)', [':g' => $guid]);
+    }
+    if (!odq_try_run($db, 'UPDATE LiveSwitch SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told',
         [':now' => $now, ':g' => $guid, ':told' => (int)$row['mail_at']]) || $db->changes() !== 1) {
         return ['', 0, ''];
     }
