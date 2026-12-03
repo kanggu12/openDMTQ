@@ -14,7 +14,8 @@ A provider's fields, as the page's sheet, the API and the command line give them
     make_accounts   whether a new person gets an account at their first sign-in (else only accounts linked to them sign in)
     rules           {"rules": [...], "default": "player" | "refuse"} (mapping.py reads them)
     on              whether it signs anyone in; a provider is added switched off unless on says otherwise
-"""
+
+The column off says it: 0 on, 1 switched off, 2 never switched on yet (a sheet that was closed before its end left it)."""
 
 import ipaddress
 import json
@@ -24,7 +25,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from . import certs, presets, secrets
+from . import certs, presets, reach, secrets
 from .errors import BadFields, SignInError
 
 KINDS = ("oidc", "ldap")
@@ -65,6 +66,9 @@ NAME_MAX = 40
 TEXT_MAX = 2000
 RULES_MAX = 50
 
+# The column off's number for a provider that was never on.
+NEVER_ON = 2
+
 # The providers' guard: every change of one waits for the one before it, on every replica.
 GUARD = "signin-providers"
 
@@ -83,6 +87,8 @@ class Provider:
         (self.id, self.kind, self.name, self.position, off, doors, settings, sealed, make, rules, self.made_at, self.changed_at,
          self.ok_at, self.fail_at, self.fail_why) = tuple(row)
         self.on = not off
+        # Added and never switched on: not finished, where one that was on and is off now was switched off by the owner.
+        self.never_on = off == NEVER_ON
         self.doors = [d for d in DOORS if d in _json(doors, [])]
         # A setting that a later release adds has its default in a row kept before it.
         self.settings = {**presets.of_kind(self.kind), **_json(settings, {})}
@@ -122,7 +128,7 @@ class Provider:
     def public(self, db):
         """Everything of it a page or the API shows: no secret, only whether each is there."""
         return {"id": self.id, "kind": self.kind, "preset": self.preset, "name": self.name, "position": self.position,
-                "on": self.on, "doors": list(self.doors), "settings": dict(self.settings),
+                "on": self.on, "never_on": self.never_on, "doors": list(self.doors), "settings": dict(self.settings),
                 "secrets": {name: secrets.state(db, self.id, name, self.sealed.get(name)) for name in SECRETS[self.kind]},
                 "make_accounts": self.make_accounts, "rules": self.rules, "made_at": self.made_at,
                 "changed_at": self.changed_at, "ok_at": self.ok_at, "fail_at": self.fail_at, "fail_why": self.fail_why or "",
@@ -468,7 +474,7 @@ def add(db, fields):
         tx.execute("INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, "
                    "made_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (provider_id, kind, whole["name"], max((p.position for p in others), default=0) + 1,
-                    0 if whole["on"] else 1, _text(whole["doors"]), _text(whole["settings"]), _text(sealed),
+                    0 if whole["on"] else NEVER_ON, _text(whole["doors"]), _text(whole["settings"]), _text(sealed),
                     int(whole["make_accounts"]), _text(whole["rules"]), now, now))
 
     db.write(GUARD, work)
@@ -508,10 +514,12 @@ def change(db, provider_id, fields):
         sealed = {k: v for k, v in {**here.sealed, **new}.items() if typed.get(k, v)}
         tx.execute("UPDATE IdentityProvider SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, "
                    "rules = ?, changed_at = ? WHERE id = ?",
-                   (whole["name"], 0 if whole["on"] else 1, _text(whole["doors"]), _text(whole["settings"]), _text(sealed),
+                   (whole["name"], 0 if whole["on"] else NEVER_ON if here.never_on else 1, _text(whole["doors"]), _text(whole["settings"]), _text(sealed),
                     int(whole["make_accounts"]), _text(whole["rules"]), now, provider_id))
 
     db.write(GUARD, work)
+    # Asked as a new one: what it did before the change says nothing of it now.
+    reach.forget(provider_id)
     return one(db, provider_id)
 
 
@@ -519,8 +527,13 @@ def turn(db, provider_id, on):
     """A provider switched on or off: the Provider as kept. Off signs nobody in and asks it nothing; its people's accounts,
     their links and the sessions they have stay. Nothing else of it is looked at: a provider that is set wrong can always be
     switched off. Raises SignInError provider_gone."""
-    db.execute("UPDATE IdentityProvider SET off = ?, changed_at = ? WHERE id = ?",
-               (0 if on else 1, int(time.time()), str(provider_id)))
+    if on:
+        db.execute("UPDATE IdentityProvider SET off = 0, changed_at = ? WHERE id = ?", (int(time.time()), str(provider_id)))
+    else:
+        # One that never was on stays what it is.
+        db.execute("UPDATE IdentityProvider SET off = CASE WHEN off = 2 THEN 2 ELSE 1 END, changed_at = ? WHERE id = ?",
+                   (int(time.time()), str(provider_id)))
+    reach.forget(provider_id)
     here = one(db, provider_id)
     if here is None:
         raise SignInError("provider_gone")

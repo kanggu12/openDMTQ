@@ -3,50 +3,527 @@ HTTP and PyJWT for the ID token. No page, no session and no database here but th
 sign-in together.
 
 Every connection: https with the certificate checked (certs.context), or http where the provider is on the server's own
-network (providers.private_host); no redirect followed from one to the other; 5 s to connect and 10 s for an answer of at
-most 1 MB."""
+network (providers.private_host); no redirect followed from one to the other, and none at all with a secret or a token in
+hand; 5 s to connect and 10 s for an answer of at most 1 MB."""
+
+import base64
+import hmac
+import http.client
+import json
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import mapping, reach
+from .errors import SignInError
+from .providers import private_host
 
 # How long a discovery document and the keys are kept in this process, in seconds. A token signed with a key that is not
 # among them has the keys read again at once, at most once a minute a provider.
 KEEP = 3600
+KEYS_AGAIN = 60
 
 # The signatures a provider's ID token may have, whatever its discovery document lists: never one made with the client's
 # secret (HS256...), never none.
 ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA")
+# The kind of key each takes, and the curve where that is the algorithm's.
+KINDS = {"RS": "RSA", "PS": "RSA", "ES": "EC", "Ed": "OKP"}
+CURVES = {"ES256": ("P-256",), "ES384": ("P-384",), "ES512": ("P-521",), "EdDSA": ("Ed25519", "Ed448")}
+# An RSA key shorter than this is nobody's who signs people in: 2048 bits are what every provider makes at the least.
+RSA_BYTES = 256
 
 # How far the two clocks may be apart, in seconds.
 LEEWAY = 90
 
+CONNECT_SECONDS = 5
+ANSWER_SECONDS = 10
+# The most of an answer that is read, and the longest a code, a state and an issuer that come with a browser may be.
+MOST = 1024 * 1024
+LONGEST = 4096
+# A provider's own short code for an error (RFC 6749): anything else of its answer stays out of the record and the pages.
+CODE = re.compile(r"[A-Za-z0-9_.-]{1,60}\Z")
 
-def discover(provider, db=None, fresh=False):
+# What was read of each provider, by its id: {"of": the settings it was read with, "document", "at", "keys", "keys_at"}.
+_kept = {}
+_kept_lock = threading.Lock()
+
+
+# ------------------------------------------------------------------------------------------------ one question
+
+class _Http(http.client.HTTPConnection):
+    """The standard library's HTTP on a connection that ends (reach.connect)."""
+
+    until = None
+    # What the connection was, for the test's lines ("ms", "version", "subject"), or None where nobody asks.
+    seen = None
+
+    def connect(self):
+        """Connected, and through an owner's web proxy where the environment names one."""
+        began = time.monotonic()
+        self.sock = reach.connect(self.host, self.port, min(self.until, reach.within(CONNECT_SECONDS)))
+        self.sock.until = self.until
+        if self.seen is not None:
+            self.seen.setdefault("ms", max(1, round(1000 * (time.monotonic() - began))))
+        if self._tunnel_host:
+            self._tunnel()
+
+
+class _Https(_Http):
+    """The same, encrypted, the certificate checked for the provider's own name."""
+
+    default_port = http.client.HTTPS_PORT
+    context = None
+
+    def connect(self):
+        """Connected, then TLS begun."""
+        host = self._tunnel_host or self.host
+        at = reach.at_of(host, self._tunnel_port or self.port)
+
+        def dial():
+            """One connection, as plain HTTP has it."""
+            super(_Https, self).connect()
+            return self.sock
+
+        self.sock = reach.secure(dial, self.context, host, at)
+        if self.seen is not None:
+            self.seen.update(version=self.sock.version(), subject=reach.subject_of(self.sock))
+
+
+class _Asks(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    """urllib's two handlers with the connections above."""
+
+    def __init__(self, context, until, seen):
+        # The common part of the two alone: the second one's own would make a TLS context that nothing here uses.
+        urllib.request.AbstractHTTPHandler.__init__(self)
+        self.context_of, self.until, self.seen = context, until, seen
+
+    def _open(self, kind, request):
+        """One request on one connection of its own."""
+        def make(host, **kw):
+            """The connection as urllib asks for it."""
+            kw.pop("context", None)
+            made = kind(host, timeout=kw.get("timeout", ANSWER_SECONDS))
+            made.until, made.seen = self.until, self.seen
+            if kind is _Https:
+                made.context = self.context_of()
+            return made
+
+        return self.do_open(make, request)
+
+    def http_open(self, request):
+        """Unencrypted, on the server's own network alone (fetch() has looked)."""
+        return self._open(_Http, request)
+
+    def https_open(self, request):
+        """Encrypted."""
+        return self._open(_Https, request)
+
+
+class _Follows(urllib.request.HTTPRedirectHandler):
+    """The few redirects that are followed: a document or a key list that moved, never from https to http and never to an
+    unencrypted address outside the server's own network."""
+
+    max_redirections = 3
+    max_repeats = 2
+
+    def redirect_request(self, request, fp, code, message, headers, new):
+        """The next request, or None: the redirect itself is then the answer."""
+        if request.get_method() != "GET" or request.has_header("Authorization") or not request.follow:
+            return None
+        if not _may_ask(new) or (request.full_url.startswith("https:") and not new.startswith("https:")):
+            return None
+        made = super().redirect_request(request, fp, code, message, headers, new)
+        if made is not None:
+            made.follow = True
+        return made
+
+
+def _may_ask(url):
+    """Whether an address is one this server asks: https, or http on its own network."""
+    try:
+        at = urllib.parse.urlsplit(url)
+        host, _ = at.hostname, at.port
+    except ValueError:
+        return False
+    return bool(host) and not at.username and (at.scheme == "https" or (at.scheme == "http" and private_host(host)))
+
+
+def ask(provider, db, url, form=None, headers=None, follow=False, until=None, seen=None):
+    """One question to the provider: (the status, its headers, the body as bytes). form: what a POST sends. follow: a redirect
+    followed (a GET without a secret). seen: a dict that is told how long the connection took and what its encryption is.
+    Raises SignInError: the reaching ones, not_oidc for an address that is none or an answer that is too large."""
+    until = until or reach.within(ANSWER_SECONDS)
+    host, port = host_port(url)
+    if not _may_ask(url):
+        raise SignInError("not_oidc", address=reach.at_of(host, port), detail=url[:200])
+    at = reach.at_of(host, port)
+    request = urllib.request.Request(url, data=urllib.parse.urlencode(form).encode("ascii") if form is not None else None,
+                                     headers={"Accept": "application/json", "User-Agent": "OpenDMTQ", **(headers or {})})
+    request.follow = follow
+    opener = urllib.request.build_opener(_Asks(lambda: reach.context_of(provider, db), until, seen), _Follows())
+    began = time.monotonic()
+    try:
+        try:
+            answer = opener.open(request, timeout=ANSWER_SECONDS)
+        except urllib.error.HTTPError as e:
+            # A refusal or a redirect is an answer too.
+            answer = e
+        with answer:
+            body = answer.read(MOST + 1)
+            if len(body) > MOST:
+                raise SignInError("not_oidc", address=at, detail="more than 1 MB")
+            return answer.status, answer.headers, body
+    except SignInError:
+        raise
+    except (OSError, http.client.HTTPException, ValueError) as e:
+        raise _stopped(e, at, began) from e
+
+
+def host_port(url):
+    """An address' host and port, whatever it is."""
+    try:
+        at = urllib.parse.urlsplit(url)
+        return at.hostname or url[:100], at.port or (80 if at.scheme == "http" else 443)
+    except ValueError:
+        return url[:100], 443
+
+
+def _stopped(e, at, began):
+    """Why a question got no answer, of what the library raised."""
+    inner = e.reason if isinstance(e, urllib.error.URLError) and isinstance(e.reason, Exception) else e
+    if isinstance(inner, SignInError):
+        return inner
+    seconds = max(1, round(time.monotonic() - began))
+    if isinstance(inner, TimeoutError):
+        return SignInError("timeout", address=at, seconds=seconds)
+    if isinstance(inner, OSError):
+        error = reach.tls_error(inner, at, seconds=seconds)
+        # A word about a client certificate comes with the first read; anything else here is a connection that was cut.
+        return error if error.why.startswith("client_cert") else SignInError("no_answer", address=at)
+    if isinstance(inner, http.client.HTTPException):
+        # It answered, and not as a web server does.
+        return SignInError("not_oidc", address=at, detail=type(inner).__name__)
+    return SignInError("no_answer", address=at)
+
+
+def _refused_certificate(status, body, at):
+    """A web server that asks for a client certificate over HTTP, not over TLS (nginx, by its own page of 400)."""
+    words = body[:4096].lower()
+    if status == 400 and b"no required ssl certificate" in words:
+        raise SignInError("client_cert_needed", address=at)
+    if status == 400 and b"ssl certificate error" in words:
+        raise SignInError("client_cert_refused", address=at)
+
+
+def _json(body):
+    """An answer's JSON object, or None for anything else."""
+    try:
+        value = json.loads(body.decode("utf-8"))
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+# ------------------------------------------------------------------------------------------------ what it says of itself
+
+def _entry(provider):
+    """What is kept of the provider, made anew when a setting it was read with changed."""
+    of = (provider.settings["issuer"], provider.settings["ca"], provider.settings["client_cert"])
+    with _kept_lock:
+        here = _kept.get(provider.id)
+        if here is None or here["of"] != of:
+            here = _kept[provider.id] = {"of": of, "document": None, "at": 0.0, "keys": None, "keys_at": 0.0}
+        return here
+
+
+def _known(provider):
+    """Whether the provider's document is at hand: read within the hour."""
+    kept = _entry(provider)
+    return kept["document"] is not None and time.monotonic() - kept["at"] < KEEP
+
+
+def forget(provider_id):
+    """What was read of a provider gone from here: it was removed, or was one that is not kept."""
+    with _kept_lock:
+        _kept.pop(provider_id, None)
+
+
+def document_url(issuer):
+    """Where an issuer's discovery document is."""
+    return issuer.rstrip("/") + "/.well-known/openid-configuration"
+
+
+def discover(provider, db=None, fresh=False, until=None, seen=None):
     """The provider's discovery document as a dict, read from its issuer (<issuer>/.well-known/openid-configuration) or kept
     from at most an hour ago (fresh: read now), its issuer the one the settings name, letter for letter. Raises SignInError:
     the reaching ones, not_oidc, issuer_differs, issuer_shared, no_code_flow."""
-    raise NotImplementedError
+    kept = _entry(provider)
+    if _known(provider) and not fresh:
+        return kept["document"]
+    issuer = provider.settings["issuer"]
+    url = document_url(issuer)
+    at = reach.at_of(*host_port(url))
+    status, _, body = ask(provider, db, url, follow=True, until=until, seen=seen)
+    _refused_certificate(status, body, at)
+    said = _json(body) if status == 200 else None
+    if said is None:
+        raise SignInError("not_oidc", address=at, detail=f"HTTP {status}" if status != 200 else "no JSON")
+    named = said.get("issuer")
+    if not isinstance(named, str) or not named:
+        raise SignInError("not_oidc", address=at, detail="no issuer")
+    if "{" in named:
+        # https://login.microsoftonline.com/{tenantid}/v2.0: the address of every organisation.
+        raise SignInError("issuer_shared", issuer=issuer)
+    if named != issuer:
+        raise SignInError("issuer_differs", given=issuer, named=named[:300])
+    for name in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
+        # Where people, the client's secret and the keys go: encrypted, or on the server's own network.
+        if not isinstance(said.get(name), str) or not _may_ask(said[name]):
+            raise SignInError("not_oidc", address=at, detail=name)
+    if "code" not in said.get("response_types_supported", ["code"]) \
+            or "authorization_code" not in said.get("grant_types_supported", ["authorization_code"]):
+        raise SignInError("no_code_flow")
+    kept["document"], kept["at"] = said, time.monotonic()
+    return said
 
 
-def keys(provider, db=None, fresh=False):
-    """The keys the provider signs with, by their ids (the ones an algorithm of ALGORITHMS takes). Raises SignInError: the
-    reaching ones, no_keys."""
-    raise NotImplementedError
+def _fits(key, algorithm):
+    """Whether a published key can have signed with an algorithm of ALGORITHMS."""
+    if key.get("kty") != KINDS[algorithm[:2]] or key.get("use", "sig") != "sig" or key.get("alg", algorithm) != algorithm:
+        return False
+    if key["kty"] == "RSA":
+        # The length of its modulus, base64url without padding.
+        return isinstance(key.get("n"), str) and len(key["n"]) * 3 // 4 >= RSA_BYTES
+    return key.get("crv") in CURVES[algorithm]
+
+
+def keys(provider, db=None, fresh=False, until=None):
+    """The keys the provider signs with, as it publishes them: the ones an algorithm of ALGORITHMS takes. Raises SignInError:
+    the reaching ones, no_keys."""
+    kept = _entry(provider)
+    if kept["keys"] is not None and not fresh and time.monotonic() - kept["keys_at"] < KEEP:
+        return kept["keys"]
+    url = discover(provider, db, until=until)["jwks_uri"]
+    at = reach.at_of(*host_port(url))
+    status, _, body = ask(provider, db, url, follow=True, until=until)
+    said = (_json(body) or {}).get("keys") if status == 200 else None
+    found = [k for k in said if isinstance(k, dict) and any(_fits(k, a) for a in ALGORITHMS)] if isinstance(said, list) else []
+    if not found:
+        raise SignInError("no_keys", address=at)
+    kept["keys"], kept["keys_at"] = found, time.monotonic()
+    return found
+
+
+def algorithms(document):
+    """The signatures a provider says it makes that this server takes."""
+    said = document.get("id_token_signing_alg_values_supported")
+    return [a for a in ALGORITHMS if a in said] if isinstance(said, list) else list(ALGORITHMS)
+
+
+# ------------------------------------------------------------------------------------------------ the sign-in
+
+def discover_for_sign_in(provider, db):
+    """The document for a sign-in: the one at hand, else read through the provider's gate, so that one that hangs holds no more
+    than a few of the service's threads (reach.py). Raises what discover() raises."""
+    if _known(provider):
+        return _entry(provider)["document"]
+    return _through(provider, None, lambda until: discover(provider, db, until=until))
 
 
 def authorize_url(db, provider, flow):
     """Where a browser goes to sign in: the provider's authorization address with the client's ID, the scopes, the flow's
     return address, state, nonce and S256 challenge. Raises what discover() raises."""
-    raise NotImplementedError
+    return address_for(provider, discover_for_sign_in(provider, db), flow)
 
 
-def finish(db, provider, flow, code):
+def address_for(provider, document, flow):
+    """The authorization address of a document with a flow's values."""
+    return _with(document["authorization_endpoint"], {
+        "response_type": "code", "client_id": provider.settings["client_id"], "redirect_uri": flow.return_url,
+        "scope": provider.settings["scopes"], "state": flow.state, "nonce": flow.nonce, "code_challenge": flow.challenge,
+        "code_challenge_method": "S256"})
+
+
+def _through(provider, until, work):
+    """work(until) through the provider's gate (reach.pass_through)."""
+    until = until or reach.within(ANSWER_SECONDS)
+    at = reach.at_of(*host_port(provider.settings["issuer"]))
+    return reach.pass_through(provider, at, until, lambda: work(until))
+
+
+def _with(url, values):
+    """An address with values added to the query it has."""
+    at = urllib.parse.urlsplit(url)
+    query = at.query + ("&" if at.query else "") + urllib.parse.urlencode(values)
+    return urllib.parse.urlunsplit((at.scheme, at.netloc, at.path, query, ""))
+
+
+def exchange(provider, db, document, code, return_url, verifier, until=None):
+    """A code exchanged at the provider's token address: the answer's JSON. Raises SignInError: the reaching ones, secret_*,
+    client_wrong, code_refused, return_refused, provider_error, token_bad."""
+    client, secret = provider.settings["client_id"], provider.secret_or_empty(db, "client_secret")
+    form = {"grant_type": "authorization_code", "code": code, "redirect_uri": return_url, "code_verifier": verifier}
+    headers = {}
+    ways = document.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
+    if not secret:
+        # A client without a secret: the verifier alone says that the code is ours.
+        form["client_id"] = client
+    elif "client_secret_basic" in ways or "client_secret_post" not in ways:
+        # Both parts as a form has them, before they are joined (RFC 6749 2.3.1): a colon or a percent sign in a secret stays one.
+        pair = f"{urllib.parse.quote_plus(client)}:{urllib.parse.quote_plus(secret)}"
+        headers["Authorization"] = "Basic " + base64.b64encode(pair.encode("ascii")).decode("ascii")
+    else:
+        form.update(client_id=client, client_secret=secret)
+    url = document["token_endpoint"]
+    at = reach.at_of(*host_port(url))
+    status, _, body = ask(provider, db, url, form=form, headers=headers, until=until)
+    _refused_certificate(status, body, at)
+    said = _json(body)
+    if status == 200 and said is not None and not said.get("error"):
+        return said
+    raise _token_refused(provider, status, said, at, return_url)
+
+
+def _token_refused(provider, status, said, at, return_url):
+    """Why a token address refused, of its own error's code. Its free text is looked at for one thing and never kept: it may
+    repeat what was sent."""
+    error, words = str((said or {}).get("error") or ""), str((said or {}).get("error_description") or "").lower()
+    if status >= 500 or said is None:
+        return SignInError("not_oidc", address=at, detail=f"HTTP {status}")
+    if error in ("invalid_client", "unauthorized_client") or status == 401:
+        return SignInError("client_wrong", client=provider.settings["client_id"])
+    if error == "redirect_uri_mismatch" or "redirect_uri" in words or "redirect uri" in words:
+        return SignInError("return_refused", return_url=return_url)
+    if error == "invalid_grant":
+        return SignInError("code_refused")
+    return SignInError("provider_error", error=error if CODE.match(error) else f"HTTP {status}")
+
+
+def check_token(provider, db, token, nonce, until=None):
+    """An ID token's claims, once its signature, issuer, audience, times and nonce are right. nonce: the sign-in's own. Raises
+    SignInError: the reaching ones, no_keys, no_library, token_*."""
+    try:
+        import jwt
+    except ImportError as e:
+        raise SignInError("no_library", library="PyJWT") from e
+    client, issuer = provider.settings["client_id"], provider.settings["issuer"]
+    if not isinstance(token, str) or not token:
+        raise SignInError("token_bad", detail="no ID token")
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError as e:
+        raise SignInError("token_bad", detail=type(e).__name__) from e
+    algorithm = header.get("alg")
+    if "crit" in header:
+        # A token whose maker says that something must be understood which nobody here does.
+        raise SignInError("token_bad", detail="crit")
+    if algorithm not in ALGORITHMS:
+        # none, or a signature made with the client's secret, which is no proof that the provider made it.
+        raise SignInError("token_signature")
+    claims = _signed_by(provider, db, jwt, token, header.get("kid"), algorithm, until)
+    now = time.time()
+    if claims.get("iss") != issuer:
+        # Compared here, whole: some releases of the library took a part of it.
+        raise SignInError("token_issuer", given=issuer, named=str(claims.get("iss"))[:300])
+    audience = claims.get("aud")
+    audience = audience if isinstance(audience, list) else [audience]
+    if client not in audience or (claims.get("azp", client) != client) or (len(audience) > 1 and "azp" not in claims):
+        # For another client, or for several with nothing that says it was made for this one.
+        raise SignInError("token_audience", client=client)
+    times = {name: claims.get(name) for name in ("iat", "exp", "nbf")}
+    if not all(isinstance(times[n], (int, float)) and not isinstance(times[n], bool) for n in ("iat", "exp")):
+        raise SignInError("token_bad", detail="exp, iat")
+    begins = max(times["iat"], times["nbf"] if isinstance(times["nbf"], (int, float)) else times["iat"])
+    if now > times["exp"] + LEEWAY or now < begins - LEEWAY:
+        raise SignInError("token_time", seconds=round(abs(now - times["iat"])))
+    if not hmac.compare_digest(str(claims.get("nonce") or "").encode("utf-8", "replace"), nonce.encode("ascii")):
+        raise SignInError("token_nonce")
+    subject = claims.get("sub")
+    if not isinstance(subject, str) or not 0 < len(subject) <= 255:
+        raise SignInError("token_bad", detail="sub")
+    return claims
+
+
+def _signed_by(provider, db, jwt, token, kid, algorithm, until):
+    """The token's claims when one of the provider's keys made its signature: the key it names, else each that fits. The keys
+    are read again where none of the kept ones did (a provider changes them when it likes), at most once a minute."""
+    from jwt.algorithms import get_default_algorithms
+    reader = get_default_algorithms().get(algorithm)
+    if reader is None:
+        raise SignInError("no_library", library="cryptography")
+    entry = _entry(provider)
+    for again in (False, True):
+        if again and time.monotonic() - entry["keys_at"] < KEYS_AGAIN:
+            break
+        for key in keys(provider, db, fresh=again, until=until):
+            if not _fits(key, algorithm) or (kid and key.get("kid", kid) != kid):
+                continue
+            try:
+                # The signature alone: every claim is looked at by check_token, which says which of them was wrong.
+                return jwt.decode(token, reader.from_jwk(json.dumps(key)), algorithms=[algorithm], options={
+                    "verify_signature": True, "verify_exp": False, "verify_nbf": False, "verify_iat": False,
+                    "verify_aud": False, "verify_iss": False})
+            except jwt.InvalidSignatureError:
+                continue
+            except (jwt.PyJWTError, ValueError, TypeError) as e:
+                raise SignInError("token_bad", detail=type(e).__name__) from e
+    raise SignInError("token_signature")
+
+
+def _named_claims(provider):
+    """The claims the settings and the rules name."""
+    named = [provider.settings["claim_login"], provider.settings["claim_groups"]]
+    return [n for n in named + [r["claim"] for r in provider.rules.get("rules") or [] if "claim" in r] if n]
+
+
+def finish(db, provider, flow, code, until=None):
     """The Person (mapping.py) behind a code the browser came back with: the code exchanged with the client's secret and the
     flow's verifier, the ID token checked (signature, issuer, audience, times, nonce), the userinfo read where the token
     lacks a claim the settings or the rules name, its sub the same. Raises SignInError: the reaching ones, secret_*,
     client_wrong, code_refused, return_refused, token_*."""
-    raise NotImplementedError
+    def work(until):
+        """The whole of it on one look at the provider."""
+        document = discover(provider, db, until=until)
+        tokens = exchange(provider, db, document, code, flow.return_url, flow.verifier, until)
+        claims = check_token(provider, db, tokens.get("id_token"), flow.nonce, until)
+        lacking = [n for n in _named_claims(provider) if mapping.claim(claims, n) is None]
+        if (lacking or not mapping.oidc_person(provider.settings, claims).login) and document.get("userinfo_endpoint"):
+            # The token's own claims stay: they are the signed ones.
+            claims = {**_userinfo(provider, db, document["userinfo_endpoint"], tokens, claims["sub"], until), **claims}
+        if provider.settings["claim_groups"] in (claims.get("_claim_names") or {}) and any("group" in r for r in provider.rules.get("rules") or []):
+            # Entra ID leaves the groups out of a token for a person in more than two hundred: no rule may be read without them.
+            raise SignInError("token_bad", detail=provider.settings["claim_groups"])
+        return mapping.oidc_person(provider.settings, claims)
+
+    return _through(provider, until, work)
 
 
-def sign_out_url(db, provider, back):
+def _userinfo(provider, db, url, tokens, subject, until):
+    """The claims of the userinfo address, when they are the same person's. A refusal there is the sign-in's: without the
+    groups, a rule that keeps a group out would let its people in."""
+    at = reach.at_of(*host_port(url))
+    if not isinstance(tokens.get("access_token"), str):
+        raise SignInError("token_bad", detail="no access token")
+    status, _, body = ask(provider, db, url, headers={"Authorization": "Bearer " + tokens["access_token"]}, until=until)
+    said = _json(body)
+    if status != 200 or said is None:
+        raise SignInError("not_oidc" if status >= 500 else "token_bad", address=at, detail=f"userinfo: HTTP {status}")
+    if said.get("sub") != subject:
+        raise SignInError("token_bad", detail="userinfo: sub")
+    return said
+
+
+def sign_out_url(db, provider, back, state=""):
     """The provider's own sign-out address for a browser that signs out here, coming back to back (a page of this server
     that is registered there), or "" where the provider has none or its setting sign_out_there is off. It names the client,
     never an ID token: none is kept after a sign-in."""
-    raise NotImplementedError
+    if not provider.settings["sign_out_there"]:
+        return ""
+    said = discover_for_sign_in(provider, db)
+    url = said.get("end_session_endpoint")
+    if not isinstance(url, str) or not _may_ask(url):
+        return ""
+    return _with(url, {"client_id": provider.settings["client_id"], "post_logout_redirect_uri": back, **({"state": state} if state else {})})

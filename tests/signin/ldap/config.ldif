@@ -1,0 +1,77 @@
+# OpenLDAP's whole configuration, put in before its first start. @ROOTPW@ is filled in by start.sh.
+dn: cn=config
+objectClass: olcGlobal
+cn: config
+# The test authority's certificate for this server's name alone.
+olcTLSCACertificateFile: /tls/ca.pem
+olcTLSCertificateFile: /tls/ldap.pem
+olcTLSCertificateKeyFile: /tls/ldap.key
+# A password is taken over TLS or the machine's own socket alone, as Active Directory does it.
+olcSecurity: simple_bind=64
+# Every operation in the container's log.
+olcLogLevel: stats
+
+dn: cn=module{0},cn=config
+objectClass: olcModuleList
+cn: module{0}
+olcModulePath: /usr/lib/ldap
+olcModuleLoad: back_mdb
+# Each person's entry lists the groups it is in.
+olcModuleLoad: memberof
+# Passwords that run out and accounts that lock themselves after wrong ones.
+olcModuleLoad: ppolicy
+
+dn: cn=schema,cn=config
+objectClass: olcSchemaConfig
+cn: schema
+
+include: file:///etc/ldap/schema/core.ldif
+include: file:///etc/ldap/schema/cosine.ldif
+include: file:///etc/ldap/schema/inetorgperson.ldif
+
+dn: olcDatabase={-1}frontend,cn=config
+objectClass: olcDatabaseConfig
+objectClass: olcFrontendConfig
+olcDatabase: {-1}frontend
+olcSizeLimit: 500
+
+dn: olcDatabase={0}config,cn=config
+objectClass: olcDatabaseConfig
+olcDatabase: {0}config
+# The container's root alone changes the configuration.
+olcAccess: {0}to * by dn.exact=gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth manage by * none
+
+dn: olcDatabase={1}mdb,cn=config
+objectClass: olcDatabaseConfig
+objectClass: olcMdbConfig
+olcDatabase: {1}mdb
+olcDbDirectory: /var/lib/ldap
+olcSuffix: dc=example,dc=test
+olcRootDN: cn=admin,dc=example,dc=test
+olcRootPW: @ROOTPW@
+olcDbMaxSize: 104857600
+olcDbIndex: objectClass eq
+olcDbIndex: uid,mail,cn eq
+olcDbIndex: member,memberOf eq
+olcDbIndex: entryUUID eq
+# A password is tried, never read.
+olcAccess: {0}to attrs=userPassword by anonymous auth by self write by * none
+# Everything else: the service account reads it, and nobody unnamed does.
+olcAccess: {1}to dn.subtree="dc=example,dc=test" by dn.exact="cn=reader,ou=services,dc=example,dc=test" read by self read by * none
+
+dn: olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcMemberOf
+olcOverlay: {0}memberof
+olcMemberOfRefInt: TRUE
+olcMemberOfGroupOC: groupOfNames
+olcMemberOfMemberAD: member
+olcMemberOfMemberOfAD: memberOf
+
+dn: olcOverlay={1}ppolicy,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcPPolicyConfig
+olcOverlay: {1}ppolicy
+olcPPolicyDefault: cn=usual,ou=policies,dc=example,dc=test
+# It says that an account is locked, to a client that asks how the password stands.
+olcPPolicyUseLockout: TRUE

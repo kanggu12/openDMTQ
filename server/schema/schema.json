@@ -504,7 +504,7 @@
     },
     {
       "name": "IdentityProvider",
-      "about": "A sign-in provider (OpenID Connect or a directory): its kind, the name on its button, its place in the order, whether it is switched off, the doors it serves (a JSON list of admin, site, launcher), its settings (JSON, no secret in it), its secrets (JSON: each by its name, encrypted with ServerKey's secrets, so that another server's copy reads none), whether it makes accounts for new people, who may sign in with which rights (JSON), and its last sign-in and failure. A restore keeps today's; a server with nothing of its own takes the backup's.",
+      "about": "A sign-in provider (OpenID Connect or a directory): its kind, the name on its button, its place in the order, whether it is switched off (1; 2 where it was never on), the doors it serves (a JSON list of admin, site, launcher), its settings (JSON, no secret in it), its secrets (JSON: each by its name, encrypted with ServerKey's secrets, so that another server's copy reads none), whether it makes accounts for new people, who may sign in with which rights (JSON), and its last sign-in and failure. A restore keeps today's; a server with nothing of its own takes the backup's.",
       "backup": true,
       "since": 2,
       "columns": [

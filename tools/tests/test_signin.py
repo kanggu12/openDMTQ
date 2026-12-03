@@ -379,6 +379,26 @@ class Providers(FreshDatabases):
                               d.value("SELECT COUNT(*) FROM SiteUser")], [0, 0, 1])
             self.assertEqual(why_of(providers.remove, d, a), "provider_gone")
 
+    def test_one_that_never_was_on(self):
+        # SSO-007: a sheet that was closed before its end leaves a provider that never was on; changed or switched off it stays
+        # one, and once it was on it is one that was switched off.
+        for d in self.each():
+            p = providers.add(d, OIDC)
+            says = lambda: tuple(providers.one(d, p.id).public(d)[k] for k in ("on", "never_on"))
+            self.assertEqual(says(), (False, True))
+            providers.change(d, p.id, {"doors": ["site"]})
+            providers.turn(d, p.id, False)
+            self.assertEqual(says(), (False, True))
+            # What the site's own look at the table takes for off.
+            self.assertNotEqual(d.value("SELECT off FROM IdentityProvider WHERE id = ?", (p.id,)), 0)
+            providers.turn(d, p.id, True)
+            self.assertEqual(says(), (True, False))
+            for off in (lambda: providers.turn(d, p.id, False), lambda: providers.change(d, p.id, {"on": False})):
+                off()
+                self.assertEqual(says(), (False, False))
+                providers.change(d, p.id, {"on": True})
+                self.assertEqual(says(), (True, False))
+
     def test_the_return_address(self):
         # SSO-026: the server's address changed since the provider was told it; a provider that takes https alone.
         p = providers.add(self.lite, {**OIDC, "settings": {**OIDC["settings"], "return_url": "http://192.168.1.10:8791/opendmtq/sso/callback"}})

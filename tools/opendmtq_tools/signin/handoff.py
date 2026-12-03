@@ -9,13 +9,26 @@ it came to, and notes it in the record (events.py).
     open_once(), opened()   the one-time addresses of a trial sign-in and of linking an account
 """
 
+import contextlib
+import hashlib
+import re
+import secrets
+import sqlite3
+import time
+import unicodedata
+
 from .. import shared
+from ..data.db import DbError
+from . import events, flows, ldap, links, mapping, oidc, providers, reach
+from .errors import SignInError
 
 # The path every provider is told to come back to, after the server's address.
 CALLBACK = "/opendmtq/sso/callback"
 
 # How long the launcher's code waits for its exchange, in seconds: it asks in the moment the browser reaches it.
 CODE_LIFE = 60
+# How long a one-time sign-in of the players' site works (server/portal/auth.php ONCE_LIFE).
+SITE_LINK_LIFE = 60
 # ShownOnce's kinds of this module.
 CODE_KIND = "sso_launcher"
 OPEN_KIND = "sso_open"
@@ -27,6 +40,27 @@ TRIAL_LIFE = 600
 # The longest the directories are waited for at a door with a password, all of them together, in seconds: the site's page
 # and the launcher stand still that long, and the accounts of this server never wait for it (they are looked at first).
 CHECK_SECONDS = 3
+
+# How many sign-ins one address may begin in ten minutes: each is a row here. Enough for everyone of an event who comes
+# through one router, or through a Docker that shows every visitor as one address.
+STARTS, STARTS_WITHIN = 600, 600
+STARTS_DOOR = "sso"
+
+# The longest a typed ID is (a user principal name of Active Directory is at most 113 characters, an address 254; the
+# accounts' key here holds 191), and the form of the logins directories give: letters, digits and the signs . _ - and, for a
+# name with its domain, one @. What is typed in another form and is nobody's may be a password in the wrong field.
+LOGIN_MOST = 191
+LOGIN = re.compile(r"[^\W_][\w.-]{0,63}(?:@[^\W_][\w.-]*)?\Z")
+
+# The database's two errors: SQLite's own and the network servers'.
+DB_ERRORS = (sqlite3.Error, DbError)
+
+# The errors of an authorization answer that mean that the person, not the provider, ended it there.
+GIVEN_UP = ("access_denied", "login_required", "consent_required", "interaction_required", "user_cancelled")
+
+# What an ID token says of itself, not of the person: left out of what a trial sign-in shows.
+BOOKKEEPING = ("iss", "aud", "azp", "exp", "iat", "nbf", "nonce", "at_hash", "c_hash", "s_hash", "auth_time", "sid", "typ", "acr",
+               "amr", "jti", "session_state", "uti", "rh", "ver", "aio")
 
 
 class Arrived:
@@ -61,12 +95,48 @@ def return_url(base):
     return base.rstrip("/") + CALLBACK
 
 
-def start(db, provider_id, door, base, carry=None, mark=""):
+def is_login(text):
+    """Whether a typed text can be an ID at all: 1 to 191 characters with no space, line end or control character in it. A
+    pasted password or a whole line is none, and is given to no provider."""
+    return bool(text) and len(text) <= LOGIN_MOST and not any(unicodedata.category(c)[0] in "CZ" for c in text)
+
+
+def start(db, provider_id, door, base, carry=None, mark="", address=""):
     """A browser about to leave for an OpenID Connect provider: (the address to send it to, the mark to keep in its cookie
     flows.COOKIE). mark: the one it has already ("" or one that is none: a new one). carry: the admin pages' and the site's
-    {"next": a path}, the launcher's {"port", "challenge"}, opened()'s own for a trial and a link. Raises SignInError
-    provider_gone, provider_off (a trial and a link pass it), door_closed, secret_*, and what oidc.authorize_url() raises."""
-    raise NotImplementedError
+    {"next": a path}, the launcher's {"port", "challenge"}, opened()'s own for a trial ("test") and a link. address: the
+    visitor's, for the count of what one address begins ("": not counted). Raises SignInError provider_gone, provider_off (a
+    trial and a link pass it), door_closed, too_many, secret_*, and what oidc.authorize_url() raises."""
+    provider = _for_browser(db, provider_id, door)
+    if address:
+        if shared.tries(db, STARTS_DOOR, address, STARTS_WITHIN) >= STARTS:
+            raise SignInError("too_many")
+        shared.note_try(db, STARTS_DOOR, address, at_admin=0, window=STARTS_WITHIN)
+    problem = provider.problem(db)
+    if problem:
+        # It could not finish what begins here: said before the person types a password there.
+        raise SignInError(problem, library="PyJWT", secret="client_secret")
+    if not flows.MARK.match(mark or ""):
+        mark = flows.new_mark()
+    # The provider's document first: where it does not answer, nothing was begun.
+    oidc.discover_for_sign_in(provider, db)
+    flow = flows.begin(db, provider.id, door, return_url(base), carry or {}, mark)
+    return oidc.authorize_url(db, provider, flow), mark
+
+
+def _for_browser(db, provider_id, door):
+    """The OpenID Connect provider of an id, when it signs people in at door now (a trial and a link work with one that is
+    off). Raises provider_gone, provider_off, door_closed."""
+    provider = providers.one(db, provider_id)
+    if provider is None or provider.kind != "oidc":
+        raise SignInError("provider_gone")
+    if door in ("test", "link"):
+        return provider
+    if not provider.on:
+        raise SignInError("provider_off")
+    if door not in provider.doors:
+        raise SignInError("door_closed", door=door)
+    return provider
 
 
 def back(db, query, mark, owner="", address=""):
@@ -74,27 +144,220 @@ def back(db, query, mark, owner="", address=""):
     owner: the owner's ID; address: the visitor's. Never raises for the sign-in itself: a state that is none, a person who
     said no, a token that does not check and an account that may not sign in are each an outcome, noted in the record where a
     provider is known. door "" where nothing is known of the sign-in (ran_out)."""
-    raise NotImplementedError
+    try:
+        flow = flows.take(db, str(query.get("state") or "")[:oidc.LONGEST], mark if flows.MARK.match(mark or "") else "")
+    except SignInError as e:
+        return Arrived(e.outcome, e.why)
+    except DB_ERRORS:
+        return Arrived("down", "database")
+    provider, person, account = None, None, ""
+    try:
+        provider = _for_browser(db, flow.provider, flow.door)
+        person = _who_is_back(db, provider, flow, query)
+        # It sent the browser to this address: that one is registered there.
+        _quietly(lambda: providers.note_return(db, provider.id, flow.return_url))
+        if flow.door == "test":
+            _keep_trial(db, provider, flow, person, owner)
+            arrived = _arrived("ok", "", flow, provider, person)
+        elif flow.door == "link":
+            account = str(flow.carry.get("account") or "")
+            links.link(db, provider.id, person.subject, account, person.who)
+            arrived = _arrived("ok", "", flow, provider, person, account=account)
+        else:
+            settled = mapping.settle(db, provider, person, owner, flow.door)
+            arrived = _arrived("ok", "", flow, provider, person, account=settled.account, admin=settled.admin, made=settled.made)
+    except SignInError as error:
+        e = error
+        if person is not None and not account:
+            with contextlib.suppress(*DB_ERRORS):
+                account = links.account_of(db, provider.id, person.subject) or ""
+        arrived = _arrived(e.outcome, e.why, flow, provider, person, account=account)
+        if flow.door == "test":
+            _quietly(lambda: _keep_failed_trial(db, flow, person, e))
+        if getattr(e, "again", False):
+            return arrived
+    except DB_ERRORS:
+        arrived = _arrived("down", "database", flow, provider, person)
+    if provider is not None:
+        _quietly(lambda: events.note(db, provider.id, flow.door, arrived.outcome, arrived.why, arrived.who, arrived.account, address))
+    return arrived
+
+
+def _arrived(outcome, why, flow, provider, person, **more):
+    """The Arrived of a browser's sign-in."""
+    return Arrived(outcome, why, flow.door, flow.provider, provider.name if provider is not None else "",
+                   person.who if person is not None else "", carry=flow.carry, **more)
+
+
+def _quietly(work):
+    """work(), and nothing said where the database does not take it: what a sign-in came to does not hang on its record."""
+    with contextlib.suppress(*DB_ERRORS):
+        work()
+
+
+def _who_is_back(db, provider, flow, query):
+    """The Person a browser came back as. Raises SignInError for an answer that says no, or is not the provider's."""
+    error = str(query.get("error") or "")
+    if error:
+        # Its short code alone: what stands beside it is the provider's free text, or anyone's who made such an address.
+        raise SignInError("cancelled") if error in GIVEN_UP else SignInError(
+            "provider_error", error=error if oidc.CODE.match(error) else "error")
+    said, named = oidc.discover_for_sign_in(provider, db), query.get("iss")
+    if named is None and said.get("authorization_response_iss_parameter_supported") is True:
+        named = ""
+    if named is not None and named != provider.settings["issuer"]:
+        # Another provider's answer, brought here to be taken for this one's (RFC 9207).
+        raise SignInError("token_issuer", given=provider.settings["issuer"], named=str(named)[:300])
+    code = str(query.get("code") or "")
+    if not code or len(code) > oidc.LONGEST:
+        raise SignInError("bad_request", field="code")
+    return oidc.finish(db, provider, flow, code)
+
+
+def _keep_trial(db, provider, flow, person, owner):
+    """What a trial sign-in shows on the sheet that waits for it: who it was, and what the rules and the accounts here make of
+    them. Nothing of theirs is changed or made."""
+    role, account = mapping.role_of(provider.rules, person), links.account_of(db, provider.id, person.subject)
+    new = account is None and role != "refuse" and provider.make_accounts
+    if new:
+        taken = lambda name: name.casefold() == owner.casefold() or mapping.is_taken(db, name)
+        account = mapping.free_id(mapping.id_base(person), taken)
+    why = "rules_refuse" if role == "refuse" else "no_account" if account is None else ""
+    _keep_result(db, flow, {"ok": not why, "why": why, "values": {"login": person.who} if why else {}, "who": person.who,
+                            "email": person.email, "groups": person.groups,
+                            "claims": {k: v for k, v in person.claims.items() if k not in BOOKKEEPING}, "role": role,
+                            "account": account or "", "new": new})
+
+
+def _keep_failed_trial(db, flow, person, e):
+    """A trial sign-in that did not go through, with why."""
+    _keep_result(db, flow, {"ok": False, "why": e.why, "values": e.values, "who": person.who if person is not None else "",
+                            "email": "", "groups": [], "claims": {}, "role": "", "account": "", "new": False})
+
+
+def _keep_result(db, flow, result):
+    """A trial's result kept under the token that open_once() handed on."""
+    hashed = str(flow.carry.get("result") or "")
+    if hashed:
+        shared.keep_once(db, TRIAL_KIND, result, TRIAL_LIFE, hashed=hashed)
+
+
+# ------------------------------------------------------------------------------------------------ an ID and a password
+
+# How much each refusal says, where several directories were asked: the most telling one is the answer.
+TELLS = {"nobody": 0, "several": 2, "password_wrong": 3, "person_locked": 4}
 
 
 def check_password(db, login, password, door, owner="", address=""):
-    """An ID and a password asked of the directories that serve door, in their order: an Arrived. The first directory that knows the person decides; one that does not answer is passed over, and the outcome is
-    "down" only where none of the others knew them. Only for an ID no account here has a password of: the caller looks at
-    the accounts first, and never gives the owner's ID (answered "wrong", unasked). Never more than CHECK_SECONDS in all."""
-    raise NotImplementedError
+    """An ID and a password asked of the directories that serve door: an Arrived. An account that is linked to a directory's
+    person is that person's, by the login they have there now; another ID is asked of each directory in the owner's order
+    until one of them signs it in, or knows the password and lets them in nowhere. A directory that does not answer is passed
+    over, and the outcome is "down" only where none of the others knew them. Only for an ID no account here has a password of:
+    the caller looks at the accounts first. The owner's ID, an ID that is none (is_login) and one that asks_directories() has
+    no directory for are "wrong", unasked. Never more than CHECK_SECONDS in all."""
+    until, best = reach.within(CHECK_SECONDS), Arrived("wrong", "nobody", door)
+    if not password or not is_login(login) or login.casefold() == owner.casefold():
+        return best
+    try:
+        asked = _whom(db, login, door)
+    except DB_ERRORS:
+        return Arrived("down", "database", door)
+    for n, (provider, name, subject) in enumerate(asked):
+        # Each its share of the time left: one that hangs leaves the next its own.
+        share = reach.within(max(0.0, until - time.monotonic()) / (len(asked) - n))
+        arrived, noted = _ask_one(db, provider, name, subject, password, door, owner, share)
+        if noted:
+            _quietly(lambda: events.note(db, provider.id, door, arrived.outcome, arrived.why, arrived.who, arrived.account, address))
+        if arrived.outcome in ("ok", "off", "not_allowed") and arrived.why != "person_locked":
+            # Their password was right there: no other directory is asked for them.
+            return arrived
+        if _tells(arrived) > _tells(best):
+            best = arrived
+    return best
+
+
+def _tells(arrived):
+    """How much a refusal says: a directory that did not answer says more than one that knows nobody of the ID, and less than
+    one that does."""
+    return TELLS.get(arrived.why, 1)
+
+
+def _whom(db, login, door):
+    """Who is asked for a typed ID, in order: [(the directory, the login to ask it for, the subject it must be or "")]."""
+    here = providers.serving(db, door, "ldap")
+    row = db.row("SELECT name, pass FROM SiteUser WHERE name = ?", (login,)) if here else None
+    out = []
+    if row is not None:
+        for link in links.of_account(db, row[0]):
+            # What they are called there now, where that is not what they are called here (sena-2, a new ID on MY PAGE).
+            out += [(p, link["name"] or login, link["subject"]) for p in here if p.id == link["provider"]]
+    if row is None or mapping.is_external(row[1]):
+        # Nobody's ID here, or one without a password: whoever has that login there.
+        seen = {(p.id, name.casefold()) for p, name, _ in out}
+        out += [(p, login, "") for p in here if (p.id, login.casefold()) not in seen]
+    return out
+
+
+def _ask_one(db, provider, name, subject, password, door, owner, until):
+    """One directory asked for one person: (the Arrived, whether it goes into the record)."""
+    person, account = None, ""
+    try:
+        problem = provider.problem(db)
+        if problem:
+            # Its tile says so already; nobody was asked.
+            return Arrived("down", problem, door, provider.id, provider.name), False
+        person = ldap.check(db, provider, name, password, until)
+        if subject and person.subject != subject:
+            # Another person has that login there now: the account is not theirs.
+            person = None
+            raise SignInError("nobody", login=name)
+        came = mapping.settle(db, provider, person, owner, door)
+        return Arrived("ok", "", door, provider.id, provider.name, person.who, came.account, came.admin, came.made), True
+    except SignInError as e:
+        if person is not None:
+            with contextlib.suppress(*DB_ERRORS):
+                account = links.account_of(db, provider.id, person.subject) or ""
+        return (Arrived(e.outcome, e.why, door, provider.id, provider.name, _who_typed(e, person, name), account),
+                not getattr(e, "again", False))
+    except DB_ERRORS:
+        return Arrived("down", "database", door, provider.id, provider.name), False
+
+
+def _who_typed(e, person, name):
+    """Whom the record names for a refusal: the person; the login the directory itself calls them by; or what was typed, where
+    it has the form of a login: a password typed into the ID's field is in no record."""
+    if person is not None:
+        return person.who
+    if e.outcome in ("wrong", "off") and e.why not in ("nobody", "several"):
+        return str(e.values.get("login") or "")
+    return name if LOGIN.match(name) else ""
 
 
 def asks_directories(db, login, row):
     """Whether a typed ID goes to the directories once the accounts here did not sign it in: there is a directory that serves
     someone, and the ID has no account (row None), one without a password of its own, or one that is linked to a directory's
-    person. An account with its own password and no link never has a typed password sent anywhere. row: {"name", "pass"}."""
-    raise NotImplementedError
+    person. An account with its own password and no link never has a typed password sent anywhere, and neither has a text
+    that can be no ID. row: {"name", "pass"}."""
+    if not is_login(login):
+        return False
+    here = {p.id for p in providers.listed(db) if p.on and p.kind == "ldap"}
+    if not here:
+        return False
+    if row is None or mapping.is_external(row["pass"]):
+        return True
+    return any(link["provider"] in here for link in links.of_account(db, row["name"]))
 
+
+# ------------------------------------------------------------------------------------------------ what a door gets
 
 def site_link(db, account, page):
     """A one-time sign-in of the players' site for account (OneTimeLink, as client.php?link makes them): the token login.php
-    takes in a form's field "once", within a minute."""
-    raise NotImplementedError
+    takes in a form's field "once", within a minute. page: where it goes on to, a path of the site."""
+    token, now = secrets.token_urlsafe(32), int(time.time())
+    db.execute("DELETE FROM OneTimeLink WHERE expires < ?", (now,))
+    db.execute("INSERT INTO OneTimeLink (hash, account, next, expires) VALUES (?, ?, ?, ?)",
+               (hashlib.sha256(token.encode("ascii")).hexdigest(), account, page, now + SITE_LINK_LIFE))
+    return token
 
 
 def launcher_code(db, account, provider_id, challenge):
@@ -107,13 +370,23 @@ def open_once(db, base, what, provider_id, account=""):
     """A one-time address for a browser: {"url": base/opendmtq/sso/open#<key>, "expires", "result"}. what "trial": a trial
     sign-in through the provider, on or off, that signs nobody in; result is the token trial_result() takes. what "link": the
     account linked to whoever signs in through the provider there (result ""). The key is behind the #: no server's log, no
-    message's preview and no other site ever has it."""
-    raise NotImplementedError
+    message's preview and no other site ever has it. Raises SignInError provider_gone, no_account."""
+    if what not in ("trial", "link"):
+        raise ValueError(what)
+    provider = _for_browser(db, provider_id, "test" if what == "trial" else "link")
+    if what == "link" and not mapping.is_taken(db, account):
+        raise SignInError("no_account", login=str(account))
+    life = TRIAL_LIFE if what == "trial" else LINK_LIFE
+    result = secrets.token_urlsafe(24) if what == "trial" else ""
+    # The result's token as its hash: what is kept here finds nobody's result.
+    key = shared.keep_once(db, OPEN_KIND, {"do": what, "provider": provider.id, "account": str(account),
+                                           "result": shared.token_hash(result) if result else ""}, life)
+    return {"url": f"{base.rstrip('/')}/opendmtq/sso/open#{key}", "expires": int(time.time()) + life, "result": result}
 
 
 def opened(db, key):
     """What a one-time address was made for, taken: {"do": "trial" | "link", "provider", "account", "result"}, or None for a
-    key that is none, was used or ran out."""
+    key that is none, was used or ran out. Its way on is start() with the door "test" or "link" and it as carry."""
     return shared.take_once(db, OPEN_KIND, key)
 
 

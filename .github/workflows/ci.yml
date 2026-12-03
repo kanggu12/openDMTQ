@@ -283,7 +283,7 @@ jobs:
           # sign-in providers' own.
           "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" \
             -m unittest discover -s tests -p 'test_data_*.py' -t .
-          "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" -m unittest tests.test_signin
+          "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" -m unittest tests.test_signin tests.test_signin_providers
           # The admin pages and their API on the same server, answering as they do on SQLite, and the leases and the
           # values shown once between their copies (each leaves itself out without a network database).
           "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" \

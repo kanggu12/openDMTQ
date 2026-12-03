@@ -14,7 +14,9 @@ rights as the Accounts page gives them: the owner makes someone an admin there, 
 
 import re
 import secrets
+import time
 
+from . import links
 from .errors import SignInError
 
 # An account's ID as the site and the admin pages take one (admin/auth.py ACCOUNT_NAME).
@@ -23,6 +25,9 @@ ID_LEAST, ID_MOST = 3, 20
 # How a provider's own account's pass column begins: no password (both checkers take only pbkdf2_sha256$...), and still what
 # the site's cookie and the admin session are made with, so that a new one ends every session of the account.
 EXTERNAL = "external:"
+
+# How often a sign-in begins again when another one changed what it had just read (a crowd of new people of one name).
+AGAIN = 20
 
 # The claims a person's login is looked for in, where the owner named none (AD FS and Entra ID give upn, others the first).
 LOGIN_CLAIMS = ("preferred_username", "upn", "unique_name", "nickname")
@@ -164,10 +169,82 @@ class Settled:
         self.made = made
 
 
-def settle(db, provider, person, owner=""):
+def settle(db, provider, person, owner="", door=""):
     """The account of a provider's person for a sign-in: the one linked to them, or a new one where the provider makes
     accounts; its admin rights set from the rules where they say who has them; the sign-in noted on the link and the account
     (signed_in_at). One transaction under the account's guard (site-user:<account>). owner: the owner's ID, which no account
-    may have in any letter case. Raises SignInError rules_refuse (an account linked to them then has its sessions ended),
-    no_account, account_off or no_free_id."""
-    raise NotImplementedError
+    may have in any letter case. door: where they sign in; the admin pages ("admin") take nobody without admin rights, and
+    make no account for one. Raises SignInError rules_refuse (an account linked to them then has its sessions ended),
+    no_account, account_off, not_admin, no_free_id or provider_gone."""
+    role = role_of(provider.rules, person)
+    for _ in range(AGAIN):
+        account = links.account_of(db, provider.id, person.subject)
+        if account is not None:
+            came = db.write("site-user:" + account, lambda tx: _linked(tx, provider, person, account, role, door))
+        elif role == "refuse":
+            raise SignInError("rules_refuse", login=person.who)
+        elif not provider.make_accounts:
+            raise SignInError("no_account", login=person.who)
+        elif door == "admin" and role != "admin":
+            raise SignInError("not_admin", login=person.who)
+        else:
+            name = free_id(id_base(person), lambda one: one.casefold() == owner.casefold() or is_taken(db, one))
+            came = db.write("site-user:" + name, lambda tx: _made(tx, provider, person, name, role))
+        if isinstance(came, str):
+            raise SignInError(came, login=person.who)
+        if came is not None:
+            return came
+    # Twenty times someone was there first: as good as none free.
+    raise SignInError("no_free_id", login=person.who)
+
+
+def is_taken(db, name):
+    """Whether an account has that ID, in any letter case."""
+    return db.value("SELECT 1 FROM SiteUser WHERE name = ?", (name,)) is not None
+
+
+def _linked(tx, provider, person, account, role, door):
+    """The sign-in of a person who has an account, inside its guard: Settled, the reason they may not come in, or None where
+    the link or the account changed since they were read."""
+    if tx.value("SELECT 1 FROM IdentityProvider WHERE id = ?", (provider.id,)) is None:
+        return "provider_gone"
+    if links.account_of(tx, provider.id, person.subject) != account:
+        return None
+    row = tx.row("SELECT name, pass, admin, off FROM SiteUser WHERE name = ?", (account,))
+    if row is None:
+        # The account is gone and its link stayed: the person is a new one.
+        links.unlink(tx, provider.id, account)
+        return None
+    name, kept, admin, off = row[0], row[1], bool(row[2]), bool(row[3])
+    if role == "refuse":
+        # They may not come in any more: what they are signed in with elsewhere ends too. An account with a password of its
+        # own keeps it, as that way in is not the provider's.
+        if is_external(kept):
+            tx.execute("UPDATE SiteUser SET pass = ? WHERE name = ?", (external_pass(), name))
+        return "rules_refuse"
+    if off:
+        return "account_off"
+    if rules_give_admin(provider.rules) and admin != (role == "admin"):
+        # Given or taken away before anything else is decided: rights that are gone at the provider are gone here too.
+        admin = role == "admin"
+        tx.execute("UPDATE SiteUser SET admin = ? WHERE name = ?", (int(admin), name))
+    if door == "admin" and not admin:
+        return "not_admin"
+    tx.execute("UPDATE SiteUser SET signed_in_at = ? WHERE name = ?", (int(time.time()), name))
+    links.seen(tx, provider.id, person.subject, person.who)
+    return Settled(name, admin)
+
+
+def _made(tx, provider, person, name, role):
+    """A new person's account made and linked, inside its ID's guard: Settled, "provider_gone", or None where the ID or the
+    person got an account since they were looked at (the same person in two tabs)."""
+    if tx.value("SELECT 1 FROM IdentityProvider WHERE id = ?", (provider.id,)) is None:
+        return "provider_gone"
+    if links.account_of(tx, provider.id, person.subject) is not None or is_taken(tx, name):
+        return None
+    now = int(time.time())
+    tx.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at) VALUES (?, ?, ?, ?, ?, ?)",
+               (name, external_pass(), provider.name, int(role == "admin"), now, now))
+    links.put(tx, provider.id, person.subject, name, person.who)
+    links.seen(tx, provider.id, person.subject, person.who)
+    return Settled(name, role == "admin", made=True)

@@ -1,0 +1,164 @@
+# The directory's made-up people and groups. Each @PW@ is filled in by start.sh, with one password for all of them.
+dn: dc=example,dc=test
+objectClass: dcObject
+objectClass: organization
+o: Example
+dc: example
+
+dn: ou=people,dc=example,dc=test
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=example,dc=test
+objectClass: organizationalUnit
+ou: groups
+
+dn: ou=services,dc=example,dc=test
+objectClass: organizationalUnit
+ou: services
+
+dn: ou=policies,dc=example,dc=test
+objectClass: organizationalUnit
+ou: policies
+
+# An empty place, for a test of a place where nobody is.
+dn: ou=empty,dc=example,dc=test
+objectClass: organizationalUnit
+ou: empty
+
+# Three wrong passwords lock an account.
+dn: cn=usual,ou=policies,dc=example,dc=test
+objectClass: organizationalRole
+objectClass: pwdPolicy
+cn: usual
+pwdAttribute: userPassword
+pwdLockout: TRUE
+pwdMaxFailure: 3
+
+# A password that runs out a second after it was set.
+dn: cn=short,ou=policies,dc=example,dc=test
+objectClass: organizationalRole
+objectClass: pwdPolicy
+cn: short
+pwdAttribute: userPassword
+pwdMaxAge: 1
+
+# A password someone else set is changed first.
+dn: cn=changed,ou=policies,dc=example,dc=test
+objectClass: organizationalRole
+objectClass: pwdPolicy
+cn: changed
+pwdAttribute: userPassword
+pwdMustChange: TRUE
+
+# What the server reads the directory as.
+dn: cn=reader,ou=services,dc=example,dc=test
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: reader
+userPassword: @PW@
+
+# sena: in the admins' group.
+dn: uid=sena,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: sena
+cn: Sena Example
+sn: Example
+mail: sena@example.test
+userPassword: @PW@
+
+# juno: in a group that is in the players' group.
+dn: uid=juno,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: juno
+cn: Juno Example
+sn: Example
+mail: juno@example.test
+userPassword: @PW@
+
+# mina: in no group.
+dn: uid=mina,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: mina
+cn: Mina Example
+sn: Example
+mail: mina@example.test
+userPassword: @PW@
+
+# hara: locked by the tests.
+dn: uid=hara,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: hara
+cn: Hara Example
+sn: Example
+userPassword: @PW@
+
+# bora: the password ran out.
+dn: uid=bora,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: bora
+cn: Bora Example
+sn: Example
+pwdPolicySubentry: cn=short,ou=policies,dc=example,dc=test
+userPassword: @PW@
+
+# yuri: the password was set by someone else and is changed first.
+dn: uid=yuri,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: yuri
+cn: Yuri Example
+sn: Example
+pwdPolicySubentry: cn=changed,ou=policies,dc=example,dc=test
+userPassword: @PW@
+
+# Two people found by one address.
+dn: uid=twin1,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: twin1
+cn: Twin One
+sn: Example
+mail: twins@example.test
+userPassword: @PW@
+
+dn: uid=twin2,ou=people,dc=example,dc=test
+objectClass: inetOrgPerson
+uid: twin2
+cn: Twin Two
+sn: Example
+mail: twins@example.test
+userPassword: @PW@
+
+dn: cn=opendmtq-admins,ou=groups,dc=example,dc=test
+objectClass: groupOfNames
+cn: opendmtq-admins
+member: uid=sena,ou=people,dc=example,dc=test
+
+dn: cn=regulars,ou=groups,dc=example,dc=test
+objectClass: groupOfNames
+cn: regulars
+member: uid=juno,ou=people,dc=example,dc=test
+
+# The players' group holds a group, not a person.
+dn: cn=players,ou=groups,dc=example,dc=test
+objectClass: groupOfNames
+cn: players
+member: cn=regulars,ou=groups,dc=example,dc=test
+
+# Two groups in each other, as a directory lets an admin make them (start.sh closes the circle): looking up a person's groups
+# comes to an end.
+dn: cn=about,ou=groups,dc=example,dc=test
+objectClass: groupOfNames
+cn: about
+member: uid=twin1,ou=people,dc=example,dc=test
+
+dn: cn=round,ou=groups,dc=example,dc=test
+objectClass: groupOfNames
+cn: round
+member: cn=about,ou=groups,dc=example,dc=test
+
+# A part of the directory that is on another server: nobody follows it there with the service account's password.
+dn: ou=away,dc=example,dc=test
+objectClass: referral
+objectClass: extensibleObject
+ou: away
+ref: ldap://elsewhere.example.test/ou=away,dc=example,dc=test

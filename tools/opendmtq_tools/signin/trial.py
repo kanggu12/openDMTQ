@@ -20,7 +20,11 @@ command line:
 
 words() gives a step its label, its note and what to do about it, in the page's language."""
 
-from .errors import WHYS
+import secrets as randoms
+import urllib.parse
+
+from . import flows, ldap, mapping, oidc, providers, reach
+from .errors import WHYS, BadFields, SignInError
 
 # Each kind's steps: the key, and the reasons that stop there. A reason no step names stops at the first.
 STEPS = {
@@ -115,9 +119,153 @@ FIXES = ("no_answer", "timeout", "name_unknown", "tls_authority", "tls_name", "t
          "rules_refuse", "no_account", "not_ldap")
 
 
+class _Tried(providers.Provider):
+    """A provider as a sheet has it now, kept or not: its settings and rules whole, its secrets the typed ones in clear, else
+    the kept provider's."""
+
+    def __init__(self, kind, fields, old):
+        whole = providers.whole_fields(kind, fields, old)
+        # An id of its own: nothing that is read for it stands for the kept provider, whose settings may be others.
+        self.id = "trial-" + randoms.token_hex(8)
+        self.kind, self.name, self.doors = kind, whole["name"], whole["doors"]
+        self.settings, self.rules, self.make_accounts = whole["settings"], whole["rules"], whole["make_accounts"]
+        self.typed, self.old = fields.get("secrets") or {}, old
+
+    def secret(self, db, name):
+        """The secret in clear: as typed (an empty one is none), else as kept."""
+        if name in self.typed or self.old is None:
+            if self.typed.get(name):
+                return self.typed[name]
+            raise SignInError("secret_missing", secret=name)
+        return self.old.secret(db, name)
+
+    def secret_or_empty(self, db, name):
+        """The same, "" for none."""
+        if name in self.typed or self.old is None:
+            return self.typed.get(name) or ""
+        return self.old.secret_or_empty(db, name)
+
+
 def run(db, kind, fields, old=None, return_url="", login="", password=""):
     """The test of a provider as fields say it (providers.py's fields; what they leave out old's, the Provider being changed:
     its kept secrets are used for the ones not typed), kept or not. return_url: this server's return address now (OpenID
     Connect). login, password: a person to try in a directory ("" for either: that step is not asked for). Raises BadFields
     for fields no connection can be made with; everything else is in the answer."""
-    raise NotImplementedError
+    # What a connection is made of: a name that is not typed yet, or the doors, change nothing of it.
+    bad = {k: v for k, v in providers.check_fields(kind, fields, old).items()
+           if k.startswith(("settings", "secrets", "rules"))}
+    if bad:
+        raise BadFields(bad)
+    tried = _Tried(kind, fields, old)
+    passed, found = {}, {}
+    try:
+        (_try_oidc if kind == "oidc" else _try_ldap)(db, tried, passed, found, return_url, login, password)
+        error = None
+        if old is not None:
+            # Reached just now: the sign-ins that were answered without asking it ask it again.
+            reach.forget(old.id)
+    except SignInError as e:
+        error = e
+    finally:
+        oidc.forget(tried.id)
+    return answer(kind, passed, error, found)
+
+
+def _try_oidc(db, tried, passed, found, return_url, login, password):
+    """An OpenID Connect provider, as far as it can be tried without a person."""
+    if not providers.library("oidc"):
+        raise SignInError("no_library", library="PyJWT")
+    seen, until = {}, reach.within(oidc.ANSWER_SECONDS)
+    try:
+        document = oidc.discover(tried, db, fresh=True, until=until, seen=seen)
+    finally:
+        # What was good on the way is said, where it stopped after it.
+        if "ms" in seen:
+            passed["reach"] = {"fact": "ms", "ms": seen["ms"]}
+        if "version" in seen:
+            passed["tls"] = {"fact": "tls", "version": seen["version"], "subject": seen["subject"]}
+    if "version" not in seen:
+        passed["tls"] = {"fact": "plain"}
+    passed["document"] = {"fact": "issuer", "issuer": document["issuer"]}
+    lists = {name: document.get(name) if isinstance(document.get(name), list) else None for name in ("scopes_supported", "claims_supported")}
+    found.update(issuer=document["issuer"], algorithms=oidc.algorithms(document), scopes=lists["scopes_supported"],
+                 claims=lists["claims_supported"], sign_out=bool(document.get("end_session_endpoint")))
+    keys = oidc.keys(tried, db, fresh=True, until=until)
+    if not found["algorithms"]:
+        # It signs only in ways this server does not take.
+        raise SignInError("no_keys", address=reach.at_of(*oidc.host_port(document["jwks_uri"])))
+    passed["keys"] = {"fact": "keys", "n": len(keys)}
+    passed["client"] = _try_client(db, tried, document, return_url)
+    _try_return(db, tried, document, return_url)
+    passed["return"] = {"fact": "return", "return_url": return_url}
+    passed["person"] = {"state": "ask", "fact": "try"}
+
+
+def _try_client(db, tried, document, return_url):
+    """The client's ID and secret, tried with a code nobody was given: a provider that knows the client says that the code is
+    wrong, one that does not says that the client is."""
+    try:
+        oidc.exchange(tried, db, document, "opendmtq-test", return_url, randoms.token_urlsafe(48))
+    except SignInError as e:
+        if e.why in ("code_refused", "return_refused"):
+            return {"fact": "client", "client": tried.settings["client_id"]}
+        if e.why == "provider_error":
+            # It refused for a reason of its own before it looked at the client.
+            return {"fact": "client_unsure"}
+        raise
+    return {"fact": "client_unsure"}
+
+
+def _try_return(db, tried, document, return_url):
+    """The return address, asked as a browser would begin a sign-in, without a person: a provider that does not know it says so
+    on a page of its own, and sends nobody back there."""
+    if not providers.return_state(tried, return_url)["fits"]:
+        raise SignInError("return_https", return_url=return_url)
+    flow = flows.Flow("", "test", randoms.token_urlsafe(32), randoms.token_urlsafe(48), return_url, {}, randoms.token_urlsafe(32))
+    status, headers, _ = oidc.ask(tried, db, oidc.address_for(tried, document, flow), headers={"Accept": "text/html"})
+    to = urllib.parse.urlsplit(headers.get("Location") or "")
+    if 300 <= status < 400 and (headers.get("Location") or "").startswith(return_url):
+        # Sent straight back: with an error where something else of the request is not to its liking.
+        error = dict(urllib.parse.parse_qsl(to.query)).get("error", "")
+        if error and error not in ("login_required", "interaction_required"):
+            raise SignInError("provider_error", error=error if oidc.CODE.match(error) else "error")
+    elif 400 <= status < 500:
+        raise SignInError("return_refused", return_url=return_url)
+    elif status >= 500:
+        raise SignInError("provider_error", error=f"HTTP {status}")
+
+
+def _try_ldap(db, tried, passed, found, return_url, login, password):
+    """A directory, every one of its addresses; then who is in it, and the person to try where one is given."""
+    urls = tried.settings["urls"]
+    for url in urls:
+        # Each on its own: a second server that was never right would show only when the first is down.
+        seen = {}
+        try:
+            with ldap.Directory(tried, db, urls=[url], seen=seen):
+                pass
+        finally:
+            # The first one's are shown; what was good on the way is said where it stopped after it.
+            if "ms" in seen:
+                passed.setdefault("reach", {"fact": "ms", "ms": seen["ms"]})
+            if "version" in seen:
+                passed.setdefault("tls", {"fact": "tls", "version": seen["version"], "subject": seen["subject"]})
+    account = tried.settings["bind_dn"]
+    passed["bind"] = {"fact": "bind", "account": account} if account else {"fact": "bind_none"}
+    with ldap.Directory(tried, db, urls=urls[:1]) as directory:
+        found.update(base=directory.base(), people=[], more=False, person=None, role="")
+        found["people"], found["more"] = ldap.people_in(directory)
+        passed["base"] = {"fact": "people_more" if found["more"] else "people", "people": ", ".join(found["people"][:5])}
+        if not login:
+            return
+        entry = directory.entry(login)
+        person = directory.person(entry, login)
+        if password:
+            directory.password_fits(entry, person.login, password)
+    found["person"] = {"login": person.login, "name": person.name, "email": person.email, "groups": person.groups}
+    found["role"] = mapping.role_of(tried.rules, person)
+    passed["person"] = ({"fact": "signed_in", "who": person.who, "n": len(person.groups)} if password
+                        else {"fact": "found", "who": person.who})
+    if found["role"] == "refuse":
+        raise SignInError("rules_refuse", login=person.who)
+    passed["rights"] = {"fact": found["role"]}

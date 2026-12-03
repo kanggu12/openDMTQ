@@ -1,0 +1,254 @@
+{
+ "realm": "main",
+ "enabled": true,
+ "sslRequired": "external",
+ "editUsernameAllowed": true,
+ "groups": [
+  {
+   "name": "opendmtq-admins"
+  },
+  {
+   "name": "players",
+   "subGroups": [
+    {
+     "name": "regulars"
+    }
+   ]
+  }
+ ],
+ "users": [
+  {
+   "username": "sena",
+   "enabled": true,
+   "email": "sena@example.test",
+   "emailVerified": true,
+   "firstName": "Sena",
+   "lastName": "Example",
+   "groups": [
+    "/opendmtq-admins"
+   ],
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Made-up-1",
+     "temporary": false
+    }
+   ]
+  },
+  {
+   "username": "juno",
+   "enabled": true,
+   "email": "juno@example.test",
+   "emailVerified": true,
+   "firstName": "Juno",
+   "lastName": "Example",
+   "groups": [
+    "/players/regulars"
+   ],
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Made-up-1",
+     "temporary": false
+    }
+   ]
+  },
+  {
+   "username": "mina",
+   "enabled": true,
+   "email": "mina@example.test",
+   "emailVerified": true,
+   "firstName": "Mina",
+   "lastName": "Example",
+   "groups": [],
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Made-up-1",
+     "temporary": false
+    }
+   ]
+  },
+  {
+   "username": "dain",
+   "enabled": false,
+   "email": "dain@example.test",
+   "emailVerified": true,
+   "firstName": "Dain",
+   "lastName": "Example",
+   "groups": [],
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Made-up-1",
+     "temporary": false
+    }
+   ]
+  },
+  {
+   "username": "hara",
+   "enabled": true,
+   "email": "hara@example.test",
+   "emailVerified": true,
+   "firstName": "Hara",
+   "lastName": "Example",
+   "groups": [
+    "/players"
+   ],
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Made-up-1",
+     "temporary": false
+    }
+   ]
+  },
+  {
+   "username": "bora",
+   "enabled": true,
+   "email": "bora@example.test",
+   "emailVerified": true,
+   "firstName": "Bora",
+   "lastName": "Example",
+   "groups": [
+    "/players"
+   ],
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Made-up-1",
+     "temporary": false
+    }
+   ]
+  }
+ ],
+ "clients": [
+  {
+   "clientId": "opendmtq",
+   "protocol": "openid-connect",
+   "enabled": true,
+   "standardFlowEnabled": true,
+   "implicitFlowEnabled": false,
+   "directAccessGrantsEnabled": false,
+   "publicClient": false,
+   "redirectUris": [
+    "http://dmtq.example.test/opendmtq/sso/callback",
+    "https://dmtq.example.test/opendmtq/sso/callback"
+   ],
+   "protocolMappers": [
+    {
+     "name": "groups",
+     "protocol": "openid-connect",
+     "protocolMapper": "oidc-group-membership-mapper",
+     "config": {
+      "claim.name": "groups",
+      "full.path": "true",
+      "id.token.claim": "true",
+      "access.token.claim": "true",
+      "userinfo.token.claim": "true"
+     }
+    }
+   ],
+   "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "http://dmtq.example.test/opendmtq/sso/callback##https://dmtq.example.test/opendmtq/sso/callback"
+   },
+   "secret": "opendmtq-client-secret"
+  },
+  {
+   "clientId": "opendmtq-public",
+   "protocol": "openid-connect",
+   "enabled": true,
+   "standardFlowEnabled": true,
+   "implicitFlowEnabled": false,
+   "directAccessGrantsEnabled": false,
+   "publicClient": true,
+   "redirectUris": [
+    "http://dmtq.example.test/opendmtq/sso/callback",
+    "https://dmtq.example.test/opendmtq/sso/callback"
+   ],
+   "protocolMappers": [
+    {
+     "name": "groups",
+     "protocol": "openid-connect",
+     "protocolMapper": "oidc-group-membership-mapper",
+     "config": {
+      "claim.name": "groups",
+      "full.path": "true",
+      "id.token.claim": "true",
+      "access.token.claim": "true",
+      "userinfo.token.claim": "true"
+     }
+    }
+   ],
+   "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "http://dmtq.example.test/opendmtq/sso/callback##https://dmtq.example.test/opendmtq/sso/callback"
+   }
+  },
+  {
+   "clientId": "another-server",
+   "protocol": "openid-connect",
+   "enabled": true,
+   "standardFlowEnabled": true,
+   "implicitFlowEnabled": false,
+   "directAccessGrantsEnabled": false,
+   "publicClient": false,
+   "redirectUris": [
+    "http://dmtq.example.test/opendmtq/sso/callback",
+    "https://dmtq.example.test/opendmtq/sso/callback"
+   ],
+   "protocolMappers": [
+    {
+     "name": "groups",
+     "protocol": "openid-connect",
+     "protocolMapper": "oidc-group-membership-mapper",
+     "config": {
+      "claim.name": "groups",
+      "full.path": "true",
+      "id.token.claim": "true",
+      "access.token.claim": "true",
+      "userinfo.token.claim": "true"
+     }
+    }
+   ],
+   "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "http://dmtq.example.test/opendmtq/sso/callback##https://dmtq.example.test/opendmtq/sso/callback"
+   },
+   "secret": "another-client-secret"
+  },
+  {
+   "clientId": "groups-apart",
+   "protocol": "openid-connect",
+   "enabled": true,
+   "standardFlowEnabled": true,
+   "implicitFlowEnabled": false,
+   "directAccessGrantsEnabled": false,
+   "publicClient": false,
+   "redirectUris": [
+    "http://dmtq.example.test/opendmtq/sso/callback",
+    "https://dmtq.example.test/opendmtq/sso/callback"
+   ],
+   "protocolMappers": [
+    {
+     "name": "groups",
+     "protocol": "openid-connect",
+     "protocolMapper": "oidc-group-membership-mapper",
+     "config": {
+      "claim.name": "groups",
+      "full.path": "true",
+      "id.token.claim": "false",
+      "access.token.claim": "false",
+      "userinfo.token.claim": "true"
+     }
+    }
+   ],
+   "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "http://dmtq.example.test/opendmtq/sso/callback##https://dmtq.example.test/opendmtq/sso/callback"
+   },
+   "secret": "groups-apart-secret"
+  }
+ ]
+}

@@ -167,14 +167,15 @@ def token_hash(token):
     return hashlib.sha256(str(token).encode("utf-8", "replace")).hexdigest()
 
 
-def keep_once(db, kind, kept, life=ONCE_LIFE):
+def keep_once(db, kind, kept, life=ONCE_LIFE, hashed=""):
     """Keeps kept (JSON) for one later look of the same kind: the token that finds it, which the caller hands on (the
-    session's cookie keeps it). Anything of every kind whose time ran out goes on the way."""
+    session's cookie keeps it). hashed: the hash of a token that was handed on before there was anything to keep ("" is
+    given back then). Anything of every kind whose time ran out goes on the way."""
     now = int(time.time())
     db.execute("DELETE FROM ShownOnce WHERE expires < ?", (now,))
-    token = secrets.token_urlsafe(16)
+    token = "" if hashed else secrets.token_urlsafe(16)
     db.execute("INSERT INTO ShownOnce (token_hash, kind, value, expires) VALUES (?, ?, ?, ?)",
-               (token_hash(token), kind, json.dumps(kept, ensure_ascii=False), now + int(life)))
+               (hashed or token_hash(token), kind, json.dumps(kept, ensure_ascii=False), now + int(life)))
     return token
 
 
