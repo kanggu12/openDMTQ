@@ -234,8 +234,8 @@ rows = [
     ("7-Zip $SEVENZIP_VERSION", "GNU LGPL, BSD 3-clause, unRAR restriction", "runtime/7zip/License.txt"),
     ("Apktool 2.12.1", "Apache License 2.0", "runtime/apache/LICENSE.txt (the same text); https://github.com/iBotPeaches/Apktool"),
     ("uber-apk-signer 1.3.0", "Apache License 2.0", "runtime/apache/LICENSE.txt (the same text); https://github.com/patrickfav/uber-apk-signer"),
-    ("Python libraries: " + ", ".join(libs), "BSD, MIT, MIT-0, PSF, HPND, ZPL and Apache License 2.0",
-     "runtime/python/Lib/site-packages/*.dist-info/"),
+    ("Python libraries: " + ", ".join(libs), "BSD, MIT, MIT-0, PSF, HPND, ZPL and Apache License 2.0; ldap3 "
+     "under the GNU LGPL 3", "runtime/python/Lib/site-packages/*.dist-info/"),
     ("Saira and Pretendard fonts, cut down", "SIL Open Font License 1.1", "app/server/portal/fonts/"),
     ("hls.js", "Apache License 2.0", "app/server/portal/hls/LICENSE"),
     ("The arm32 runtime: Dynarmic with OpenDMTQ's changes and the libraries it brings, and Android's 32-bit linker and system libraries, unchanged",

@@ -71,11 +71,14 @@ SEVENZIP_GITHUB=https://github.com/ip7z/7zip/releases/download/25.01
 # Python's (python3-pymysql, python3-pg8000, with python3-dateutil, which the newer pg8000 of host/requirements-db.txt
 # needs and Debian 12's own does not bring); and the cache's client for the Python parts (python3-redis). A server that
 # keeps SQLite runs none of them.
+# For signing in through a provider of the owner's: PyJWT (OpenID Connect), ldap3 (a directory) and cryptography (the
+# tokens' signatures, the providers' secrets). Each release's own is new enough, Ubuntu 22.04's oldest of all.
 APT_PACKAGES=(
   apache2 libapache2-mod-php php-cli php-sqlite3 php-mbstring php-mysql php-pgsql
   default-jre-headless
   python3 python3-venv python3-flask python3-waitress python3-lz4 python3-pil python3-qrcode
   python3-pymysql python3-pg8000 python3-dateutil python3-redis
+  python3-jwt python3-cryptography python3-ldap3
   ca-certificates curl xz-utils
 )
 # The oldest pg8000 the data layer signs in to PostgreSQL with (SCRAM, which PostgreSQL 14 and later ask for): Debian
@@ -387,8 +390,8 @@ install_brew() {
   # Homebrew's Apache is a service only when asked (brew services); nothing to turn off.
   "$(brew --prefix)/opt/python@3.12/bin/python3.12" -m venv "$LOCAL/venv"
   "$LOCAL/venv/bin/pip" install -q "Flask>=3.0" "waitress>=3.0" "lz4>=4.3" "Pillow>=10.2" "qrcode>=7.4" \
-    "PyMySQL>=1.0" "pg8000>=1.30" "redis>=4.3"
-  ok "Flask, waitress, lz4, Pillow, qrcode, and the database's and the cache's drivers"
+    "PyMySQL>=1.0" "pg8000>=1.30" "redis>=4.3" "PyJWT>=2.10.1" "cryptography>=43" "ldap3>=2.9"
+  ok "Flask, waitress, lz4, Pillow, qrcode, the database's and the cache's drivers, and the sign-in providers' libraries"
 }
 
 main() {

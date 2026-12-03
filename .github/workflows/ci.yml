@@ -839,8 +839,8 @@ jobs:
               docker run --rm --entrypoint php "$image" -m | grep -qx "$driver"
             done
           done
-          # The tools image's Python drivers, and its migrations' runner making a new SQLite database at the schema's version.
-          docker run --rm --entrypoint python3 "opendmtq-tools:$TAG" -I -c "import pymysql, pg8000, redis"
+          # The tools image's Python drivers and the sign-in providers' libraries, and its migrations' runner making a new SQLite database at the schema's version.
+          docker run --rm --entrypoint python3 "opendmtq-tools:$TAG" -I -c "import pymysql, pg8000, redis, jwt, cryptography, ldap3"
           docker run --rm -u 33:33 --tmpfs /data:mode=1777 --entrypoint sh "opendmtq-tools:$TAG" -c \
             'php /opt/opendmtq/game/bin/setup-db.php /data/dmtq.db3 --migrate-only && php /opt/opendmtq/game/bin/setup-db.php /data/dmtq.db3 --check'
           # The patcher's metadata editor runs inside the image.

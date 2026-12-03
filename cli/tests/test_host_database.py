@@ -379,20 +379,26 @@ class SetupTest(HostCase):
 class InstallTest(unittest.TestCase):
     def test_the_install_brings_the_drivers(self):
         # DEP-305: PHP's PDO drivers and Python's, and the cache's client, in the system's packages; Debian 12's and Ubuntu
-        # 22.04's newer pg8000 from host/requirements-db.txt by its hashes; macOS's from PyPI.
+        # 22.04's newer pg8000 from host/requirements-db.txt by its hashes; macOS's from PyPI. SSO-060: the sign-in
+        # providers' libraries among them, and in the closed network's guide and the tools image.
         install = read("host", "install.sh")
         packages = re.search(r"^APT_PACKAGES=\((.*?)^\)", install, re.S | re.M).group(1).split()
         # python3-dateutil too: the newer pg8000 needs it, and Debian 12's own pg8000 does not bring it.
         for package in ("php-sqlite3", "php-mysql", "php-pgsql", "python3-pymysql", "python3-pg8000", "python3-dateutil",
-                        "python3-redis"):
+                        "python3-redis", "python3-jwt", "python3-cryptography", "python3-ldap3"):
             self.assertIn(package, packages)
+        for package in ("python3-jwt", "python3-cryptography", "python3-ldap3"):
+            self.assertIn(package, read("tools", "Dockerfile"))
+        # What the guide fetches on a computer with internet is what the install asks for.
+        guide = re.search(r"--download-only .*?xz-utils", read("docs", "closed-network.md"), re.S).group(0)
+        self.assertEqual(sorted(set(packages) - set(guide.split())), [])
         # The pinned lists by their hashes, from PyPI or the folder carried in: the database's where the system's pg8000
         # is too old, the cache's where its redis-py is (Ubuntu 22.04's 3.5.3).
         self.assertIn('--require-hashes -r "$REPO/host/$1"', install)
         self.assertIn('--no-index --find-links "$KIT/wheels"', install)
         self.assertIn('if ! has_python_library pg8000 "$PG8000_OLDEST"; then\n    pinned requirements-db.txt', install)
         self.assertIn('if ! has_python_library redis "$REDIS_OLDEST"; then\n    pinned requirements-cache.txt', install)
-        self.assertIn('"PyMySQL>=1.0" "pg8000>=1.30" "redis>=4.3"', install)
+        self.assertIn('"PyMySQL>=1.0" "pg8000>=1.30" "redis>=4.3" "PyJWT>=2.10.1" "cryptography>=43" "ldap3>=2.9"', install)
         wanted = [line for line in read("host", "requirements-db.txt").splitlines() if line and not line.startswith("#")]
         self.assertEqual([line.split("==")[0] for line in wanted], ["asn1crypto", "pg8000", "scramp"])
         # Each pinned by its hash.
@@ -439,6 +445,18 @@ class WindowsBundleTest(HostCase):
         self.assertIn(next(line for line in host if line.startswith("asn1crypto==")), windows)
         # The cache's tests pin the same redis.
         self.assertIn(read("tests", "cache", "py", "requirements.txt").strip(), windows)
+
+    def test_the_sign_in_libraries_are_pinned(self):
+        # SSO-061: the embedded Python's libraries for signing in through a provider, each by its hash: PyJWT, cryptography
+        # with the cffi its compiled part needs, ldap3 with pyasn1; their licences named in the bundle's notices.
+        windows = read("host", "windows", "requirements.txt").splitlines()
+        pins = {line.split("==")[0]: line for line in windows if line and not line.startswith("#")}
+        for name in ("pyjwt", "cryptography", "cffi", "ldap3", "pyasn1"):
+            self.assertRegex(pins.get(name, ""), r"^[a-z0-9-]+==[0-9.]+ --hash=sha256:[0-9a-f]{64}$", name)
+        self.assertIn("GNU LGPL 3", read("host", "windows", "build.sh"))
+        notices = read("docs", "THIRD_PARTY_NOTICES.md")
+        for name in ("PyJWT", "cryptography", "cffi", "ldap3", "pyasn1"):
+            self.assertIn(name, notices)
 
     def test_the_host_installs_drivers_install_on_every_python_it_takes(self):
         # DEP-361: the host install takes Python 3.9 and newer (Ubuntu 22.04 has 3.10); scramp 1.5.0 and the pg8000

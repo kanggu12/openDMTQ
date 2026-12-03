@@ -7,12 +7,15 @@ FROM eclipse-temurin:21-jre-noble
 # Python runs the tools; qrcode draws the download QR, lz4 reads and writes the client's patch
 # tables, Flask and gunicorn serve the admin pages.
 # The data layer's drivers for the network databases and the cache: PyMySQL (MySQL, MariaDB), pg8000 (PostgreSQL) and
-# redis-py (Valkey, Redis), all pure Python. PHP's command line with SQLite's, MySQL's and PostgreSQL's PDO drivers runs
-# the server's migrations' runner (setup-db.php), which the admin service runs at its start, before a restore and for a
-# move, so that the schema has one runner, in PHP, for every part (mbstring: the runner's text repairs).
+# redis-py (Valkey, Redis), all pure Python. For signing in through a provider: PyJWT (OpenID Connect's tokens), ldap3 (a
+# directory) and cryptography (the tokens' signatures, the providers' secrets in the database).
+# PHP's command line with SQLite's, MySQL's and PostgreSQL's PDO drivers runs the server's migrations' runner
+# (setup-db.php), which the admin service runs at its start, before a restore and for a move, so that the schema has one
+# runner, in PHP, for every part (mbstring: the runner's text repairs).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 python3-qrcode python3-lz4 python3-flask gunicorn python3-pil \
        python3-pymysql python3-pg8000 python3-redis \
+       python3-jwt python3-cryptography python3-ldap3 \
        php8.3-cli php8.3-sqlite3 php8.3-mbstring php8.3-mysql php8.3-pgsql \
        xz-utils tzdata \
     && rm -rf /var/lib/apt/lists/*

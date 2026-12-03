@@ -109,7 +109,7 @@ docker run --rm -v "$PWD/kit/debs:/debs" ubuntu:24.04 sh -c 'apt-get update && \
   apt-get install -y --download-only --no-install-recommends -o Dir::Cache::archives=/debs \
     apache2 libapache2-mod-php php-cli php-sqlite3 php-mbstring php-mysql php-pgsql default-jre-headless python3 \
     python3-venv python3-flask python3-waitress python3-lz4 python3-pil python3-qrcode python3-pymysql python3-pg8000 \
-    python3-dateutil python3-redis ca-certificates curl xz-utils && \
+    python3-dateutil python3-redis python3-jwt python3-cryptography python3-ldap3 ca-certificates curl xz-utils && \
   rm -rf /debs/partial /debs/lock && chmod -R a+rX /debs'
 ```
 

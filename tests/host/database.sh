@@ -132,6 +132,7 @@ fi
 expect "PHP has PDO's drivers for SQLite, MySQL and PostgreSQL" inside "php -m | grep -qx pdo_sqlite && php -m | grep -qx pdo_mysql && php -m | grep -qx pdo_pgsql"
 expect "the install's Python has PyMySQL and a pg8000 that signs in to PostgreSQL 14 and later" \
   inside "OpenDMTQ/.host/venv/bin/python -c 'import pymysql, pg8000, scramp; v = tuple(int(p) for p in pg8000.__version__.split(\".\")[:2]); assert v >= (1, 30), v'"
+expect "the install's Python has the sign-in providers' libraries" inside "OpenDMTQ/.host/venv/bin/python -c 'import jwt, cryptography, ldap3'"
 
 # 4. The stand-in game files, imported; the settings setup would write, with this test's port; the server started on
 #    SQLite, and the game's contract makes players and plays.
