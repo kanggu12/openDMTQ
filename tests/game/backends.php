@@ -364,15 +364,15 @@ function scenario_profiles(OdqDb $db): array
     return odq_profiles([1001, 1004, 1005, 1099]);
 }
 
-/* DB-134: a chart's price taken as its play starts, never below 0. */
+/* DB-134: a chart's price taken as its play starts, and nothing from a player who has less than it. */
 function scenario_chart_price(OdqDb $db): array
 {
     member($db, 1101, 'Payer');
     member($db, 1102, 'Poor');
     $db->run('INSERT INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES (1101, 1000, 5, 0, 0, 1), (1102, 100, 5, 0, 0, 1)');
-    odq_pay_for_chart(1101, 61);
-    odq_pay_for_chart(1102, 61);
-    odq_pay_for_chart(1101, 11);
+    odq_pay_for_play(1101, 61);
+    odq_pay_for_play(1102, 61);
+    odq_pay_for_play(1101, 11);
     return $db->rows('SELECT guid, mpoint, qpoint FROM PlayerState WHERE guid IN (1101, 1102) ORDER BY guid');
 }
 
@@ -408,7 +408,7 @@ $names = [
     'live_seen' => "DB-131 the live view's song opened by the player's own start and closed by their save, as on SQLite",
     'address' => "DB-132 the start's address record and a move, as on SQLite",
     'profiles' => "DB-133 the rankings' names and levels, a transfer's two rows the row whose id is the guid, as on SQLite",
-    'chart_price' => "DB-134 a chart's price taken as its play starts, never below 0, as on SQLite",
+    'chart_price' => "DB-134 a chart's price taken as its play starts, nothing from who has less, as on SQLite",
     'slots_name' => "DB-135 the items equipped and the name, on every row of the player, as on SQLite",
 ];
 foreach ($names as $key => $name) {
@@ -425,4 +425,7 @@ $c = $sqlite['compared'] ?? [];
 check("DB-120 SQLite's own: 5 and \"5\" find player 5 and their best, 5.0 their best alone, \"5x\" neither",
     ($c['int 5'] ?? null) === [5, 1] && ($c['text 5'] ?? null) === [5, 1] && ($c['real 5.0'] ?? null) === [null, 1]
     && ($c['text 5x'] ?? null) === [null, 0] && ($c['int 7'] ?? null) === [null, 0], json_encode($c));
+// And the price of a play, 350 MAX POINT: from the one who has it, once; the other's 100 stay, and a chart without a price costs none.
+check("DB-134 SQLite's own: 1000 less 350, and 100 as they were", array_map(static fn (array $r): int => (int)$r['mpoint'], $sqlite['chart_price'] ?? []) === [650, 100],
+    json_encode($sqlite['chart_price'] ?? null));
 finish();
