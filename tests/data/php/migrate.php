@@ -228,6 +228,10 @@ $doc['version'] = 1;
 $doc['migrations'] = array_slice($doc['migrations'], 0, 1);
 $later = array_column(array_filter($doc['tables'], fn(array $t) => ($t['since'] ?? 0) > 1), 'name');
 $doc['tables'] = array_values(array_filter($doc['tables'], fn(array $t) => ($t['since'] ?? 0) <= 1));
+foreach ($doc['tables'] as &$table) {
+    $table['columns'] = array_values(array_filter($table['columns'], fn(array $c) => ($c['since'] ?? 0) <= 1));
+}
+unset($table);
 file_put_contents(odq_test_dir() . '/version-1.json', json_encode($doc));
 $old = OdqMigrate::run($db, ['step0' => false, 'state' => $none, 'by' => '0.12.0', 'schema' => OdqSchema::load(odq_test_dir() . '/version-1.json')]);
 check_same('DB-182 a database of 0.12.0 is at version 1, without the sign-in providers\' tables', [1, [], OdqMigrate::BEHIND],
@@ -235,7 +239,14 @@ check_same('DB-182 a database of 0.12.0 is at version 1, without the sign-in pro
 // A server's own rows there: an account, its token, a play, a setting; and the keys the version made.
 $db->run("INSERT INTO SiteUser (name, pass, admin, created_at) VALUES ('Ann', 'a-made-up-hash', 1, 1)");
 $db->run("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t1', 'script', 'read', 'h1', 'Ann', 0, 1)");
-$db->run("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (1, 1, 1, 'A', 1, 0, 1)");
+// Chart 1 played three times, failed once; the plays on 2 and 3, one of them failed, are older than the log.
+foreach (['A', 'F', 'B'] as $grade) {
+    $db->run("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (1, 1, 1, '$grade', 1, 0, 1)");
+}
+foreach ([1 => 'A', 2 => 'F', 3 => 'S'] as $chart => $grade) {
+    $db->run("INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement) VALUES ($chart, 1, 1, '$grade', 'N', 'N', 1)");
+}
+$db->run('INSERT INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (1, 13, 5)');
 $held = fn() => [$db->rows('SELECT name, pass, admin FROM SiteUser'), $db->rows('SELECT id, hash, admin FROM ApiToken'),
     $db->rows('SELECT user_id, score FROM PlayLog'), $db->rows('SELECT name, value FROM ServerState ORDER BY name'),
     $db->rows("SELECT name, secret FROM ServerKey WHERE name <> 'secrets' ORDER BY name")];
@@ -247,6 +258,9 @@ check_same('DB-182 every version\'s row says which release applied it', ['0.12.0
 check_same('DB-182 with the sign-in providers\' tables, empty', [$later, 0], [array_values(array_intersect($later, OdqMigrate::tablesOf($db))),
     array_sum(array_map(fn(string $t) => (int)$db->native('SELECT COUNT(*) AS n FROM ' . $db->q($t))->fetch()['n'], $later))]);
 check_same('DB-182 everything it held is as it was, its keys among it', $before, $held());
+check_same('DB-182 each best has how often its chart was played and cleared, and an achievement opens locks', [[[1, 3, 2], [2, 1, 0], [3, 1, 1]], [[13, 5, 1]]],
+    array_map(fn(string $sql) => array_map(fn(array $r) => array_map(intval(...), array_values($r)), $db->rows($sql)),
+        ['SELECT pattern_id, plays, clears FROM Play ORDER BY pattern_id', 'SELECT achievement_id, earned_at, counted FROM AchievementDate']));
 check('DB-182 and the key of the providers\' secrets is made', preg_match('/^[0-9a-f]{64}$/', (string)$db->value("SELECT secret FROM ServerKey WHERE name = 'secrets'")) === 1);
 // What the new tables hold a person by: the same subject at two providers is two people, the same at one is one; an
 // account's ID in any letter case is the same account.

@@ -43,7 +43,7 @@
     },
     {
       "name": "Play",
-      "about": "Each player's best on each chart (the game's own table), one row per chart and player, with the keyboard's mark of the play that set the score, how often the player has played it, and what of it counts for a lock: the plays their game started (plays), and the best of those where it is another than the row's (counted: JSON, [grade, score, accuracy, all combo, perfect play], [] for none).",
+      "about": "Each player's best on each chart (the game's own table), one row per chart and player, with the keyboard's mark of the play that set the score, how often the player has played it, and what of it counts for a lock: the plays their game started (plays), the clears among them (clears), and the best of those where it is another than the row's (counted: JSON, [grade, score, accuracy, all combo, perfect play], [] for none).",
       "backup": true,
       "stamp": true,
       "sqlite_triggers": ["CREATE TRIGGER IF NOT EXISTS Play_stamp_insert AFTER INSERT ON Play BEGIN UPDATE BoardStamp SET n = n + 1; END", "CREATE TRIGGER IF NOT EXISTS Play_stamp_update AFTER UPDATE ON Play BEGIN UPDATE BoardStamp SET n = n + 1; END", "CREATE TRIGGER IF NOT EXISTS Play_stamp_delete AFTER DELETE ON Play BEGIN UPDATE BoardStamp SET n = n + 1; END"],
@@ -58,6 +58,7 @@
         {"name": "judgement", "type": "int", "sqlite": "INTEGER"},
         {"name": "keys", "type": "int", "null": false, "default": "0", "sqlite": "INTEGER NOT NULL DEFAULT 0"},
         {"name": "plays", "type": "int", "null": false, "default": "0", "since": 3},
+        {"name": "clears", "type": "int", "null": false, "default": "0", "since": 3},
         {"name": "counted", "type": "text", "since": 3}
       ],
       "primary": [],
@@ -100,12 +101,13 @@
     },
     {
       "name": "AchievementDate",
-      "about": "When each player earned each achievement (MY PAGE): stored once, by the save that earns it.",
+      "about": "When each player earned each achievement (MY PAGE): stored once, by the save that earns it, and whether it opens locks: 0 where it took saves no START began to earn it.",
       "backup": true,
       "columns": [
         {"name": "user_id", "type": "int", "null": false, "sqlite": "INTEGER NOT NULL"},
         {"name": "achievement_id", "type": "int", "null": false, "sqlite": "INTEGER NOT NULL"},
-        {"name": "earned_at", "type": "int", "null": false, "sqlite": "INTEGER NOT NULL"}
+        {"name": "earned_at", "type": "int", "null": false, "sqlite": "INTEGER NOT NULL"},
+        {"name": "counted", "type": "int", "null": false, "default": "1", "since": 3}
       ],
       "primary": ["user_id", "achievement_id"],
       "sqlite_constraints": ["PRIMARY KEY (user_id, achievement_id)"],
@@ -864,8 +866,8 @@
       "version": 3,
       "name": "0.14.0: what is locked and what opens it, quests and mails",
       "steps": [
-        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays and counted, LiveSwitch's mail_at, SignIn's prices_at and PlayerDevice's app"},
-        {"do": "php", "name": "play_counts", "about": "how often each player has played each chart (Play's plays), from the plays kept so far"}
+        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays, clears and counted, AchievementDate's counted, LiveSwitch's mail_at, SignIn's prices_at and PlayerDevice's app"},
+        {"do": "php", "name": "play_counts", "about": "how often each player has played and cleared each chart (Play's plays and clears), from the plays kept so far"}
       ]
     }
   ]

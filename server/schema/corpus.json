@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "52207655",
+ "commit": "800dde0b",
  "dialects": [
   "mysql",
   "mariadb",
@@ -672,7 +672,7 @@
    "mariadb": "SELECT COUNT(*) FROM SiteUser",
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\"",
    "where": [
-    "host/opendmtq_host/database.py:338",
+    "host/opendmtq_host/database.py:347",
     "server/portal/auth.php:463"
    ]
   },
@@ -851,7 +851,7 @@
    "pgsql": "SELECT MAX(last) FROM \"MemberNumber\"",
    "where": [
     "server/game/src/account.php:82",
-    "tools/opendmtq_tools/admin/goals.py:291"
+    "tools/opendmtq_tools/admin/goals.py:284"
    ]
   },
   {
@@ -984,16 +984,16 @@
    "mariadb": "SELECT pattern_id, {odq_sql_score('score')} AS score, grade, judgement, played_at FROM PlayLog WHERE user_id = :g ORDER BY played_at, id",
    "pgsql": "SELECT pattern_id, {odq_sql_score('score')} AS score, grade, judgement, played_at FROM \"PlayLog\" WHERE user_id = :g ORDER BY played_at NULLS FIRST, id NULLS FIRST",
    "where": [
-    "server/game/src/achievement.php:196"
+    "server/game/src/achievement.php:231"
    ]
   },
   {
-   "sqlite": "INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (:g, :a, :t)",
-   "mysql": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (:g, :a, :t) /* odq-ignore */",
-   "mariadb": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (:g, :a, :t) /* odq-ignore */",
-   "pgsql": "INSERT INTO \"AchievementDate\" (user_id, achievement_id, earned_at) VALUES (:g, :a, :t) ON CONFLICT DO NOTHING",
+   "sqlite": "INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c)",
+   "mysql": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c) /* odq-ignore */",
+   "mariadb": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c) /* odq-ignore */",
+   "pgsql": "INSERT INTO \"AchievementDate\" (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/achievement.php:298"
+    "server/game/src/achievement.php:334"
    ]
   },
   {
@@ -1089,21 +1089,21 @@
    ]
   },
   {
-   "sqlite": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys, plays, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :counted)",
-   "mysql": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`, plays, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :counted)",
-   "mariadb": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`, plays, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :counted)",
-   "pgsql": "INSERT INTO \"Play\" (pattern_id, user_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement, keys, plays, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :counted)",
+   "sqlite": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys, plays, clears, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :clears, :counted)",
+   "mysql": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`, plays, clears, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :clears, :counted)",
+   "mariadb": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`, plays, clears, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :clears, :counted)",
+   "pgsql": "INSERT INTO \"Play\" (pattern_id, user_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement, keys, plays, clears, counted)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :clears, :counted)",
    "where": [
-    "server/game/src/game.php:545"
+    "server/game/src/game.php:546"
    ]
   },
   {
-   "sqlite": "UPDATE Play SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = max(score, :score), judgement = max(judgement, :ratio), plays = plays + :plays, counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
-   "mysql": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio), plays = plays + :plays, counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
-   "mariadb": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio), plays = plays + :plays, counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
-   "pgsql": "UPDATE \"Play\" SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          \"isAllCombo\" = CASE WHEN \"isAllCombo\" = 'N' THEN :combo ELSE \"isAllCombo\" END,\n                          \"isPerfectPlay\" = CASE WHEN \"isPerfectPlay\" = 'N' THEN :perfect ELSE \"isPerfectPlay\" END,\n                          score = odq_greatest(score, :score), judgement = odq_greatest(judgement, :ratio), plays = plays + :plays, counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
+   "sqlite": "UPDATE Play SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = max(score, :score), judgement = max(judgement, :ratio), plays = plays + :plays, clears = clears + :clears,\n                          counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
+   "mysql": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio), plays = plays + :plays, clears = clears + :clears,\n                          counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
+   "mariadb": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio), plays = plays + :plays, clears = clears + :clears,\n                          counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
+   "pgsql": "UPDATE \"Play\" SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          \"isAllCombo\" = CASE WHEN \"isAllCombo\" = 'N' THEN :combo ELSE \"isAllCombo\" END,\n                          \"isPerfectPlay\" = CASE WHEN \"isPerfectPlay\" = 'N' THEN :perfect ELSE \"isPerfectPlay\" END,\n                          score = odq_greatest(score, :score), judgement = odq_greatest(judgement, :ratio), plays = plays + :plays, clears = clears + :clears,\n                          counted = :counted\n                          WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:554"
+    "server/game/src/game.php:555"
    ]
   },
   {
@@ -1112,7 +1112,7 @@
    "mariadb": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "pgsql": "INSERT INTO \"PlayLog\" (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "where": [
-    "server/game/src/game.php:565"
+    "server/game/src/game.php:567"
    ]
   },
   {
@@ -1121,16 +1121,25 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:669"
+    "server/game/src/game.php:671"
    ]
   },
   {
-   "sqlite": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play WHERE user_id = :g",
-   "mysql": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play WHERE user_id = :g",
-   "mariadb": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play WHERE user_id = :g",
-   "pgsql": "SELECT pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays, counted FROM \"Play\" WHERE user_id = :g",
+   "sqlite": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g",
+   "mysql": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g",
+   "mariadb": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g",
+   "pgsql": "SELECT pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays, clears, counted FROM \"Play\" WHERE user_id = :g",
    "where": [
-    "server/game/src/goals.php:95"
+    "server/game/src/goals.php:96"
+   ]
+  },
+  {
+   "sqlite": "SELECT achievement_id FROM AchievementDate WHERE user_id = :g AND counted = 1",
+   "mysql": "SELECT achievement_id FROM AchievementDate WHERE user_id = :g AND counted = 1",
+   "mariadb": "SELECT achievement_id FROM AchievementDate WHERE user_id = :g AND counted = 1",
+   "pgsql": "SELECT achievement_id FROM \"AchievementDate\" WHERE user_id = :g AND counted = 1",
+   "where": [
+    "server/game/src/goals.php:113"
    ]
   },
   {
@@ -1139,7 +1148,7 @@
    "mariadb": "SELECT DISTINCT quest_id FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL",
    "pgsql": "SELECT DISTINCT quest_id FROM \"PlayerQuest\" WHERE guid = :g AND done_at IS NOT NULL",
    "where": [
-    "server/game/src/goals.php:114"
+    "server/game/src/goals.php:116"
    ]
   },
   {
@@ -1148,7 +1157,7 @@
    "mariadb": "SELECT item_id, how FROM PlayerItem WHERE guid = :g AND owned = 1",
    "pgsql": "SELECT item_id, how FROM \"PlayerItem\" WHERE guid = :g AND owned = 1",
    "where": [
-    "server/game/src/goals.php:119"
+    "server/game/src/goals.php:121"
    ]
   },
   {
@@ -1157,7 +1166,7 @@
    "mariadb": "SELECT kind, target, how, hand FROM PlayerOpen WHERE guid = :g AND (state = 'open' OR hand <> '')",
    "pgsql": "SELECT kind, target, how, hand FROM \"PlayerOpen\" WHERE guid = :g AND (state = 'open' OR hand <> '')",
    "where": [
-    "server/game/src/goals.php:124"
+    "server/game/src/goals.php:126"
    ]
   },
   {
@@ -1166,7 +1175,7 @@
    "mariadb": "UPDATE LiveSwitch SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "pgsql": "UPDATE \"LiveSwitch\" SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "where": [
-    "server/game/src/goals.php:169"
+    "server/game/src/goals.php:171"
    ]
   },
   {
@@ -1175,7 +1184,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) /* odq-ignore */",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/goals.php:171"
+    "server/game/src/goals.php:173"
    ]
   },
   {
@@ -1274,8 +1283,8 @@
    "mariadb": "SELECT prices_at FROM SignIn WHERE access = :a",
    "pgsql": "SELECT prices_at FROM \"SignIn\" WHERE access = :a",
    "where": [
-    "server/game/src/locks.php:198",
-    "server/game/src/locks.php:215"
+    "server/game/src/locks.php:195",
+    "server/game/src/locks.php:213"
    ]
   },
   {
@@ -1284,7 +1293,7 @@
    "mariadb": "UPDATE SignIn SET prices_at = :n WHERE access = :a",
    "pgsql": "UPDATE \"SignIn\" SET prices_at = :n WHERE access = :a",
    "where": [
-    "server/game/src/locks.php:200"
+    "server/game/src/locks.php:197"
    ]
   },
   {
@@ -1293,7 +1302,7 @@
    "mariadb": "SELECT former FROM ChartPrice WHERE pattern_id = :p",
    "pgsql": "SELECT former FROM \"ChartPrice\" WHERE pattern_id = :p",
    "where": [
-    "server/game/src/locks.php:219"
+    "server/game/src/locks.php:217"
    ]
   },
   {
@@ -1302,7 +1311,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON DUPLICATE KEY UPDATE state = VALUES(state), how = VALUES(how), at = VALUES(at)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
    "where": [
-    "server/game/src/locks.php:233"
+    "server/game/src/locks.php:231"
    ]
   },
   {
@@ -1311,7 +1320,7 @@
    "mariadb": "INSERT INTO PlayerPurchase (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "pgsql": "INSERT INTO \"PlayerPurchase\" (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "where": [
-    "server/game/src/locks.php:267"
+    "server/game/src/locks.php:265"
    ]
   },
   {
@@ -1320,7 +1329,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/locks.php:299"
+    "server/game/src/locks.php:297"
    ]
   },
   {
@@ -3097,7 +3106,7 @@
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
     "tools/opendmtq_tools/admin/game.py:535",
-    "tools/opendmtq_tools/admin/goals.py:278",
+    "tools/opendmtq_tools/admin/goals.py:271",
     "tools/opendmtq_tools/admin/quests.py:248",
     "tools/opendmtq_tools/admin/quests.py:334",
     "tools/opendmtq_tools/admin/quests.py:385"
@@ -3177,39 +3186,21 @@
    ]
   },
   {
-   "sqlite": "SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play",
-   "mysql": "SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play",
-   "mariadb": "SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play",
-   "pgsql": "SELECT user_id, pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays, counted FROM \"Play\"",
+   "sqlite": "SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted, clears FROM Play",
+   "mysql": "SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted, clears FROM Play",
+   "mariadb": "SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted, clears FROM Play",
+   "pgsql": "SELECT user_id, pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays, counted, clears FROM \"Play\"",
    "where": [
     "tools/opendmtq_tools/admin/goals.py:139"
    ]
   },
   {
-   "sqlite": "SELECT user_id, achievement_id FROM AchievementDate",
-   "mysql": "SELECT user_id, achievement_id FROM AchievementDate",
-   "mariadb": "SELECT user_id, achievement_id FROM AchievementDate",
-   "pgsql": "SELECT user_id, achievement_id FROM \"AchievementDate\"",
+   "sqlite": "SELECT user_id, achievement_id FROM AchievementDate WHERE counted = 1",
+   "mysql": "SELECT user_id, achievement_id FROM AchievementDate WHERE counted = 1",
+   "mariadb": "SELECT user_id, achievement_id FROM AchievementDate WHERE counted = 1",
+   "pgsql": "SELECT user_id, achievement_id FROM \"AchievementDate\" WHERE counted = 1",
    "where": [
     "tools/opendmtq_tools/admin/goals.py:153"
-   ]
-  },
-  {
-   "sqlite": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id",
-   "mysql": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id",
-   "mariadb": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id",
-   "pgsql": "SELECT user_id, pattern_id, COUNT(*) FROM \"PlayLog\" WHERE grade <> 'F' GROUP BY user_id, pattern_id",
-   "where": [
-    "tools/opendmtq_tools/admin/goals.py:158"
-   ]
-  },
-  {
-   "sqlite": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
-   "mysql": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
-   "mariadb": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
-   "pgsql": "SELECT user_id, pattern_id, COUNT(*) FROM \"PlayLog\" WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
-   "where": [
-    "tools/opendmtq_tools/admin/goals.py:160"
    ]
   },
   {
@@ -3218,7 +3209,7 @@
    "mariadb": "SELECT DISTINCT guid, quest_id FROM PlayerQuest WHERE done_at IS NOT NULL",
    "pgsql": "SELECT DISTINCT guid, quest_id FROM \"PlayerQuest\" WHERE done_at IS NOT NULL",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:178"
+    "tools/opendmtq_tools/admin/goals.py:171"
    ]
   },
   {
@@ -3227,7 +3218,7 @@
    "mariadb": "SELECT guid, item_id, how FROM PlayerItem WHERE owned = 1",
    "pgsql": "SELECT guid, item_id, how FROM \"PlayerItem\" WHERE owned = 1",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:185"
+    "tools/opendmtq_tools/admin/goals.py:178"
    ]
   },
   {
@@ -3236,7 +3227,7 @@
    "mariadb": "SELECT guid, kind, target, how, hand FROM PlayerOpen WHERE (state = 'open' OR hand <> '')",
    "pgsql": "SELECT guid, kind, target, how, hand FROM \"PlayerOpen\" WHERE (state = 'open' OR hand <> '')",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:187"
+    "tools/opendmtq_tools/admin/goals.py:180"
    ]
   },
   {
@@ -3245,7 +3236,7 @@
    "mariadb": "SELECT MAX(id) FROM Quest",
    "pgsql": "SELECT MAX(id) FROM \"Quest\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:275"
+    "tools/opendmtq_tools/admin/goals.py:268"
    ]
   },
   {
@@ -3254,7 +3245,7 @@
    "mariadb": "SELECT MAX(id) FROM Mail",
    "pgsql": "SELECT MAX(id) FROM \"Mail\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:275"
+    "tools/opendmtq_tools/admin/goals.py:268"
    ]
   },
   {
@@ -3263,7 +3254,7 @@
    "mariadb": "SELECT value FROM GameSetting WHERE name = ?",
    "pgsql": "SELECT value FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:276",
+    "tools/opendmtq_tools/admin/goals.py:269",
     "tools/opendmtq_tools/admin/quests.py:294",
     "tools/opendmtq_tools/admin/quests.py:388"
    ]
@@ -3274,7 +3265,7 @@
    "mariadb": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:290"
+    "tools/opendmtq_tools/admin/goals.py:283"
    ]
   },
   {
@@ -3283,7 +3274,7 @@
    "mariadb": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:297"
+    "tools/opendmtq_tools/admin/goals.py:290"
    ]
   },
   {
@@ -3292,7 +3283,7 @@
    "mariadb": "SELECT app > 0, COUNT(*) FROM PlayerDevice WHERE at > ? GROUP BY app > 0",
    "pgsql": "SELECT app > 0, COUNT(*) FROM \"PlayerDevice\" WHERE at > ? GROUP BY app > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:347"
+    "tools/opendmtq_tools/admin/goals.py:340"
    ]
   },
   {

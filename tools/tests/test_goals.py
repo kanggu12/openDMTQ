@@ -59,8 +59,8 @@ class Server(Install):
             con.executemany(sql, rows)
 
     def play(self, guid, chart, grade="A", score=900000, judgement=900, combo="N", perfect="N", plays=1):
-        self.put("INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, plays) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                 [(chart, guid, score, grade, combo, perfect, judgement, plays)])
+        self.put("INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, plays, clears) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 [(chart, guid, score, grade, combo, perfect, judgement, plays, plays if grade != "F" else 0)])
         self.put("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (?, ?, ?, ?, ?, 1, 1)", [(guid, chart, score, grade, judgement)] * plays)
 
     def level(self, guid, level, mpoint=0):
@@ -111,18 +111,20 @@ class LocksTest(unittest.TestCase):
             # Of every kind of answer, not all alike.
             self.assertGreater(len(set(counted)), 3)
 
-    def test_the_achievements_are_those_my_page_works_out(self):
+    def test_the_achievements_a_lock_asks_for(self):
         with Server() as inst:
             inst.level(1, 20)
             inst.play(1, 10, "C")
             inst.play(1, 11, "F", combo="Y")
-            inst.put("INSERT INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (?, ?, 1)", [(1, 35)])
+            inst.play(1, 12, "B", plays=50)
+            # Stored by plays that count, and by saves no START began.
+            inst.put("INSERT INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (1, ?, 1, ?)", [(35, 1), (34, 0)])
             with admin.core.db() as con:
                 everyone = goals.Everyone(con, goals.Known(con))
                 held = everyone.facts[1].get("achievements")
-                # Level 10 and 20, a clear in 2 LINE (a failed one in 3 LINE is none), an all combo, the stored one.
-                self.assertEqual({1, 2, 11, 13, 35} - held, set())
-                self.assertEqual({3, 12, 14} & held, set())
+                # Level 10 and 20, a clear in 2 LINE (a failed one in 3 LINE is none), an all combo, fifty clears in one difficulty, the stored one.
+                self.assertEqual({1, 2, 11, 13, 25, 35} - held, set())
+                self.assertEqual({3, 12, 14, 24, 34} & held, set())
                 # A new player of this server has what the server starts with.
                 self.assertIn(10, everyone.facts[5].get("achievements"))
 
@@ -131,7 +133,7 @@ class LocksTest(unittest.TestCase):
             # The best of one is another play's than the one that counts; of two no play counts at all.
             for guid, counted, plays in ((1, None, 2), (2, '["B",800000,810,false,false]', 1), (3, "[]", 0)):
                 inst.play(guid, 10, "S", 1000000, 990, combo="Y", plays=plays or 1)
-                inst.put("UPDATE Play SET counted = ?, plays = ? WHERE user_id = ?", [(counted, plays, guid)])
+                inst.put("UPDATE Play SET counted = ?, plays = ?, clears = ? WHERE user_id = ?", [(counted, plays, plays, guid)])
 
             def opened(rule, keep=0):
                 with admin.core.db() as con:
@@ -142,10 +144,8 @@ class LocksTest(unittest.TestCase):
             self.assertEqual([opened({"type": "plays", "value": n}) for n in (1, 2, 3)], [2, 1, 0])
             # Who has played it keeps it: by a play that counts.
             self.assertEqual((opened({"type": "nobody"}, 1), opened({"type": "nobody"})), (2, 0))
-            # MY PAGE has the achievements of every best.
-            with admin.core.db() as con:
-                held = goals.Everyone(con, goals.Known(con))
-                self.assertEqual([13 in held.facts[guid].get("achievements") for guid in (1, 2, 3, 4)], [True, True, True, False])
+            # An achievement likewise: an all combo, a clear in 2 LINE.
+            self.assertEqual([opened({"type": "achievement", "value": n}) for n in (13, 11)], [1, 2])
 
     def test_one_lock_on_many_things_and_off_again(self):
         with Server() as inst:

@@ -133,11 +133,11 @@ class Everyone:
         return out
 
     def _bests(self):
-        """Every best play, by player: as the judge's records have them, then how often each chart was played, and the best that counts for
-        a lock where that is another (game.php's odq_best_counted(): [] for none)."""
+        """Every best play, by player: as the judge's records have them, then how often each chart was played, the best that counts for a
+        lock where that is another (game.php's odq_best_counted(): [] for none), and how often it was cleared."""
         out = collections.defaultdict(list)
-        for r in self.rows("SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play", "user_id"):
-            out[r[0]].append([r[1], str(r[2]), int(r[3] or 0), int(r[4] or 0), r[5] == "Y", r[6] == "Y", int(r[7] or 0), None if r[8] is None else load(r[8], [])])
+        for r in self.rows("SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted, clears FROM Play", "user_id"):
+            out[r[0]].append([r[1], str(r[2]), int(r[3] or 0), int(r[4] or 0), r[5] == "Y", r[6] == "Y", int(r[7] or 0), None if r[8] is None else load(r[8], []), int(r[9] or 0)])
         return out
 
     def _records(self):
@@ -147,29 +147,22 @@ class Everyone:
         return collections.defaultdict(dict, {guid: {row[0]: row[6] for row in rows} for guid, rows in self.part("bests").items()})
 
     def _achievements(self):
-        """Those MY PAGE shows: the stored ones, and those their level, currency, bests and clears give now, as
-        server/game/src/achievement.php works them out."""
+        """Those that open a lock: by the plays a START began, the stored ones they earned and those that their level, currency, bests and clears
+        give now, as server/game/src/achievement.php works them out (odq_achievements_counted()). MY PAGE has those of every save."""
         held = collections.defaultdict(set)
-        for guid, one in self.rows("SELECT user_id, achievement_id FROM AchievementDate", "user_id"):
+        for guid, one in self.rows("SELECT user_id, achievement_id FROM AchievementDate WHERE counted = 1", "user_id"):
             held[guid].add(one)
-        clears = collections.defaultdict(collections.Counter)
-        # Both written out whole: a statement that counts is none without its GROUP BY, which comes after the player's.
-        if self.only is None:
-            clear = self.con.execute("SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id")
-        else:
-            clear = self.con.execute("SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id", (self.only,))
-        for guid, chart, n in clear.fetchall():
-            clears[guid][self.known.charts.get(chart, (0, 0, -1))[2]] += n
         for guid in self.players:
-            # Of every best, as MY PAGE has them.
-            player, rows = self.part("player")[guid], self.part("bests")[guid]
+            player, rows, clears = self.part("player")[guid], self.part("records")[guid], collections.Counter()
+            for row in self.part("bests")[guid]:
+                clears[self.known.charts.get(row[0], (0, 0, -1))[2]] += row[8]
             lines = {self.known.charts[row[0]][1] for row in rows if row[1] != "F" and row[0] in self.known.charts}
             has = {"QUEST": player["level"], "TOTAL_MPOINT": game.POINTS_UNLIMITED if player["unlimited"] else player["mpoint"],
                    "ALL_COMBO": int(any(row[4] for row in rows)), "PERFECT": int(any(row[5] for row in rows)),
                    # A chart's best counts as the rankings cap it.
                    "TOTAL_SCORE": sum(min(max(row[2], 0), SCORE_MOST) for row in rows)}
             for i, (what, value, count) in conditions.book()["achievements"].items():
-                if (value in lines if what == "LINE" else clears[guid][value] >= count if what == "SIGNATURE" else has.get(what, -1) >= value):
+                if (value in lines if what == "LINE" else clears[value] >= count if what == "SIGNATURE" else has.get(what, -1) >= value):
                     held[guid].add(int(i))
         return held
 

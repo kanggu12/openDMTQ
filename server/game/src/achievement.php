@@ -135,22 +135,57 @@ function odq_achievements_held($guid)
     // Their level and what they hold of MAX POINT, as getUserAsset tells the game.
     $state = odq_player_state((int)$guid);
     $held_mpoint = odq_shown_points($state)[0];
-    // Each achievement: stored, or earned by those figures, by its condition type.
-    $ids = [];
+    // Each achievement: stored, or earned by those figures, in the game's order.
+    $given = odq_achievements_given(['QUEST' => $state['level'], 'TOTAL_MPOINT' => $held_mpoint, 'TOTAL_SCORE' => $total, 'LINE' => $cleared_lines,
+                                     'ALL_COMBO' => (bool)$combo, 'PERFECT' => (bool)$perfect, 'SIGNATURE' => $clears]);
+    return [array_keys(array_intersect_key(OPENDMTQ_ACHIEVEMENTS, $stored + $given)), ['stored' => $stored, 'combo' => $combo, 'perfect' => $perfect]];
+}
+
+/*
+ * The achievements these figures give, id => true, by their condition types: the level (QUEST), MAX POINT and the total score as numbers, the
+ * lines cleared as [line => true], whether there is an all combo and a perfect play, and the clears by difficulty (SIGNATURE).
+ */
+function odq_achievements_given(array $has): array
+{
+    $given = [];
     foreach (OPENDMTQ_ACHIEVEMENTS as $id => [$type, $value, $count]) {
-        $earned = isset($stored[$id])
-            || ($type === 'QUEST' && $state['level'] >= $value)
-            || ($type === 'TOTAL_MPOINT' && $held_mpoint >= $value)
-            || ($type === 'LINE' && isset($cleared_lines[$value]))
-            || ($type === 'ALL_COMBO' && $combo)
-            || ($type === 'PERFECT' && $perfect)
-            || ($type === 'SIGNATURE' && ($clears[$value] ?? 0) >= $count)
-            || ($type === 'TOTAL_SCORE' && $total >= $value);
+        $earned = match ($type) {
+            'QUEST', 'TOTAL_MPOINT', 'TOTAL_SCORE' => $has[$type] >= $value,
+            'LINE' => isset($has['LINE'][$value]),
+            'ALL_COMBO', 'PERFECT' => $has[$type],
+            'SIGNATURE' => ($has['SIGNATURE'][$value] ?? 0) >= $count,
+            // The others are none of this server's.
+            default => false,
+        };
         if ($earned) {
-            $ids[] = $id;
+            $given[$id] = true;
         }
     }
-    return [$ids, ['stored' => $stored, 'combo' => $combo, 'perfect' => $perfect]];
+    return $given;
+}
+
+/*
+ * The achievements a player has by the plays that count for a lock, id => true: those a START began, as a record's rule has them, where MY
+ * PAGE has those of every save. $records: the best of those plays on each chart, [chart, grade, score, accuracy, all combo, perfect play];
+ * $clears: how many of them were clears, chart => number; $state: odq_player_state().
+ */
+function odq_achievements_counted(array $records, array $clears, array $state): array
+{
+    $charts = odq_chart_kinds();
+    $has = ['QUEST' => $state['level'], 'TOTAL_MPOINT' => odq_shown_points($state)[0], 'TOTAL_SCORE' => 0, 'LINE' => [], 'ALL_COMBO' => false, 'PERFECT' => false, 'SIGNATURE' => []];
+    foreach ($records as [$pattern, $grade, $score, , $combo, $perfect]) {
+        $has['TOTAL_SCORE'] += odq_clamp_score($score);
+        $has['ALL_COMBO'] = $has['ALL_COMBO'] || $combo;
+        $has['PERFECT'] = $has['PERFECT'] || $perfect;
+        if ($grade !== 'F' && isset($charts[$pattern])) {
+            $has['LINE'][$charts[$pattern][0]] = true;
+        }
+    }
+    foreach ($clears as $pattern => $n) {
+        $signature = $charts[$pattern][1] ?? -1;
+        $has['SIGNATURE'][$signature] = ($has['SIGNATURE'][$signature] ?? 0) + $n;
+    }
+    return odq_achievements_given($has);
 }
 
 /*
@@ -279,10 +314,11 @@ function odq_achievement_times($guid, array $ids, array $held)
 
 /*
  * Stores when a player earned achievements ($times: id => unix time), each once: a row already there keeps its date
- * (INSERT OR IGNORE), so the first save to store one decides it for good. One transaction for them all. A database
+ * (INSERT OR IGNORE), so the first save to store one decides it for good. $uncounted: those that open no lock, as it took
+ * saves no START began to earn them (id => anything); any other does from then on. One transaction for them all. A database
  * that cannot take it now (no table yet, a lock past the wait) leaves them for the player's next save.
  */
-function odq_store_achievements($guid, array $times)
+function odq_store_achievements($guid, array $times, array $uncounted = [])
 {
     if (!$times) {
         return;
@@ -291,12 +327,12 @@ function odq_store_achievements($guid, array $times)
         // One commit for every row, not one per row, behind the player's guard. One try only: without the write lock (another
         // writer kept it past the wait) nothing is tried again, as each try would wait as long again, and the player's next
         // save stores them.
-        odq_db()->write('player:' . (int)$guid, function (OdqDb $db) use ($guid, $times) {
+        odq_db()->write('player:' . (int)$guid, function (OdqDb $db) use ($guid, $times, $uncounted) {
             foreach ($times as $id => $when) {
                 // A row that fails stays missing and is stored at the player's next save; what went in is kept (a statement
                 // the transaction may lose: the layer's soft()).
-                $db->soft('INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (:g, :a, :t)',
-                    [':g' => (int)$guid, ':a' => (int)$id, ':t' => (int)$when]);
+                $db->soft('INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c)',
+                    [':g' => (int)$guid, ':a' => (int)$id, ':t' => (int)$when, ':c' => isset($uncounted[$id]) ? 0 : 1]);
             }
         }, 1);
     } catch (OdqDbError $e) {
@@ -327,7 +363,7 @@ function odq_own_achievements(array $params)
  * The ids of the achievements a player has now; before a save (game.savePlayResult), to tell what it earned. Empty
  * when they cannot be worked out: the save goes on, and the reply then names what the player has as new only
  * if it can be read afterwards, which is then the truth for them too. Once a request, until the player changed
- * (odq_forget_player()): the locks ask for them as well.
+ * (odq_forget_player()).
  */
 function odq_achievement_ids($guid)
 {
@@ -381,7 +417,8 @@ function odq_new_achievements($guid, array $had)
         if ($missing) {
             $times += odq_achievement_estimates((int)$guid, $missing, $held);
         }
-        odq_store_achievements((int)$guid, $times);
+        // A lock asks for an achievement by the plays that count for one (goals.php), which judges them next anyway.
+        odq_store_achievements((int)$guid, $times, array_diff_key($times, odq_facts_now((int)$guid)->get('achievements')));
         if (!$earned) {
             return [];
         }

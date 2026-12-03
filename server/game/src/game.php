@@ -538,12 +538,13 @@ function odq_game_save_play(array $p)
             $values = [':p' => $pattern, ':g' => $guid, ':score' => $total, ':grade' => $grade, ':combo' => $allCombo ? 'Y' : 'N',
                        ':perfect' => $perfect ? 'Y' : 'N', ':ratio' => $ratio, ':keys' => $keys,
                        // For the locks (goals.php's odq_facts()) a play counts as for quests: once, and only one the game started.
-                       ':plays' => $took ? 1 : 0, ':counted' => odq_best_counted($row, [$grade, $total, $ratio, $allCombo, $perfect], $took)];
+                       ':plays' => $took ? 1 : 0, ':clears' => $took && $grade !== 'F' ? 1 : 0,
+                       ':counted' => odq_best_counted($row, [$grade, $total, $ratio, $allCombo, $perfect], $took)];
             if ($first) {
                 // The first play on the chart is its best: its keyboard mark with it. A second save of the same first play at
                 // the same moment is refused by the index Play_one, and nothing of it kept.
-                $db->run('INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys, plays, counted)
-                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :counted)', $values);
+                $db->run('INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys, plays, clears, counted)
+                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, :plays, :clears, :counted)', $values);
             } else {
                 // Every expression sees the old row: the score and the accuracy keep their best, the grade follows the best
                 // accuracy, and the two marks only ever turn on. The keyboard's mark follows the best score: the mark of the
@@ -555,7 +556,8 @@ function odq_game_save_play(array $p)
                           grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,
                           isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,
                           isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,
-                          score = max(score, :score), judgement = max(judgement, :ratio), plays = plays + :plays, counted = :counted
+                          score = max(score, :score), judgement = max(judgement, :ratio), plays = plays + :plays, clears = clears + :clears,
+                          counted = :counted
                           WHERE pattern_id = :p AND user_id = :g", $values);
             }
             // Every play is logged, for the monthly rankings and the achievements' dates; a failure here loses no score (a

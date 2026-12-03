@@ -266,7 +266,9 @@ after the list's file and made from that very file, so that only the song list's
 The achievements on MY PAGE come from what the server knows (each player's level and MAX POINT as the game is told them,
 the best scores, the play log), and each keeps the date it was earned on: the save that earns one stores it in
 `AchievementDate`, and its reply names it. A stored achievement stays listed whatever the records give later (the play
-log keeps a year). Only a player's reset or deletion on the admin pages removes their rows.
+log keeps a year). Only a player's reset or deletion on the admin pages removes their rows. A lock that asks for one counts
+the plays a record's condition counts, those a START began (`Play`'s `counted` and `clears`): one that took other saves to
+earn is on MY PAGE and opens nothing (`counted` 0).
 
 ### A phone's first start
 
@@ -1100,6 +1102,7 @@ erDiagram
     INTEGER judgement "accuracy in tenths of a percent"
     INTEGER keys "1: the play that set the score used the keyboard"
     INTEGER plays "how often the player has played the chart, by plays a START began"
+    INTEGER clears "how often they cleared it, by those plays"
     TEXT counted "JSON, the best of those plays where it is another, null: the row's"
   }
   PlayLog {
@@ -1117,6 +1120,7 @@ erDiagram
     INTEGER user_id PK
     INTEGER achievement_id PK
     INTEGER earned_at
+    INTEGER counted "1: it opens locks, 0: only saves no START began earned it"
   }
   LiveSwitch {
     INTEGER guid PK
@@ -1327,7 +1331,7 @@ erDiagram
 | `Member` | One row per account and phone: the player's ids, the phone's device id, the name, the equipped items |
 | `Play` | Each player's best on each chart (one row, `Play_one` keeps it so), with the keyboard's mark of the play that set its score, how often the player has played the chart, and the best that counts for a lock where a save no START began set the row's |
 | `PlayLog` | Every saved play, a year of them: the monthly rankings, the site's recent plays and new records; whether each was played with the keyboard |
-| `AchievementDate` | When each player earned each achievement |
+| `AchievementDate` | When each player earned each achievement, and whether it opens locks |
 | `BoardStamp` | The rankings' change number: what the kept boards were worked out at (one row on SQLite, 16 on a database server) |
 | `LiveSwitch` | The live view's switch per player, the upload token, who is in a song, the notice waiting for the game and its number |
 | `LiveSetting` | The owner's settings for broadcasts as a whole: whether there are any, what new players start with, the quality |

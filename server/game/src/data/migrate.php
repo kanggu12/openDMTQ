@@ -340,14 +340,16 @@ final class OdqMigrate
     }
 
     /*
-     * How often each player has played each chart (Play's plays), counted from the plays kept so far, at least once for a
-     * record: the saves count on from there (game.php), so that a year later, when the play log has let go of these plays,
-     * the number stays. A best that has its number already keeps it.
+     * How often each player has played each chart and cleared it (Play's plays and clears), counted from the plays kept so
+     * far, at least once for a record: the saves count on from there (game.php), so that a year later, when the play log has
+     * let go of these plays, the numbers stay. A best that has its numbers already keeps them.
      */
     private static function php_play_counts(OdqDb $db, array $options): string
     {
-        $db->run('UPDATE Play SET plays = max(1, (SELECT COUNT(*) FROM PlayLog WHERE PlayLog.user_id = Play.user_id AND PlayLog.pattern_id = Play.pattern_id))
-                  WHERE plays = 0');
+        $db->run("UPDATE Play SET plays = max(1, (SELECT COUNT(*) FROM PlayLog WHERE PlayLog.user_id = Play.user_id AND PlayLog.pattern_id = Play.pattern_id)),
+                  clears = max(CASE WHEN grade = 'F' THEN 0 ELSE 1 END,
+                               (SELECT COUNT(*) FROM PlayLog WHERE PlayLog.user_id = Play.user_id AND PlayLog.pattern_id = Play.pattern_id AND PlayLog.grade <> 'F'))
+                  WHERE plays = 0");
         return $db->changes() > 0 ? 'the plays of ' . $db->changes() . ' records counted' : '';
     }
 

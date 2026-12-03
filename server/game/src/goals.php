@@ -86,18 +86,19 @@ function odq_facts(int $guid, ?OdqDb $db = null, array $known = []): OdqFacts
 {
     $db ??= odq_db();
     $bests = null;
-    $read = static function (string $part) use ($guid, $db, &$bests): mixed {
+    $read = static function (string $part) use ($guid, $db, &$bests, &$read): mixed {
         switch ($part) {
             case 'player':
                 return odq_player_state($guid, $db);
             case 'records':
             case 'plays':
-                $bests ??= odq_try_rows($db, 'SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted FROM Play WHERE user_id = :g',
+            case 'clears':
+                $bests ??= odq_try_rows($db, 'SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g',
                     [':g' => $guid]) ?? [];
                 $out = [];
                 foreach ($bests as $row) {
-                    if ($part === 'plays') {
-                        $out[(int)$row['pattern_id']] = (int)$row['plays'];
+                    if ($part !== 'records') {
+                        $out[(int)$row['pattern_id']] = (int)$row[$part];
                     } elseif ($row['counted'] === null) {
                         $out[] = [(int)$row['pattern_id'], (string)$row['grade'], (int)$row['score'], (int)$row['judgement'],
                                   $row['isAllCombo'] === 'Y', $row['isPerfectPlay'] === 'Y'];
@@ -108,8 +109,9 @@ function odq_facts(int $guid, ?OdqDb $db = null, array $known = []): OdqFacts
                 }
                 return $out;
             case 'achievements':
-                // As MY PAGE shows them: the stored ones and those their records give now.
-                return array_fill_keys(odq_achievement_ids($guid), true);
+                // By the plays that count: the stored ones they earned, and those they give now.
+                $stored = odq_try_rows($db, 'SELECT achievement_id FROM AchievementDate WHERE user_id = :g AND counted = 1', [':g' => $guid]) ?? [];
+                return array_fill_keys(array_map('intval', array_column($stored, 'achievement_id')), true) + odq_achievements_counted($read('records'), $read('clears'), $read('player'));
             case 'quests':
                 $done = odq_try_rows($db, 'SELECT DISTINCT quest_id FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL', [':g' => $guid]) ?? [];
                 return array_fill_keys(array_map('intval', array_column($done, 'quest_id')), true);

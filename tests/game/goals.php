@@ -810,6 +810,41 @@ foreach (['PlayLock', 'PlayerOpen'] as $table) {
     $db->run("DELETE FROM $table");
 }
 
+// ------------------------------------------------------------------ GAME-363: an achievement opens a lock by the plays that count
+
+foreach (['Play', 'PlayLog', 'AchievementDate'] as $table) {
+    $db->run("DELETE FROM $table WHERE user_id IN (9572, 9573)");
+}
+keep(9572, 0, 0, 10);
+keep(9573, 0, 0, 10);
+// A clear in 3 LINE, an all combo, a perfect play, and fifty clears in NORMAL: chart 22 can give each.
+foreach ([4 => 12, 5 => 13, 6 => 14, 7 => 23] as $song => $achievement) {
+    lock('song', $song, [['type' => 'achievement', 'value' => $achievement]]);
+}
+$open = static fn (int $guid): array => array_values(array_intersect([4, 5, 6, 7], songs($guid)));
+$has = static fn (int $guid): array => array_values(array_intersect([12, 13, 14, 23], array_column(call('game.getOwnAchievementList', [$guid])['own_achievements'], 'achievement_id')));
+$made = save(9572, 22, 'made-up');
+foreach (range(2, 50) as $_) {
+    save(9572, 22, 'made-up');
+}
+check('GAME-363 saves no START began give the achievements, and open nothing that asks for them', array_column($made['new_achievements'] ?? [], 'achievement_id') === [12, 13, 14]
+    && $has(9572) === [12, 13, 14, 23] && $open(9572) === [], [$made, $has(9572), $open(9572)]);
+save(9572, 22, start(9572, 22), 80, 20);
+check('GAME-363 a play that a START began opens what it would have earned', $open(9572) === [4], $open(9572));
+$db->run('UPDATE Play SET clears = 49 WHERE user_id = 9572');
+save(9572, 22, start(9572, 22), 10, 90);
+check('GAME-363 one that failed is no clear', $open(9572) === [4] && $db->value('SELECT clears FROM Play WHERE user_id = 9572') === 49, $open(9572));
+save(9572, 22, start(9572, 22));
+check('GAME-363 the fiftieth clear, an all combo and a perfect play', $open(9572) === [4, 5, 6, 7], $open(9572));
+save(9573, 22, start(9573, 22));
+$db->run('DELETE FROM Play WHERE user_id = 9573');
+check('GAME-363 what such plays earned stays, whatever the records say later', $has(9573) === [12, 13, 14] && $open(9573) === [4, 5, 6], [$has(9573), $open(9573)]);
+$db->run('UPDATE AchievementDate SET counted = 0 WHERE user_id = 9573');
+check('GAME-363 and what others did does not', $has(9573) === [12, 13, 14] && $open(9573) === [], [$has(9573), $open(9573)]);
+foreach (['PlayLock', 'PlayerOpen'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
 // ------------------------------------------------------------------ GAME-345: a mail without a text, and one before the first play
 
 $db->run('DELETE FROM LiveSwitch WHERE guid IN (9571, 9572)');
