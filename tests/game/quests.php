@@ -50,6 +50,9 @@ $fits = odq_chart_fits($book['names']['charts'], array_fill_keys($book['hidden']
 foreach ($book['sound'] as $case) {
     check('can be done: ' . $case['about'], odq_quest_sound(['goals' => $case['goals']], $book['names']['charts'], $fits), $case['sound']);
 }
+foreach ($book['detail'] as $case) {
+    check('the detail: ' . $case['about'], odq_quest_detail($case['goals'], $case['dates'], $case['text']), $case['shown']);
+}
 foreach ($book['words'] as $case) {
     check('words: ' . $case['says']['name']['en'], odq_quest_words($case['quest'], $book['names']), $case['says']);
     check('lines: ' . $case['says']['name']['en'], array_map(static fn (array $goal): array => odq_goal_line($goal, $book['names']), $case['quest']['goals']), $case['goals']);

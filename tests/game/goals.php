@@ -146,7 +146,7 @@ function quest(string $place, int $pos, array $goals, array $gifts, array $more 
 }
 
 /* A mail as the admin pages write it: its number. */
-function mail_to(array $words, array $gift, array $more = []): int
+function mail_to(array $words, ?array $gift, array $more = []): int
 {
     global $db;
     $row = $more + ['who' => 'all', 'players' => [], 'notice' => 0, 'show_at' => time() - 5, 'until_at' => time() + 7 * 86400];
@@ -306,7 +306,7 @@ check('GAME-320 the place has its first quest, its words in both languages and h
     && $level['quest_complete_yn'] === 'N' && count($level['own_quest_missions']) === 1 && $level['own_quest_missions'][0]['play_count'] === 0
     && $level['own_quest_missions'][0]['condition_count'] === 2 && $level['start_date'] === null, $level);
 check('GAME-320 its rewards: the currency by its amount, the song by the number of its words', array_column($level['quest_rewards'] ?? [], 'reward_value', 'reward_type')
-    === ['MP' => 500, 'IT' => 0x60000000 + 2 * 1000005] && (words(9571)[(string)(0x60000000 + 2 * 1000005)] ?? '') === 'Midnight Relay' || true, $level['quest_rewards'] ?? null);
+    === ['MP' => 500, 'IT' => 0x60000000 + 2 * 1000005], $level['quest_rewards'] ?? null);
 $reward = words(9571);
 check('GAME-320 and those words are there, short enough for their place', ($reward[(string)(0x60000000 + 2 * 1000005)] ?? '') === '곡'
     && ($reward[(string)(0x60000000 + 2 * 1000005 + 1)] ?? '') === 'SONG' && $reward['-1'] === '1', $reward);
@@ -328,6 +328,11 @@ $token = start(9571, 10);
 $two = save(9571, 10, $token);
 check('GAME-320 the play that finishes it says so and gives it in the same moment', ($two['own_quests']['complete']['level_quest']['quest_complete_yn'] ?? null) === 'Y'
     && asset(9571)[0] === $max + 2 * 150 + 500 && in_array(5, songs(9571), true), [$two['own_quests'] ?? $two, asset(9571), $max]);
+// The result screen says the quest first: one message for each of the two gifts, so ten seconds.
+$wait = $db->value('SELECT toast FROM LiveSwitch WHERE guid = 9571');
+check('GAME-320 the notice of the song it gave waits for the result\'s own messages', notice(9571) === ['', '']
+    && preg_match('/^open:(\d+) song:5$/', (string)$wait, $m) === 1 && abs((int)$m[1] - time() - 10) <= 3, $wait);
+$db->run('UPDATE LiveSwitch SET toast = :t WHERE guid = 9571', [':t' => 'open:' . (time() - 1) . ' song:5']);
 check('GAME-320 the song it gave is in the notice', notice(9571)[0] === "Unlocked\nMidnight Relay");
 save(9571, 10, $token);
 check('GAME-320 the same save again counts for nothing and gives nothing', asset(9571)[0] === $max + 2 * 150 + 500
@@ -358,6 +363,13 @@ $mails = call('memo.getMemoList', [9571, 0, 20]);
 check('GAME-321 a player\'s mails are those for them that are there now, with both languages; one alone goes to both',
     array_column($mails, 'memo_id') === [$mine, $plain] && $mails[1]['sender_display_name'] === "환영해요\x1eWelcome" && $mails[1]['content'] === "즐겁게 플레이해요\x1eHave fun"
     && $mails[0]['sender_display_name'] === '선물' && str_ends_with($mails[0]['content'], '에서 드려요') && !str_contains($mails[0]['content'], '{server}'), $mails);
+// What the list says of each: whole days and under a day whole hours, the rest left out by the game; one that stays says none.
+$kept = [mail_to(['line' => ['ko' => '가', 'en' => 'A']], null, ['until_at' => time() + 7 * 86400]), mail_to(['line' => ['ko' => '나', 'en' => 'B']], null, ['until_at' => time() + 7100]),
+         mail_to(['line' => ['ko' => '다', 'en' => 'C']], null, ['until_at' => null])];
+$left = array_column(call('memo.getMemoList', [9571, 0, 20]), 'remain_sec', 'memo_id');
+check('GAME-321 a mail of seven days says seven, one of two hours less a little two, one that stays no time',
+    [intdiv($left[$kept[0]], 86400), intdiv($left[$kept[1]], 3600), $left[$kept[2]]] === [7, 2, -1], $left);
+$db->run('DELETE FROM Mail WHERE id IN (' . implode(',', $kept) . ')');
 check('GAME-321 another player has only what is for everybody', array_column(call('memo.getMemoList', [9572, 0, 20]), 'memo_id') === [$plain]);
 check('GAME-321 nobody else reads them: a request that is not signed by that player gets none', call('memo.getMemoList', [9571, 0, 20], 1, 'made-up') === []
     && call('memo.getMemoList', [9571, 0, 20], 1, $KEYS[9572]) === []);

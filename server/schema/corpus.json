@@ -688,7 +688,7 @@
    "mariadb": "UPDATE LiveSwitch SET toast = '' WHERE guid = :g AND toast = :t AND toast_id = :n",
    "pgsql": "UPDATE \"LiveSwitch\" SET toast = '' WHERE guid = :g AND toast = :t AND toast_id = :n",
    "where": [
-    "server/game/live/state.php:107"
+    "server/game/live/state.php:111"
    ]
   },
   {
@@ -697,8 +697,8 @@
    "mariadb": "SELECT toast_id FROM LiveSwitch WHERE guid = :g",
    "pgsql": "SELECT toast_id FROM \"LiveSwitch\" WHERE guid = :g",
    "where": [
-    "server/game/live/state.php:159",
-    "server/game/live/state.php:194"
+    "server/game/live/state.php:163",
+    "server/game/live/state.php:198"
    ]
   },
   {
@@ -707,7 +707,7 @@
    "mariadb": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE show_at > :told AND show_at <= :now AND notice = 1\n        AND withdrawn_at IS NULL AND (until_at IS NULL OR until_at > :now) ORDER BY show_at DESC, id DESC",
    "pgsql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM \"Mail\" WHERE show_at > :told AND show_at <= :now AND notice = 1\n        AND withdrawn_at IS NULL AND (until_at IS NULL OR until_at > :now) ORDER BY show_at DESC NULLS LAST, id DESC NULLS LAST",
    "where": [
-    "server/game/live/state.php:182"
+    "server/game/live/state.php:186"
    ]
   },
   {
@@ -716,7 +716,7 @@
    "mariadb": "SELECT 1 AS one FROM Member JOIN PlayerDevice ON PlayerDevice.puid = Member.puid WHERE Member.guid = :g AND PlayerDevice.app > 0 LIMIT 1",
    "pgsql": "SELECT 1 AS one FROM \"Member\" JOIN \"PlayerDevice\" ON \"PlayerDevice\".puid = \"Member\".puid WHERE \"Member\".guid = :g AND \"PlayerDevice\".app > 0 LIMIT 1",
    "where": [
-    "server/game/live/state.php:188"
+    "server/game/live/state.php:192"
    ]
   },
   {
@@ -725,7 +725,7 @@
    "mariadb": "SELECT 1 AS one FROM PlayerMail WHERE guid = :g AND mail_id = :m",
    "pgsql": "SELECT 1 AS one FROM \"PlayerMail\" WHERE guid = :g AND mail_id = :m",
    "where": [
-    "server/game/live/state.php:189"
+    "server/game/live/state.php:193"
    ]
   },
   {
@@ -734,7 +734,7 @@
    "mariadb": "UPDATE LiveSwitch SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told",
    "pgsql": "UPDATE \"LiveSwitch\" SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told",
    "where": [
-    "server/game/live/state.php:190"
+    "server/game/live/state.php:194"
    ]
   },
   {
@@ -1262,7 +1262,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/locks.php:179"
+    "server/game/src/locks.php:181"
    ]
   },
   {
@@ -1289,7 +1289,7 @@
    "mariadb": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "pgsql": "INSERT INTO \"PlayerMail\" (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "where": [
-    "server/game/src/mails.php:82"
+    "server/game/src/mails.php:91"
    ]
   },
   {
@@ -1431,7 +1431,7 @@
    "mariadb": "INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)\n                  ON DUPLICATE KEY UPDATE counts = VALUES(counts), done_at = VALUES(done_at), changed_at = VALUES(changed_at)",
    "pgsql": "INSERT INTO \"PlayerQuest\" (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)\n                  ON CONFLICT (guid, quest_id, round) DO UPDATE SET counts = excluded.counts, done_at = excluded.done_at, changed_at = excluded.changed_at",
    "where": [
-    "server/game/src/quests.php:203"
+    "server/game/src/quests.php:210"
    ]
   },
   {
@@ -2886,7 +2886,7 @@
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
     "tools/opendmtq_tools/admin/game.py:535",
-    "tools/opendmtq_tools/admin/quests.py:206"
+    "tools/opendmtq_tools/admin/quests.py:208"
    ]
   },
   {
@@ -3565,7 +3565,7 @@
    "mariadb": "SELECT quest_id, round, COUNT(*) FROM PlayerQuest WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "pgsql": "SELECT quest_id, round, COUNT(*) FROM \"PlayerQuest\" WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:76"
+    "tools/opendmtq_tools/admin/quests.py:78"
    ]
   },
   {
@@ -3574,7 +3574,7 @@
    "mariadb": "INSERT INTO Quest (place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"Quest\" (place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:129"
+    "tools/opendmtq_tools/admin/quests.py:131"
    ]
   },
   {
@@ -3583,7 +3583,7 @@
    "mariadb": "UPDATE Quest SET place = ?, pos = ?, set_key = ?, is_on = ?, words = ?, goals = ?, gifts = ?, who = ?, since_guid = ?, players = ?, level = ?,\n                          from_at = ?, until_at = ?, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET place = ?, pos = ?, set_key = ?, is_on = ?, words = ?, goals = ?, gifts = ?, who = ?, since_guid = ?, players = ?, level = ?,\n                          from_at = ?, until_at = ?, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:158"
+    "tools/opendmtq_tools/admin/quests.py:160"
    ]
   },
   {
@@ -3592,7 +3592,7 @@
    "mariadb": "DELETE FROM PlayerQuest WHERE quest_id = ?",
    "pgsql": "DELETE FROM \"PlayerQuest\" WHERE quest_id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:176"
+    "tools/opendmtq_tools/admin/quests.py:178"
    ]
   },
   {
@@ -3601,7 +3601,7 @@
    "mariadb": "DELETE FROM Quest WHERE id = ?",
    "pgsql": "DELETE FROM \"Quest\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:177"
+    "tools/opendmtq_tools/admin/quests.py:179"
    ]
   },
   {
@@ -3610,7 +3610,7 @@
    "mariadb": "UPDATE Quest SET pos = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET pos = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:195"
+    "tools/opendmtq_tools/admin/quests.py:197"
    ]
   },
   {
@@ -3619,7 +3619,7 @@
    "mariadb": "DELETE FROM GameSetting WHERE name = ?",
    "pgsql": "DELETE FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:207"
+    "tools/opendmtq_tools/admin/quests.py:209"
    ]
   },
   {
@@ -3628,7 +3628,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE set_key = ? AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE set_key = ? AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:272"
+    "tools/opendmtq_tools/admin/quests.py:274"
    ]
   },
   {
@@ -3637,7 +3637,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND set_key <> ? AND set_key <> '' AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE place = ? AND set_key <> ? AND set_key <> '' AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:278"
+    "tools/opendmtq_tools/admin/quests.py:280"
    ]
   },
   {
@@ -3646,7 +3646,7 @@
    "mariadb": "UPDATE Quest SET is_on = 1, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET is_on = 1, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:286"
+    "tools/opendmtq_tools/admin/quests.py:288"
    ]
   },
   {
@@ -3655,7 +3655,7 @@
    "mariadb": "SELECT quest_id, round, counts, done_at FROM PlayerQuest WHERE guid = ?",
    "pgsql": "SELECT quest_id, round, counts, done_at FROM \"PlayerQuest\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:305"
+    "tools/opendmtq_tools/admin/quests.py:307"
    ]
   },
   {
@@ -3664,7 +3664,7 @@
    "mariadb": "SELECT guid, round, done_at FROM PlayerQuest WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT ?",
    "pgsql": "SELECT guid, round, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:325"
+    "tools/opendmtq_tools/admin/quests.py:327"
    ]
   },
   {

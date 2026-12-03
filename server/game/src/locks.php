@@ -161,9 +161,11 @@ function odq_buy_song(int $guid, int $product): ?array
 /*
  * After a play: what it opened, against what was closed before it ($before, odq_closed()'s). What a rule opened is noted for the
  * owner's webhooks (PlayerOpen, "told": it settles nothing), and the player's game gets a notice of all of it: the game shows
- * no name of its own accord. Never in the way of the save, which is kept by then.
+ * no name of its own accord. The result screen says the quests and achievements of the play first, one after another in the same place
+ * ($bands of them, from five seconds after the save, two and a half each): the notice waits until then, as it would lie over them.
+ * Never in the way of the save, which is kept by then.
  */
-function odq_opened_now(int $guid, array $before): void
+function odq_opened_now(int $guid, array $before, int $bands = 0): void
 {
     if (!$before) {
         return;
@@ -179,8 +181,8 @@ function odq_opened_now(int $guid, array $before): void
         odq_try_run(odq_db(), "INSERT OR IGNORE INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now)",
             [':g' => $guid, ':k' => $kind, ':t' => (int)$id, ':now' => time()]);
     }
-    // Three by name and how many more.
-    odq_notice($guid, 'open:' . implode(' ', array_slice($opened, 0, 3)) . (count($opened) > 3 ? ' +' . (count($opened) - 3) : ''));
+    // From when, then three by name and how many more.
+    odq_notice($guid, 'open:' . ($bands > 0 ? time() + 5 + intdiv(5 * $bands, 2) . ' ' : '') . implode(' ', array_slice($opened, 0, 3)) . (count($opened) > 3 ? ' +' . (count($opened) - 3) : ''));
 }
 
 /* What something that can be locked is called, in both languages: a song's title, with a chart its LINE and difficulty, an item's name. */
@@ -199,7 +201,7 @@ function odq_target_name(string $kind, int $id): array
     return array_map(static fn (string $title): string => trim("$title $of"), odq_goal_name('song', $song, ['songs' => $index['titles']]));
 }
 
-/* The notice of what a play opened (odq_opened_now()'s text after "open:"), in one language: [title, second line]. */
+/* The notice of what a play opened (odq_opened_now()'s text after "open:", its time passed over), in one language: [title, second line]. */
 function odq_opened_words(string $what, string $lang): array
 {
     $names = [];

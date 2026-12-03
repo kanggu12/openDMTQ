@@ -93,6 +93,12 @@ class Rules(unittest.TestCase):
                 got = quest_rules.counted(case["goals"], case["counts"], case["play"], self.names["charts"][case["play"][0]])
                 self.assertEqual(list(got), [case["after"], case["moved"], case["reached"]])
 
+    def test_detail(self):
+        """What fits the game's detail of a quest beside its goals."""
+        for case in self.book["detail"]:
+            with self.subTest(case["about"]):
+                self.assertEqual(quest_rules.detail(case["goals"], case["dates"], case["text"]), case["shown"])
+
     def test_words(self):
         """The goals' lines and a quest's words, whole, in both languages."""
         for case in self.book["words"]:

@@ -221,6 +221,24 @@ function odq_goal_line(array $goal, array $names): array
     return odq_goal_fill($book['words'][odq_record_kind($what) . $of]['line'], odq_record_marks($goal, $what, $many, $names));
 }
 
+/*
+ * What the game's detail of a quest shows over its goals: the goals always, its round's days where they fit with an empty line
+ * after them, then its text where it fits likewise. What does not fit stays on the site.
+ */
+function odq_quest_detail(int $goals, bool $dates, array $text): array
+{
+    ['lines' => $room, 'wide' => $wide] = odq_goal_book()['detail'];
+    $room -= $goals;
+    $dates = $dates && $room >= 2;
+    $room -= $dates ? 2 : 0;
+    // The lines of the longer of its two languages, a wide letter taking two places.
+    $lines = 0;
+    foreach ($text as $said) {
+        $lines = max($lines, $said === '' ? 0 : array_sum(array_map(static fn (string $line): int => max(1, intdiv(mb_strwidth($line, 'UTF-8') + $wide - 1, $wide)), explode("\n", $said))));
+    }
+    return ['dates' => $dates, 'text' => $lines > 0 && $lines < $room];
+}
+
 /* What a quest is called and says: the owner's words, else its one goal's line or how many goals it has. */
 function odq_quest_words(array $quest, array $names): array
 {

@@ -582,7 +582,7 @@ function odq_game_save_play(array $p)
     [$first, $record, $earned, $took, $quests] = $kept;
     // The achievements it earned, kept with their date; then what it opened, which an achievement can be the reason for.
     $achievements = odq_new_achievements($guid, $had);
-    odq_opened_now($guid, $closed_before);
+    odq_opened_now($guid, $closed_before, odq_quest_bands($quests) + count($achievements));
     // Monitoring: one outcome a save, the first that applies: no reward (its play paid for already, or never started),
     // a new best, else kept; and a reward given counted apart, once more.
     OdqMetrics::save(!$took ? 'unpaid' : ($record ? 'record' : 'stored'));

@@ -63,10 +63,19 @@ function odq_memo_list(array $p)
                   'memo_type' => 'G', 'btn_type' => 'C',
                   // The row's picture is the same for every gift, and its words are the line's.
                   'product_id' => 0, 'admin_yn' => 'Y',
-                  // Shown as the days left; a mail that stays shows a year.
-                  'remain_sec' => $mail['until_at'] === null ? 365 * 86400 : max(0, $mail['until_at'] - time()), 'reg_date' => date('Ymd', $mail['show_at'])];
+                  'remain_sec' => odq_mail_left($mail['until_at']), 'reg_date' => date('Ymd', $mail['show_at'])];
     }
     return $out;
+}
+
+/*
+ * The seconds a mail is still there, as the game's list wants them: it says whole days, under a day whole hours, and leaves the rest
+ * out, so half of one more is added and a mail of seven days says seven. Below zero, and no time said, for one that stays.
+ */
+function odq_mail_left(?int $until): int
+{
+    $left = $until === null ? -1 : max(0, $until - time());
+    return $left < 0 ? -1 : $left + ($left >= 86400 ? 43200 : ($left >= 3600 ? 1800 : 0));
 }
 
 /*

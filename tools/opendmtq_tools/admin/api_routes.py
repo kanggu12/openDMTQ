@@ -848,8 +848,11 @@ SHAPES = {
         Field("who", "string", "Whose it is: everybody's, of players who came after it was made, or of some by name.", enum=WHO),
         Field("players", "[PlayerName]", "The players of some."), Field("level", "integer", "level: the level it is the licence of.", nullable=True),
         Field("from", "integer", "It is there from then (Unix time).", nullable=True), Field("until", "integer", "It is there until then (Unix time).", nullable=True),
+        Field("shown", "QuestShown", "What fits the game's own detail of it, over its goals."),
         Field("can", "boolean", "False while this server's songs cannot finish it: it stands aside and the next one is shown."),
         Field("done", "integer", "How many players have done it: in the round that is on, or once, where it is for good.", nullable=True)]),
+    "QuestShown": Shape("What the game's detail of a quest shows over its goals; the rest is on the site.", [
+        Field("dates", "boolean", "The days of its round."), Field("text", "boolean", "Its text.")]),
     "QuestRound": Shape("A round: the time one quest stays.", [Field("from", "integer", "Its beginning (Unix time)."), Field("until", "integer", "Its end (Unix time).")]),
     "QuestPlace": Shape("A place of the QUEST screen and its line.", [
         Field("place", "string", "Which.", enum=["weekly", "game", "level"]), Field("name", "Words", "Its name."),

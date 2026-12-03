@@ -9,6 +9,7 @@ and put in their one shape. No Flask here."""
 import calendar
 import datetime
 import time
+import unicodedata
 
 from .conditions import BadRule, book, clean_record, fill, play_meets, record_kind, record_marks, whole
 
@@ -159,6 +160,21 @@ def both(words):
     """An owner's words in both languages, one language alone going to both; None where there are none."""
     ko, en = (str((words or {}).get(lang) or "").strip() for lang in ("ko", "en"))
     return {"ko": ko or en, "en": en or ko} if ko or en else None
+
+
+def detail(goals, dates, text):
+    """What the game's detail of a quest shows over its goals: {"dates": its round's days, "text": its text}, each where it fits with an
+    empty line after it. What does not fit stays on the site."""
+    sizes = book()["detail"]
+    room = sizes["lines"] - goals
+    dates = dates and room >= 2
+    room -= 2 if dates else 0
+
+    def lines(said):
+        # A wide letter takes two places.
+        wide = [sum(2 if unicodedata.east_asian_width(letter) in "WF" else 1 for letter in line) for line in said.split("\n")]
+        return sum(max(1, -(-n // sizes["wide"])) for n in wide) if said else 0
+    return {"dates": dates, "text": 0 < max(map(lines, text.values())) < room}
 
 
 def quest_words(quest, names):

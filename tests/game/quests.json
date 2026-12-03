@@ -169,6 +169,17 @@
   {"about": "a song without that chart", "goals": [{"what": "clear", "song": 1, "line": 5, "signature": 0}], "sound": false},
   {"about": "one of two goals impossible", "goals": [{"what": "clear"}, {"what": "clear", "song": 99}], "sound": false}
  ],
+ "detail": [
+  {"about": "a weekly quest of two goals", "goals": 2, "dates": true, "text": {"ko": "한 줄", "en": "One line"}, "shown": {"dates": true, "text": true}},
+  {"about": "of three: no room for the text", "goals": 3, "dates": true, "text": {"ko": "한 줄", "en": "One line"}, "shown": {"dates": true, "text": false}},
+  {"about": "of four", "goals": 4, "dates": true, "text": {"ko": "", "en": ""}, "shown": {"dates": true, "text": false}},
+  {"about": "of five: none for the days either", "goals": 5, "dates": true, "text": {"ko": "한 줄", "en": "One line"}, "shown": {"dates": false, "text": false}},
+  {"about": "without days, four goals and a line", "goals": 4, "dates": false, "text": {"ko": "한 줄", "en": "One line"}, "shown": {"dates": false, "text": true}},
+  {"about": "two lines", "goals": 3, "dates": false, "text": {"ko": "한 줄", "en": "One line\nand another"}, "shown": {"dates": false, "text": true}},
+  {"about": "two lines and four goals", "goals": 4, "dates": false, "text": {"ko": "한 줄", "en": "One line\nand another"}, "shown": {"dates": false, "text": false}},
+  {"about": "wide letters take two places: 31 of them two lines", "goals": 4, "dates": false, "text": {"ko": "가나다라마바사아자차가나다라마바사아자차가나다라마바사아자차가", "en": "One line"}, "shown": {"dates": false, "text": false}},
+  {"about": "30 one", "goals": 4, "dates": false, "text": {"ko": "가나다라마바사아자차가나다라마바사아자차가나다라마바사아자차", "en": "One line"}, "shown": {"dates": false, "text": true}}
+ ],
  "words": [
   {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡 플레이", "en": "Play one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡 플레이", "en": "Play one song"}]},
   {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play", "count": 3}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "3곡 플레이", "en": "Play 3 songs"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "3곡 플레이", "en": "Play 3 songs"}]},

@@ -96,8 +96,9 @@ def columns(rows):
 
 
 def flat(words):
-    """A sentence of several lines in one, for a list."""
-    return words.replace("\n", " ")
+    """A sentence of several lines in one, for a list: a whole line first, then what it is of."""
+    first, *rest = words.split("\n")
+    return first + (" " + ", ".join(rest) if rest and first.endswith(".") else "".join(" " + line for line in rest))
 
 
 class Game:

@@ -4522,8 +4522,16 @@ A quest.
 - `level` (integer, or null): level: the level it is the licence of.
 - `from` (integer, or null): It is there from then (Unix time).
 - `until` (integer, or null): It is there until then (Unix time).
+- `shown` ([QuestShown](#questshown)): What fits the game's own detail of it, over its goals.
 - `can` (boolean): False while this server's songs cannot finish it: it stands aside and the next one is shown.
 - `done` (integer, or null): How many players have done it: in the round that is on, or once, where it is for good.
+
+#### QuestShown
+
+What the game's detail of a quest shows over its goals; the rest is on the site.
+
+- `dates` (boolean): The days of its round.
+- `text` (boolean): Its text.
 
 #### QuestRound
 

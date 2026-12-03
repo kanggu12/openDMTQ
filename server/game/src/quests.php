@@ -132,14 +132,14 @@ function odq_quest_reply(string $place, array $now): array
     $words = odq_quest_words($quest, $names);
     // A round's days, the first and the last that is whole: a week from Monday 05:00 ends on a Sunday.
     $round = $now['round'] > 0 ? odq_quest_lines()[$place]['round'] ?? null : null;
+    $shown = odq_quest_detail(count($quest['goals']), $round !== null, $words['text']);
     // Noon of the day before the next round's: its own day whatever the clocks did.
     $last = $round === null ? 0 : $round['until'] - 3600 * (int)date('G', $round['until']) - 43200;
     return ['quest_order' => $place === 'level' ? max(1, min(99, (int)($quest['level'] ?? 1))) : $now['at'] + 1, 'quest_id' => $id, 'quest_type' => 'P',
             'quest_name' => odq_both($words['name']),
-            // The detail has room for so many lines: with more goals the text stays on the site.
-            'description' => count($quest['goals']) <= $about['text_goals'] ? odq_both($words['text']) : '',
-            'start_date' => $round === null ? null : date('Ymd', $round['from']) . '000000',
-            'end_date' => $round === null ? null : date('Ymd', $last) . '235959',
+            'description' => $shown['text'] ? odq_both($words['text']) : '',
+            'start_date' => $shown['dates'] ? date('Ymd', $round['from']) . '000000' : null,
+            'end_date' => $shown['dates'] ? date('Ymd', $last) . '235959' : null,
             'quest_complete_yn' => $now['done'] ? 'Y' : 'N', 'own_quest_missions' => $missions, 'quest_rewards' => $rewards];
 }
 
@@ -170,6 +170,13 @@ function odq_quest_places(array $replies): array
         $out[odq_goal_book()['places'][$place]['reply']] = $replies[$place] ?? null;
     }
     return $out;
+}
+
+/* How many messages the result screen has about a save's quests: one for each thing a finished one gives, one for a quest that went on or is new. */
+function odq_quest_bands(array $quests): int
+{
+    $given = array_map(static fn (array $quest): int => count($quest['quest_rewards']), array_filter($quests['complete']));
+    return array_sum($given) + count(array_filter($quests['going']));
 }
 
 /* game.getOwnQuestList for a player: always the three places. */

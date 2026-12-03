@@ -101,6 +101,10 @@ function live_take_toast(array $row, ?array $ban = null): array
     if ($row['toast'] !== 'ban' && ($ban !== null || live_in_song($row))) {
         return ['', 0, ''];
     }
+    // What a play opened waits until the result screen has said the play's quests (locks.php has the time first in it).
+    if (str_starts_with($row['toast'], 'open:') && time() < (int)substr($row['toast'], 5)) {
+        return ['', 0, ''];
+    }
     // Through the request's handle (the site's own, once it reads through the data layer). The row it matched is the one it
     // cleared: the notice is part of what it matched, and MySQL counts matched rows as SQLite counts changed ones.
     $db = odq_db();

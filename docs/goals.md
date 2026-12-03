@@ -25,7 +25,8 @@ together.
   condition and how far the player is with it. A song whose condition is a price opens as it is paid there.
 - **A chart** that is closed says so in the place of its price, and START opens the same window.
 - **An item** that is closed is not among the player's, is not worn and is not for sale to them.
-- **Who has played it keeps it**, unless the lock says otherwise.
+- **Who has played it keeps it**, unless the lock says otherwise. An item a player bought or was given stays theirs under a
+  later lock.
 - **One player** can have something opened, closed or left to its lock by hand. That goes before every lock.
 - **As a condition comes to hold**, the player's game shows a line over the song list with the names.
 - A play of something closed is not kept.
@@ -43,7 +44,8 @@ from a day and an hour, or as the one before is done. In each place a player has
 A quest has one to five goals (clears, ranks, all combos, perfect plays, scores, accuracies, combos or just plays, on any
 song, one song, a LINE, a difficulty or so many stars, so many times, each song once or not) and up to three gifts: MAX
 POINT, Q POINT, EXP, a song, a chart or an item. It counts from the moment a player has it, and the gifts are theirs as the
-last goal is reached: the result screen says so.
+last goal is reached: the result screen says so. The quest's own page in the game shows all its goals; a text that has no room
+beside them is left out there.
 
 Four lines are ready-made: a weekly one of twelve quests, a daily one, a row of steps for new players, and the licences from
 level to level. The licences start above the level new players start at. A quest that this server's songs cannot finish

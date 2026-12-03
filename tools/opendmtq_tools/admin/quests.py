@@ -54,15 +54,17 @@ def lines(con, known, rows=None):
     return out
 
 
-def view(con, quest, known, done=None):
+def view(con, quest, known, done=None, rule=None):
     """One quest as the pages and the API show it. done: how many players have finished it in the round that is on (or once, where it is
-    for good). can: whether it can be shown and done with this server's songs; a quest that cannot stands aside."""
+    for good). shown: whether its place's dates and its text fit the game's own detail, with its goals (rule: its place's, read where it is not handed). can: whether it can be shown and done with this server's songs; a quest that cannot stands aside."""
     words = quest_rules.quest_words(quest, known.names)
+    dates = (rule or rule_of(con, quest["place"])[0])["each"] != "done"
     return {"id": quest["id"], "place": quest["place"], "pos": quest["pos"], "set": quest["set"] or None, "on": quest["on"],
             "name": words["name"], "text": words["text"], "words": quest["words"],
             "goals": [{**goal, **({"different": True} if goal.get("different") else {}), "says": quest_rules.goal_line(goal, known.names)} for goal in quest["goals"] if isinstance(goal, dict)],
             "gifts": [known.gift(gift) for gift in quest["gifts"]], **goals.who_view(con, quest), "level": quest["level"],
-            "from": quest["from_at"], "until": quest["until_at"], "can": quest_rules.sound(quest, known.charts, known.fits), "done": done}
+            "from": quest["from_at"], "until": quest["until_at"], "shown": quest_rules.detail(len(quest["goals"]), dates, words["text"]),
+            "can": quest_rules.sound(quest, known.charts, known.fits), "done": done}
 
 
 def listed():
@@ -77,7 +79,7 @@ def listed():
         places = []
         for place, is_now in stand.items():
             around = is_now["round"]
-            here = [view(con, q, known, done.get((q["id"], around["id"] if around and q["who"] == "all" else 0), 0)) for q in is_now["all"]]
+            here = [view(con, q, known, done.get((q["id"], around["id"] if around and q["who"] == "all" else 0), 0), is_now["rule"]) for q in is_now["all"]]
             places.append({"place": place, "name": conditions.book()["places"][place]["name"], **is_now["rule"],
                            "round": {"from": around["from"], "until": around["until"]} if around else None, "now": is_now["turn"], "quests": here})
         sets = sets_view(con, stand)
