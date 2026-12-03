@@ -215,22 +215,24 @@ What the replies rely on, as the client behaves:
   marks stay once any play earned them. The game's replies and its rankings are the same with or without the header: the
   site and the admin pages show the mark, and the rankings are one for touch and keys.
 - **A player's game state** (`src/player.php`, the admin pages' `game.py`). The two currencies the top bar shows (MAX
-  POINT, `mpoint`; Q POINT, `amt_total` as text) and the experience the level comes from, kept in `PlayerState`, and
-  the items a player has beyond or short of what everyone has, in `PlayerItem` (the ones equipped stay in `Member`'s
-  slots). The level is worked out of the experience with the client's own table, so that the top bar's gauge (the
-  share of the way from the level's start to the next one's) is always right. A player the server has kept nothing of
-  has what a new player starts with (`GameSetting`: 999,999 of each and level 99 until the owner sets others). A play
-  started and saved adds 150 MAX POINT and 10 experience, once; `getPreviewPlayInfo` takes a chart's price as its play starts (MAX POINT,
-  or Q for a chart priced in it); the shop takes a product's price from the client's own tables (`catalog.json`'s
-  `products`), keeps the item and notes the purchase in `PlayerPurchase`: a MAX POINT price through
-  `shop.buyFreeProduct` (the client's call for its free currency), a Q price through `shop.buyProductByQPoint`, the
-  currency the product's whichever call it comes by. The client asks for the balance and the items in the same request
-  and shows them. Unlimited currency (the player's own switch or the server's) tells the game 99,999,999 of each and
-  takes nothing, the purchase kept as usual; a pack of MAX POINT then gives nothing either, so the player's own balance
-  stays as it was. `game.setSlotItem` equips only the player's own items, and leaves the slot of any other id empty
-  (null in its reply). Every song from 1 to the highest id is owned, and every item of the
-  client's tables but the note items and the partners a coupon gave (`NOT_OWNED` in `tools/opendmtq_tools/songs.py`;
-  the shop sells the notes); no quests, no coupons (every code is invalid, in the client's own popup), no terms popup.
+  POINT, `mpoint`; Q POINT, `amt_total` as text) and the experience the level comes from, kept in `PlayerState`, and the
+  items a player has beyond or short of what everyone has, in `PlayerItem` (the ones equipped stay in `Member`'s slots).
+  The level is worked out of the experience with the client's own table, so that the top bar's gauge (the share of the
+  way from the level's start to the next one's) is always right. A player the server has kept nothing of has what a new
+  player starts with (`GameSetting`: 999,999 of each and level 99 until the owner sets others). A play started and saved
+  adds 150 MAX POINT and 10 experience, once, with the percentage a worn partner adds to one of them, rounded up
+  (`OPENDMTQ_ITEM_EFFECTS`); `getPreviewPlayInfo` takes a chart's price as its play starts (MAX POINT, or Q for a chart
+  priced in it), and names the partner, the add-on and the note skin the player wears with what each does, since the
+  game takes off for the song whatever that reply leaves out; the shop takes a product's price from the client's own
+  tables (`catalog.json`'s `products`), keeps the item and notes the purchase in `PlayerPurchase`: a MAX POINT price
+  through `shop.buyFreeProduct` (the client's call for its free currency), a Q price through `shop.buyProductByQPoint`,
+  the currency the product's whichever call it comes by. The client asks for the balance and the items in the same
+  request and shows them. Unlimited currency (the player's own switch or the server's) tells the game 99,999,999 of each
+  and takes nothing, the purchase kept as usual; a pack of MAX POINT then gives nothing either, so the player's own
+  balance stays as it was. `game.setSlotItem` equips only the player's own items, and leaves the slot of any other id
+  empty (null in its reply). Every song from 1 to the highest id is owned, and every item of the client's tables but the
+  note items and the partners a coupon gave (`NOT_OWNED` in `tools/opendmtq_tools/songs.py`; the shop sells the notes);
+  no quests, no coupons (every code is invalid, in the client's own popup), no terms popup.
 - **A ban** (`PlayerBan`, with a reason and an end). The client shows only words of its own for a refused sign-in: a
   platform login refused leaves it waiting with nothing on the screen, and RPC codes it knows are silent. So the game's
   login (`user.loginV2`) and every call of the player's are answered with a code it does not know (`SVC.05403`), which

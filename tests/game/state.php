@@ -273,6 +273,34 @@ $after = array_map(fn($a) => $a['achievement_id'], call($base, 'game.getOwnAchie
 check('GAME-94 the level and MAX POINT achievements follow what the player has: level 12 holds the first, 5,000 MAX POINT none',
     array_slice($held, 0, 13) === [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 19, 20, 21] && $after === [1], json_encode([$held, $after]));
 
+// ------------------------------------------------------------------ GAME-310, GAME-311: what is worn, in a song
+
+// What a song's start says of the three slots the game reads there.
+$worn = fn() => call($base, 'game.getPreviewPlayInfo', [9204, 58])['result']['slot_item_effect'] ?? null;
+// An item as the reply lists it: its one effect, the table's kind and figure.
+$effect = fn(int $item, string $kind, int $figure) => [['item_id' => $item, 'effect_type' => $kind, 'effect_point' => $figure,
+                                                        'effect_count' => 1, 'effect_special' => '']];
+check('GAME-310 a player who wears nothing: the three slots are there and empty',
+    $worn() === ['slot_item1' => null, 'slot_item2' => null, 'slot_item3' => null], json_encode($worn()));
+// Anti Gameover and a partner for MAX POINT, as the owner gives them; the partner for experience everyone has.
+$db->run("INSERT INTO PlayerItem (guid, item_id, owned, how, at) VALUES (9204, 40001, 1, 'given', " . time() . "), (9204, 30006, 1, 'given', " . time() . ")");
+call($base, 'game.setSlotItem', [9204, 30002, 40001, 90001, 0]);
+check('GAME-310 a song starts with every item worn in its slot and with what it does: the game takes off what is null here',
+    $worn() === ['slot_item1' => $effect(30002, 'E', 6), 'slot_item2' => $effect(40001, 'O', 1), 'slot_item3' => $effect(90001, 'N', 1)],
+    json_encode($worn()));
+// Level 12 starts at 644: the next one is far enough for both plays.
+keep($db, 9204, 1000, 0, 644);
+$saved = save($base, 9204, 58);
+check('GAME-311 a partner for experience: 6 % more of it, rounded up, and the MAX POINT as without',
+    ($saved['exp'] ?? null) === 11 && ($saved['mpoint'] ?? null) === 150 && asset($base, 9204) === [12, 655, 1150, '0'], json_encode([$saved, asset($base, 9204)]));
+call($base, 'game.setSlotItem', [9204, 30006, 40001, 90001, 0]);
+$saved = save($base, 9204, 59);
+check('GAME-311 a partner for MAX POINT: 3 % more of it, rounded up, and the experience as without',
+    ($saved['exp'] ?? null) === 10 && ($saved['mpoint'] ?? null) === 155 && asset($base, 9204) === [12, 665, 1305, '0'], json_encode([$saved, asset($base, 9204)]));
+call($base, 'game.setSlotItem', [9204, 0, 0, 0, 0]);
+$saved = save($base, 9204, 58);
+check('GAME-311 no partner: 150 and 10', ($saved['exp'] ?? null) === 10 && ($saved['mpoint'] ?? null) === 150, json_encode($saved));
+
 // ------------------------------------------------------------------ GAME-92: a ban, in the game
 
 // Hal's account by the platform's login, as the game signs in: the token it hands his phone, naming his puid.

@@ -43,8 +43,38 @@ const OPENDMTQ_POINTS_UNLIMITED = 99999999;
 // What a saved play earns, as the save's reply has always said (the result screen shows both): MAX POINT and experience.
 const OPENDMTQ_PLAY_MPOINT = 150;
 const OPENDMTQ_PLAY_EXP = 10;
+/*
+ * What each partner and add-on does in a song, as the client's item effect table has it (the same in clients 1.3.5 and
+ * 1.3.4): its kind, by the table's letter, and its figure.
+ *   E  the play earns that many percent more experience    P  that many percent more MAX POINT
+ *   R  the life gauge refills by that many percent more    H  the life gauge is longer by that many points
+ *   O  the song does not end when the life gauge is empty  C  a chart's own effects stay off
+ * What a play earns is the server's to add (odq_play_earns()); the rest the game does by itself, once the song's start has
+ * told it what is worn (game.getPreviewPlayInfo).
+ */
+const OPENDMTQ_ITEM_EFFECTS = [
+    30001 => ['E', 3], 30002 => ['E', 6], 30003 => ['E', 9], 30004 => ['E', 12], 30005 => ['E', 15], 39001 => ['E', 3],
+    30006 => ['P', 3], 30007 => ['P', 6], 30008 => ['P', 9], 30009 => ['P', 12], 30010 => ['P', 15], 39002 => ['P', 3],
+    30011 => ['R', 5], 30012 => ['R', 10], 30013 => ['R', 15], 30014 => ['R', 20], 30015 => ['R', 25], 39003 => ['R', 5],
+    30016 => ['H', 10], 30017 => ['H', 20], 30018 => ['H', 30], 30019 => ['H', 40], 30020 => ['H', 50], 39004 => ['H', 10],
+    40001 => ['O', 1], 49001 => ['O', 1], 40002 => ['C', 1],
+];
 // The longest reason a ban keeps: two lines of the in-game notice.
 const OPENDMTQ_BAN_REASON_MAX = 200;
+
+/*
+ * What a kept play earns a player who wears this partner: [MAX POINT, experience]. A partner that adds to one adds its
+ * percentage, rounded up, so that the smallest (3 % of 10) is seen too. 0 or any other item adds nothing.
+ */
+function odq_play_earns(int $partner): array
+{
+    [$kind, $percent] = OPENDMTQ_ITEM_EFFECTS[$partner] ?? ['', 0];
+    // The figure and its share, in whole numbers.
+    $more = static function (int $figure) use ($percent): int {
+        return intdiv($figure * (100 + $percent) + 99, 100);
+    };
+    return [$kind === 'P' ? $more(OPENDMTQ_PLAY_MPOINT) : OPENDMTQ_PLAY_MPOINT, $kind === 'E' ? $more(OPENDMTQ_PLAY_EXP) : OPENDMTQ_PLAY_EXP];
+}
 
 /*
  * The server's game settings (GameSetting, a name and its value per row, which the admin pages write): unlimited currency

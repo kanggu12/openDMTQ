@@ -244,14 +244,22 @@ function odq_game_preview_play(array $p)
     // A chart that costs MAX POINT (game.getPatternUsePointData, which the song's page shows by its button) is paid for as
     // its play starts, as the game asks for the player's balance right after this to show it.
     odq_pay_for_chart($guid, $pattern);
+    // The partner, the add-on and the note skin the player wears, each as the list of its effects. The game takes off, for
+    // this song and until it asks for the player's items again, whatever this reply has null for: what is worn must be in
+    // it, or an Anti Gameover does nothing. An empty slot is null; so is every slot of a player the server does not know.
+    $member = odq_member_by('guid', $p[0] ?? null);
+    $worn = static function (int $n) use ($member): ?array {
+        $item = $member ? odq_intval($member["slot_item$n"] ?? null) : 0;
+        if ($item <= 0) {
+            return null;
+        }
+        // An item with no effect of its own (a note skin) goes as kind N, which the game reads nothing more from.
+        [$kind, $figure] = OPENDMTQ_ITEM_EFFECTS[$item] ?? ['N', 1];
+        return [['item_id' => $item, 'effect_type' => $kind, 'effect_point' => $figure, 'effect_count' => 1, 'effect_special' => '']];
+    };
     return [
         'note_count' => 3,
-        'slot_item_effect' => [
-            'slot_item1' => null,
-            'slot_item2' => null,
-            // The text item id is what the client reads here.
-            'slot_item3' => ['item_id' => '90008', 'effect_type' => 'N', 'effect_point' => 1, 'effect_count' => 1, 'effect_special' => ''],
-        ],
+        'slot_item_effect' => ['slot_item1' => $worn(1), 'slot_item2' => $worn(2), 'slot_item3' => $worn(3)],
         'in_game_item' => [
             'in_game_item1' => ['item_type' => 'FP', 'item_level' => 10, 'product_id' => 70020,
                                 'item_effects' => [['item_id' => 70020, 'effect_type' => 'F', 'effect_point' => 5, 'effect_count' => 3, 'effect_special' => '']]],
@@ -472,12 +480,14 @@ function odq_game_save_play(array $p)
     $had = odq_achievement_ids($guid);
     // Whether this play was made with the keyboard, as the request says: 1 or 0, the column's values.
     $keys = odq_save_by_keys() ? 1 : 0;
+    // What the play earns, with what the partner the player wears adds to it.
+    [$play_mpoint, $play_exp] = odq_play_earns(odq_intval(odq_member_by('guid', $p[0] ?? null)['slot_item1'] ?? null));
 
     // The best row, the log row and what the play earns together or not at all, behind the player's guard (their bests and
     // currency), waiting out other writers (SQLite's busy timeout, a lock's wait elsewhere). The work runs again whole on a
     // deadlock, so what it found comes back as its result, never through a variable of the request.
     try {
-        [$first, $record, $earned, $took] = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p) {
+        [$first, $record, $earned, $took] = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p, $play_mpoint, $play_exp) {
             // The player's best on this chart so far.
             $row = $db->row('SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g', [':p' => $pattern, ':g' => $guid]);
             $last = $row ? $row['score'] : null;
@@ -519,7 +529,7 @@ function odq_game_save_play(array $p)
             // play started, or of one paid for already, is kept as a play and earns nothing. The play is not kept without
             // what it earned: a failure here throws, and the client offers to retry, which sends the same result again.
             $took = odq_play_take($db, $guid, $pattern, $p[7] ?? null);
-            $after = $took ? odq_state_add($db, $guid, OPENDMTQ_PLAY_MPOINT, 0, OPENDMTQ_PLAY_EXP) : $before;
+            $after = $took ? odq_state_add($db, $guid, $play_mpoint, 0, $play_exp) : $before;
             return [$first, $record, [$before, $after], $took];
         });
     } catch (Throwable $e) {
