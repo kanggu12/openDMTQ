@@ -174,11 +174,11 @@ its files stay in `data/`.
 A backup is the same archive from every database: its `dmtq.db3` is a SQLite file of every table a backup holds, made in
 one consistent read while the server goes on. A restore takes a backup of any release, brings it to this release's
 tables, and loads it into whichever database the server uses now, keeping what a restore keeps on SQLite: today's API
-tokens, accounts, webhooks, sign-in providers, the game's sign-ins, broadcast switches and settings
+tokens, accounts, webhooks, sign-in services, the game's sign-ins, broadcast switches and settings
 ([backups](install.md#backups-and-a-new-computer)). A database with nothing of its own yet (no webhook, account, player
 or play: a new PC, the new database of a move by backup and restore) keeps the backup's, with any API token or sign-in
-provider made on it since. With Docker Compose `./opendmtq backup` and `./opendmtq restore`
-do it in the tools container, on any database.
+service made on it since. With Docker Compose `./opendmtq backup` and `./opendmtq restore` do it in the tools container,
+on any database.
 
 ## The tables and their version
 
