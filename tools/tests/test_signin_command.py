@@ -226,6 +226,8 @@ class Commands(unittest.TestCase):
         self.assertEqual(providers.listed(self.con())[0].settings["issuer"], "https://id.example.com/realms/studio")
         self.assertEqual(self.run_it(*away, "--client-secret-file", self.secret, "--links", "keep")[0], 0)
         self.assertIn("Linked accounts: 1", self.run_it("list")[1])
+        status, said = self.run_it("change", "Studio", "--address", "https://id2.example.net", "--client-secret-file", self.secret, "--links", "drop")
+        self.assertEqual((status, said.split("\n")[-1]), (0, "ok Studio is changed. Accounts that are not linked to it any more: 1."))
 
     @unittest.skipUnless(providers.library("ldap"), "needs ldap3 (the tools image has it)")
     def test_a_group_several_have_the_name_of(self):

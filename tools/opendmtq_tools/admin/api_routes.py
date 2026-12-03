@@ -782,6 +782,10 @@ SHAPES = {
         Field("says", "string", "The same in words.", nullable=True)]),
     "SignInProviderList": Shape("The sign-in services.", [Field("items", "[SignInProvider]", "In the order people see them and directories are asked.")]),
     "SignInProviderAnswer": Shape("A sign-in service.", [Field("provider", "SignInProvider", "The service.")]),
+    "SignInChanged": Shape("A sign-in service changed.", [
+        Field("provider", "SignInProvider", "The service."),
+        Field("unlinked", "integer", "How many accounts are linked to it no more: all of them with links drop; with keep and another attr_id, the "
+              "ones whose person the directory does not find by it. They stay.")]),
     "SignInRemoved": Shape("A sign-in service removed.", [
         Field("deleted", "string", "Its name."),
         Field("unlinked", "integer", "How many accounts were linked to it. They stay.")]),
@@ -1796,7 +1800,7 @@ ROUTES = [
                 Field("links", "string", "Where the change may make it another service while accounts are linked to its people: keep (the same service at a "
                       "new address, the accounts stay linked) or drop (another service, the links go and the accounts stay).", optional=True,
                       enum=["keep", "drop"])],
-          answer="SignInProviderAnswer",
+          answer="SignInChanged",
           errors=[*SIGN_IN_BAD, SIGN_IN_GONE, (409, "links_asked", "It may be another service now, and links says nothing of the accounts (linked: how many).")]),
     Route("DELETE", "/sign-in/providers/{provider}", "write", "signin_provider_remove", "Sign-in", "Removes a sign-in service. The accounts stay, without their links to it.",
           answer="SignInRemoved", errors=[SIGN_IN_GONE]),

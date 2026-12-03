@@ -138,7 +138,7 @@ def change(db, base, args):
     # Which of the page's two changes it is, for the record.
     people = given and set(given) <= {*owner.PEOPLE, "doors", "name"}
     note(db, args, "signin_page:who" if people else "signin_page:connect", new.name)
-    return {"service": view(db, new, base), "says": say("sso.done_change", name=new.name)}
+    return {"service": view(db, new, base), "says": say("sso.done_change_unlinked" if new.unlinked else "sso.done_change", name=new.name, n=new.unlinked)}
 
 
 def turn(db, base, args):

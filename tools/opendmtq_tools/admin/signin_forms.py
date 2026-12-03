@@ -332,7 +332,8 @@ def step_form(form, action, service):
             done = keep_draft({**given, "on": True}, service)
             flash(t("sso.done_on", name=done.name), "ok")
         else:
-            flash(t("sso.done_change", name=signin_work.change(service, given, action).name), "ok")
+            done = signin_work.change(service, given, action)
+            flash(t("sso.done_change_unlinked" if done.unlinked else "sso.done_change", name=done.name, n=done.unlinked), "ok")
         return whole()
     except (BadFields, Refused) as e:
         refused = signin_work.refusal(e, preset_id) if isinstance(e, BadFields) else e

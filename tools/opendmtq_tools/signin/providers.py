@@ -23,6 +23,7 @@ A kept secret stays with the place it was typed for: a change (or a test) that s
 
 The column off says it: 0 on, 1 switched off, 2 never switched on yet (a sheet that was closed before its end left it)."""
 
+import collections
 import ipaddress
 import json
 import re
@@ -115,6 +116,8 @@ class Provider:
         self.sealed = _json(sealed, {})
         self.make_accounts = bool(make)
         self.rules = {**presets.RULES, **_json(rules, {})}
+        # How many accounts the change that this is the answer of took off its people.
+        self.unlinked = 0
 
     @property
     def preset(self):
@@ -596,22 +599,37 @@ def _placed(rules, places):
 
 def _by_another_id(db, old, fields):
     """The linked people's lasting ids by the attribute fields names, {the one they are kept by: the new one}, where the owner
-    says that they are the same people: they go on signing in to their accounts. {} where that attribute stays. Raises what
-    stops the look, and no_subject where the directory shows it of none of them."""
+    says that they are the same people: they go on signing in to their accounts. Who is in the directory no more is not among
+    them, nor are two whom it gives one id. None where that attribute stays. Raises what stops the look, and no_subject where the
+    directory shows it of none of them."""
     now = whole_fields(old.kind, fields, old)["settings"]
     if old.kind != "ldap" or fields.get("links") != "keep" or not _other_id(old.settings, now):
-        return {}
+        return None
     from . import ldap, trial
     kept = [row[0] for row in db.rows("SELECT subject FROM IdentityLink WHERE provider = ?", (old.id,))]
     found = {}
     if kept:
         with ldap.Directory(trial.Tried(old.kind, fields, old), db, reach.within(PEOPLE_SECONDS)) as directory:
             found = {subject: directory.subject_of(old.settings["attr_id"], subject) for subject in kept}
-        # (Someone who is in the directory no more keeps the one they had.)
-        found = {subject: new for subject, new in found.items() if new}
+        times = collections.Counter(found.values())
+        found = {subject: new for subject, new in found.items() if new and times[new] == 1}
         if not found:
             raise SignInError("no_subject", attribute=now["attr_id"])
     return found
+
+
+def _link_by(tx, provider_id, people):
+    """The links of a provider's people by the ids in people (_by_another_id), inside a change's transaction. Gives how many were
+    taken away: the old id of someone who was not found is kept by nobody, as it may be another person's by the new attribute."""
+    kept = [row[0] for row in tx.rows("SELECT subject FROM IdentityLink WHERE provider = ?", (provider_id,))]
+    gone = [subject for subject in kept if subject not in people]
+    tx.executemany("DELETE FROM IdentityLink WHERE provider = ? AND subject = ?", [(provider_id, subject) for subject in gone])
+    # By way of ids that nobody has: one person's new number may be another one's old.
+    way = randoms.token_hex(16)
+    moves = [(subject, f"{way}-{n}", people[subject]) for n, subject in enumerate(kept) if subject in people]
+    for steps in ([(new, provider_id, old) for old, new, _ in moves], [(new, provider_id, old) for _, old, new in moves]):
+        tx.executemany("UPDATE IdentityLink SET subject = ? WHERE provider = ? AND subject = ?", steps)
+    return len(gone)
 
 
 def _sealed(db, provider_id, typed, kind, settings):
@@ -661,8 +679,9 @@ def add(db, fields):
 
 
 def change(db, provider_id, fields):
-    """A provider's fields changed, what fields leaves out as it was: the Provider as kept. Raises SignInError provider_gone,
-    LinksAsked where it becomes another service and fields does not say what its people's links are, and what add() raises."""
+    """A provider's fields changed, what fields leaves out as it was: the Provider as kept, with how many links went (unlinked).
+    Raises SignInError provider_gone, LinksAsked where it becomes another service and fields does not say what its people's links
+    are, and what add() raises."""
     old = one(db, provider_id)
     if old is None:
         raise SignInError("provider_gone")
@@ -697,14 +716,19 @@ def change(db, provider_id, fields):
         if (typed[sent] if sent in typed else here.sealed.get(sent)) \
                 and moved_secret(here.kind, seen if sent in typed else here.settings, whole["settings"]):
             raise BadFields({"secrets." + sent: "secret_again"})
+        unlinked = 0
         if other_service(here.kind, here.settings, whole["settings"]):
             linked = int(tx.value("SELECT COUNT(*) FROM IdentityLink WHERE provider = ?", (here.id,), 0) or 0)
-            if linked and fields.get("links") not in ("keep", "drop"):
+            other_id = here.kind == "ldap" and _other_id(here.settings, whole["settings"])
+            # (Or they were looked up by what another page has changed since.)
+            if linked and (fields.get("links") not in ("keep", "drop")
+                           or fields["links"] == "keep" and other_id and (people is None or _other_id(here.settings, old.settings))):
                 raise LinksAsked(linked)
-            for subject, by_another in people.items():
-                tx.execute("UPDATE IdentityLink SET subject = ? WHERE provider = ? AND subject = ?", (by_another, here.id, subject))
+            if fields.get("links") == "keep" and other_id:
+                unlinked = _link_by(tx, here.id, people or {})
             if fields.get("links") != "keep":
                 tx.execute("DELETE FROM IdentityLink WHERE provider = ?", (here.id,))
+                unlinked = tx.changes()
                 # Nobody has told the other service this server's return address yet.
                 if here.kind == "oidc" and "return_url" not in fields.get("settings", {}):
                     whole["settings"]["return_url"] = ""
@@ -715,11 +739,15 @@ def change(db, provider_id, fields):
                    "rules = ?, changed_at = ? WHERE id = ?",
                    (whole["name"], 0 if whole["on"] else NEVER_ON if here.never_on else 1, _text(whole["doors"]), _text(whole["settings"]), _text(sealed),
                     int(whole["make_accounts"]), _text(whole["rules"]), now, provider_id))
+        return unlinked
 
-    db.write(GUARD, work)
+    unlinked = db.write(GUARD, work)
     # Asked as a new one: what it did before the change says nothing of it now.
     reach.forget(provider_id)
-    return one(db, provider_id)
+    kept = one(db, provider_id)
+    if kept is not None:
+        kept.unlinked = unlinked
+    return kept
 
 
 def turn(db, provider_id, on):

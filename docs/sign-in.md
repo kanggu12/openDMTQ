@@ -391,7 +391,9 @@ Most directories lock a person after a number of wrong passwords, and one typed 
 - **The service's address, client or secret**: **Change**, **How it is reached**. The secret is typed again where the
   address is another computer's, as the old one is not sent there. Where the new address may be another service and
   accounts are linked to its people, the step asks: **The same service at a new address** keeps the links, **Another
-  service** takes them away and the accounts stay.
+  service** takes them away and the accounts stay. With another attribute for what never changes of a person, the first
+  one looks everybody up by it: an account whose person is not found, or has the same value as somebody else, is not
+  linked any more, and how many those are is said.
 - **Off** and on again keeps everything. **Remove** takes the service and its links; the accounts stay, and sign in with
   a password once they have one.
 - **A backup** has the services and whose account is whose, the secrets encrypted with a key that stays on the server.

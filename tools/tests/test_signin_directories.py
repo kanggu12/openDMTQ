@@ -9,8 +9,8 @@ import tracemalloc
 import unittest
 from unittest import mock
 
-from opendmtq_tools.signin import events, handoff, ldap, mapping, providers, reach, trial
-from opendmtq_tools.signin.errors import BadFields, SignInError
+from opendmtq_tools.signin import events, handoff, ldap, mapping, owner, providers, reach, trial
+from opendmtq_tools.signin.errors import BadFields, LinksAsked, SignInError
 
 from .made_directory import READER, Directory
 from .test_signin_providers import HAVE, SignedIn
@@ -546,7 +546,7 @@ class Directories(SignedIn):
 
     def test_the_same_people_by_another_attribute(self):
         # SSO-068: the owner says that the people are the same: their links go by the new attribute from then on, so that they sign in
-        # to their accounts as before; who is gone there keeps the old one. Where nobody shows the new one nothing is changed.
+        # to their accounts as before; who is gone there is linked no more. Where nobody shows the new one nothing is changed.
         for db in self.each():
             there = self.made()
             there.person("sena", subject="6c8a3f2e-0000-4000-8000-000000000001", employeeNumber=["1001"])
@@ -558,10 +558,42 @@ class Directories(SignedIn):
             with self.assertRaises(SignInError) as no:
                 providers.change(db, p.id, {"settings": {"attr_id": "carLicense"}, "links": "keep"})
             self.assertEqual((no.exception.why, providers.one(db, p.id).settings["attr_id"]), ("no_subject", "entryUUID"))
-            providers.change(db, p.id, {"settings": {"attr_id": "employeeNumber"}, "links": "keep"})
-            self.assertEqual({r[0]: r[1] for r in db.rows("SELECT account, subject FROM IdentityLink")},
-                             {"sena": "1001", "juno": "6c8a3f2e-0000-4000-8000-000000000002"})
+            self.assertEqual(providers.change(db, p.id, {"settings": {"attr_id": "employeeNumber"}, "links": "keep"}).unlinked, 1)
+            self.assertEqual({r[0]: r[1] for r in db.rows("SELECT account, subject FROM IdentityLink")}, {"sena": "1001"})
             self.assertEqual((self.sign_in(db, "sena").account, db.value("SELECT COUNT(*) FROM SiteUser")), ("sena", 2))
+
+    def test_numbers_that_were_somebody_elses(self):
+        # SSO-068: the new attribute has numbers that the old one had too, for others. Everybody keeps their own account: in a row, in a
+        # ring, and where the one whose number it was is gone; whom two of them have is nobody's.
+        for db in self.each():
+            there = self.made()
+            was = {"gone": 300, "juno": 100, "sena": 200, "hara": 400, "bora": 500, "mina": 600, "yuri": 700}
+            now = {"juno": 200, "sena": 300, "hara": 500, "bora": 400, "mina": 900, "yuri": 900}
+            for who, number in was.items():
+                there.person(who, employeeNumber=[number], **({"roomNumber": [now[who]]} if who in now else {}))
+            p = self.kept(db, there, attr_id="employeeNumber")
+            for who in was:
+                self.assertEqual(self.sign_in(db, who).account, who)
+            del there.entries["uid=gone,ou=people,dc=example,dc=test"]
+            mine = lambda: {r[0]: r[1] for r in db.rows("SELECT account, subject FROM IdentityLink")}
+            new = owner.change(db, p.id, {"attr_id": "roomNumber", "links": "keep"})
+            self.assertEqual((new.settings["attr_id"], new.unlinked), ("roomNumber", 3))
+            self.assertEqual(mine(), {who: str(now[who]) for who in ("juno", "sena", "hara", "bora")})
+            for who in mine():
+                self.assertEqual(self.sign_in(db, who).account, who)
+            # Who is changed back, and what another page changed meanwhile: they were looked up by what is not there any more.
+            real = providers._by_another_id
+
+            def meanwhile(con, old, fields):
+                """The attribute changed on another page while this one looks."""
+                found = real(con, old, fields)
+                con.execute("UPDATE IdentityProvider SET settings = REPLACE(settings, 'roomNumber', 'uid') WHERE id = ?", (old.id,))
+                return found
+
+            before = mine()
+            with mock.patch.object(providers, "_by_another_id", meanwhile), self.assertRaises(LinksAsked) as asked:
+                providers.change(db, p.id, {"settings": {"attr_id": "employeeNumber"}, "links": "keep"})
+            self.assertEqual((asked.exception.linked, mine()), (4, before))
 
     def test_an_id_that_somebody_there_has(self):
         # SSO-043: a new ID that a directory knows as someone's is theirs: with an account of that name their right password would be a

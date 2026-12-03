@@ -79,7 +79,8 @@ def signin_provider(args):
 def signin_provider_change(args):
     """PUT /sign-in/providers/{provider}: the page's two changes of one, what is left out as it was."""
     provider = args.pop("provider")
-    return answered(signin_work.change(provider, args, "who" if args and set(args) <= set(PEOPLE) else "connect"))
+    new = signin_work.change(provider, args, "who" if args and set(args) <= set(PEOPLE) else "connect")
+    return {**answered(new)[0], "unlinked": new.unlinked}
 
 
 @api.handler

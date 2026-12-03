@@ -351,9 +351,12 @@ class Steps(OnAServer):
         self.assertIn("Say whether the accounts linked to its people (1) stay linked.", html.unescape(self.post(mine, follow_redirects=True).get_data(as_text=True)))
         self.assertEqual(self.kept()[0].settings["issuer"], self.service.issuer)
         with admin.core.db() as con:
-            self.post({**mine, "links": "keep"})
+            page = self.post({**mine, "links": "keep"}, follow_redirects=True).get_data(as_text=True)
+            self.assertIn("is changed.", page)
+            self.assertNotIn("not linked to it any more", page)
             self.assertEqual((self.kept()[0].settings["issuer"], links.count(con, one.id)), ("https://id.example.com/realms/main", 1))
-            self.post({**mine, "keycloak_realm": "second", "links": "drop"})
+            page = self.post({**mine, "keycloak_realm": "second", "links": "drop"}, follow_redirects=True).get_data(as_text=True)
+            self.assertIn("is changed. Accounts that are not linked to it any more: 1.", page)
             self.assertEqual((self.kept()[0].settings["issuer"], links.count(con, one.id)), ("https://id.example.com/realms/second", 0))
             self.assertEqual(con.value("SELECT COUNT(*) FROM SiteUser WHERE name = 'sena'"), 1)
 

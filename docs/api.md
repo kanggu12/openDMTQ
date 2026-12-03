@@ -2087,7 +2087,7 @@ Body (JSON):
 - `admin_groups` (list of string, optional): The groups that get admin rights, named as groups are. Empty: the Accounts page says who has them.
 - `links` (string, optional): Where the change may make it another service while accounts are linked to its people: keep (the same service at a new address, the accounts stay linked) or drop (another service, the links go and the accounts stay). One of `keep`, `drop`.
 
-Answer: `200` with [SignInProviderAnswer](#signinprovideranswer).
+Answer: `200` with [SignInChanged](#signinchanged).
 
 Refusals:
 
@@ -3907,6 +3907,13 @@ The sign-in services.
 A sign-in service.
 
 - `provider` ([SignInProvider](#signinprovider)): The service.
+
+#### SignInChanged
+
+A sign-in service changed.
+
+- `provider` ([SignInProvider](#signinprovider)): The service.
+- `unlinked` (integer): How many accounts are linked to it no more: all of them with links drop; with keep and another attr_id, the ones whose person the directory does not find by it. They stay.
 
 #### SignInRemoved
 

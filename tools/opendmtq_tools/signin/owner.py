@@ -412,7 +412,8 @@ def turn(db, provider_id, on, base=""):
 
 
 def change(db, provider_id, given, base=""):
-    """A service changed, what given leaves out as it was: the Provider. Raises as add() does, and provider_gone."""
+    """A service changed, what given leaves out as it was: the Provider, with how many accounts are linked to it no more (unlinked).
+    Raises as add() does, and provider_gone."""
     old = providers.one(db, provider_id)
     if old is None:
         raise SignInError("provider_gone")
@@ -421,13 +422,15 @@ def change(db, provider_id, given, base=""):
         raise BadFields({"preset": "unknown"})
     made = fields(given, old)
     try:
-        new = _registered(db, providers.change(db, provider_id, made), base)
+        kept = providers.change(db, provider_id, made)
+        new = _registered(db, kept, base)
     except BadFields as e:
         raise by_list(e, made.get("rules") or old.rules) from e
     if new.fail_at and (made.get("settings") or made.get("secrets")):
         # It is asked another way from now on: what stopped the old one says nothing of it.
         events.answers(db, provider_id)
-        new = providers.one(db, provider_id)
+        new = providers.one(db, provider_id) or new
+    new.unlinked = kept.unlinked
     return new
 
 

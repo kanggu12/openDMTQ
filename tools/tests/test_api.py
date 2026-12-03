@@ -1192,7 +1192,7 @@ def CASES():
         C("signin_provider_change", "PUT", "/sign-in/providers/{service}", 409, "links_asked", json={"address": "https://id.example.net", "client_secret": "z"},
           setup=services("friend"), check=lambda t, inst, r: t.assertEqual(r.get_json()["error"]["linked"], 1)),
         C("signin_provider_change", "PUT", "/sign-in/providers/{service}", 200, json={"address": "https://id.example.net", "client_secret": "z", "links": "drop"},
-          setup=services("friend"), check=lambda t, inst, r: t.assertEqual(r.get_json()["provider"]["linked"], 0)),
+          setup=services("friend"), check=lambda t, inst, r: t.assertEqual((r.get_json()["provider"]["linked"], r.get_json()["unlinked"]), (0, 1))),
         C("signin_provider_change", "PUT", "/sign-in/providers/none", 404, "provider_not_found", json={}),
         C("signin_provider_remove", "DELETE", "/sign-in/providers/{service}", 200, setup=services("friend"),
           check=lambda t, inst, r: t.assertEqual(r.get_json(), {"deleted": "Keycloak", "unlinked": 1})),
