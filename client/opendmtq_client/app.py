@@ -92,7 +92,7 @@ class LauncherApp:
         self.status_action = None       # (i18n.Said, function): a link after the status line, or None
         self.keep_open = False          # work that closing would cut short is under way (the launcher's update, a
         #                                 repair, a count or a deletion): the window stays until it ends
-        self.play_offline = False       # PLAY went on with this PC's app because the server did not answer
+        self.play_note = None           # why PLAY went on with what this PC has (i18n.Said): no answer, a full disk
         self.server_check = None        # the last time a server was asked in this run: {"url", "state", "error"}
         self.address_draft = None       # what the player typed in a server's address field and has not connected to
         #                                 yet (None: the field shows the server in use); kept over the page's redraws
@@ -103,6 +103,7 @@ class LauncherApp:
         self.page_follow = None         # the page's (or the guide's step's) own update for settings changed from
         #                                 outside: the Sound and Screen pages' controls for what the in-game menu wrote back
         self.took_mtime = None          # the settings file's time when the window last looked at it (took_back)
+        self.not_kept = False           # a dialog said that the settings cannot be written (keep)
         self.records = None             # the last records the server gave for the sign-in in use: {"key": (address,
         #                                 account), "answer": server.records' answer or None, "at"}; None before any
         self.records_asked = None       # the sign-in whose records are being asked for now, or None
@@ -383,7 +384,7 @@ class LauncherApp:
             self._paint_play()
             return
         self.busy = True
-        self.play_offline = False
+        self.play_note = None
         self._paint_play()
         self.set_status(i18n.Said("status.app_check"), "normal")
         # PLAY's own download is the app's download like any other: its bar and Cancel on the Online page.
@@ -393,8 +394,10 @@ class LauncherApp:
             # Each step in order through the window's queue, so "offline" is known before "starting" is shown.
             if step == "download":
                 self.post(lambda: self._play_downloading(done, total, cancel))
-            elif step == "offline":
-                self.post(lambda: setattr(self, "play_offline", True))
+            elif step in ("offline", "kept"):
+                # Nothing newer than what this PC has: the server did not answer, or the disk did not take it (its error).
+                note = i18n.Said("status.offline") if step == "offline" else i18n.Said("status.kept", why=i18n.why(done))
+                self.post(lambda: setattr(self, "play_note", note))
             else:
                 self.post(lambda: self._play_step(step))
 
@@ -421,9 +424,8 @@ class LauncherApp:
         if step == "app":
             self.set_status(i18n.Said("status.app_check"), "normal")
         else:
-            # Starting: with this PC's app, said so, when the server did not answer.
-            self.set_status(i18n.Said("status.offline" if self.play_offline else "status.starting"),
-                            "warn" if self.play_offline else "normal")
+            # Starting: with what this PC has, said so, when there was nothing newer.
+            self.set_status(self.play_note or i18n.Said("status.starting"), "warn" if self.play_note else "normal")
 
     def _play_downloading(self, done, total, cancel):
         """PLAY is downloading the app: the same download state as Online's button, so its page shows the bar and
@@ -456,12 +458,12 @@ class LauncherApp:
         self.play_linked = getattr(session, "linked", None)
         # A download PLAY made is over and in place.
         self.download, self.download_error = None, None
-        self.state.save()
+        self.keep()
         # The installer waits while this is held: replacing the player's files now would pull them from under the game.
         playing.hold()
-        if self.play_offline:
-            # Said until the game ends: the app may be older than the server's.
-            self.set_status(i18n.Said("status.offline"), "warn", sticky=True)
+        if self.play_note is not None:
+            # Said until the game ends: the app may be older than the server's, or the settings than the window's.
+            self.set_status(self.play_note, "warn", sticky=True)
         else:
             self.set_status(i18n.Said("status.playing"), "ok")
         self._paint_play()
@@ -478,7 +480,7 @@ class LauncherApp:
         sound = dict(self.state.values)
         # The sound the in-game menu set during the game is taken back with the game's end, then kept (actions.finish).
         record = actions.finish(self.state, self.session)
-        self.state.save()
+        self.keep()
         self.session = None
         if self.quit_after_game:
             # The window was closed while the game ran: it goes now, its timers with it.
@@ -529,7 +531,7 @@ class LauncherApp:
         until the player acts), or alone once the player has moved on; then the records, which are its player's now. A
         sign-in that ended meanwhile (`ended`) is said as the records' answer says one."""
         # What the link's answer changed (the link settled, a sign-in forgotten), made before this task: kept now.
-        self.state.save()
+        self.keep()
         if ended is not None:
             self.set_status(i18n.Said("status.signed_out"), "warn", sticky=True)
             self.refresh_checks()
@@ -567,7 +569,7 @@ class LauncherApp:
         """The server stopped taking the sign-in before this PC had its app: sign in again (Online)."""
         self.busy = False
         self.download = None
-        self.state.save()
+        self.keep()
         # Kept until the player does something: the ready check that follows does not replace it.
         self.set_status(i18n.Said("status.signed_out"), "warn", sticky=True)
         self.refresh_checks()
@@ -608,7 +610,7 @@ class LauncherApp:
         was shown (the server away for a moment); a sign-in that ended is said as the watch says it."""
         self.records_asked = None
         if isinstance(error, srv.SignedOut):
-            self.state.save()
+            self.keep()
             self.set_status(i18n.Said("status.signed_out"), "warn", sticky=True)
             self.refresh_checks()
         elif error is None:
@@ -637,7 +639,7 @@ class LauncherApp:
     def _my_page_came(self, url, error):
         """The link came (or not): the browser opens it, and the status line says how it went."""
         if isinstance(error, srv.SignedOut):
-            self.state.save()
+            self.keep()
             self.set_status(i18n.Said("status.signed_out"), "warn", sticky=True)
             self.refresh_checks()
             self.follow_page("play")
@@ -753,7 +755,7 @@ class LauncherApp:
             return
         self.browser_signin = self.signin_typed = None
         self.user_acted()
-        self.state.save()
+        self.keep()
         # The PLAY page's server plate says who is signed in, as the sign-in's own row does.
         shown = self.sign_in_on_show() or (self.guide is None and self.page == "play")
         self.refresh_checks()
@@ -879,7 +881,7 @@ class LauncherApp:
         """The move made (`move`, actions.move_server's change), then said, saved, and the test run again on the new
         address, in the same task."""
         move()
-        self.state.save()
+        self.keep()
         self.address_draft = None
         self.download_error, self.app_note = None, None
         self.refresh_checks(force=True)
@@ -959,7 +961,7 @@ class LauncherApp:
         (its answers say the rest), the page on show following what changed."""
         if ended:
             log.info("the server no longer takes the sign-in")
-            self.state.save()
+            self.keep()
             self.set_status(i18n.Said("status.signed_out"), "warn", sticky=True)
         self.refresh_checks()
         if self.guide is None:
@@ -1089,7 +1091,7 @@ class LauncherApp:
             # Known, and the one in use already (or kept from being, while busy): nothing to save or to say.
             log.info("the installer left the server %s, known already", url)
             return
-        self.state.save()
+        self.keep()
         log.info("took the server %s an installer left", url)
         if switched:
             # Another server in use: the address field shows it, whatever was typed there before.
@@ -1245,7 +1247,7 @@ class LauncherApp:
         from opendmtq_client import apps
         before = (self.download or {}).get("before")
         self.download = None
-        self.state.save()
+        self.keep()
         if error is None:
             self.download_error = None
             server = self.state.server()
@@ -1320,11 +1322,36 @@ class LauncherApp:
         """A PC setting changed on a page: remember it, and write the settings file the player reads (it reads it at the
         next PLAY; its in-game menu writes the sound's settings back into it)."""
         self.state.set_value(name, value)
-        self.state.save()
-        self.write_settings()
         self.user_acted()
+        kept = self.keep()
+        self.write_settings()
+        if not kept:
+            return
         # Some reach a running game too (the player looks at the file); the rest is read as it starts.
         self.set_status(i18n.Said("status.saved_now" if name in choices.LIVE else "status.saved"), "normal")
+
+    def keep(self, say=True):
+        """The launcher's settings written, after every step that changes them; False when they could not be. The window goes
+        on with them as they are, and the next change writes them all; why is on the status line until the player does
+        something, or in a dialog from the guide, which has no such line: once, until they are written again. `say` False
+        for a window that closes."""
+        try:
+            self.state.save()
+        except OSError as e:
+            log.exception("could not keep the settings")
+            if say:
+                self._not_kept(i18n.Said("status.not_saved", why=i18n.why(e)))
+            return False
+        self.not_kept = False
+        return True
+
+    def _not_kept(self, message):
+        """keep's failure said."""
+        self.set_status(message, "bad", sticky=True)
+        if self.guide is not None and not self.not_kept and self.dialog is None:
+            self.not_kept = True
+            from opendmtq_client import dialogs
+            dialogs.tell(self, "error", self.words("status.not_saved.title"), self.words.say(message))
 
     def write_settings(self):
         """The player's settings file as the launcher's settings are now; a failure is logged, the next PLAY writes it
@@ -1363,7 +1390,7 @@ class LauncherApp:
             return
         if not actions.take_back(self.state):
             return
-        self.state.save()
+        self.keep()
         if self.page_follow is not None:
             self.page_follow()
 
@@ -1371,7 +1398,7 @@ class LauncherApp:
         """Switch the words and fonts: the whole window is rebuilt in the other language. "system" follows Windows'
         display language again (the state keeps no choice then)."""
         self.state.language = None if language == "system" else language
-        self.state.save()
+        self.keep()
         self._setup_fonts()
         self.show()
 
@@ -1414,7 +1441,8 @@ class LauncherApp:
         self.cancel_download()
         # Nothing listens for a browser once the window is closed, also while it only hides until the game ends.
         self.cancel_sign_in()
-        self.state.save()
+        # Nobody is left to read why not.
+        self.keep(say=False)
         if self._game_open():
             self.quit_after_game = True
             self.root.withdraw()

@@ -1883,7 +1883,7 @@ def check_server(app, address, then=None):
             # Another server, or the same one again: what the last download said is not about it.
             app.download_error, app.app_note = None, None
             app.user_acted()
-            app.state.save()
+            app.keep()
             app.refresh_checks()
         # The address row on show says the answer in place, whoever asked (the guide's SERVER step asks by itself, and
         # its line stayed on "Connecting..." after the server had answered: only a Connect pressed said it).
@@ -2157,7 +2157,7 @@ def signin_rows(app, parent, rerender, named=True):
                 return
             app.user_acted()
             actions.sign_out(app.state)
-            app.state.save()
+            app.keep()
             app.refresh_checks()
             rerender()
 
@@ -2282,7 +2282,7 @@ def signin_rows(app, parent, rerender, named=True):
         asking["now"] = False
         # A sign-in is the player's doing: a message kept until then gives way (a sign-in that had ended, say).
         app.user_acted()
-        app.state.save()
+        app.keep()
         app.refresh_checks()
         rerender()
 
@@ -2686,7 +2686,7 @@ def others_row(app, parent, rerender):
                 app.address_draft = None
                 # What the last server's download said is not this one's.
                 app.download_error, app.app_note = None, None
-                app.state.save()
+                app.keep()
                 app.refresh_checks()
                 rerender()
 
@@ -2729,7 +2729,7 @@ def forget_server(app, server, rerender):
         # What the last download and the last look said was about the server that is gone; the address field shows
         # the server in use now.
         app.download_error, app.app_note, app.address_draft = None, None, None
-    app.state.save()
+    app.keep()
     app.refresh_checks()
     rerender()
 
@@ -2942,7 +2942,7 @@ def build_about(app, parent):
 
     def rerun():
         app.state.guide_done = False
-        app.state.save()
+        app.keep()
         app.show()
 
     widgets.setting_row(rows.add().body, ui, w("about.guide"),

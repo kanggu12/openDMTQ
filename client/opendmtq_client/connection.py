@@ -29,7 +29,6 @@ import os
 import socket
 import ssl
 import statistics
-import tempfile
 import threading
 import time
 import urllib.error
@@ -142,12 +141,7 @@ def _ms(since):
 
 def save(result):
     """The last result kept beside the settings, whole or not at all (the report reads it)."""
-    folder = st.config_dir()
-    os.makedirs(folder, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=folder, prefix=".test-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(result.view(), f, ensure_ascii=False, indent=1)
-    os.replace(temp, os.path.join(folder, LAST))
+    st.put(os.path.join(st.config_dir(), LAST), json.dumps(result.view(), ensure_ascii=False, indent=1))
 
 
 def last():

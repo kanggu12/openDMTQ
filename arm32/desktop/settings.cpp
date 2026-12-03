@@ -439,16 +439,19 @@ bool save_settings_keys(const std::string& path, const std::vector<std::pair<std
     }
     // A temporary file beside it, then a rename over it: a reader sees the old file or the new one, never half.
     const std::string temp = path + ".player.tmp";
+    std::error_code error;
     {
         std::ofstream out(utf8_path(temp), std::ios::binary | std::ios::trunc);
-        if (!out) return false;
         for (const std::string& line : lines) out << line << (crlf ? "\r\n" : "\n");
         out.close();
-        if (!out) return false;
+        if (!out) {
+            // A full disk: the file as it was, and nothing half written beside it.
+            std::filesystem::remove(utf8_path(temp), error);
+            return false;
+        }
     }
     // std::filesystem::rename replaces the file there (MoveFileEx's replace on Windows, rename(2) elsewhere); Windows refuses
     // it while another program has the file open: again, for a moment.
-    std::error_code error;
     for (int i = 0;; ++i) {
         std::filesystem::rename(utf8_path(temp), utf8_path(path), error);
         if (!error) break;

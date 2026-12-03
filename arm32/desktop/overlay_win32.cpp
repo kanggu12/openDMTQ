@@ -3296,6 +3296,8 @@ int g_panel_hover = kNoControl, g_panel_held = kNoControl;
 std::string g_panel_ordered;
 // The settings' keys a control changed, written back to the settings file when it is let go, or a moment after the last key.
 std::vector<std::pair<std::string, std::string>> g_panel_changes;
+// The last write of them failed (a full disk): they wait for the next one.
+bool g_panel_unsaved = false;
 
 std::string panel_key(const View& v) {
     char key[200];
@@ -3350,6 +3352,7 @@ void panel_frame() {
 
 // Settings' keys a control changed, for the file: a key changed again before it is written keeps one entry, the latest value.
 void panel_changed(std::vector<std::pair<std::string, std::string>> keys) {
+    g_panel_unsaved = false;
     for (auto& kv : keys) {
         bool found = false;
         for (auto& had : g_panel_changes) {
@@ -3389,7 +3392,8 @@ void picture_set(const PictureSet& p, std::vector<std::pair<std::string, std::st
 }
 
 // The keys changed since the last write, written back to the settings file (only those: what the launcher wrote
-// meanwhile stays), and said in the log.
+// meanwhile stays), and said in the log. What a full disk does not take is written with the next change, or as the panel
+// closes.
 void panel_save() {
     if (g_panel_shown.window) KillTimer(g_panel_shown.window, kPanelSaveTimer);
     if (g_panel_changes.empty()) return;
@@ -3400,7 +3404,8 @@ void panel_save() {
     std::snprintf(line, sizeof line, "player: %s: %s%s", g_panel == Panel::kPicture ? "the picture" : "sound", said.c_str(),
                   saved ? ", written to the settings" : " (the settings file could not be written)");
     note(line);
-    g_panel_changes.clear();
+    g_panel_unsaved = !saved;
+    if (saved) g_panel_changes.clear();
 }
 
 // A slider of the sound panel moved to `value`, or a chip pressed: the levels it makes, applied at once.
@@ -3661,7 +3666,7 @@ LRESULT CALLBACK panel_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             // As it is now, unless it is being changed here: the launcher's own sliders, and what became of the pictures.
             const PictureSet now = g_hooks.picture();
             g_picture.says = now.says;
-            if (g_panel_held == kNoControl && g_panel_changes.empty()) g_picture = now;
+            if (g_panel_held == kNoControl && (g_panel_changes.empty() || g_panel_unsaved)) g_picture = now;
             panel_frame();
         }
         return 0;

@@ -1,5 +1,6 @@
 """What the tests share: a launcher folder of their own for each test, and a stand-in for the player."""
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -49,6 +50,28 @@ SOUND_RESULT = textwrap.dedent('''\
     gaps=0
     game_gaps=0
 ''')
+
+
+@contextlib.contextmanager
+def full_disk():
+    """A full disk for the launcher's own files (state.put): an empty file can be made, and takes not a byte."""
+    from unittest import mock
+
+    class Full:
+        def __init__(self, fd, *given, **more):
+            self.fd = fd
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *failure):
+            os.close(self.fd)
+
+        def write(self, text):
+            # As the system says it: no file's name with it.
+            raise OSError(28, "No space left on device")
+    with mock.patch("os.fdopen", Full):
+        yield
 
 
 class Folder(unittest.TestCase):

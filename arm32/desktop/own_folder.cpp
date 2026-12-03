@@ -14,12 +14,14 @@
 
 #include "jvm.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <sys/stat.h>
@@ -51,6 +53,14 @@ constexpr const char* kVendor = "OpenDMTQ";
 
 // What a player can act on, in their language: English, or Korean on a Korean computer.
 std::string say(const char* english, const char* korean) { return host_locale().first == "ko" ? korean : english; }
+
+// A path as the system writes it: with "\\" between its parts on Windows, where the player keeps "/".
+std::string as_written(std::string path) {
+#ifdef _WIN32
+    std::replace(path.begin(), path.end(), '/', '\\');
+#endif
+    return path;
+}
 
 // A value the server wrote, as the log and a message box may show it: printable ASCII as it is and any other byte as
 // '?' (no line break of its own in the log), cut to a line of the box.
@@ -149,7 +159,10 @@ bool write_file(const std::string& path, const std::vector<std::uint8_t>& data) 
     }
     const bool synced = done == data.size() && fsync(fd) == 0;
     close(fd);
-    return synced && rename(part.c_str(), path.c_str()) == 0;
+    if (synced && rename(part.c_str(), path.c_str()) == 0) return true;
+    // A full disk: what there was of it gives its room back.
+    unlink(part.c_str());
+    return false;
 }
 
 // player.conf's settings: one "name=value" a line, "#" for a comment.
@@ -193,10 +206,16 @@ bool unpack_libraries(const std::string& apk_name, const std::string& libs, std:
     for (const std::string& name : names) {
         std::vector<std::uint8_t> data;
         const std::string file = name.substr(name.rfind('/') + 1);
-        if (!apk_entry(name, data) || !write_file(libs + "/" + file, data)) {
-            error = "cannot unpack " + file + " into " + libs;
-            return false;
+        const bool read = apk_entry(name, data);
+        if (read && write_file(libs + "/" + file, data)) continue;
+        error = "cannot unpack " + file + " into " + libs;
+        // A disk without room for it is the one reason a person can do something about.
+        std::error_code unknown;
+        const auto disk = std::filesystem::space(utf8_path(libs), unknown);
+        if (read && !unknown && disk.available < data.size()) {
+            error = say("There is not enough space on the disk for the game's files.", "디스크 공간이 부족해 게임 파일을 저장하지 못했습니다.") + "\n(" + as_written(libs) + ")";
         }
+        return false;
     }
     // Written last: a stopped unpacking starts again.
     write_file(libs + "/.from", std::vector<std::uint8_t>(from.begin(), from.end()));
@@ -329,10 +348,7 @@ void show_error(const std::string& what) {
     if (!detail.empty() && detail[0] >= 'a' && detail[0] <= 'z') detail[0] = static_cast<char>(detail[0] - 'a' + 'A');
     if (!detail.empty() && detail.back() != '.') detail += '.';
     if (!g_log_path.empty()) {
-        std::string where = g_log_path;
-        for (char& c : where)
-            if (c == '/') c = '\\';
-        detail += (korean ? "\n\n로그: " : "\n\nThe log: ") + where;
+        detail += (korean ? "\n\n로그: " : "\n\nThe log: ") + as_written(g_log_path);
     }
     overlay::error_box(korean ? "게임을 시작하지 못했습니다." : "The game could not start.", detail, korean);
 #endif

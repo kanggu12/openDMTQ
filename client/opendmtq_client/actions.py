@@ -394,8 +394,9 @@ def play(state, report=lambda step, done=None, total=None: None, cancel=None, ch
     """Get ready and start the game: the newest app when the server can be asked, the settings file, the player.
 
     report(step, done, total) is told each step as it starts ("app", "download" with its progress, "offline" when the
-    server did not answer, "starting"). A server that cannot be reached, or a sign-in that ended, still plays the app
-    this PC has; an app the server says is built for its old address does not start (it would not reach the server).
+    server did not answer, "kept" with the error when something could not be written here, "starting"). A server that
+    cannot be reached, a sign-in that ended or a full disk still plays the app and the settings this PC has; an app the
+    server says is built for its old address does not start (it would not reach the server).
     Each change to the state (what the server offers, a sign-in that ended, a link settled) is made where `change` makes
     it. Returns the Session; its `linked` is the site account this PLAY linked to this PC's game player (link_player), or
     None.
@@ -428,9 +429,17 @@ def play(state, report=lambda step, done=None, total=None: None, cancel=None, ch
             if e.key in UNREACHED:
                 # Played all the same, from this PC's app, which may be older than the server's: said so.
                 report("offline")
+            elif e.key == "fault.disk_full":
+                report("kept", e)
     report("starting")
     # The launcher's language goes to the player too when the player chose one (none: both follow Windows).
-    settings = player.write_settings(state.values, state.picked_language)
+    try:
+        settings = player.write_settings(state.values, state.picked_language)
+    except OSError as e:
+        # A full disk is no reason not to play: with the settings as they were last written, the player's own without any.
+        log.warning("could not write the player's settings: %s", e)
+        settings = player.settings_path()
+        report("kept", e)
     # The file's time as PLAY wrote it: the in-game menu's own writes during the game come after it (finish).
     written = settings_time()
     have = apps.local(server["url"])

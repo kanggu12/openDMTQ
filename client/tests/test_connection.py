@@ -562,7 +562,7 @@ class UseThisAddress(Folder):
             status_tone="normal", status_action=None, status_transient=False, status_sticky=False, update_found=None,
             checks=[], address_draft="typed", download_error=None, app_note=None, connection_test={"running": False},
             tasks=[], tests=[], _paint_status=lambda: None, refresh_checks=lambda force=False: None,
-            follow_page=lambda *pages: None)
+            follow_page=lambda *pages: None, keep=state.save)
         app.post = app.tasks.append
         app.test_connection = lambda: app.tests.append(state.current)
         for name in ("use_found_address", "_moved", "set_status", "user_acted", "_say_state", "busy_now", "_game_open",

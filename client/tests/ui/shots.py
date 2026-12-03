@@ -1527,6 +1527,7 @@ def variants_check(app, site, out, tag, problems):
     shot(app.root, out, tag + "_play-failed-start")
     measure(app, tag + "_play-failed-start", problems)
     play_fits(app, tag + "_play-failed-start", tag, problems)
+    full_disk_check(app, out, tag, problems)
     # Signed out again, and the game that closed by itself, for what follows (an installer's server, a server without a
     # name of its own).
     app.state.forget_sign_in()
@@ -1564,6 +1565,48 @@ def variants_check(app, site, out, tag, problems):
     app.state.save()
     app.refresh_checks()
     unnamed_check(app, out, tag, problems)
+
+
+def full_disk_check(app, out, tag, problems):
+    """A disk that takes no setting: the change stays in the window, the status line says why it was not kept, and from the
+    guide a dialog does, once; PLAY's own line when it starts the game with what there is; with room again, kept."""
+    from unittest import mock
+    from opendmtq_client import i18n
+    from opendmtq_client import state as st
+    w = app.words
+    full = OSError(28, "No space left on device", st.LauncherState.path())
+    why = w("status.not_saved", why=w("fault.disk_full"))
+    before = app.state.values["volume"]
+    app.go("sound")
+    settle(app)
+    with mock.patch.object(st.LauncherState, "save", side_effect=full):
+        app.changed("volume", 61)
+        settle(app)
+        shot(app.root, out, tag + "_sound-not-saved")
+        measure(app, tag + "_sound-not-saved", problems)
+        if (app.status_text, app.status_tone, app.state.values["volume"]) != (why, "bad", 61):
+            problems.append("%s: a setting the disk did not take made the line say %r" % (tag, app.status_text))
+        # As from the guide, which has no status line.
+        guide, app.guide = app.guide, object()
+        try:
+            seen = next_dialog(app, out, "%s_dialog-not-saved" % tag, problems, lambda d: d.message == why,
+                               lambda d: d.canvas.event_generate("<Return>"))
+            app.keep()
+            wait_out(app.root, 1.0)
+            app.keep()
+        finally:
+            app.guide = guide
+        if "dialog" not in seen or app.dialog is not None:
+            problems.append("%s: the guide did not say once that the settings were not saved" % tag)
+    app.changed("volume", before)
+    if app.status_text != w("status.saved") or st.LauncherState.load().values["volume"] != before:
+        problems.append("%s: with room again, the line says %r" % (tag, app.status_text))
+    app.go("play")
+    app.set_status(i18n.Said("status.kept", why=i18n.why(full)), "warn", sticky=True)
+    settle(app)
+    shot(app.root, out, tag + "_play-kept")
+    measure(app, tag + "_play-kept", problems)
+    play_fits(app, tag + "_play-kept", tag, problems)
 
 
 def records_check(app, site, out, tag, problems):

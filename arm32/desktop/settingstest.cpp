@@ -44,6 +44,7 @@
 #include <iterator>
 
 #include <cstdio>
+#include <filesystem>
 // The counter's looks given one after another to its light (counter_look_checks).
 #include <initializer_list>
 #include <string>
@@ -2136,6 +2137,17 @@ int main() {
         check(player::settings_picture_changed(path, shown, larger) && shown.brightness == 10, "and the launcher's next change does come");
         check(!player::settings_picture_changed("no-such-settings-file.txt", shown, larger) && shown.brightness == 10, "no file: all of it stays");
     }
+#ifndef _WIN32
+    if (std::filesystem::exists("/dev/full")) {
+        // A full disk: the file it writes first takes not a byte. (Windows has no such device: the same lines run there.)
+        write_text(path, "display=window\nvolume=12\n");
+        std::filesystem::create_symlink("/dev/full", path + ".player.tmp");
+        check(!player::save_settings_keys(path, {{"volume", "13"}}), "a full disk: not written");
+        check(file_text(path) == "display=window\nvolume=12\n" && !std::filesystem::is_symlink(path + ".player.tmp"),
+              "the settings as they were, and nothing left beside them");
+        check(player::save_settings_keys(path, {{"volume", "13"}}) && file_text(path) == "display=window\nvolume=13\n", "and written once there is room");
+    }
+#endif
 #ifdef _WIN32
     {
         // Another program at the file for a moment, as Windows has it while the launcher puts a new one in its place.

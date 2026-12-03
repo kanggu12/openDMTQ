@@ -17,7 +17,7 @@ from opendmtq_client import apps, main, playing, preset, removal
 from opendmtq_client import state as st
 from opendmtq_client import values as choices
 from tests import stub
-from tests.base import Folder
+from tests.base import Folder, full_disk
 from tests.test_removal import GAME, listing, write
 
 
@@ -955,6 +955,66 @@ class LinkAtPlay(Folder):
         line = "This PC's player is now linked to your site account %s." % stub.ACCOUNT
         self.assertEqual(said.count(line), 1, said)
         self.assertLess(said.index(line), said.index("The game is running"))
+
+
+class BesideAGame(Folder):
+    """The launcher's command line while a game runs, whose panels write the settings file too."""
+
+    run_main = CommandLine.run_main
+
+    def setUp(self):
+        super().setUp()
+        self.site = stub.Site().start()
+        code, said = self.run_main(["--server", self.site.url, "--sign-in", stub.ACCOUNT], stdin=stub.PASSWORD + "\n")
+        self.assertEqual(code, 0, said)
+
+    def tearDown(self):
+        self.site.stop()
+        super().tearDown()
+
+    def file(self):
+        """The player's settings file: {name: value}."""
+        from opendmtq_client import player
+        with open(player.settings_path(), encoding="utf-8") as f:
+            return dict(line.split("=", 1) for line in f.read().splitlines() if "=" in line)
+
+    def panel(self, **changed):
+        """The game's own panel writes these into the settings file, a moment after the launcher kept its settings."""
+        from opendmtq_client import player
+        values = {**self.file(), **{name: str(value) for name, value in changed.items()}}
+        with open(player.settings_path(), "w", encoding="utf-8") as f:
+            f.write("".join("%s=%s\n" % item for item in values.items()))
+        later = os.stat(st.LauncherState.path()).st_mtime_ns + 1_000_000_000
+        os.utime(player.settings_path(), ns=(later, later))
+
+    def test_a_full_disk(self):
+        # A change that cannot be kept is refused in words, once, and nothing of it is done; what only looks works; a game
+        # plays with the settings there are, and its end is said as ever.
+        self.run_main(["--set", "volume=40"])
+        self.run_main(["--app"])
+        folder = os.listdir(st.config_dir())
+        words = "The settings could not be saved. There is not enough space on the disk.\n"
+        with full_disk():
+            self.assertEqual(self.run_main(["--set", "volume=50", "--set", "gamma=3"]), (2, words))
+            self.assertEqual((self.file()["volume"], st.LauncherState.load().values["volume"]), ("40", 40))
+            code, said = self.run_main(["--status"])
+            self.assertEqual(code, 0, said)
+            self.assertNotIn("could not be saved", said)
+            code, said = self.run_main(["--play"])
+        self.assertEqual(code, 0, said)
+        self.assertIn("The game ended", said)
+        self.assertEqual(said.count(words), 1)
+        self.assertIn("  There is not enough space on the disk. The game starts with the app and the settings on this PC.\n", said)
+        self.assertIn("\nvolume=40\n", self.started()["settings"])
+        self.assertEqual(sorted(os.listdir(st.config_dir())), sorted(folder))
+
+    def test_a_log_that_cannot_be_written(self):
+        # A line that the disk does not take leaves no words of Python's on the console, and a log that cannot be opened
+        # does not stop the launcher.
+        with mock.patch("logging.handlers.RotatingFileHandler.shouldRollover", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.run_main(["--set", "volume=40"]), (0, "volume=40\n"))
+        with mock.patch("logging.handlers.RotatingFileHandler", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.run_main(["--set", "volume=41"]), (0, "volume=41\n"))
 
 
 class Maintenance(Folder):

@@ -213,7 +213,7 @@ class Guide:
         """Leave the guide for the launcher, and start the game when the last step's PLAY was pressed."""
         self.app.cancel_download()
         self.app.state.guide_done = True
-        self.app.state.save()
+        self.app.keep()
         self.app.page = "play"
         self.app.show()
         if play:
@@ -244,7 +244,7 @@ class Guide:
     def _language(self, language):
         """Switching language rebuilds the guide in the other language, on the same step ("system": Windows')."""
         self.app.state.language = None if language == "system" else language
-        self.app.state.save()
+        self.app.keep()
         self.app._setup_fonts()
         for child in self.app.root.winfo_children():
             child.destroy()

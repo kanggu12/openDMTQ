@@ -26,6 +26,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 - On Windows a setting changed in the PC client and one changed in the running game in the same moment could lose each other,
   and a game that started in that moment could have the settings of a new install.
+- On a full disk the PC client's window could not be closed, a command ended in an error of Python's, and a new app that did not
+  fit was said as a server that did not answer. Each says what is wrong, PLAY starts the game with the app and the settings
+  there are, and a game without room for its own files says so.
 
 ## [0.13.0] - 2026-12-04
 

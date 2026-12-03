@@ -13,7 +13,6 @@ import logging
 import os
 import re
 import sys
-import tempfile
 
 from opendmtq_client import safety
 from opendmtq_client import server as srv
@@ -34,14 +33,6 @@ def key(url):
 def folder(url):
     """The server's folder in the launcher's (made when an app first comes)."""
     return os.path.join(st.config_dir(), "servers", key(url))
-
-
-def _write(path, text):
-    """A small file written whole or not at all."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".write-")
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-    os.replace(tmp, path)
 
 
 def local(url):
@@ -93,8 +84,8 @@ def install(url, info, path):
     keep = {"file": info["file"], "sha256": str(info["sha256"]).lower(), "size": int(info["size"]),
             "built_at": info.get("built_at") or "", "label": info.get("label") or "", "package": info["package"]}
     # The new app's names first, then the old file out: a stop in between leaves an app that starts.
-    _write(os.path.join(base, CONF), conf_text(info))
-    _write(os.path.join(base, DETAILS), json.dumps(keep, indent=2, ensure_ascii=False))
+    st.put(os.path.join(base, CONF), conf_text(info))
+    st.put(os.path.join(base, DETAILS), json.dumps(keep, indent=2, ensure_ascii=False))
     for name in os.listdir(base):
         if name.lower().endswith(".apk") and name != info["file"]:
             try:

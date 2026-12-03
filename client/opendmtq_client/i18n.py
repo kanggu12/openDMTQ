@@ -48,6 +48,11 @@ TEXT = {
     "status.not_updated": ("The update to {v} was not installed. This is still {now}. Try again on the LAUNCHER page.",
                            "{v} 버전으로 업데이트하지 못했습니다. 지금 버전은 {now}입니다. LAUNCHER 페이지에서 다시 해 보세요."),
     "status.error": ("{error}", "{error}"),
+    # What could not be written on this PC, and why (why, below): a full disk, mostly.
+    "status.not_saved": ("The settings could not be saved. {why}", "설정을 저장하지 못했습니다. {why}"),
+    "status.not_saved.title": ("Not saved", "저장 실패"),
+    "status.kept": ("{why} The game starts with the app and the settings on this PC.", "{why} 게임은 이 PC에 있는 앱과 설정으로 시작합니다."),
+    "status.why": ("{error}.", "{error}."),
     "status.mypage": ("Opening your page on the site...", "사이트의 내 페이지를 여는 중..."),
     "status.mypage.opened": ("Your page on the site is open in the browser.", "브라우저에서 사이트의 내 페이지를 열었습니다."),
     "status.site.opened": ("The server's site is open in the browser.", "브라우저에서 서버의 사이트를 열었습니다."),
@@ -1117,6 +1122,12 @@ def every_language(text):
             # A Korean entry left empty falls back to the English words (Words): only the words a page can show.
             found.update(words for words in (en, ko) if words)
     return sorted(found)
+
+
+def why(error):
+    """Why something could not be written here, in plain words by its kind (errors.fault), else as the system says it."""
+    kind = errors.fault(error, network=False)
+    return Said("fault." + kind) if kind else Said("status.why", error=error)
 
 
 def sentences(*parts):

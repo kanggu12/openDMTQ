@@ -149,8 +149,17 @@ def _logging(make=True):
         # Something still listens, so that Python does not print what is logged to the console itself.
         root.addHandler(logging.NullHandler())
         return
-    os.makedirs(folder, exist_ok=True)
-    handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    # A worker thread's error that nothing caught goes to the same log.
+    threading.excepthook = _thread_failed
+    try:
+        os.makedirs(folder, exist_ok=True)
+        handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    except OSError:
+        # No room for a log, or no right to write one: no reason not to start.
+        root.addHandler(logging.NullHandler())
+        return
+    # Nor is a line that a full disk does not take: without this, Python prints a traceback of its own for each.
+    handler.handleError = lambda record: None
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(message)s"))
     handler.odq_log = True
     root.setLevel(logging.INFO)
@@ -159,8 +168,6 @@ def _logging(make=True):
         root.removeHandler(old)
         old.close()
     root.addHandler(handler)
-    # A worker thread's error that nothing caught goes to the same log.
-    threading.excepthook = _thread_failed
 
 
 def _thread_failed(args):
@@ -638,11 +645,13 @@ def _play(state):
                 _say_downloading(done, total)
         else:
             _say("  " + {"app": "asking the server for its app", "starting": "starting the game",
-                         "offline": "the server did not answer: the game starts with the app on this PC"}.get(step, step))
+                         "offline": "the server did not answer: the game starts with the app on this PC",
+                         # Its error where the others have how much is done.
+                         "kept": done and w("status.kept", why=w.say(i18n.why(done)))}.get(step, step))
 
-    session = actions.play(state, report=report)
-    state.save()
     w = i18n.Words("en")
+    session = actions.play(state, report=report)
+    _keep(state)
     if session.linked:
         # The site account and this PC's game player linked by this PLAY: said once, in the window's words.
         _say(w("status.linked", account=session.linked))
@@ -659,7 +668,7 @@ def _play(state):
     except srv.SignedOut as e:
         # The sign-in ended meanwhile (forgotten): said after the game's end, which keeps its own exit code.
         ended = e
-    state.save()
+    _keep(state)
     if record.get("failed_start"):
         # The player's own "could not start": its log says why.
         _say("The game could not start. The player's log says why: %s" % _log_paths(state)["player"], error=True)
@@ -771,6 +780,8 @@ def parse(argv):
         p.error("--sign-in and --sign-in-with are two ways to one sign-in: give one of them")
     if args.another_account and args.sign_in_with is None:
         p.error("--another-account goes with --sign-in-with")
+    # A setting's name without the spaces around it.
+    args.set = [name.strip() + sep + value for name, sep, value in (item.partition("=") for item in args.set)]
     alone = [args.repair, args.clear_game_data, args.uninstall]
     others = _jobs(args, maintenance=False)
     if sum(map(bool, alone)) > 1 or (any(alone) and others):
@@ -860,17 +871,32 @@ def main(argv=None):
             # The ID Play on this PC brought (the owner's): in the sign-in form, while that server is not signed in.
             if state.fill_account(url, brought.get("account")):
                 log.info("the installer brought the ID %s to sign in with", brought["account"])
-            state.save()
+            _keep(state)
             log.info("the installer brought the server %s", url)
+    code = 2
     try:
-        return _run(state, args, jobs)
+        code = _run(state, args, jobs)
     except (srv.ServerError, choices.ChoiceError, actions.NotReady, player.NotAPackage, FileNotFoundError) as e:
         _say(str(e), error=True)
-        return 2
     finally:
-        # Whatever a job changed stays, also after a failure further on (a server added, a sign-in that ended).
-        if jobs:
-            state.save()
+        # Whatever a job changed stays, also after a failure further on (a server added, a sign-in that ended). One that could
+        # not be kept did not do what it was asked; a game that was played was played.
+        if jobs and not _keep(state) and not args.play:
+            code = code or 2
+    return code
+
+
+def _keep(state):
+    """The settings kept (state.keep); False when they could not be written, said once a run and the run goes on."""
+    try:
+        state.keep()
+        return True
+    except OSError as e:
+        if not state.told:
+            state.told = True
+            w = i18n.Words("en")
+            _say(w("status.not_saved", why=w.say(i18n.why(e))), error=True)
+        return False
 
 
 def _language_set(args):
@@ -1112,26 +1138,30 @@ def _run(state, args, jobs):
             return 2
         actions.forget(state, url)
         _say("Forgot %s." % url)
+    done = []
     for item in args.set:
         name, _, value = item.partition("=")
-        state.set_value(name.strip(), value.strip())
+        state.set_value(name, value.strip())
         # A corner given as show_fps's value is the counter on in that corner: both settings said.
-        said = [name.strip()] + (["fps_position"] if name.strip() == "show_fps" else [])
-        _say(", ".join("%s=%s" % (n, state.values[n]) for n in said))
-    if args.reset_keys:
-        # The Controls page's Reset keys: each LINE mode's keys back to their defaults, said as --set says them.
-        for name in choices.LANES:
+        done.append([(n, state.values[n]) for n in ([name] + (["fps_position"] if name == "show_fps" else []))])
+    # The Controls page's Reset keys, each LINE mode's keys back to their defaults, and the Screen page's Reset colour, the
+    # four back to the game's own: said as --set says them.
+    for names in ([choices.LANES] if args.reset_keys else []) + ([choices.COLOUR] if args.reset_colour else []):
+        for name in names:
             state.set_value(name, choices.DEFAULTS[name])
-        _say(", ".join("%s=%s" % (name, state.values[name]) for name in choices.LANES))
-    if args.reset_colour:
-        # The Screen page's Reset colour: the four back to the game's own.
-        for name in choices.COLOUR:
-            state.set_value(name, choices.DEFAULTS[name])
-        _say(", ".join("%s=%s" % (name, state.values[name]) for name in choices.COLOUR))
-    if args.set or args.reset_keys or args.reset_colour:
-        # The player's settings file as they are now, as the window writes it at each change: the player's in-game
-        # menu writes its sound back into it, and the window takes from it only what is newer than its own settings.
-        player.write_settings(state.values, state.picked_language)
+        done.append([(name, state.values[name]) for name in names])
+    if done:
+        # Kept, then in the player's settings file, as the window does at each change: a game that runs looks at it, and one
+        # that starts reads it. Said once they are kept.
+        if not _keep(state):
+            return 2
+        try:
+            player.write_settings(state.values, state.picked_language)
+        except OSError as e:
+            # PLAY writes it again.
+            log.warning("could not write the player's settings: %s", e)
+        for pairs in done:
+            _say(", ".join("%s=%s" % pair for pair in pairs))
     if args.language:
         # "system": no choice kept, Windows' display language from now on.
         state.language = None if args.language == "system" else args.language

@@ -8,7 +8,7 @@ from opendmtq_client import actions, apps, i18n, player
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
 from tests import stub
-from tests.base import Folder
+from tests.base import Folder, full_disk
 
 
 class Actions(Folder):
@@ -88,6 +88,37 @@ class Actions(Folder):
         reached = actions.reach(self.state, timeout=2)
         self.assertIsInstance(reached, srv.ServerError)
         self.site.start()
+
+    def test_a_full_disk_does_not_stop_play(self):
+        # A newer app that the disk has no room for, and the settings that it does not take: the game starts with the app and
+        # the settings there are, said so, and never that the server did not answer.
+        actions.connect(self.state, self.site.url)
+        actions.sign_in(self.state, stub.ACCOUNT, stub.PASSWORD)
+        actions.finish(self.state, actions.play(self.state))
+        self.assertIn("\nvolume=100\n", self.started()["settings"])
+        self.site.app = stub.APP + b"newer"
+        self.state.set_value("volume", 50)
+        steps = []
+        really = open
+
+        def no_room(path, mode="r", *given, **more):
+            f = really(path, mode, *given, **more)
+            if not str(path).endswith(".apk.part"):
+                return f
+            f.close()
+            full = mock.MagicMock()
+            full.__enter__.return_value.write.side_effect = OSError(28, "No space left on device")
+            full.__exit__.return_value = False
+            return full
+        with full_disk(), mock.patch("builtins.open", no_room):
+            session = actions.play(self.state, report=lambda *step: steps.append(step))
+            actions.finish(self.state, session)
+        self.assertEqual([step[0] for step in steps if step[0] != "download"], ["app", "kept", "starting", "kept"])
+        for step in steps:
+            if step[0] == "kept":
+                self.assertEqual(i18n.Words("en").say(i18n.why(step[1])), "There is not enough space on the disk.")
+        self.assertIn("\nvolume=100\n", self.started()["settings"])
+        self.assertEqual(self.state.values["volume"], 50)
 
     def test_the_players_language_is_the_launchers(self):
         # A language chosen in the launcher (Launcher page, the guide, --language) goes to the player's settings, so the
@@ -387,11 +418,11 @@ class LinkSaidInTheWindow(Folder):
         from opendmtq_client import app as launcher
         app = types.SimpleNamespace(state=state, words=i18n.Words("en"), status_message=None, status_tone="normal",
                                     status_action=None, status_transient=False, status_sticky=False, tasks=[],
-                                    asked=[], checked=[], _paint_status=lambda: None)
+                                    asked=[], checked=[], guide=None, not_kept=False, dialog=None, _paint_status=lambda: None)
         app.post = app.tasks.append
         app.refresh_records = lambda force=False: app.asked.append(force)
         app.refresh_checks = lambda force=False: app.checked.append(force)
-        for name in ("after_game", "_linked_after_game", "set_status"):
+        for name in ("after_game", "_linked_after_game", "set_status", "keep", "_not_kept"):
             setattr(app, name, getattr(launcher.LauncherApp, name).__get__(app))
         app.text = lambda: launcher.LauncherApp.status_text.fget(app)
         return app

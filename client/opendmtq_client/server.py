@@ -39,7 +39,6 @@ import os
 import re
 import socket
 import ssl
-import tempfile
 import threading
 import time
 import urllib.error
@@ -48,7 +47,7 @@ import urllib.request
 
 from opendmtq_client import __version__, i18n, sso
 from opendmtq_client import state as st
-from opendmtq_client.errors import Worded
+from opendmtq_client.errors import Worded, fault
 
 # Seconds to wait for an answer: a server on the same network answers in milliseconds, a far one in well under this.
 TIMEOUT = 10
@@ -267,13 +266,7 @@ def trust(base, ca):
         known[base] = ca
     else:
         known.pop(base, None)
-    folder = st.config_dir()
-    os.makedirs(folder, exist_ok=True)
-    # Whole or not at all: written beside it, then put in its place.
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".trust-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(known, f, indent=1)
-    os.replace(tmp, _trust_path())
+    st.put(_trust_path(), json.dumps(known, indent=1))
 
 
 def authority(base):
@@ -317,6 +310,9 @@ def _unreachable(base, e):
     """The error for a server that did not answer at all, in plain words for the window (no answer, no such address,
     refused); the system's own text stays in the English sentence, which the log and the command line show."""
     reason = getattr(e, "reason", e)
+    if fault(reason, network=False) == "disk_full":
+        # This PC's own disk, in the middle of a download: nothing about the server.
+        return ServerError("there is not enough space on the disk", "fault.disk_full")
     if isinstance(reason, socket.gaierror):
         # The name of the address leads nowhere: a typing mistake, or no network.
         key = "error.server.unknown_host"

@@ -454,6 +454,11 @@ back when the game ends and when its window comes to the front. `last-game-sound
 game's sound (shared or exclusive, the device's period, the time to the device's output, any gaps), written every five
 seconds and at the end: the Sound page's Last game's sound card and `--status` read it.
 
+Each of these files is written beside itself and renamed into place. What a full disk does not take leaves the file as it
+was: a command says so and ends with 2, the window says so on its status line (from the guide in a dialog) and goes on,
+and PLAY starts the game with the app and the settings there are. What a panel of the game's could not write it writes with
+its next change, or as it closes.
+
 Four of the launcher's parts reach past its own pages:
 
 - **The connection test** (`connection.py`; the Online page's Test connection, and `OpenDMTQ-cmd.exe --test-server`)

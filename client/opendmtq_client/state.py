@@ -7,6 +7,7 @@ installed program lives elsewhere (%LOCALAPPDATA%\\OpenDMTQ.Client), so an updat
 go through a temporary file so a crash never leaves half of it.
 """
 
+import copy
 import json
 import os
 import sys
@@ -34,6 +35,32 @@ def patiently(step):
         except PermissionError:
             time.sleep(MOMENT)
     return step()
+
+
+def put(path, text):
+    """A small file of the launcher's, whole or not at all: written beside it, then put in its place. Whatever stops it (a
+    full disk, a folder that takes no files) leaves the file as it was and nothing beside it, and is raised as the system's
+    own error with the file's path (errors.fault names its kind)."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    tmp = None
+    try:
+        # The name of the file in the temporary one's: what a launcher ended in the middle left is known by it (removal.py).
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".%s-" % os.path.splitext(os.path.basename(path))[0])
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        patiently(lambda: os.replace(tmp, path))
+    except OSError as e:
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                # Held by a virus scanner, say: it goes with the launcher's data.
+                pass
+        # A write that the disk refuses names no file of its own.
+        e.filename = path
+        e.filename2 = None
+        raise
 
 
 def system_language():
@@ -161,6 +188,8 @@ class LauncherState:
         self.current = None                     # the address of the one PLAY plays on, or None
         self.last_session = None                # {"seconds", "exit_code", "crashed"} of the last game
         self.discarded = False                  # Delete all removed the folder (removal.py): nothing is written again
+        self.kept = None                        # what the file held when this last read or wrote it (keep), or None
+        self.told = False                       # the command line said that they cannot be written
 
     @property
     def language(self):
@@ -184,6 +213,8 @@ class LauncherState:
         path = path or cls.path()
         state = cls()
         if not os.path.isfile(path):
+            # Nothing kept yet, and nothing to keep until something changes.
+            state.kept = state._data()
             return state
         try:
             # utf-8-sig: a file saved again by Notepad starts with a byte order mark, which JSON alone refuses.
@@ -201,10 +232,12 @@ class LauncherState:
             # A newer launcher wrote it; reading it with old rules could drop what it added.
             raise StateError("%s is from a newer OpenDMTQ; update the launcher" % path, path, newer=True)
         try:
-            return cls._from(data, state)
+            cls._from(data, state)
         except (TypeError, AttributeError, ValueError) as e:
             # A field of the wrong kind (a hand-edited file): the same as a file that cannot be read.
             raise StateError("cannot read %s: %s" % (path, e), path) from None
+        state.kept = state._data()
+        return state
 
     @classmethod
     def _from(cls, data, state):
@@ -234,15 +267,9 @@ class LauncherState:
         state.last_session = last if isinstance(last, dict) else None
         return state
 
-    def save(self, path=None):
-        """Write the state through a temporary file in the same folder, then swap it in."""
-        if self.discarded:
-            # The player deleted everything OpenDMTQ keeps: writing would bring the folder back, sign-ins and all.
-            return
-        path = path or self.path()
-        folder = os.path.dirname(path)
-        os.makedirs(folder, exist_ok=True)
-        data = {
+    def _data(self):
+        """The state as the file has it: a copy of its own, which later changes leave as it is."""
+        return copy.deepcopy({
             "version": VERSION,
             "language": self.picked_language,
             "guide_done": self.guide_done,
@@ -251,11 +278,21 @@ class LauncherState:
             "servers": self.servers,
             "current": self.current,
             "last_session": self.last_session,
-        }
-        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".settings-")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-        patiently(lambda: os.replace(tmp, path))
+        })
+
+    def save(self, path=None):
+        """Write the state, whole or not at all (put): an OSError when it cannot be, and the file as it was."""
+        if self.discarded:
+            # The player deleted everything OpenDMTQ keeps: writing would bring the folder back, sign-ins and all.
+            return
+        data = self._data()
+        put(path or self.path(), json.dumps(data, indent=2, ensure_ascii=False))
+        self.kept = data
+
+    def keep(self):
+        """save() for the command line: nothing is written when there is nothing new to keep."""
+        if self.kept != self._data():
+            self.save()
 
     # ------------------------------------------------------------------------------------------- servers
 

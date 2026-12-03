@@ -18,7 +18,6 @@ import json
 import os
 import re
 import struct
-import tempfile
 
 from opendmtq_client import state as st
 
@@ -96,17 +95,12 @@ def tail(url, name, ca="", account=""):
 
 def hand_over(details):
     """Leave the server for the launcher to take at its next start (the installer, before it starts the launcher)."""
-    folder = st.config_dir()
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".preset-")
     kept = {"version": FORMAT, "url": details["url"], "name": details["name"]}
     # The server's own authority goes along, for the launcher to trust; the ID the sign-in has filled in, for it to fill.
     for key in ("ca", "account"):
         if details.get(key):
             kept[key] = details[key]
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(kept, f, ensure_ascii=False)
-    os.replace(tmp, os.path.join(folder, FILE_NAME))
+    st.put(os.path.join(st.config_dir(), FILE_NAME), json.dumps(kept, ensure_ascii=False))
 
 
 def take():

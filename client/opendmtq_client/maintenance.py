@@ -95,7 +95,7 @@ def start_over(app):
     # A sign-in waiting for the browser goes with the server it was for.
     app.cancel_sign_in()
     actions.reset(app.state)
-    app.state.save()
+    app.keep()
     app.devices = None
     # No server is known any more: the guide's address field starts empty, whatever was typed before.
     app.address_draft = None
@@ -217,7 +217,7 @@ def uninstall_program(app):
                                  (w("help.uninstall.all"), "all", "danger")])
         if choice == "keep":
             # Written before the uninstaller starts: it closes what runs from the program's folder, this window too.
-            app.state.save()
+            app.keep()
             start()
         elif choice == "all":
             # What follows the deleting: the launcher closes and the uninstaller takes the program.

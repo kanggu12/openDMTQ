@@ -11,10 +11,10 @@ import time
 import types
 from unittest import mock
 
-from opendmtq_client import preset
+from opendmtq_client import errors, preset
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
-from tests.base import Folder
+from tests.base import Folder, full_disk
 
 
 class State(Folder):
@@ -160,6 +160,39 @@ class State(Folder):
         # Refused for good is said as before.
         with mock.patch("os.replace", refused("replace", 1000)), self.assertRaises(PermissionError):
             player.write_settings(s.values)
+
+    def test_a_full_disk_leaves_the_files_as_they_were(self):
+        # A change that the disk does not take is an error that says which file and what kind; what was kept before stays
+        # whole, and nothing half written is left (before, each try left an empty file beside it).
+        from opendmtq_client import player
+        s = st.LauncherState()
+        s.set_value("volume", 40)
+        s.save()
+        player.write_settings(s.values)
+
+        def files():
+            found = {}
+            for name in os.listdir(st.config_dir()):
+                with open(os.path.join(st.config_dir(), name), encoding="utf-8") as f:
+                    found[name] = f.read()
+            return found
+        before = files()
+        self.assertEqual(sorted(before), [player.SETTINGS, st.FILE_NAME])
+        s.set_value("volume", 50)
+        with full_disk():
+            for path, step in ((st.LauncherState.path(), s.save), (player.settings_path(), lambda: player.write_settings(s.values))):
+                with self.assertRaises(OSError) as caught:
+                    step()
+                self.assertEqual((caught.exception.filename, errors.fault(caught.exception, network=False)), (path, "disk_full"))
+        self.assertEqual(files(), before)
+        # With room again, the next change writes it.
+        s.save()
+        self.assertEqual(st.LauncherState.load().values["volume"], 50)
+
+    def test_nothing_changed_keeps_nothing(self):
+        # A first look (--status) on a PC without settings makes none; nor does one whose folder went meanwhile.
+        st.LauncherState.load().keep()
+        self.assertFalse(os.path.exists(st.LauncherState.path()))
 
     def test_an_earlier_default_not_chosen_takes_todays(self):
         # 0.10.0 kept its plain stretch in its file whether or not the player chose it: read as no choice, today's
@@ -326,7 +359,7 @@ class WindowThread(Folder):
         tasks = queue.Queue()
         app = types.SimpleNamespace(words=i18n.Words("en"), state=state, post=tasks.put, server_check=None,
                                     download_error=None, app_note=None, user_acted=lambda: None,
-                                    refresh_checks=lambda: None)
+                                    refresh_checks=lambda: None, keep=state.save)
         rounds = 50
 
         # Up to 2 ms, a different wait each round: where the answer lands among the saves differs too.
@@ -359,6 +392,40 @@ class WindowThread(Folder):
         # Every Connect went through, the last one played on.
         self.assertEqual(len(state.servers), rounds)
         self.assertEqual(state.current, "http://club%d.test" % (rounds - 1))
+
+    def test_the_window_goes_on_when_its_settings_cannot_be_kept(self):
+        # A full disk: each change is the window's all the same and says why it was not kept, on the status line or, from the
+        # guide, which has none, in one dialog; the window closes as ever. (Before, the step that kept it stopped there: the
+        # window could not be closed, and a game's end was never noticed.) With room again, the next change keeps them all.
+        from opendmtq_client import app as launcher, dialogs, i18n
+        state = st.LauncherState()
+        state.save()
+        said, gone = [], []
+        words = i18n.Words("ko")
+        app = types.SimpleNamespace(state=state, words=words, guide=None, dialog=None, not_kept=False, keep_open=False,
+                                    user_acted=lambda: None, cancel_download=lambda: None, cancel_sign_in=lambda: None,
+                                    _game_open=lambda: False, _go=lambda: gone.append(True), took_mtime=None,
+                                    set_status=lambda message, tone="normal", **more: said.append((words.say(message), tone)))
+        for name in ("changed", "keep", "_not_kept", "write_settings", "close", "_settings_mtime"):
+            setattr(app, name, getattr(launcher.LauncherApp, name) if name == "_settings_mtime" else getattr(launcher.LauncherApp, name).__get__(app))
+        why = "설정을 저장하지 못했습니다. 디스크 공간이 부족합니다."
+        told = []
+        with full_disk(), mock.patch.object(dialogs, "tell", lambda app, kind, title, message, *more: told.append((title, message))), \
+                self.assertLogs("opendmtq_client", "ERROR"):
+            app.changed("volume", 50)
+            self.assertEqual((said, told), ([(why, "bad")], []))
+            app.guide = object()
+            app.changed("volume", 60)
+            app.changed("volume", 70)
+            self.assertEqual(told, [("저장 실패", why)])
+            app.guide = None
+            del said[:]
+            app.close()
+            self.assertEqual((said, gone), ([], [True]))
+        self.assertEqual(st.LauncherState.load().values["volume"], 100)
+        app.changed("gamma", 5)
+        self.assertEqual(said, [(words("status.saved_now"), "normal")])
+        self.assertEqual([st.LauncherState.load().values[name] for name in ("volume", "gamma")], [70, 5])
 
     def test_an_older_ready_check_never_replaces_a_newer_one(self):
         # Help's Check again pressed just before a download ends: the check asked first may answer last (a disk that

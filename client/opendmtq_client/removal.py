@@ -74,10 +74,13 @@ UNINSTALL_COPY = "OpenDMTQ-uninstall-%d"
 def own_names():
     """The names of the files the launcher writes in its folder, and the starts of the names of the ones it writes
     beside them, from the modules that write them (imported here: the installer's build has none of their network)."""
-    from opendmtq_client import player, updates
+    from opendmtq_client import connection, player, updates
     from opendmtq_client import server as srv
-    names = (st.FILE_NAME, srv.TRUST_FILE, preset.FILE_NAME, updates.PENDING, player.SETTINGS)
-    starts = (st.FILE_NAME + ".broken-", player.SETTINGS + ".", ".settings-", ".trust-", ".preset-")
+    names = (st.FILE_NAME, srv.TRUST_FILE, preset.FILE_NAME, connection.LAST, updates.PENDING, player.SETTINGS, player.RESULT,
+             player.PICTURE_RESULT)
+    # What was written beside them: each small file's own (state.put), and the player's.
+    starts = (st.FILE_NAME + ".broken-",) + tuple(name + "." for name in (player.SETTINGS, player.RESULT, player.PICTURE_RESULT)) + tuple(
+        ".%s-" % os.path.splitext(name)[0] for name in names)
     return names, starts
 
 

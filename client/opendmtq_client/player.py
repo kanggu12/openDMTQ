@@ -100,15 +100,9 @@ def write_settings(values, language=None):
     speak it instead of Windows' display language. None, the launcher following Windows, leaves it out: the player
     follows Windows too."""
     path = settings_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".part"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(choices.settings_text(values))
-        if language:
-            # On a line of its own after the PC settings: the player reads it as one of them (settings.cpp).
-            f.write("language=%s\n" % language)
-    # A running game looks at this file, and writes what its own panels set.
-    st.patiently(lambda: os.replace(tmp, path))
+    # The language on a line of its own after the PC settings: the player reads it as one of them (settings.cpp). Whole or not
+    # at all: a running game looks at this file, and writes what its own panels set.
+    st.put(path, choices.settings_text(values) + ("language=%s\n" % language if language else ""))
     return path
 
 

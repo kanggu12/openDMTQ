@@ -402,7 +402,8 @@ before.
 - **HD textures** (on by default): in a window of 800 lines or more the game's pictures (notes, jackets, backgrounds,
   menus) are larger on the screen than they were made, up to five times in 4K. The player makes each twice as wide and
   high, its edges redrawn smooth, on the graphics card while the game runs, and keeps it in the game's data folder
-  (`pictures`, 1.5 GB at the most): each is made once on a PC, between songs, and the next start only reads it. The game
+  (`pictures`, 1.5 GB at the most): each is made once on a PC, between songs, and the next start only reads it. A disk
+  with less than 1 GB free keeps none, and each game makes its own. The game
   shows its own picture until the larger one is there, which then fades in. A song's video behind the notes is redrawn
   four times as wide and high while it plays. The words, which the game sets from a font, stay as they are.
 - **A PC with less room** gets what fits. The player looks at what Windows gives the game of the graphics card's memory
