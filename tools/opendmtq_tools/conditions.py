@@ -257,9 +257,16 @@ def lock_words(judged, names, now):
     return {"short": words[0]["short"], "long": long}
 
 
-def lock_sentence(lock, names, now):
-    """A lock as its owner reads it, for nobody in particular: its one rule's line, or all of them under the head."""
-    lines = [rule_words(rule, None, names, now)["line"] for rule in lock.get("rules") or [{"type": "nobody"}]]
+def plain_short(short):
+    """The word or two of a jacket without the marks of its size, for a page."""
+    return short.replace("[sub]", "").replace("[/sub]", "")
+
+
+def lock_sentence(lock, names, now, alone="line"):
+    """A lock as its owner reads it, for nobody in particular: its one rule's line, or all of them under the head. alone: "say" for the
+    one rule's whole sentence, as the game says it to a player."""
+    rules = lock.get("rules") or [{"type": "nobody"}]
+    lines = [rule_words(rule, None, names, now)[alone if len(rules) == 1 else "line"] for rule in rules]
     head = book()["heads"]["all" if lock.get("mode") == "all" else "any"]
     return {lang: lines[0][lang] if len(lines) == 1 else "\n".join([head[lang], *(line[lang] for line in lines)]) for lang in ("ko", "en")}
 

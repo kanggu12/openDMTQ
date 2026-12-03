@@ -1113,8 +1113,9 @@ def _catalog(table, locales, songs=None):
                       the name the table gives it
       names           those items' names as the game shows them, in the admin pages' two languages: {"en": {item (as
                       text): name}, "ko": {...}}, from the client's English and Korean tables (item_desc_us, item_desc_kr)
+      achievements    the achievements' names, the same way, for what a lock asks for
     """
-    out = {"point_charts": [], "items": [], "unlock_product": None, "products": {}, "gear": {}, "names": {}}
+    out = {"point_charts": [], "items": [], "unlock_product": None, "products": {}, "gear": {}, "names": {}, "achievements": {}}
     if not locales:
         return out
     loc = locales[0]
@@ -1155,6 +1156,15 @@ def _catalog(table, locales, songs=None):
         if {"item_id", "name"} <= col.keys():
             out["names"][lang] = {r[col["item_id"]]: r[col["name"]].strip() for r in rows
                                   if len(r) > col["name"] and r[col["item_id"]] in equipped and r[col["name"]].strip()}
+    # The achievements' names in the two languages. The table's file name is spelt this way in the client.
+    for lang, folder in (("en", "us"), ("ko", "kr")):
+        text = table(f"table/{folder}/acievement_desc_{folder}.csv")
+        if text:
+            header, rows = _table_rows(text)
+            col = {h: i for i, h in enumerate(header)}
+            if {"achievement_id", "achievement_name"} <= col.keys():
+                out["achievements"][lang] = {str(int(r[col["achievement_id"]])): r[col["achievement_name"]].strip() for r in rows
+                                             if len(r) > col["achievement_name"] and r[col["achievement_id"]].isdigit() and r[col["achievement_name"]].strip()}
     if products:
         header, rows = _table_rows(products)
         num = lambda v: int(v) if str(v).lstrip("-").isdigit() else 0

@@ -80,6 +80,14 @@ CHANGE_WORDS = {
     "player_game:unban": "change.game_unban", "player_game:reset": "change.game_reset",
     "game_settings:unlimited-on": "change.game_all_on", "game_settings:unlimited-off": "change.game_all_off",
     "game_settings:start": "change.game_start",
+    # What is locked and what a play of a chart costs (locks.py), what is settled for one player, the quests (quests.py), the mails (mails.py).
+    "locks:save": "change.lock_save", "locks:remove": "change.lock_remove", "locks:remove-all": "change.lock_remove_all",
+    "locks:price": "change.lock_price", "locks:price-own": "change.lock_price_own",
+    "player_locks:open": "change.open_hand", "player_locks:closed": "change.closed_hand", "player_locks:rule": "change.rule_hand",
+    "quests:add": "change.quest_add", "quests:change": "change.quest_change", "quests:on": "change.quest_on", "quests:off": "change.quest_off",
+    "quests:delete": "change.quest_delete", "quests:order": "change.quest_order", "quests:place": "change.quest_place",
+    "quests:set-on": "change.quest_set_on", "quests:set-off": "change.quest_set_off",
+    "mails:send": "change.mail_send", "mails:withdraw": "change.mail_withdraw", "mails:set-on": "change.mail_set_on", "mails:set-off": "change.mail_set_off",
     # The owner's password and the app's name changed on the Server page (lifecycle.py), and its note of the move off port
     # 80 closed.
     "server:password": "change.server_password", "server:name": "change.server_name",

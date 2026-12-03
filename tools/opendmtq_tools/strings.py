@@ -1190,6 +1190,8 @@ STRINGS = {
         "hook.ev_live_off": "Their broadcast ends",
         "hook.ev_chart_top": "A new #1 on a song's chart",
         "hook.ev_month_top": "A new #1 of the month",
+        "hook.ev_quest_done": "A player finishes a quest",
+        "hook.ev_song_opened": "A closed song opens for a player",
         "hook.ev_maint_on": "Maintenance begins",
         "hook.ev_maint_off": "Maintenance ends",
         "hook.add": "Add",
@@ -1239,6 +1241,11 @@ STRINGS = {
         "hook.msg_month": "{name} is #1 of {month} with {score}. Before: {before} ({before_score}).",
         "hook.msg_month_first": "{name} is the first #1 of {month}, with {score}.",
         "hook.msg_month_plain": "{name} is #1 of {month} with {score}.",
+        "hook.msg_quest_title": "Quest done",
+        "hook.msg_quest": "{name} finished a quest: {quest}.",
+        "hook.msg_opened_title": "Unlocked",
+        "hook.msg_opened": "{name} unlocked {songs}.",
+        "hook.msg_opened_more": "{name} unlocked {songs} and {n} more.",
         "hook.msg_maint_on_title": "Maintenance",
         "hook.msg_maint_on": "Maintenance on {server}: {message}",
         "hook.msg_maint_off_title": "Maintenance is over",
@@ -1250,6 +1257,8 @@ STRINGS = {
         "hook.link_replay": "Watch it again",
         "hook.link_chart": "The chart's ranking",
         "hook.link_month": "This month's rankings",
+        "hook.link_player": "The player's page",
+        "hook.link_song": "The song's page",
         "hook.link_site": "The site",
         "hook.len_sec": "{n} seconds",
         "hook.len_sec.one": "1 second",
@@ -1358,7 +1367,7 @@ STRINGS = {
         "game.no_changes": "Nothing changed here yet.",
         "game.name": "Name",
         "game.reset": "Reset the game state",
-        "game.reset_lead": "Back to what a new player starts with: currency, level, items and purchases. Scores, name and ban stay.",
+        "game.reset_lead": "Back to what a new player starts with: currency, level, items, purchases, quests, mails and what they opened. Scores, name and ban stay.",
         "game.confirm_reset": "Reset the game state of {who}? A backup is made first.",
         "game.reset_button": "Reset",
         "game.card": "Game",
@@ -2547,6 +2556,8 @@ STRINGS = {
         "hook.ev_live_off": "방송이 끝날 때",
         "hook.ev_chart_top": "곡 차트의 1위가 바뀔 때",
         "hook.ev_month_top": "이번 달 1위가 바뀔 때",
+        "hook.ev_quest_done": "플레이어가 퀘스트를 끝낼 때",
+        "hook.ev_song_opened": "잠긴 곡이 플레이어에게 열릴 때",
         "hook.ev_maint_on": "점검을 시작할 때",
         "hook.ev_maint_off": "점검이 끝날 때",
         "hook.add": "추가",
@@ -2596,6 +2607,11 @@ STRINGS = {
         "hook.msg_month": "{name}님이 {score}점으로 {month} 1위가 됐어요. 이전 1위: {before}({before_score}점)",
         "hook.msg_month_first": "{name}님이 {score}점으로 {month} 첫 1위가 됐어요.",
         "hook.msg_month_plain": "{name}님이 {score}점으로 {month} 1위가 됐어요.",
+        "hook.msg_quest_title": "퀘스트 완료",
+        "hook.msg_quest": "{name}님이 퀘스트를 끝냈어요: {quest}",
+        "hook.msg_opened_title": "곡 열림",
+        "hook.msg_opened": "{name}님이 새로 열었어요: {songs}",
+        "hook.msg_opened_more": "{name}님이 새로 열었어요: {songs} 외 {n}곡",
         "hook.msg_maint_on_title": "점검 시작",
         "hook.msg_maint_on": "{server} 서버 점검을 시작했어요: {message}",
         "hook.msg_maint_off_title": "점검 끝",
@@ -2607,6 +2623,8 @@ STRINGS = {
         "hook.link_replay": "다시 보기",
         "hook.link_chart": "차트 순위 보기",
         "hook.link_month": "이번 달 랭킹 보기",
+        "hook.link_player": "플레이어 보기",
+        "hook.link_song": "곡 보기",
         "hook.link_site": "사이트 열기",
         "hook.len_sec": "{n}초",
         "hook.len_sec.one": "1초",
@@ -2714,7 +2732,7 @@ STRINGS = {
         "game.no_changes": "아직 바뀐 것이 없습니다.",
         "game.name": "이름",
         "game.reset": "게임 상태 초기화",
-        "game.reset_lead": "재화, 레벨, 아이템, 구매 내역을 새 플레이어의 시작값으로 되돌립니다. 점수, 이름, 정지는 그대로입니다.",
+        "game.reset_lead": "재화, 레벨, 아이템, 구매 내역, 퀘스트, 우편, 열린 곡을 새 플레이어의 처음 상태로 되돌립니다. 점수, 이름, 정지는 그대로입니다.",
         "game.confirm_reset": "{who}의 게임 상태를 초기화할까요? 먼저 백업합니다.",
         "game.reset_button": "초기화",
         "game.card": "게임",
@@ -2805,6 +2823,8 @@ for _lang, _lines in _SETTINGS_LINES.items():
 # Signing in through a sign-in service: the lines more than one place shows (strings_signin.py), then the Sign-in page's own.
 from .strings_signin import STRINGS as _SIGNIN_LINES  # noqa: E402
 from .strings_signin_page import STRINGS as _SIGNIN_PAGE_LINES  # noqa: E402
-for _more in (_SIGNIN_LINES, _SIGNIN_PAGE_LINES):
+# Locks, quests and mails.
+from .strings_goals import STRINGS as _GOAL_LINES  # noqa: E402
+for _more in (_SIGNIN_LINES, _SIGNIN_PAGE_LINES, _GOAL_LINES):
     for _lang, _lines in _more.items():
         STRINGS[_lang].update(_lines)

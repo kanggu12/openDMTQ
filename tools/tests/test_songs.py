@@ -174,7 +174,9 @@ def made_up_tables(loc):
             f"table/{loc}/category_categoryproduct.csv": _table_files(CATEGORY_HEADER, categories),
             f"table/{loc}/song_desc_{loc}.csv": _table_files(DESC_HEADER, desc_rows),
             # A name for one partner of the two in the language's own words; the other has none.
-            f"table/{loc}/item_desc_{loc}.csv": _table_files(ITEM_DESC_HEADER, [["30001", f"Made Coin ({loc})", "", ""]])}
+            f"table/{loc}/item_desc_{loc}.csv": _table_files(ITEM_DESC_HEADER, [["30001", f"Made Coin ({loc})", "", ""]]),
+            # The achievements' names; one the table names nothing for.
+            f"table/{loc}/acievement_desc_{loc}.csv": _table_files(["achievement_id", "achievement_name"], [["1", f"Made Ten ({loc})"], ["2", " "]])}
 
 
 def made_up_library(content, custom):
@@ -568,6 +570,8 @@ class RebuildOutputTest(LibraryCase):
         # names the game shows, in English and in Korean, where the language's table has one.
         self.assertEqual(catalog["gear"], {"C": [[30001, "made_coin"], [39001, "made_partner"]]})
         self.assertEqual(catalog["names"], {"en": {"30001": "Made Coin (us)"}, "ko": {"30001": "Made Coin (kr)"}})
+        # The achievements' names in the two languages.
+        self.assertEqual(catalog["achievements"], {"en": {"1": "Made Ten (us)"}, "ko": {"1": "Made Ten (kr)"}})
         # The level unlock's product, its keys in the order the client reads them, numbers as numbers.
         self.assertEqual(list(catalog["unlock_product"].items()), [
             ("product_id", 80002), ("platform_product_id", 1080002), ("store_product_id", ""), ("product_type", "I"),

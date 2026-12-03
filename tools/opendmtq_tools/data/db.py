@@ -1382,7 +1382,7 @@ class Database:
 
     def write(self, guard, work, tries=TRIES):
         """Runs work(db) in a write transaction for guard (member, player:<guid>,
-        site-user:<name>, game-settings, live-settings, webhooks, restore; "" for the global guard alone), again on a
+        site-user:<name>, game-settings, locks, quests, mails, live-settings, webhooks, restore; "" for the global guard alone), again on a
         retryable error, up to tries times; returns what work returns."""
         result = None
         for tx in self.attempts(guard, tries):

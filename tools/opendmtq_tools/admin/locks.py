@@ -1,0 +1,223 @@
+"""The locks on songs, charts and items, as the admin pages and the API make and take them off (PlayLock), what is settled for one
+player beside them (PlayerOpen), and what a play of a chart costs (ChartPrice). The game server judges the same rows as a player's
+game asks (server/game/src/locks.php): a change here holds for everybody at their game's next question."""
+
+import json
+import time
+
+from .. import conditions
+from . import game, goals
+from .core import Refused, acting_who, changed, db, t
+
+KINDS = ("song", "chart", "item")
+
+
+def read(con):
+    """Every lock: {(kind, target): {mode, rules, keep_played, from_at, until_at, changed_at, changed_by}}, in their order."""
+    return {(r[0], r[1]): {"mode": r[2], "rules": goals.load(r[3], []), "keep_played": r[4], "from_at": r[5], "until_at": r[6], "changed_at": r[7], "changed_by": r[8]}
+            for r in con.execute("SELECT kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by FROM PlayLock ORDER BY kind, target").fetchall()}
+
+
+def targets_of(sent, known, must_be_there=True):
+    """What a change is of, as a form or the API sends it ([{kind, id}] or ["song:187"]): [(kind, number)], each once. Refused for a
+    kind there is not, none at all or too many; and, when it is to be locked, for one the server does not have."""
+    out = []
+    for one in sent if isinstance(sent, list) else []:
+        kind, number = (one.get("kind"), one.get("id")) if isinstance(one, dict) else (str(one).split(":", 1) + [""])[:2]
+        number = game.whole(number)
+        if kind not in KINDS or number is None or number <= 0:
+            raise Refused(400, "bad_target", t("goals.bad_target"))
+        if must_be_there and known.target(kind, number) is None:
+            raise Refused(404, "target_not_found", t("goals.no_target", id=f"{kind}:{number}"))
+        if (kind, number) not in out:
+            out.append((kind, number))
+    if not out or len(out) > goals.TARGETS_MOST:
+        raise Refused(400, "bad_target", t("goals.bad_targets", n=f"{goals.TARGETS_MOST:,}"))
+    return out
+
+
+def view(kind, target, lock, known, opened):
+    """One lock as the pages and the API show it. opened: for how many players it is open."""
+    names, now = known.names, int(time.time())
+    words = conditions.rule_words((lock["rules"] or [{"type": "nobody"}])[0], None, names, now)
+    return {"kind": kind, "id": target, "name": known.target(kind, target), "gone": known.target(kind, target) is None,
+            "song": known.charts.get(target, (None,))[0] if kind == "chart" else target if kind == "song" else None,
+            "mode": lock["mode"], "rules": lock["rules"], "keep_played": bool(lock["keep_played"]), "from": lock["from_at"], "until": lock["until_at"],
+            # Whether it is there now, by its own time.
+            "on": (lock["from_at"] is None or now >= lock["from_at"]) and (lock["until_at"] is None or now < lock["until_at"]),
+            "short": {lang: conditions.plain_short(text) for lang, text in words["short"].items()}, "line": conditions.lock_sentence(lock, names, now),
+            "says": conditions.lock_sentence(lock, names, now, "say"), "open": opened, "changed": lock["changed_at"], "by": lock["changed_by"]}
+
+
+def listed():
+    """Every lock there is, with its words and for how many players it is open: {items, players, counts: {song, chart, item}}."""
+    with db() as con:
+        known, rows = goals.Known(con), read(con)
+        everyone = goals.Everyone(con, known)
+        opened = everyone.open_for([(lock, kind, target) for (kind, target), lock in rows.items()]) if rows else []
+    items = [view(kind, target, lock, known, n) for ((kind, target), lock), n in zip(rows.items(), opened)]
+    return {"items": items, "players": len(everyone.players), "counts": {kind: sum(i["kind"] == kind for i in items) for kind in KINDS}}
+
+
+def checked(sent, kinds, known):
+    """A lock as it is sent, in its one shape, for things of these kinds: a rule one of them cannot have is refused. Its times as
+    goals.moment() takes them."""
+    sent = sent if isinstance(sent, dict) else {}
+    # A day a song opens from may come as the page's field has it.
+    rules = [dict(r, value=goals.moment(r.get("value"))) if isinstance(r, dict) and r.get("type") == "date" else r for r in sent.get("rules") or []]
+    lock = {**sent, "rules": rules, "from_at": goals.moment(sent.get("from")), "until_at": goals.moment(sent.get("until"))}
+    for kind in sorted(kinds):
+        out = goals.clean(conditions.clean_lock, lock, kind, known.rules())
+    return out
+
+
+def preview(sent, targets):
+    """What a lock would say and for how many players it would be open, with nothing kept: {line, says, short, open: [each target's], players,
+    lock: its one shape}. One that cannot be kept is refused as save() refuses it."""
+    with db() as con:
+        known = goals.Known(con)
+        wanted = targets_of(targets, known)
+        lock = checked(sent, {kind for kind, _ in wanted}, known)
+        everyone = goals.Everyone(con, known)
+        opened = everyone.open_for([(lock, kind, target) for kind, target in wanted])
+    now = int(time.time())
+    words = conditions.rule_words(lock["rules"][0], None, known.names, now)
+    return {"line": conditions.lock_sentence(lock, known.names, now), "says": conditions.lock_sentence(lock, known.names, now, "say"), "short": {lang: conditions.plain_short(s) for lang, s in words["short"].items()},
+            "open": [{"kind": kind, "id": target, "open": n} for (kind, target), n in zip(wanted, opened)], "players": len(everyone.players),
+            "lock": {"mode": lock["mode"], "rules": lock["rules"], "keep_played": bool(lock["keep_played"]), "from": lock["from_at"], "until": lock["until_at"]}}
+
+
+def said(targets, known):
+    """Which things a change was of, for its line in the log: up to three by name, and how many more."""
+    names = [(known.target(*one) or {"en": f"{one[0]} {one[1]}"})["en"] for one in targets[:3]]
+    return ", ".join(names) + (f" +{len(targets) - 3}" if len(targets) > 3 else "")
+
+
+def save(targets, sent):
+    """Locks these things, or changes what opens them: the same for each, in one transaction. Returns how many."""
+    with db() as con:
+        known = goals.Known(con)
+        wanted = targets_of(targets, known)
+        lock = checked(sent, {kind for kind, _ in wanted}, known)
+        who, now = acting_who() or "", int(time.time())
+
+        def work(tx):
+            for kind, target in wanted:
+                tx.execute("""INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              ON CONFLICT (kind, target) DO UPDATE SET mode = excluded.mode, rules = excluded.rules, keep_played = excluded.keep_played,
+                              from_at = excluded.from_at, until_at = excluded.until_at, changed_at = excluded.changed_at, changed_by = excluded.changed_by""",
+                           (kind, target, lock["mode"], json.dumps(lock["rules"], ensure_ascii=False), lock["keep_played"], lock["from_at"], lock["until_at"], now, who))
+
+        con.write("locks", work)
+    opens = (" and " if lock["mode"] == "all" else " or ").join(conditions.rule_words(rule, None, known.names, now)["line"]["en"] for rule in lock["rules"])
+    changed("locks:save", f"{said(wanted, known)}: {opens}")
+    return len(wanted)
+
+
+def remove(targets=None):
+    """Takes the locks off these things, or off everything (targets None). Returns how many were there."""
+    with db() as con:
+        known = goals.Known()
+        wanted = None if targets is None else targets_of(targets, known, must_be_there=False)
+
+        def work(tx):
+            there = list(read(tx))
+            gone = there if wanted is None else [one for one in wanted if one in there]
+            if wanted is None:
+                tx.execute("DELETE FROM PlayLock")
+            for kind, target in gone if wanted is not None else []:
+                tx.execute("DELETE FROM PlayLock WHERE kind = ? AND target = ?", (kind, target))
+            return gone
+
+        gone = con.write("locks", work)
+    if gone:
+        changed("locks:remove-all" if wanted is None else "locks:remove", said(gone, known))
+    return len(gone)
+
+
+# ------------------------------------------------------------------------------------------------------- one player
+
+def player_locks(pid):
+    """What is locked, as it stands for one player: [{kind, id, name, state, how, says, left}], state open or closed; how: why it is open
+    (rule, paid, quest, mail, hand, bought, given) or None; left: the rules that do not hold, with how far they are, in words.
+    What is settled for them by hand without any lock on it is in it too."""
+    with db() as con:
+        who = game.player_or_refuse(con, pid, None)
+        known, rows = goals.Known(con), read(con)
+        facts = goals.Everyone(con, known, only=pid).facts.get(pid)
+        settled = facts.get("open") if facts else {}
+        by_hand = {(name.split(":")[0], int(name.split(":")[1])) for name, (state, _) in settled.items() if state == "closed"}
+        out = []
+        for kind, target in [*rows, *sorted(by_hand - set(rows))]:
+            lock = rows.get((kind, target), {"mode": "any", "rules": [{"type": "nobody"}], "keep_played": 0, "from_at": None, "until_at": None})
+            judged = conditions.judge(lock, kind, target, facts, known.charts)
+            named = settled.get(f"{kind}:{target}")
+            words = conditions.lock_words(judged, known.names, facts.get("now")) if judged else None
+            out.append({"kind": kind, "id": target, "name": known.target(kind, target), "state": "closed" if judged else "open",
+                        "how": named[1] if named else None if judged else "rule", "hand": bool(named and named[1] == "hand"), "locked": (kind, target) in rows,
+                        "says": words["long"] if words else None,
+                        "left": [{"says": conditions.rule_words(rule, have, known.names, facts.get("now"))["line"], "have": have, "need": need}
+                                 for rule, have, need in (judged["left"] if judged else [])]})
+    return {"who": who, "items": out}
+
+
+def settle(pid, targets, state, seen=None):
+    """Settles for one player by hand that these things are open or closed for them, or leaves them to their locks again (state open,
+    closed, rule). What a payment, a quest or a mail opened is taken over by hand too. Returns {who, n}."""
+    if state not in ("open", "closed", "rule"):
+        raise Refused(400, "bad_state", t("goals.bad_state"))
+    with db() as con:
+        known = goals.Known()
+        wanted = targets_of(targets, known, must_be_there=state != "rule")
+
+        def work(tx):
+            who = game.player_or_refuse(tx, pid, seen)
+            for kind, target in wanted:
+                if state == "rule":
+                    tx.execute("DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ?", (pid, kind, target))
+                else:
+                    tx.execute("""INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', ?)
+                                  ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at""",
+                               (pid, kind, target, state, int(time.time())))
+            return who
+
+        who = con.write(f"player:{pid}", work)
+    changed(f"player_locks:{state}", f"{who}: {said(wanted, known)}", player=pid)
+    return {"who": who, "n": len(wanted)}
+
+
+# ------------------------------------------------------------------------------------------------------- a chart's price
+
+def prices():
+    """What a play of each chart costs: [{chart, song, name, price, currency, own}], the client's own table's with what is set here
+    (own) in its place, by song and chart."""
+    known = goals.Known()
+    out = {int(c["pattern_id"]): {"price": int(c["point_value"]), "currency": "max" if int(c["point_type"]) == 1 else "q", "own": False} for c in game.catalog()["point_charts"]}
+    with db() as con:
+        for chart, point in con.execute("SELECT pattern_id, point FROM ChartPrice").fetchall():
+            out[chart] = {"price": point, "currency": "max", "own": True}
+    return [{"chart": chart, "song": known.charts[chart][0], "name": known.target("chart", chart), **price}
+            for chart, price in sorted(out.items(), key=lambda one: (known.charts.get(one[0], (0,))[0], one[0])) if chart in known.charts]
+
+
+def set_price(charts, price):
+    """Sets what a play of these charts costs in MAX POINT (0: nothing), or leaves it to the client's own table again (None). Returns how many."""
+    known = goals.Known()
+    wanted = targets_of([{"kind": "chart", "id": c} for c in charts] if isinstance(charts, list) else [], known, must_be_there=price is not None)
+    n = None if price is None else game.whole(price)
+    if price is not None and (n is None or not 0 <= n <= game.POINTS_MAX):
+        raise Refused(400, "bad_amount", t("game.bad_amount"))
+    who, now = acting_who() or "", int(time.time())
+
+    def work(tx):
+        for _, chart in wanted:
+            if n is None:
+                tx.execute("DELETE FROM ChartPrice WHERE pattern_id = ?", (chart,))
+            else:
+                tx.execute("""INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?)
+                              ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by""", (chart, n, now, who))
+
+    with db() as con:
+        con.write("locks", work)
+    changed("locks:price" if n is not None else "locks:price-own", said(wanted, known) + (f": {n:,} MAX POINT" if n is not None else ""))
+    return len(wanted)

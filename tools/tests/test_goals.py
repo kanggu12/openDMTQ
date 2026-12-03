@@ -1,0 +1,307 @@
+"""Tests for the locks, quests and mails behind the admin pages (admin/goals.py, locks.py, quests.py, mails.py): for how many players a lock
+is open, worked out for all of them at once as the judge has it for each, what is settled for one player by hand, the ready-made lines
+beside an owner's own quests, who a mail is for, and what the log of changes says. Their routes are in test_api.py; what the game server
+makes of the same tables, in tests/game/goals.php.
+
+Flask is installed in the tools image only; outside it these tests are skipped (CI runs them there)."""
+
+import json
+import random
+import sqlite3
+import time
+import unittest
+from unittest import mock
+
+from tests import admin_db
+from tests.test_admin import HAVE_FLASK, Install, member_rows
+
+if HAVE_FLASK:
+    from opendmtq_tools import admin, conditions
+    from opendmtq_tools.admin import game, goals, locks, mails, quests
+    from opendmtq_tools.admin.core import Refused
+
+# Thirty songs of three charts each, one of them hidden; what a player equips.
+SONGS = [{"song_id": s, "name": f"made{s}", "full_name": f"Made {s}", "artist_name": "Ann", "genre": "Pop", **({"hidden_yn": "Y"} if s == 30 else {}),
+          "song_patterns": [{"pattern_id": s * 10 + n, "line": 3 + n, "signature": (s + n) % 4, "difficulty": 1 + (s + n) % 10} for n in range(3)]} for s in range(1, 31)]
+CATALOG = {"items": [30001], "point_charts": [{"pattern_id": 11, "point_type": 1, "point_value": 300}], "unlock_product": None, "products": {},
+           "gear": {"C": [[30001, "Made Partner"]], "N": [[90001, "Made Note"]]}, "names": {"en": {"90001": "Note"}, "ko": {"90001": "노트"}},
+           "achievements": {"en": {"1": "Ten"}, "ko": {"1": "열"}}}
+
+
+def noted():
+    """The changes this request has noted so far: (what, target, which player)."""
+    return [(what, target, extra.get("player")) for what, target, _, extra in getattr(admin.core.g, "changes", [])]
+
+
+class Server(Install):
+    """A server with five players, their plays, and the songs; every call as an admin's request."""
+
+    def __enter__(self):
+        super().__enter__()
+        self._content = mock.patch.object(admin.songs, "CONTENT", self.path("none"))
+        self._content.start()
+        self.write("custom/songList.json", json.dumps(SONGS))
+        self.write("custom/catalog.json", json.dumps(CATALOG))
+        member_rows(self.db, [(n, f"P{n}", f"phone-{n}") for n in range(1, 6)])
+        self.context = admin.app.test_request_context()
+        self.context.push()
+        return self
+
+    def __exit__(self, *exc):
+        self.context.pop()
+        self._content.stop()
+        return super().__exit__(*exc)
+
+    def put(self, sql, rows):
+        with sqlite3.connect(self.db) as con:
+            con.executemany(sql, rows)
+
+    def play(self, guid, chart, grade="A", score=900000, judgement=900, combo="N", perfect="N", plays=1):
+        self.put("INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, plays) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 [(chart, guid, score, grade, combo, perfect, judgement, plays)])
+        self.put("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (?, ?, ?, ?, ?, 1, 1)", [(guid, chart, score, grade, judgement)] * plays)
+
+    def level(self, guid, level, mpoint=0):
+        self.put("INSERT INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES (?, ?, 0, ?, 0, 1)", [(guid, mpoint, game.level_exp(level))])
+
+
+@unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
+class LocksTest(unittest.TestCase):
+    def refused(self, code, work, *args):
+        with self.assertRaises(Refused) as e:
+            work(*args)
+        self.assertEqual(e.exception.code, code)
+        return e.exception
+
+    def test_for_how_many_a_lock_is_open_is_what_the_judge_says_of_each(self):
+        # Two hundred locks of every kind of rule, on songs, charts and items, against the judge for each player alone.
+        dice = random.Random(41)
+        with Server() as inst:
+            for guid in (1, 2, 3):
+                inst.level(guid, 10 * guid, 5000 * guid)
+                for chart in dice.sample([p["pattern_id"] for s in SONGS for p in s["song_patterns"]], 25):
+                    inst.play(guid, chart, dice.choice("SABCF"), dice.randint(100000, 1200000), dice.randint(500, 1000), dice.choice("YN"), "N", dice.randint(1, 4))
+            inst.put("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (?, 1, 0, '[1]', 1, 1)", [(2,), (4,)])
+            inst.put("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, 'hand', 1)",
+                     [(1, "song", 5, "closed"), (2, "song", 5, "open"), (3, "chart", 51, "open"), (5, "song", 6, "told")])
+            inst.put("INSERT INTO PlayerItem (guid, item_id, owned, how, at) VALUES (?, 90001, ?, 'given', 1)", [(1, 1), (2, 0)])
+            rules = [lambda: {"type": "level", "value": dice.choice([1, 10, 15, 25, 99])}, lambda: {"type": "max", "value": 5000}, lambda: {"type": "quest", "value": 1},
+                     lambda: {"type": "record", "what": dice.choice(["clear", "all_combo"]), "count": dice.randint(1, 12)},
+                     lambda: {"type": "record", "what": "grade", "value": "A", "line": dice.choice([3, 4, 5]), "count": dice.randint(1, 5)},
+                     lambda: {"type": "achievement", "value": dice.choice([1, 2, 11, 12, 13])}, lambda: {"type": "plays", "value": dice.randint(10, 60)},
+                     lambda: {"type": "date", "value": int(time.time()) + dice.choice([-100, 9000])}, lambda: {"type": "given"}, lambda: {"type": "nobody"}]
+            wanted = []
+            for n in range(200):
+                kind = ("song", "chart", "item")[n % 3]
+                target = {"song": n % 30 + 1, "chart": (n % 30 + 1) * 10 + n % 2, "item": 90001}[kind]
+                some = [dice.choice(rules)() for _ in range(dice.randint(1, 3))]
+                wanted.append(({"mode": dice.choice(["any", "all"]), "rules": [r for r in some if kind == "song" or r["type"] != "max"] or [{"type": "nobody"}],
+                                "keep_played": n % 2, "from_at": dice.choice([None, None, int(time.time()) + 500]), "until_at": None}, kind, target))
+            with admin.core.db() as con:
+                known = goals.Known(con)
+                counted = goals.Everyone(con, known).open_for(wanted)
+                alone = [goals.Everyone(con, known, only=guid).facts[guid] for guid in range(1, 6)]
+                each = [sum(conditions.judge(lock, kind, target, facts, known.charts) is None for facts in alone) for lock, kind, target in wanted]
+            self.assertEqual(counted, each)
+            # Of every kind of answer, not all alike.
+            self.assertGreater(len(set(counted)), 3)
+
+    def test_the_achievements_are_those_my_page_works_out(self):
+        with Server() as inst:
+            inst.level(1, 20)
+            inst.play(1, 10, "C")
+            inst.play(1, 11, "F", combo="Y")
+            inst.put("INSERT INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (?, ?, 1)", [(1, 35)])
+            with admin.core.db() as con:
+                everyone = goals.Everyone(con, goals.Known(con))
+                held = everyone.facts[1].get("achievements")
+                # Level 10 and 20, a clear in 2 LINE (a failed one in 3 LINE is none), an all combo, the stored one.
+                self.assertEqual({1, 2, 11, 13, 35} - held, set())
+                self.assertEqual({3, 12, 14} & held, set())
+                # A new player of this server has what the server starts with.
+                self.assertIn(10, everyone.facts[5].get("achievements"))
+
+    def test_one_lock_on_many_things_and_off_again(self):
+        with Server() as inst:
+            inst.level(1, 5)
+            every = [{"kind": "song", "id": s["song_id"]} for s in SONGS]
+            self.assertEqual(locks.save(every, {"rules": [{"type": "level", "value": "20"}]}), 30)
+            # Changed on two of them, as a form sends it: numbers in words, a day in the server's time.
+            self.assertEqual(locks.save(["song:1", "song:2"], {"rules": [{"type": "max", "value": "1,000"}, {"type": "nobody"}], "mode": "any", "keep_played": False, "until": "2036-12-24T18:00"}), 2)
+            found = {(i["kind"], i["id"]): i for i in locks.listed()["items"]}
+            self.assertEqual((found["song", 1]["rules"], found["song", 1]["keep_played"], found["song", 1]["until"]),
+                             ([{"type": "max", "value": 1000}], False, int(time.mktime((2036, 12, 24, 18, 0, 0, 0, 0, -1)))))
+            self.assertEqual((found["song", 3]["line"]["ko"], found["song", 3]["says"]["ko"], found["song", 3]["open"]), ("레벨 20", "레벨 20부터 열립니다.", 4))
+            # A hidden song's lock is kept and listed like any other.
+            self.assertFalse(found["song", 30]["gone"])
+            self.assertEqual(noted(), [("locks:save", "Made 1, Made 2, Made 3 +27: Level 20", None), ("locks:save", "Made 1, Made 2: 1,000 MAX POINT", None)])
+            self.assertEqual(locks.remove(["song:1", "song:1", "item:5"]), 1)
+            self.assertEqual(locks.remove(), 29)
+            self.assertEqual(locks.remove(), 0)
+            self.assertEqual(locks.listed()["counts"], {"song": 0, "chart": 0, "item": 0})
+
+    def test_what_cannot_be_kept_says_why_in_the_pages_language(self):
+        with Server():
+            e = self.refused("bad_level", locks.save, ["song:1"], {"rules": [{"type": "level", "value": 0}]})
+            self.assertEqual(e.sentence(), "A level is from 1 to 99.")
+            e = self.refused("bad_no_chart", locks.save, ["song:1"], {"rules": [{"type": "record", "stars": 10, "count": 20}]})
+            self.assertEqual(e.sentence(), "Songs of that kind to play here: 9.")
+            # Every code a check gives has its words, in both languages with the same figures.
+            for code, key in goals.BAD.items():
+                for lang in ("en", "ko"):
+                    with mock.patch.object(admin.core, "lang", lambda lang=lang: lang):
+                        said = goals.bad_words(conditions.BadRule(code, low=1, high=9, have=2, id=3)).sentence()
+                    self.assertNotIn("{", said, (code, key))
+            self.refused("target_not_found", locks.save, ["item:1"], {"rules": [{"type": "nobody"}]})
+            self.refused("bad_target", locks.save, [], {"rules": [{"type": "nobody"}]})
+            self.refused("bad_time_order", locks.save, ["song:1"], {"rules": [{"type": "nobody"}], "from": "2036-01-02 00:00", "until": "2036-01-01 00:00"})
+
+    def test_what_is_settled_for_one_player_goes_before_the_lock(self):
+        with Server() as inst:
+            inst.level(1, 5)
+            locks.save(["song:1", "song:2"], {"rules": [{"type": "level", "value": 20}, {"type": "record", "what": "clear", "count": 3}], "mode": "all"})
+            inst.play(1, 20, plays=2)
+            first = {(i["kind"], i["id"]): i for i in locks.player_locks(1)["items"]}
+            # Song 2 was played: kept open for them. Song 1: both that hold it back, the nearer first.
+            self.assertEqual((first["song", 2]["state"], first["song", 2]["how"]), ("open", "rule"))
+            self.assertEqual([(left["have"], left["need"]) for left in first["song", 1]["left"]], [(1, 3), (5, 20)])
+            self.assertEqual(first["song", 1]["left"][1]["says"]["en"], "Level 20 (now 5)")
+            locks.settle(1, ["song:1"], "open")
+            locks.settle(1, ["song:3"], "closed")
+            then = {(i["kind"], i["id"]): i for i in locks.player_locks(1)["items"]}
+            self.assertEqual((then["song", 1]["state"], then["song", 1]["hand"]), ("open", True))
+            # Closed for them alone, with no lock on it.
+            self.assertEqual((then["song", 3]["state"], then["song", 3]["locked"], then["song", 3]["says"]["ko"]), ("closed", False, "잠겨 있습니다."))
+            self.assertEqual(len(locks.player_locks(5)["items"]), 2)
+            locks.settle(1, ["song:1", "song:3"], "rule")
+            self.assertEqual([i["state"] for i in locks.player_locks(1)["items"]], ["closed", "open"])
+            self.assertEqual(noted()[1:], [("player_locks:open", "P1: Made 1", 1), ("player_locks:closed", "P1: Made 3", 1), ("player_locks:rule", "P1: Made 1, Made 3", 1)])
+
+    def test_a_charts_price_is_the_owners_over_the_clients(self):
+        with Server():
+            self.assertEqual([(p["chart"], p["price"], p["own"]) for p in locks.prices()], [(11, 300, False)])
+            locks.set_price([11, 12], "1,500")
+            self.assertEqual([(p["chart"], p["price"], p["own"]) for p in locks.prices()], [(11, 1500, True), (12, 1500, True)])
+            # Nothing for the one the client's own table charges for; the other as the client has it.
+            locks.set_price([11], 0)
+            locks.set_price([12], None)
+            self.assertEqual([(p["chart"], p["price"], p["own"]) for p in locks.prices()], [(11, 0, True)])
+
+
+@unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
+class QuestsTest(unittest.TestCase):
+    def place(self, place):
+        return next(p for p in quests.listed()["places"] if p["place"] == place)
+
+    def test_a_ready_made_line_beside_the_owners_own_quests(self):
+        with Server() as inst:
+            own = quests.save(None, {"place": "game", "goals": [{"what": "clear"}], "gifts": [{"type": "max", "value": 500}], "words": {"name": {"ko": "몸풀기"}}})
+            self.assertEqual((own["name"], own["set"], own["on"]), ({"ko": "몸풀기", "en": "몸풀기"}, None, True))
+            quests.switch_set("daily", True)
+            game_place = self.place("game")
+            self.assertEqual([(q["set"], q["on"]) for q in game_place["quests"]][:2], [(None, True), ("daily", True)])
+            first = [q["id"] for q in game_place["quests"]]
+            # On twice is on once; off and on again are the same quests, with what players did of them.
+            quests.switch_set("daily", True)
+            quests.switch_set("daily", False)
+            self.assertEqual([q["on"] for q in self.place("game")["quests"]], [True] + [False] * (len(first) - 1))
+            quests.switch_set("daily", True)
+            self.assertEqual([q["id"] for q in self.place("game")["quests"]], first)
+            # A line of another place's is its own; one of the same place takes the first one's turn.
+            quests.switch_set("weekly", True)
+            self.assertTrue(all(q["on"] for q in self.place("game")["quests"]))
+            same = [key for key, ready in conditions.book()["sets"].items() if ready["place"] == "level"]
+            for key in same[:1]:
+                with mock.patch.dict(conditions.book()["sets"], {"other": {**conditions.book()["sets"][key], "place": "game"}}), mock.patch.object(quests.game, "settings", lambda con: {"start_level": 1}):
+                    quests.switch_set("other", True)
+                    on = {q["set"] for q in self.place("game")["quests"] if q["on"]}
+                self.assertEqual(on, {None, "other"})
+            self.assertEqual([what for what, _, _ in noted()][:4], ["quests:add", "quests:set-on", "quests:set-off", "quests:set-on"])
+
+    def test_the_licences_start_above_the_level_players_start_at(self):
+        with Server():
+            found = {s["key"]: s for s in quests.listed()["sets"]}
+            self.assertEqual((found["licences"]["why"], found["licences"]["n"], found["licences"]["start_level"]), ("level", 0, 99))
+            with self.assertRaises(Refused) as e:
+                quests.switch_set("licences", True)
+            self.assertEqual((e.exception.code, e.exception.sentence()), ("set_not_for_here", "New players start at level 99: no licence is above it."))
+            game.save_settings(start_level=30)
+            every = len(conditions.book()["sets"]["licences"]["quests"])
+            found = {s["key"]: s for s in quests.listed()["sets"]}
+            self.assertTrue(0 < found["licences"]["n"] < every)
+            quests.switch_set("licences", True)
+            self.assertTrue(all(q["level"] > 30 for q in self.place("level")["quests"]))
+
+    def test_a_quest_that_changes_is_the_owners_own(self):
+        with Server():
+            quests.switch_set("daily", True)
+            ready = self.place("game")["quests"][0]
+            # Off and on is no change of it; another gift is.
+            self.assertEqual(quests.save(ready["id"], {"on": False})["set"], "daily")
+            changed = quests.save(ready["id"], {"gifts": [{"type": "item", "value": 90001}], "on": True})
+            self.assertEqual((changed["set"], changed["gifts"][0]["name"], changed["goals"]), (None, {"ko": "노트", "en": "Note"}, ready["goals"]))
+            # To another place: at the end of its line, with a level where the place has them.
+            moved = quests.save(ready["id"], {"place": "level"})
+            self.assertEqual((moved["place"], moved["pos"], moved["level"]), ("level", 0, 1))
+            # The answer can be sent back as it came.
+            again = quests.save(ready["id"], {"goals": moved["goals"], "gifts": moved["gifts"], "words": moved["words"]})
+            self.assertEqual(again, moved)
+
+    def test_a_quest_nobody_can_finish_here_stands_aside(self):
+        with Server() as inst:
+            quest = quests.save(None, {"goals": [{"song": 4}]})
+            after = quests.save(None, {"goals": [{"song": 5}]})
+            self.assertEqual((self.place("game")["now"], quest["can"]), (quest["id"], True))
+            # The song is hidden after: the line goes on with the next one.
+            inst.write("custom/songList.json", json.dumps([dict(s, hidden_yn="Y") if s["song_id"] == 4 else s for s in SONGS]))
+            found = self.place("game")
+            self.assertEqual([q["can"] for q in found["quests"]], [False, True])
+            self.assertEqual(found["now"], after["id"])
+
+    def test_order_rule_and_what_they_begin_anew(self):
+        with Server() as inst:
+            ids = [quests.save(None, {"goals": [{"count": n}]})["id"] for n in (1, 2, 3)]
+            inst.put("INSERT INTO GameSetting (name, value) VALUES (?, ?)", [("quest_turn_game", json.dumps({"number": 1, "quest": ids[0], "pos": 0}))])
+            quests.order("game", ids[::-1])
+            self.assertEqual([q["id"] for q in self.place("game")["quests"]], ids[::-1])
+            self.assertEqual(quests.set_place("game", "day"), {"each": "day", "day": 1, "hour": 5})
+            self.assertEqual(len(admin_db.rows(inst.db, "SELECT name FROM GameSetting WHERE name LIKE 'quest_turn%'")), 1)
+            quests.set_place("game", hour=0)
+            self.assertEqual(admin_db.rows(inst.db, "SELECT name FROM GameSetting WHERE name LIKE 'quest_turn%'"), [])
+
+
+@unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
+class MailsTest(unittest.TestCase):
+    def test_who_a_mail_is_for(self):
+        with Server() as inst:
+            sent = {who: mails.send({"line": {"en": who}, "who": who, "players": [2, 4, 4]}) for who in ("all", "new", "some")}
+            self.assertEqual({who: m["to"] for who, m in sent.items()}, {"all": 5, "new": 0, "some": 2})
+            member_rows(inst.db, [(6, "P6", "phone-6")])
+            self.assertEqual({m["line"]["en"]: m["to"] for m in mails.listed()["items"]}, {"all": 6, "new": 1, "some": 2})
+            self.assertEqual([m["line"]["en"] for m in mails.player_mails(6)["items"]], ["new", "all"])
+            # Seven days unless said otherwise.
+            self.assertEqual(sent["all"]["until"] - sent["all"]["from"], 7 * 86400)
+
+    def test_the_letters_of_a_mail(self):
+        with Server():
+            # Line ends as the game draws them, no letter that splits the two languages in an answer, blanks at a line's end away.
+            mail = mails.send({"line": {"en": "Hi\x1f there "}, "text": {"en": "one  \r\ntwo\x00\r\n"}})
+            self.assertEqual((mail["line"]["en"], mail["text"]["en"]), ("Hi there", "one\ntwo"))
+            for sent, code in (({"line": {"en": "x" * 41}}, "bad_line"), ({"line": {"en": "a\nb"}}, "bad_line"), ({"line": {"en": "a"}, "text": {"en": "\n".join("abcdefghijklm")}}, "bad_text"),
+                               ({"line": {"en": "a"}, "gift": {"type": "max", "value": 0}}, "bad_gift_max"), ({"line": {"en": "a"}, "gift": {"type": "song", "value": 99}}, "bad_gift_gone")):
+                with self.assertRaises(Refused) as e:
+                    mails.send(sent)
+                self.assertEqual(e.exception.code, code)
+
+    def test_the_welcome_mail_on_and_off(self):
+        with Server() as inst:
+            mails.switch_set("welcome", True)
+            mails.switch_set("welcome", True)
+            self.assertEqual([(m["set"], m["who"], m["until"], m["state"]) for m in mails.listed()["items"]], [("welcome", "new", None, "on")])
+            mails.switch_set("welcome", False)
+            self.assertEqual([m["state"] for m in mails.listed()["items"]], ["back"])
+            self.assertEqual([what for what, _, _ in noted()], ["mails:set-on", "mails:set-off"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -69,7 +69,7 @@ foreach ([[1, 20260901, null, $now - OdqMaintenance::MONTH - 60], [2, 20261120, 
 }
 
 $done = OdqMaintenance::run($db, $now);
-check_same('DB-200 a quest of a round left undone for a month goes; one done, and one for good, stay', [2, 3, 4],
+check_same('DB-230 a quest of a round left undone for a month goes; one done, and one for good, stay', [2, 3, 4],
     array_map('intval', array_column($db->rows('SELECT quest_id FROM PlayerQuest ORDER BY quest_id'), 'quest_id')));
 check_same('DB-047 the plays a day past the year go, the ones inside it stay', [$now - $year + 86400, $now],
     array_map('intval', array_column($db->rows('SELECT played_at FROM PlayLog ORDER BY played_at'), 'played_at')));

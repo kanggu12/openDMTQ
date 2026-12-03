@@ -1,0 +1,301 @@
+"""What the locks (locks.py), the quests (quests.py) and the mails (mails.py) of the admin pages share, as server/game/src/goals.php
+is it for the game server: the songs, charts, items and achievements there are, with their names, what is known of every player,
+and the words for what cannot be kept. The rules and their sentences are conditions.py's and quest_rules.py's, which both sides
+are tested with.
+
+Everything is worked out as it is asked for, from the tables the game server reads: nothing here is kept beside them."""
+
+import collections
+import json
+import time
+
+from .. import conditions, quest_rules
+from . import core, game, players, song_pages
+from .core import Refused, db, t, tp
+
+# The most things one change takes: every song, chart and item of a full server goes in one.
+TARGETS_MOST = 5000
+# The most players a quest or a mail names.
+PLAYERS_MOST = 500
+# The most a best play counts for a player's total, as the game server's and the rankings' sums have it (util.php OPENDMTQ_INT_MAX).
+SCORE_MOST = 2**31 - 1
+
+
+class Known:
+    """What the server has, read once for a request: songs {id: title} and charts {id: (song, line, difficulty, stars)} of every song,
+    hidden (the ids of the hidden ones), playable (both without those: what a rule or a goal can ask for), items {id: {en, ko}}
+    (what a player equips), achievements {en: {id: name}, ko: {id: name}} of those this server gives, and names, all of it as the
+    sentences take it."""
+
+    def __init__(self, con=None):
+        listed = song_pages.served_song_list()
+        self.songs = {s["song_id"]: (s.get("full_name") or s.get("name") or "").strip() for s in listed}
+        self.charts = {p["pattern_id"]: (s["song_id"], p["line"], p["signature"], p["difficulty"])
+                       for s in listed for p in s.get("song_patterns", [])}
+        self.hidden = {s["song_id"] for s in listed if s.get("hidden_yn") == "Y"}
+        self.playable = {"songs": {i: title for i, title in self.songs.items() if i not in self.hidden},
+                         "charts": {i: c for i, c in self.charts.items() if c[0] not in self.hidden}}
+        self.fits = quest_rules.chart_fits(self.charts, self.hidden)
+        cat = game.catalog()
+        own = {int(i): name for items in cat["gear"].values() for i, name in items}
+        self.items = {i: {lang: cat["names"].get(lang, {}).get(str(i)) or cat["names"].get("en", {}).get(str(i)) or name or f"Item {i}"
+                          for lang in ("ko", "en")} for i, name in own.items()}
+        # Those the server can tell of, whether the client's tables name them or not.
+        given = conditions.book()["achievements"]
+        self.achievements = {lang: {int(i): name for i, name in (cat.get("achievements") or {}).get(lang, {}).items() if i in given}
+                             for lang in ("ko", "en")}
+        self.achievement_ids = {int(i) for i in given}
+        self.names = {"charts": self.charts, "songs": self.songs, "quests": {}, "achievements": self.achievements}
+        self.quests = {}
+        if con is not None:
+            # A quest's name, for a lock that asks for one: of those that are off as well, as one done still opens what it opens.
+            from . import quests
+            self.quests = {q["id"]: q for q in quests.read(con)}
+            self.names["quests"] = {i: quest_rules.quest_words(q, self.names)["name"] for i, q in self.quests.items()}
+
+    def rules(self):
+        """What a lock's rules may name, as conditions.clean_lock() takes it."""
+        return {**self.playable, "quests": set(self.quests), "achievements": self.achievement_ids}
+
+    def gifts(self):
+        """What a quest or a mail may give, as quest_rules.clean_gifts() takes it."""
+        return {**self.playable, "items": set(self.items)}
+
+    def target(self, kind, number):
+        """What something that can be locked or given is called, in both languages: a song's title, with a chart its LINE and
+        difficulty, an item's name. None for one the server does not have."""
+        if kind == "item":
+            return self.items.get(number)
+        chart = self.charts.get(number) if kind == "chart" else (number, None, None)
+        if chart is None or chart[0] not in self.songs:
+            return None
+        data = conditions.book()
+        of = " ".join(x for x in (data["lines"].get(str(chart[1])), data["signatures"].get(str(chart[2]))) if x)
+        return {lang: f"{title} {of}".strip() for lang, title in conditions.name_of("song", chart[0], self.names).items()}
+
+    def gift(self, gift):
+        """A gift as the pages and the API show it: {type, value, name}, the name in both languages (an amount with its currency, an
+        item's or a song's own)."""
+        if gift["type"] in ("song", "chart", "item"):
+            gone = {"ko": f"{gift['value']}", "en": f"{gift['value']}"}
+            return {**gift, "name": self.target(gift["type"], gift["value"]) or gone}
+        of = {"max": "MAX POINT", "q": "Q POINT", "exp": "EXP"}[gift["type"]]
+        return {**gift, "name": {"ko": f"{of} {gift['value']:,}", "en": f"{gift['value']:,} {of}"}}
+
+
+class Everyone:
+    """What is known of every player (or of one, only), each part read when a rule first asks for it and for all of them at once: what
+    conditions.Facts has of one player. A list of locks is judged for a whole server this way in a few reads."""
+
+    def __init__(self, con, known, only=None):
+        self.con, self.known, self.only, self.parts, self.now = con, known, only, {}, int(time.time())
+        rows = con.execute(f"SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0", (core.CHECK_UDID,)).fetchall()
+        # Every player by number, with the name the pages give them.
+        self.players = {r[0]: (r[1] or "").strip() or tp("player.fallback", id=r[0]) for r in rows if only is None or r[0] == only}
+        self.facts = {guid: conditions.Facts({"now": self.now}, lambda part, guid=guid: self.part(part)[guid]) for guid in self.players}
+
+    def rows(self, sql, column, tail=""):
+        """Rows of a table of the players', of all of them or of the one: sql up to its WHERE's end."""
+        if self.only is None:
+            return self.con.execute(sql + tail).fetchall()
+        return self.con.execute(sql + (" AND " if " WHERE " in sql else " WHERE ") + f"{column} = ?" + tail, (self.only,)).fetchall()
+
+    def part(self, part):
+        """One part of what is known, of everyone: {player: it}, empty for a player without any."""
+        if part not in self.parts:
+            self.parts[part] = getattr(self, "_" + part)()
+        return self.parts[part]
+
+    def _player(self):
+        """The level and the currencies, as game.state() has them."""
+        settings = game.settings(self.con)
+        start = (settings["start_mpoint"], settings["start_qpoint"], game.level_exp(settings["start_level"]), 0)
+        kept = {r[0]: tuple(r[1:]) for r in self.rows("SELECT guid, mpoint, qpoint, exp, unlimited FROM PlayerState", "guid")}
+        out = {}
+        for guid in self.players:
+            mpoint, qpoint, exp, own = kept.get(guid, start)
+            out[guid] = {"level": game.level_of(game.within(exp, 0, game.EXP_MAX)), "mpoint": game.within(mpoint, 0, game.POINTS_MAX),
+                         "qpoint": game.within(qpoint, 0, game.POINTS_MAX), "unlimited": bool(own) or settings["unlimited"]}
+        return out
+
+    def _bests(self):
+        """Every best play, by player: as the judge's records have them, with how often each chart was played at the end."""
+        out = collections.defaultdict(list)
+        for r in self.rows("SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays FROM Play", "user_id"):
+            out[r[0]].append([r[1], str(r[2]), int(r[3] or 0), int(r[4] or 0), r[5] == "Y", r[6] == "Y", int(r[7] or 0)])
+        return out
+
+    def _records(self):
+        return collections.defaultdict(list, {guid: [row[:6] for row in rows] for guid, rows in self.part("bests").items()})
+
+    def _plays(self):
+        return collections.defaultdict(dict, {guid: {row[0]: row[6] for row in rows} for guid, rows in self.part("bests").items()})
+
+    def _achievements(self):
+        """Those MY PAGE shows: the stored ones, and those their level, currency, bests and clears give now, as
+        server/game/src/achievement.php works them out."""
+        held = collections.defaultdict(set)
+        for guid, one in self.rows("SELECT user_id, achievement_id FROM AchievementDate", "user_id"):
+            held[guid].add(one)
+        clears = collections.defaultdict(collections.Counter)
+        for guid, chart, n in self.rows("SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F'", "user_id", " GROUP BY user_id, pattern_id"):
+            clears[guid][self.known.charts.get(chart, (0, 0, -1))[2]] += n
+        for guid in self.players:
+            player, rows = self.part("player")[guid], self.part("records")[guid]
+            lines = {self.known.charts[row[0]][1] for row in rows if row[1] != "F" and row[0] in self.known.charts}
+            has = {"QUEST": player["level"], "TOTAL_MPOINT": game.POINTS_UNLIMITED if player["unlimited"] else player["mpoint"],
+                   "ALL_COMBO": int(any(row[4] for row in rows)), "PERFECT": int(any(row[5] for row in rows)),
+                   # A chart's best counts as the rankings cap it.
+                   "TOTAL_SCORE": sum(min(max(row[2], 0), SCORE_MOST) for row in rows)}
+            for i, (what, value, count) in conditions.book()["achievements"].items():
+                if (value in lines if what == "LINE" else clears[guid][value] >= count if what == "SIGNATURE" else has.get(what, -1) >= value):
+                    held[guid].add(int(i))
+        return held
+
+    def _quests(self):
+        out = collections.defaultdict(set)
+        for guid, quest in self.rows("SELECT DISTINCT guid, quest_id FROM PlayerQuest WHERE done_at IS NOT NULL", "guid"):
+            out[guid].add(quest)
+        return out
+
+    def _open(self):
+        """What is settled by name: an item of their own, then what PlayerOpen says over it ("told" settles nothing)."""
+        out = collections.defaultdict(dict)
+        for guid, item, how in self.rows("SELECT guid, item_id, how FROM PlayerItem WHERE owned = 1", "guid"):
+            out[guid][f"item:{item}"] = ("open", how)
+        for guid, kind, target, state, how in self.rows("SELECT guid, kind, target, state, how FROM PlayerOpen WHERE state <> 'told'", "guid"):
+            out[guid][f"{kind}:{target}"] = (state, how)
+        return out
+
+    def open_for(self, locks):
+        """For how many players each of these locks is open: [(lock, kind, target)] in, [number] out. The rules of the judge, with
+        what hangs on the rules alone worked out once for all locks that ask the same (a hundred songs locked together)."""
+        groups, out = {}, []
+        for lock, kind, target in locks:
+            # A lock of this kind on nothing in particular: open by its time or its rules, whoever played what.
+            bare = {**lock, "keep_played": 0}
+            key = json.dumps([bare.get("mode"), bare.get("rules"), bare.get("from_at"), bare.get("until_at")], sort_keys=True)
+            if key not in groups:
+                groups[key] = {guid for guid, facts in self.facts.items() if conditions.judge(bare, "any", 0, facts, self.known.charts) is None}
+            by_rule, name = groups[key], f"{kind}:{target}"
+            named = {guid: of[name][0] for guid, of in self.part("open").items() if name in of and guid in self.players}
+            kept = self.part("played").get(name, set()) if lock.get("keep_played") else set()
+            opened = (by_rule | kept | {g for g, s in named.items() if s == "open"}) - {g for g, s in named.items() if s == "closed"}
+            out.append(len(opened))
+        return out
+
+    def _played(self):
+        """Who has a record on each song and chart: {"song:1": {players}}."""
+        out = collections.defaultdict(set)
+        for guid, rows in self.part("bests").items():
+            if guid in self.players:
+                for row in rows:
+                    out[f"chart:{row[0]}"].add(guid)
+                    out[f"song:{self.known.charts.get(row[0], (0,))[0]}"].add(guid)
+        return out
+
+
+# The words for each thing that can be wrong with a rule, a goal or a gift (conditions.BadRule's code).
+BAD = {"type": "goals.bad_type", "not_for": "goals.bad_not_for", "rules": "goals.bad_rules", "many": "goals.bad_many", "level": "goals.bad_level_value",
+       "max": "goals.bad_price", "q": "goals.bad_price", "plays": "goals.bad_plays", "quest": "goals.bad_quest_gone", "quest_gone": "goals.bad_quest_gone",
+       "achievement": "goals.bad_achievement_gone", "achievement_gone": "goals.bad_achievement_gone", "song": "goals.bad_song_gone", "song_gone": "goals.bad_song_gone",
+       "what": "goals.bad_what", "grade": "goals.bad_grade", "score": "goals.bad_score", "accuracy": "goals.bad_accuracy", "combo": "goals.bad_combo",
+       "line": "goals.bad_line", "signature": "goals.bad_signature", "stars": "goals.bad_stars", "count": "goals.bad_count", "no_chart": "goals.bad_no_chart",
+       "date": "goals.bad_time", "time": "goals.bad_time", "time_order": "goals.bad_time_order", "goals": "goals.bad_goals", "gifts": "goals.bad_gifts", "gift": "goals.bad_gift",
+       "gift_max": "goals.bad_gift_amount", "gift_q": "goals.bad_gift_amount", "gift_exp": "goals.bad_gift_amount", "gift_gone": "goals.bad_gift_gone",
+       "gift_twice": "goals.bad_gift_twice"}
+
+
+def bad_words(e):
+    """What is wrong with a rule, a goal or a gift (conditions.BadRule), in the page's language, with its figures as the page writes them."""
+    values = {name: f"{value:,}" if name in ("low", "high", "have") else value for name, value in e.values.items()}
+    return Refused(400, "bad_" + e.code, t(BAD[e.code], **{"id": "", **values}))
+
+
+def clean(work, *args, **values):
+    """work(*args), one of the checks of conditions.py and quest_rules.py, with what it refuses in the page's words."""
+    try:
+        return work(*args, **values)
+    except conditions.BadRule as e:
+        raise bad_words(e) from None
+
+
+def both_words(words, most, code):
+    """An owner's text in both languages as it is kept: {ko, en} of those given, or {} without any. most: the longest one."""
+    words = words if isinstance(words, dict) else {}
+    out = {}
+    for lang in ("ko", "en"):
+        text = words.get(lang)
+        if text is None:
+            continue
+        if not isinstance(text, str):
+            raise Refused(400, "bad_" + code, t("goals.bad_words"))
+        # Line ends as the game draws them; what splits the two languages in a reply, and any other control, is no text.
+        text = "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")).strip()
+        text = "".join(c for c in text if c == "\n" or c >= " " and c != "\x7f")
+        if len(text) > most:
+            raise Refused(400, "bad_" + code, t("goals.bad_words_long", n=most))
+        if text:
+            out[lang] = text
+    return out
+
+
+def for_whom(con, who, named):
+    """Who a quest or a mail is for, as it is kept: (who, since_guid, players). who: all, new (whoever comes after now) or some
+    (named, their numbers)."""
+    if who not in ("all", "new", "some"):
+        raise Refused(400, "bad_who", t("goals.bad_who"))
+    if who == "new":
+        # The highest number handed out so far (a deleted player's is never given again), or the highest there is, where a server of
+        # before the count has had no new player yet.
+        there = con.execute(f"SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p", (core.CHECK_UDID,)).fetchone()[0]
+        return who, max(int(con.execute("SELECT MAX(last) FROM MemberNumber").fetchone()[0] or 0), int(there or 0)), []
+    if who == "all":
+        return who, 0, []
+    wanted = list(dict.fromkeys(n for n in map(game.whole, named or []) if n is not None))
+    if not wanted or len(wanted) > PLAYERS_MOST:
+        raise Refused(400, "bad_players", t("goals.bad_players", n=PLAYERS_MOST))
+    there = {r[0] for r in con.execute(f"SELECT guid FROM ({core.PLAYER_ROWS}) AS p", (core.CHECK_UDID,)).fetchall()}
+    gone = [n for n in wanted if n not in there]
+    if gone:
+        raise Refused(404, "player_not_found", t("players.gone", id=gone[0]))
+    return who, 0, wanted
+
+
+def who_view(con, row):
+    """Who a quest or a mail is for, as the pages show it: {who, players: [{id, name}]}."""
+    return {"who": row["who"], "players": [{"id": n, "name": players.player_label(con, n)} for n in row["players"]] if row["who"] == "some" else []}
+
+
+def moment(value, code="bad_time"):
+    """A time as a form or the API sends it, in Unix seconds: None for none, a whole number, or "2026-12-24T18:00" and
+    "2026-12-24 18:00" in the server's time zone (a day alone: its first moment)."""
+    if value in (None, ""):
+        return None
+    n = game.whole(value)
+    if n is None:
+        typed = str(value).strip().replace("T", " ")
+        try:
+            n = int(time.mktime(time.strptime(typed[:16] if " " in typed else typed + " 00:00", "%Y-%m-%d %H:%M")))
+        except (ValueError, OverflowError):
+            n = -1
+    if not 0 < n <= conditions.book()["rules"]["date"]["max"]:
+        raise Refused(400, code, t("goals.bad_time"))
+    return n
+
+
+def load(text, default):
+    """A JSON column as it is kept; default for anything else in it."""
+    try:
+        value = json.loads(text or "null")
+    except ValueError:
+        return default
+    return value if isinstance(value, type(default)) else default
+
+
+def apps():
+    """How many of the players seen in the last 30 days have an app that shows locks, quests and mails: {players, new}."""
+    with db() as con:
+        rows = con.execute("SELECT app > 0, COUNT(*) FROM PlayerDevice WHERE at > ? GROUP BY app > 0", (int(time.time()) - 30 * 86400,)).fetchall()
+    counts = {bool(r[0]): r[1] for r in rows}
+    return {"players": sum(counts.values()), "new": counts.get(True, 0)}
