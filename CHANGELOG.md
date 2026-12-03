@@ -35,6 +35,13 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ### Fixed
 
+- The game ended by itself when the list of partners was drawn to its end.
+- Keyboard play in client 1.3.5: its keys did nothing there, and the FPS counter and the question before quitting took a
+  song for the menus.
+- Partners and add-ons work in a song: Anti Gameover and Anti Effector did nothing though they were worn, partners for a
+  longer life gauge and a faster refill did nothing either (phones need the app built anew for these two), and those for
+  experience and MAX POINT now add to what a play earns.
+- The first app of a new server could stay away for good: one made signing password in 64 could not be used.
 - On the Windows zip, macOS, Debian 13 and Ubuntu 26.04 the **PLAYERS' SITE** button and the players' links of the admin
   pages, opened from another computer, led to 127.0.0.1, and **Play on this PC** was offered to a visit that a tunnel on the
   server PC brought from elsewhere.
