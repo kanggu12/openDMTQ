@@ -6,8 +6,8 @@
 # Usage: tests/game/protocol.sh        (PORT, default 18701; KEEP=1 leaves the server up; NO_BUILD=1 uses the image
 #                                       already tagged opendmtq-server:TAG)
 # Also runs tests/game/lock.php, tests/game/names.php, tests/game/keys.php, tests/game/state.php, tests/game/trust.php,
-# tests/game/moved.php, tests/game/claim.php, tests/game/signin.php and tests/game/device.php on the same database, and
-# fails on any PHP warning in the server's log.
+# tests/game/conditions.php, tests/game/moved.php, tests/game/claim.php, tests/game/signin.php and tests/game/device.php on
+# the same database, and fails on any PHP warning in the server's log.
 # DATABASE_URL: the server's database on a MySQL, MariaDB or PostgreSQL server instead of its SQLite file (an empty
 # database, as the server's first start would find; DATABASE_NETWORK names the Docker network that reaches it). The checks
 # then run on it, through the data layer as the server's own code does; those of SQLite's own make (its plans, its start
@@ -101,6 +101,10 @@ docker exec -i "$NAME" php -- /data/dmtq.db3 http://127.0.0.1:8080 < "$ROOT/test
 # What a call may change of a player's game state, and whose game may make it (tests/game/trust.php): a ban whatever form the
 # id takes, unlimited currency and a pack of MAX POINT, items equipped, inside the running server, with the same catalog.
 docker exec -i "$NAME" php -- /data/dmtq.db3 http://127.0.0.1:8080 < "$ROOT/tests/game/trust.php" || failed=1
+# Locks judged for a player and said in words (tests/game/conditions.php), by the cases the admin pages' judge is tested with
+# too: put into the server's own temporary folder, as it carries no tests.
+docker exec -i "$NAME" sh -c 'cat > /tmp/conditions.json' < "$ROOT/tests/game/conditions.json"
+docker exec -i "$NAME" php -- /tmp/conditions.json < "$ROOT/tests/game/conditions.php" || failed=1
 # A server moved to another address: each start notes the move, and the download page says players need the new app
 # (tests/game/moved.php).
 docker exec -i "$NAME" php -- /data/dmtq.db3 http://127.0.0.1:8080 < "$ROOT/tests/game/moved.php" || failed=1

@@ -1,0 +1,168 @@
+{
+ "about": "Conditions, quests and mails: what can be asked, and every sentence about it in both languages, said once and read by the game server (server/game/src/conditions.php) and by the admin pages (tools/opendmtq_tools/conditions.py). A sentence's {marks} are filled in by those two, the same way; tests/game/conditions.json has the cases both are tested with.",
+ "grades": ["F", "E", "D", "C", "B", "A", "S"],
+ "lines": {"3": "2 LINE", "4": "3 LINE", "5": "4 LINE"},
+ "signatures": {"0": "EASY", "1": "NORMAL", "2": "HARD", "3": "EXPERT"},
+ "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+ "targets": ["song", "chart", "item"],
+ "most_rules": 5,
+ "rules": {
+  "level": {"for": ["song", "chart", "item"], "min": 1, "max": 99},
+  "max": {"for": ["song"], "min": 1, "max": 99999999},
+  "q": {"for": ["song"], "min": 1, "max": 99999999},
+  "quest": {"for": ["song", "chart", "item"], "min": 1, "max": 9007199254740991},
+  "record": {"for": ["song", "chart", "item"]},
+  "achievement": {"for": ["song", "chart", "item"], "min": 1, "max": 35},
+  "plays": {"for": ["song", "chart", "item"], "min": 1, "max": 100000},
+  "date": {"for": ["song", "chart", "item"], "min": 1, "max": 4102444799},
+  "given": {"for": ["song", "chart", "item"]},
+  "nobody": {"for": ["song", "chart", "item"]}
+ },
+ "record": {
+  "grade": ["E", "D", "C", "B", "A", "S"],
+  "score": [1, 2000000],
+  "accuracy": [1, 100],
+  "stars": [1, 10],
+  "count": [1, 500]
+ },
+ "words": {
+  "level": {
+   "short": {"ko": "LV.{n}", "en": "LV.{n}"},
+   "line": {"ko": "레벨 {n}", "en": "Level {n}"},
+   "now": {"ko": " (지금 {have})", "en": " (now {have})"},
+   "say": {"ko": "레벨 {n}부터 열립니다.", "en": "Opens at level {n}."},
+   "say_now": {"ko": "지금 레벨은 {have}입니다.", "en": "You are at level {have}."}
+  },
+  "max": {
+   "short": {"ko": "[sub]{n} MAX[/sub]", "en": "[sub]{n} MAX[/sub]"},
+   "line": {"ko": "MAX POINT {n}", "en": "{n} MAX POINT"},
+   "say": {"ko": "MAX POINT {n}{ro} 열립니다.", "en": "Opens for {n} MAX POINT."},
+   "ask": {"ko": "MAX POINT {n}{ro} 열까요?", "en": "Open it for {n} MAX POINT?"}
+  },
+  "q": {
+   "short": {"ko": "{n} Q", "en": "{n} Q"},
+   "line": {"ko": "Q POINT {n}", "en": "{n} Q POINT"},
+   "say": {"ko": "Q POINT {n}{ro} 열립니다.", "en": "Opens for {n} Q POINT."},
+   "ask": {"ko": "Q POINT {n}{ro} 열까요?", "en": "Open it for {n} Q POINT?"}
+  },
+  "quest": {
+   "short": {"ko": "[sub]퀘스트[/sub]", "en": "[sub]QUEST[/sub]"},
+   "line": {"ko": "퀘스트 '{name}'", "en": "The quest '{name}'"},
+   "say": {"ko": "퀘스트 '{name}' 완료로 열립니다.", "en": "Finishing the quest\n'{name}' opens it."}
+  },
+  "achievement": {
+   "short": {"ko": "[sub]도전 과제[/sub]", "en": "[sub]GOAL[/sub]"},
+   "line": {"ko": "도전 과제 '{name}'", "en": "The achievement '{name}'"},
+   "say": {"ko": "도전 과제 '{name}' 달성으로 열립니다.", "en": "The achievement\n'{name}' opens it."}
+  },
+  "plays": {
+   "short": {"ko": "[sub]{n}번[/sub]", "en": "[sub]{n} PLAYS[/sub]"},
+   "line": {"ko": "{n}번 플레이", "en": "{n} plays"},
+   "now": {"ko": " (지금 {have}번)", "en": " (now {have})"},
+   "say": {"ko": "{n}번 플레이하면 열립니다.", "en": "Opens after {n} plays."},
+   "say_now": {"ko": "지금은 {have}번입니다.", "en": "You have {have}."}
+  },
+  "plays_song": {
+   "short": {"ko": "[sub]{n}번[/sub]", "en": "[sub]{n} PLAYS[/sub]"},
+   "line": {"ko": "'{name}' {n}번 플레이", "en": "{n} plays of '{name}'"},
+   "now": {"ko": " (지금 {have}번)", "en": " (now {have})"},
+   "say": {"ko": "'{name}' 곡을\n{n}번 플레이하면 열립니다.", "en": "Opens after {n} plays of\n'{name}'."},
+   "say_now": {"ko": "지금은 {have}번입니다.", "en": "You have {have}."}
+  },
+  "date": {
+   "short": {"ko": "{month}.{day}", "en": "{month}.{day}"},
+   "line": {"ko": "{month}월 {day}일 {time}부터", "en": "From {day} {monthname}, {time}"},
+   "say": {"ko": "{month}월 {day}일 {time}부터 열립니다.", "en": "Opens from {day} {monthname}, {time}."}
+  },
+  "date_year": {
+   "short": {"ko": "{month}.{day}", "en": "{month}.{day}"},
+   "line": {"ko": "{year}년 {month}월 {day}일 {time}부터", "en": "From {day} {monthname} {year}, {time}"},
+   "say": {"ko": "{year}년 {month}월 {day}일 {time}부터 열립니다.", "en": "Opens from {day} {monthname} {year}, {time}."}
+  },
+  "given": {
+   "short": {"ko": "[sub]잠김[/sub]", "en": "[sub]LOCKED[/sub]"},
+   "line": {"ko": "우편이나 퀘스트의 보상", "en": "A gift of a mail or a quest"},
+   "say": {"ko": "우편이나 퀘스트의 보상으로 열립니다.", "en": "A gift of a mail or a quest opens it."}
+  },
+  "nobody": {
+   "short": {"ko": "[sub]잠김[/sub]", "en": "[sub]LOCKED[/sub]"},
+   "line": {"ko": "잠겨 있음", "en": "Closed"},
+   "say": {"ko": "잠겨 있습니다.", "en": "This is closed."}
+  },
+  "record_here": {
+   "line": {"ko": "'{name}'{chart}에서 {what}", "en": "{What} on '{name}'{chart}"},
+   "say": {"ko": "'{name}'{chart}에서\n{if} 열립니다.", "en": "Opens with {what}\non '{name}'{chart}."}
+  },
+  "record_any": {
+   "line": {"ko": "{chart}한 곡에서 {what}", "en": "{What} on one song{chart}"},
+   "say": {"ko": "{chart}한 곡에서\n{if} 열립니다.", "en": "Opens with {what}\non one song{chart}."}
+  },
+  "record_many": {
+   "line": {"ko": "{chart}{n}곡에서 {what}", "en": "{What} on {n} songs{chart}"},
+   "now": {"ko": " (지금 {have}곡)", "en": " (now {have})"},
+   "say": {"ko": "{chart}{n}곡에서\n{if} 열립니다.", "en": "Opens with {what}\non {n} songs{chart}."},
+   "say_now": {"ko": "지금은 {have}곡입니다.", "en": "You have {have}."}
+  },
+  "clear_here": {
+   "line": {"ko": "'{name}'{chart} 클리어", "en": "Clear '{name}'{chart}"},
+   "say": {"ko": "'{name}'{chart}\n클리어로 열립니다.", "en": "Opens once you clear\n'{name}'{chart}."}
+  },
+  "clear_any": {
+   "line": {"ko": "{chart}한 곡 클리어", "en": "Clear one song{chart}"},
+   "say": {"ko": "{chart}한 곡 클리어로 열립니다.", "en": "Opens once you clear one song{chart}."}
+  },
+  "clear_many": {
+   "line": {"ko": "{chart}{n}곡 클리어", "en": "Clear {n} songs{chart}"},
+   "now": {"ko": " (지금 {have}곡)", "en": " (now {have})"},
+   "say": {"ko": "{chart}{n}곡 클리어로 열립니다.", "en": "Opens once you clear {n} songs{chart}."},
+   "say_now": {"ko": "지금은 {have}곡입니다.", "en": "You have {have}."}
+  }
+ },
+ "what": {
+  "grade": {
+   "short": {"ko": "[sub]{value} 랭크[/sub]", "en": "[sub]RANK {value}[/sub]"},
+   "many": {"ko": "{value} x{n}", "en": "{value} x{n}"},
+   "what": {"ko": "{value} 랭크", "en": "rank {value}"},
+   "if": {"ko": "{value} 랭크를 받으면"}
+  },
+  "clear": {
+   "short": {"ko": "[sub]클리어[/sub]", "en": "[sub]CLEAR[/sub]"},
+   "many": {"ko": "[sub]클리어 x{n}[/sub]", "en": "[sub]CLEAR x{n}[/sub]"}
+  },
+  "all_combo": {
+   "short": {"ko": "[sub]ALL COMBO[/sub]", "en": "[sub]ALL COMBO[/sub]"},
+   "many": {"ko": "[sub]ALL COMBO x{n}[/sub]", "en": "[sub]ALL COMBO x{n}[/sub]"},
+   "what": {"ko": "ALL COMBO", "en": "ALL COMBO"},
+   "if": {"ko": "ALL COMBO를 하면"}
+  },
+  "perfect": {
+   "short": {"ko": "[sub]PERFECT[/sub]", "en": "[sub]PERFECT[/sub]"},
+   "many": {"ko": "[sub]PERFECT x{n}[/sub]", "en": "[sub]PERFECT x{n}[/sub]"},
+   "what": {"ko": "PERFECT PLAY", "en": "PERFECT PLAY"},
+   "if": {"ko": "PERFECT PLAY를 하면"}
+  },
+  "score": {
+   "short": {"ko": "[sub]{value}점[/sub]", "en": "[sub]{value}[/sub]"},
+   "many": {"ko": "[sub]{value}점 x{n}[/sub]", "en": "[sub]{value} x{n}[/sub]"},
+   "what": {"ko": "{value}점 이상", "en": "{value} points or more"},
+   "if": {"ko": "{value}점 이상이면"}
+  },
+  "accuracy": {
+   "short": {"ko": "[sub]{value}%[/sub]", "en": "[sub]{value}%[/sub]"},
+   "many": {"ko": "[sub]{value}% x{n}[/sub]", "en": "[sub]{value}% x{n}[/sub]"},
+   "what": {"ko": "정확도 {value}% 이상", "en": "an accuracy of {value}% or more"},
+   "if": {"ko": "정확도 {value}% 이상이면"}
+  }
+ },
+ "chart": {"ko": "{chart} ", "en": " in {chart}"},
+ "stars": {"ko": "별 {n}개 이상 ", "en": ", {n} stars or more"},
+ "heads": {
+  "any": {"ko": "다음 중 하나로 열립니다.", "en": "Opens with any one of these."},
+  "all": {"ko": "다음이 모두 되면 열립니다.", "en": "Opens once all of these are so."}
+ },
+ "unnamed": {
+  "song": {"ko": "없는 곡", "en": "a song that is gone"},
+  "quest": {"ko": "지운 퀘스트", "en": "a deleted quest"},
+  "achievement": {"ko": "{n}번", "en": "no. {n}"}
+ }
+}

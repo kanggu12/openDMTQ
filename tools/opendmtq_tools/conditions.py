@@ -1,0 +1,353 @@
+"""Conditions: what closes a song, a chart or an item until it is so, how far a player is with it, and the sentences about it
+in both languages. The same rules as the game server's (server/game/src/conditions.php, whose head has the shapes of a lock
+and a rule), worked out from what they are handed alone; tests/game/conditions.json has the cases both are tested with. The
+kinds of rule, their limits and every word of a sentence are in server/schema/goals.json.
+
+Beside the judge, what the admin pages need and the game server does not: a rule as a form or the API sends it, checked and
+put in its one shape (clean_rule(), clean_lock()). No Flask here."""
+
+import functools
+import json
+import os
+import time
+
+from .data import schema
+
+
+@functools.lru_cache(maxsize=1)
+def book():
+    """server/schema/goals.json: read once, the same for as long as the program runs."""
+    with open(os.path.join(schema.schema_folder(), "goals.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ------------------------------------------------------------------------------------------------------- the judge
+
+class Facts:
+    """What is known of one player, each part read when a rule first asks for it and kept for the rules after it: player
+    ({level, mpoint, qpoint, unlimited}), records ([[chart, grade, score, accuracy in tenths of a percent, all combo, perfect
+    play]], their best of each chart), plays ({chart: how often}), achievements and quests (sets of ids), open
+    ({"song:187": ("open" or "closed", how)}) and now. read(part) gives a part that is not in known."""
+
+    def __init__(self, known, read=None):
+        self.known, self.read = dict(known), read
+        # How far the player is with rules asked about before: the same rule on two hundred songs is worked out once.
+        self.have = {}
+
+    def get(self, part):
+        if part not in self.known:
+            self.known[part] = self.read(part) if self.read else {}
+        return self.known[part]
+
+
+def play_meets(asked, play, chart):
+    """Whether a best play or a play of now is one a rule or a goal asks for: play as a row of "records", chart as
+    (song, line, signature, stars)."""
+    _, grade, score, accuracy, combo, perfect = play
+    # The chart: its song, LINE, difficulty and at least so many stars, each only when asked.
+    if ("song" in asked and chart[0] != asked["song"]) or ("line" in asked and chart[1] != asked["line"]) \
+            or ("signature" in asked and chart[2] != asked["signature"]) or ("stars" in asked and chart[3] < asked["stars"]):
+        return False
+    what, value = asked.get("what", "clear"), asked.get("value", 0)
+    if what == "grade":
+        grades = book()["grades"]
+        return grade in grades and value in grades and grades.index(grade) >= grades.index(value)
+    # A part a later version knows is not met here.
+    return {"clear": grade != "F", "all_combo": bool(combo), "perfect": bool(perfect),
+            "score": what == "score" and score >= value, "accuracy": what == "accuracy" and accuracy >= value * 10}.get(what, False)
+
+
+def rule_have(rule, facts, charts):
+    """How far the player is with a rule: (what they have, what it asks, whether it holds). A price never holds by itself:
+    having the money is not having paid, which is kept by name."""
+    key = json.dumps(rule, sort_keys=True)
+    if key not in facts.have:
+        facts.have[key] = _rule_worked(rule, facts, charts)
+    return facts.have[key]
+
+
+def _rule_worked(rule, facts, charts):
+    kind, value = rule.get("type"), rule.get("value", 0)
+    if kind == "level":
+        have = facts.get("player")["level"]
+        return have, value, have >= value
+    if kind in ("max", "q"):
+        player = facts.get("player")
+        return value if player["unlimited"] else min(value, player["mpoint" if kind == "max" else "qpoint"]), value, False
+    if kind in ("quest", "achievement"):
+        done = value in facts.get("quests" if kind == "quest" else "achievements")
+        return int(done), 1, done
+    if kind == "plays":
+        have = sum(n for chart, n in facts.get("plays").items() if "song" not in rule or charts.get(chart, (0,))[0] == rule["song"])
+        return have, value, have >= value
+    if kind == "record":
+        # Each song once, however many of its charts it was done on. On one song there is nothing to count.
+        rows = facts.get("records")
+        songs = {charts[row[0]][0] for row in rows if row[0] in charts and play_meets(rule, row, charts[row[0]])}
+        need = 1 if "song" in rule else max(1, rule.get("count", 1))
+        return min(need, len(songs)), need, len(songs) >= need
+    if kind == "date":
+        come = facts.get("now") >= value
+        return int(come), 1, come
+    # Given, nobody, and a kind a later version knows: only what is settled for the player by name opens it.
+    return 0, 1, False
+
+
+def played(facts, charts):
+    """The songs and charts a player has a record on, as {"song:1", "chart:101"}, worked out once."""
+    if "played" not in facts.have:
+        records = facts.get("records")
+        facts.have["played"] = {f"chart:{row[0]}" for row in records} | {f"song:{charts.get(row[0], (0,))[0]}" for row in records}
+    return facts.have["played"]
+
+
+def judge(lock, kind, target, facts, charts):
+    """A lock judged for a player: None when it is open to them, else {left: [(rule, have, need)], the rules that do not hold,
+    the nearest first; mode; price: (currency, amount) they can open it for now, or None}. What is settled for the player by
+    name comes first, then the lock's own time, then a record of theirs on it, then the rules."""
+    mode = "all" if lock.get("mode") == "all" else "any"
+    named = facts.get("open").get(f"{kind}:{target}", (None,))[0]
+    if named == "open":
+        return None
+    if named == "closed":
+        return {"left": [({"type": "nobody"}, 0, 1)], "mode": mode, "price": None}
+    now = facts.get("now")
+    if (lock.get("from_at") is not None and now < lock["from_at"]) or (lock.get("until_at") is not None and now >= lock["until_at"]):
+        return None
+    if lock.get("keep_played") and f"{kind}:{target}" in played(facts, charts):
+        return None
+    # A lock without a rule opens for nobody.
+    rules = lock.get("rules") or [{"type": "nobody"}]
+    judged = [(rule, *rule_have(rule, facts, charts)) for rule in rules]
+    left = [(rule, have, need) for rule, have, need, holds in judged if not holds]
+    if not left if mode == "all" else len(left) < len(rules):
+        return None
+    # What a song can be opened for now: a price the player has, MAX POINT before Q POINT, with nothing else asked beside it.
+    price = None
+    if kind == "song" and (mode == "any" or len(left) == 1):
+        price = next(((currency, need) for currency in ("max", "q") for rule, have, need in left
+                      if rule.get("type") == currency and have >= need > 0), None)
+
+    def near(one):
+        """How near a rule is: what can be paid now before all, and a price last while other rules have to hold as well, since it
+        is paid when they do."""
+        if (one[0].get("type"), one[2]) == price:
+            return 2
+        return -1 if mode == "all" and one[0].get("type") in ("max", "q") else one[1] / max(1, one[2])
+
+    # The nearest first, in their own order where two are as near.
+    left.sort(key=lambda one: -near(one))
+    return {"left": left, "mode": mode, "price": price}
+
+
+# ------------------------------------------------------------------------------------------------------- the words
+
+def fill(words, marks):
+    """A sentence of goals.json with its marks filled in, in both languages. A mark can have words of its own in each."""
+    out = {}
+    for lang, text in words.items():
+        for mark, value in marks.items():
+            text = text.replace("{" + mark + "}", str(value[lang] if isinstance(value, dict) else value))
+        out[lang] = text
+    return out
+
+
+def number_ro(n):
+    """The ending a number takes in Korean for "with": 으로 after a closing sound (3, 6, and what ends in 0), 로 after the
+    others and after ㄹ."""
+    return "으로" if n % 10 in (0, 3, 6) else "로"
+
+
+def name_of(of, key, names):
+    """A name of the server's, in both languages: a song's title, a quest's or an achievement's name, or that it is gone."""
+    gone = fill(book()["unnamed"][of], {"n": key})
+    if of == "song":
+        title = str(names.get("songs", {}).get(key, "")).strip()
+        return {"ko": title, "en": title} if title else gone
+    if of == "quest":
+        return {**gone, **names.get("quests", {}).get(key, {})}
+    # An achievement's: the game's own in the language, the English one where that has none.
+    by = names.get("achievements", {})
+    en, ko = by.get("en", {}).get(key, ""), by.get("ko", {}).get(key, "")
+    return {"ko": ko or en or gone["ko"], "en": en or gone["en"]}
+
+
+def rule_words(rule, have, names, now):
+    """A rule in words, with how far a player is (have; None for the rule alone, as the admin pages say it): {short: a word or
+    two for a jacket, line: its line among several, say: its sentence when it is the only one, ask: a price's question}, each
+    {ko, en}."""
+    words, what_words = book()["words"], book()["what"]
+    kind, value = rule.get("type", ""), rule.get("value", 0)
+    number = value if isinstance(value, int) else 0
+    marks = {"n": f"{number:,}", "ro": number_ro(number), "have": f"{have or 0:,}"}
+    short = None
+    # What a player is asked for is gone from the server: nothing to say of it, the thing is closed.
+    if have is not None and (("song" in rule and rule["song"] not in names["songs"]) or (kind == "quest" and value not in names["quests"])):
+        kind = "nobody"
+    if kind in ("quest", "achievement"):
+        marks["name"] = name_of(kind, value, names)
+    elif kind == "plays" and "song" in rule:
+        kind = "plays_song"
+        marks["name"] = name_of("song", rule["song"], names)
+    elif kind == "date":
+        at = time.localtime(value)
+        marks.update(year=at.tm_year, month=at.tm_mon, day=at.tm_mday, time=time.strftime("%H:%M", at), monthname=book()["months"][at.tm_mon - 1])
+        # The year only when it is another one.
+        kind = "date" if at.tm_year == time.localtime(now).tm_year else "date_year"
+    elif kind == "record":
+        many = 1 if "song" in rule else max(1, rule.get("count", 1))
+        where = "here" if "song" in rule else "many" if many > 1 else "any"
+        what = rule.get("what") if rule.get("what") in what_words else "clear"
+        asked = what_words[what]
+        inner = {"value": f"{value:,}" if what == "score" else value, "n": f"{many:,}"}
+        marks["n"] = inner["n"]
+        # A clear has sentences of its own; any other result is named in those of a record.
+        kind = ("clear_" if what == "clear" else "record_") + where
+        if what != "clear":
+            says = fill(asked["what"], inner)
+            marks.update({"what": says, "What": {"ko": says["ko"], "en": says["en"][:1].upper() + says["en"][1:]},
+                          "if": {"en": "", **fill(asked["if"], inner)}})
+        # The chart's LINE and difficulty: after a song's title, else before the number of songs in Korean, after it in English.
+        chart = " ".join(x for x in (book()["lines"].get(str(rule.get("line", ""))), book()["signatures"].get(str(rule.get("signature", "")))) if x)
+        if where == "here":
+            marks.update(name=name_of("song", rule["song"], names), chart=f" {chart}" if chart else "")
+        else:
+            none = {"ko": "", "en": ""}
+            of = fill(book()["chart"], {"chart": chart}) if chart else none
+            stars = fill(book()["stars"], {"n": rule["stars"]}) if "stars" in rule else none
+            marks["chart"] = {lang: of[lang] + stars[lang] for lang in none}
+        short = fill(asked["many" if many > 1 else "short"], inner)
+    own = words.get(kind, words["nobody"])
+    out = {"short": short or fill(own["short"], marks)}
+    for part, beside, between in (("line", "now", ""), ("say", "say_now", "\n")):
+        out[part] = fill(own[part], marks)
+        # How far the player is, where the rule counts something.
+        if have is not None and beside in own:
+            out[part] = {lang: text + between + fill(own[beside], marks)[lang] for lang, text in out[part].items()}
+    if "ask" in own:
+        out["ask"] = fill(own["ask"], marks)
+    return out
+
+
+def lock_words(judged, names, now):
+    """A judged lock in words: {short: the nearest rule's, long: the popup's whole text}, each {ko, en}."""
+    left = judged["left"]
+    words = [rule_words(rule, have, names, now) for rule, have, _ in left]
+    ask = next((words[i]["ask"] for i, (rule, _, need) in enumerate(left) if judged["price"] and (rule.get("type"), need) == tuple(judged["price"])), None)
+    long = {}
+    for lang in ("ko", "en"):
+        # One rule as its sentence; several under a line that says whether one is enough.
+        lines = [words[0]["say"][lang]] if len(left) == 1 else [book()["heads"][judged["mode"]][lang], *(w["line"][lang] for w in words)]
+        if ask:
+            # The popup's OK buys it, so its text ends with the question; alone, the question says it all.
+            lines = [ask[lang]] if len(left) == 1 else [*lines, ask[lang]]
+        long[lang] = "\n".join(lines)
+    return {"short": words[0]["short"], "long": long}
+
+
+def lock_sentence(lock, names, now):
+    """A lock as its owner reads it, for nobody in particular: its one rule's line, or all of them under the head."""
+    lines = [rule_words(rule, None, names, now)["line"] for rule in lock.get("rules") or [{"type": "nobody"}]]
+    head = book()["heads"]["all" if lock.get("mode") == "all" else "any"]
+    return {lang: lines[0][lang] if len(lines) == 1 else "\n".join([head[lang], *(line[lang] for line in lines)]) for lang in ("ko", "en")}
+
+
+# ------------------------------------------------------------------------------------- a rule as it is sent, checked
+
+class BadRule(ValueError):
+    """A rule or a lock that cannot be kept: code says what is wrong (the words are the pages'), values its figures."""
+
+    def __init__(self, code, **values):
+        super().__init__(code)
+        self.code, self.values = code, values
+
+
+def whole(value, low, high, code, **values):
+    """value as a whole number from low to high ("5,000" and " 25 " too), else BadRule."""
+    if isinstance(value, str):
+        text = value.replace(",", "").strip()
+        value = int(text) if text.isascii() and text.lstrip("-").isdigit() and text.count("-") <= 1 else None
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise BadRule(code, low=low, high=high, **values)
+    return value
+
+
+def clean_record(asked, known, count=True):
+    """What a record rule or a quest's goal asks of a play, in its one shape: {what, value?, song?, line?, signature?, stars?,
+    count?}. known: {charts, songs (titles by id)}. Parts left out or empty are left out."""
+    limits, data = book()["record"], book()
+    out = {"what": asked.get("what") or "clear"}
+    if out["what"] not in data["what"]:
+        raise BadRule("what")
+    if out["what"] == "grade":
+        out["value"] = str(asked.get("value", "")).upper()
+        if out["value"] not in limits["grade"]:
+            raise BadRule("grade")
+    elif out["what"] in ("score", "accuracy"):
+        out["value"] = whole(asked.get("value"), *limits[out["what"]], out["what"])
+    given = {k: v for k, v in asked.items() if v not in (None, "", [])}
+    if "song" in given:
+        out["song"] = whole(given["song"], 1, 2**31 - 1, "song")
+        if out["song"] not in known["songs"]:
+            raise BadRule("song_gone", id=out["song"])
+    for part, names in (("line", "lines"), ("signature", "signatures")):
+        if part in given:
+            if str(given[part]) not in data[names]:
+                raise BadRule(part)
+            out[part] = int(given[part])
+    # On one song the stars and a number of songs have nothing to say.
+    if "song" not in out:
+        if "stars" in given:
+            out["stars"] = whole(given["stars"], *limits["stars"], "stars")
+        if count and "count" in given and whole(given["count"], *limits["count"], "count") > 1:
+            out["count"] = whole(given["count"], *limits["count"], "count")
+    # Something no chart of this server is: it would never open.
+    fits = {c[0] for c in known["charts"].values() if ("song" not in out or c[0] == out["song"]) and ("line" not in out or c[1] == out["line"])
+            and ("signature" not in out or c[2] == out["signature"]) and ("stars" not in out or c[3] >= out["stars"])}
+    if len(fits) < out.get("count", 1):
+        raise BadRule("no_chart", have=len(fits))
+    return out
+
+
+def clean_rule(rule, kind, known):
+    """A rule as it is sent, for a lock on a song, a chart or an item (kind), in its one shape. known: {charts, songs, quests
+    (ids), achievements (ids this server gives)}."""
+    if not isinstance(rule, dict) or rule.get("type") not in book()["rules"]:
+        raise BadRule("type")
+    limits = book()["rules"][rule["type"]]
+    if kind not in limits["for"]:
+        raise BadRule("not_for", type=rule["type"], kind=kind)
+    out = {"type": rule["type"]}
+    if rule["type"] == "record":
+        return {**out, **clean_record(rule, known)}
+    if "min" in limits:
+        out["value"] = whole(rule.get("value"), limits["min"], limits["max"], rule["type"])
+        if rule["type"] == "quest" and out["value"] not in known["quests"]:
+            raise BadRule("quest_gone", id=out["value"])
+        if rule["type"] == "achievement" and out["value"] not in known["achievements"]:
+            raise BadRule("achievement_gone", id=out["value"])
+        if rule["type"] == "plays" and rule.get("song") not in (None, ""):
+            out["song"] = clean_record({"song": rule["song"]}, known)["song"]
+    return out
+
+
+def clean_lock(lock, kind, known):
+    """A lock as it is sent, in its one shape: {mode, rules, keep_played, from_at, until_at}. "Nobody" and "given" say all there
+    is to say, so they stand alone: beside a rule that can open it, they are left out."""
+    if not isinstance(lock, dict) or not isinstance(lock.get("rules"), list):
+        raise BadRule("rules")
+    rules = []
+    for rule in lock["rules"]:
+        clean = clean_rule(rule, kind, known)
+        # The same rule twice is one.
+        if clean not in rules:
+            rules.append(clean)
+    real = [r for r in rules if r["type"] not in ("nobody", "given")]
+    rules = real or rules[:1]
+    if not 1 <= len(rules) <= book()["most_rules"]:
+        raise BadRule("many", high=book()["most_rules"])
+    top = book()["rules"]["date"]["max"]
+    times = {k: None if lock.get(k) in (None, "") else whole(lock[k], 1, top, "time") for k in ("from_at", "until_at")}
+    if None not in times.values() and times["until_at"] <= times["from_at"]:
+        raise BadRule("time_order")
+    return {"mode": "all" if lock.get("mode") == "all" else "any", "rules": rules, "keep_played": int(bool(lock.get("keep_played", True))), **times}
