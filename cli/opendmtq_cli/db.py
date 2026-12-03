@@ -690,11 +690,38 @@ def step_cache_empty(env):
     return {"ok": True, "keys": n}
 
 
+def step_signin(env, what, at, args):
+    """One step of the sign-in services' commands (signin.py) on the server's database: what signin/command.py's act() answers.
+    at: how people reach this server ({"host", "https"})."""
+    _, _, data_schema, _ = _layer()
+    from opendmtq_tools import windows_client
+    from opendmtq_tools.signin import command
+    s, refused = parsed(env)
+    if refused:
+        return refused
+    if s.dialect == "sqlite" and not os.path.isfile(s.path):
+        # A new install: the server's first start makes the file.
+        return {"ok": False, "why": "none"}
+    d, refused = connected(s)
+    if refused:
+        return dict(described(s), **refused)
+    try:
+        # A database from before this release has no place for the services.
+        if (d.schema_version() or 0) < data_schema.Schema.load().version:
+            return {"ok": False, "why": "old_schema"}
+        return command.act(d, what, windows_client.site_url(at["https"], at["host"]), args)
+    except _layer()[0].DbError as e:
+        return dict(described(s), ok=False, why=e.why or "other", detail=str(e))
+    finally:
+        d.close()
+
+
 # Every step by its name, for the tools container's main() and the runner in this process.
 STEPS = {"look": step_look, "test": step_test, "check": step_check, "copy": step_copy, "dump": step_dump,
          "snapshot": step_snapshot, "restore-into": step_restore_into, "forget-place": step_forget_place,
          "registry": step_registry, "kept-settings": step_kept_settings, "keep-setting": step_keep_setting,
-         "cache-look": step_cache_look, "cache-test": step_cache_test, "cache-empty": step_cache_empty}
+         "cache-look": step_cache_look, "cache-test": step_cache_test, "cache-empty": step_cache_empty,
+         "sign-in": step_signin}
 
 
 class InProcess:

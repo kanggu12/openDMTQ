@@ -5,7 +5,7 @@ fields that are not right (fields: {the owner's name: why}). Every change is in 
 
 from markupsafe import Markup
 
-from ..signin import handoff, ldap, links, mapping, owner, providers
+from ..signin import handoff, links, mapping, owner, providers
 from ..signin.errors import BadFields, LinksAsked, SignInError
 from . import auth, core, this_pc
 from .core import DB_ERRORS, Refused, changed, db, t, why
@@ -164,27 +164,7 @@ def person(provider_id, login, account=""):
     provider = found(provider_id)
     if provider.kind != "ldap":
         raise Refused(409, "not_a_directory", t("sso.not_a_directory", name=provider.name))
-    if not handoff.is_login(login):
-        raise refusal(SignInError("nobody", login=login))
-
-    def work(con):
-        """The person, and whose they are here."""
-        one = ldap.find(con, provider, login)
-        theirs = links.account_of(con, provider.id, one.subject) or ""
-        if account and theirs and theirs.lower() != account.lower():
-            raise SignInError("person_linked", login=one.who, account=theirs)
-        if account and not theirs:
-            free(con, provider.id, account)
-        return one, theirs
-
-    return done(work, name=provider.name)
-
-
-def free(con, provider_id, account):
-    """Refuses an account that has its person at a service already: another is linked once that one is taken off."""
-    other = next((one["name"] for one in links.of_account(con, account) if one["provider"] == provider_id), None)
-    if other is not None:
-        raise SignInError("account_linked", login=other, account=account)
+    return done(lambda con: owner.look_up(con, provider, login, account), name=provider.name)
 
 
 def link(account, provider_id, login=""):
@@ -194,20 +174,9 @@ def link(account, provider_id, login=""):
     if not row:
         raise refusal(SignInError("no_account", login=account))
     provider, account = found(provider_id), row["name"]
-    if provider.kind == "ldap":
-        one, _ = person(provider_id, login, account)
-        done(lambda con: links.link(con, provider.id, one.subject, account, one.who, owner=core.ADMIN_USER), name=provider.name)
-        changed("accounts_page:sso_link", f"{account}, {provider.name}")
-        return {"person": one.who}
-
-    def once(con):
-        """The address, for an account that has nobody there yet."""
-        free(con, provider.id, account)
-        return handoff.open_once(con, this_pc.site_url(), "link", provider_id, account)
-
-    out = done(once, name=provider.name)
+    out = done(lambda con: owner.link(con, provider, account, login, this_pc.site_url(), core.ADMIN_USER), name=provider.name)
     changed("accounts_page:sso_link", f"{account}, {provider.name}")
-    return {"url": out["url"], "expires": out["expires"]}
+    return out
 
 
 def unlink(account, provider_id):

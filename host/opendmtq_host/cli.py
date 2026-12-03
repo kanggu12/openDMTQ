@@ -7,7 +7,7 @@ import sys
 from .paths import CLI, WINDOWS
 from .output import die
 # After .paths, which puts the command line's modules on the path.
-from opendmtq_cli import db, https, look
+from opendmtq_cli import db, https, look, signin
 from . import certificate, database
 from .server import cmd_run
 from .commands import (cmd_apk, cmd_check, cmd_delete_data, cmd_host, cmd_import, cmd_name, cmd_password, cmd_port,
@@ -84,6 +84,8 @@ def main(argv=None):
     db.add_commands(sub, database.run)
     # The server's HTTPS certificate, as the HTTPS group says it: this install answers on plain HTTP alone.
     https.add_commands(sub, certificate.run)
+    # The sign-in services, as the Sign-in page has them.
+    signin.add_commands(sub, database.run_signin)
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) == 1 and argv[0] not in sub.choices and os.path.exists(argv[0]):
         # A folder or file dropped on OpenDMTQ.exe: imported, the songs with it.

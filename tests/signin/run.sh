@@ -130,15 +130,16 @@ answers() {
   return 1
 }
 
-# A stage of check.py or doors.py, from the server PC itself: its localhost is the edge's.
+# A stage of check.py, doors.py or terminal.py, from the server PC itself: its localhost is the edge's.
 check() { stage check.py "$@"; }
 doors() { stage doors.py "$@"; }
+terminal() { stage terminal.py "$@"; }
 stage() {
   local script=$1
   shift
   docker run --rm --name "$(name_of check)" --network "container:$(name_of edge)" -u 33:33 -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp \
     -e PUBLIC_HOST="$HOST" -e ADMIN_PASSWORD="$OWNER_PASSWORD" -e PEOPLES_PASSWORD="$PASSWORD" -e ADMIN_URL=http://admin:8000 \
-    -v "$DATA/state:/data" -v "$DATA/out:/out" -v "$TLS:/tls:ro" -v "$ROOT/tests/signin:/signin:ro" --entrypoint python3 \
+    -v "$DATA/state:/data" -v "$DATA/out:/out" -v "$TLS:/tls:ro" -v "$ROOT/tests/signin:/signin:ro" -v "$ROOT/cli:/cli:ro" --entrypoint python3 \
     "opendmtq-tools:$TAG" "/signin/$script" "$@" | tee -a "$DATA/out/results.txt"
 }
 
@@ -193,6 +194,8 @@ docker stop -t 3 "$(name_of admin)" >/dev/null
 doors alone || true
 docker start "$(name_of admin)" >/dev/null
 answers
+echo "-- the command line"
+terminal || true
 echo "-- how long the owner and an account of this server's own wait, with eight visitors at the services"
 check services off || true
 check speed none-set || true

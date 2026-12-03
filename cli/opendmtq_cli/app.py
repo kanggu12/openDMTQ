@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from . import backup, checks, db, discover, env, https, look, system
+from . import backup, checks, db, discover, env, https, look, signin, system
 from .system import DATA, ENV_FILE, ROOT, count, die, ok, step, warn
 
 
@@ -1750,6 +1750,13 @@ def run_https(name, args):
     return https.dispatch(https_commands(), name, args)
 
 
+def run_signin(name, args):
+    """One of the sign-in services' commands (signin.add_commands' names), for this copy."""
+    # The edge's own files say whether it answers HTTPS, while the server does not run to say it.
+    on = lambda: https.state_of(DATA)["state"] in ("own", "owner")
+    return signin.dispatch(signin.SignIn(ComposePlace(), db.Container(system.db_step), on), name, args)
+
+
 def run_db(name, args):
     """One of the database's, the cache's or the settings' commands (db.add_commands' names), for this copy; cache use
     valkey is the bundled one's (cmd_cache_use_bundled), and cache off stops the bundled one the server used."""
@@ -2001,6 +2008,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_db_use)
     # The server's HTTPS certificate, as the admin pages' HTTPS group has it.
     https.add_commands(sub, run_https)
+    # The sign-in services, as the admin pages' Sign-in page has them.
+    signin.add_commands(sub, run_signin)
 
     args = ap.parse_args(argv)
     if not getattr(args, "fn", None):

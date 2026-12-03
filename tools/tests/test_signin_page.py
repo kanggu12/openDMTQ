@@ -17,6 +17,7 @@ HAVE_FLASK = importlib.util.find_spec("flask") is not None
 if HAVE_FLASK:
     from opendmtq_tools import admin, strings
     from opendmtq_tools.admin import signin_page
+    from opendmtq_tools.signin import owner
     from tests import test_admin
 
 BACK = "https://play.example.com:8791/opendmtq/sso/callback"
@@ -125,7 +126,7 @@ class Pages(unittest.TestCase):
         self.assertLess(max(typed.values()), 5, typed)
 
     def test_a_service_that_does_not_take_the_address_says_what_it_takes(self):
-        fits = lambda key, address: signin_page.fits(signin_page.BY_KEY[key], address + "/opendmtq/sso/callback")
+        fits = lambda key, address: owner.fits(key, address + "/opendmtq/sso/callback/" + key)
         for address, google, entra in [("https://play.example.com", None, None), ("http://play.example.com", "https", "https"),
                                        ("https://192.168.0.10:8791", "domain", None), ("http://192.168.0.10:8791", "both", "https"),
                                        ("http://localhost:8791", None, None), ("https://mini:8791", "domain", None), ("https://[fd00::10]:8791", "domain", None)]:

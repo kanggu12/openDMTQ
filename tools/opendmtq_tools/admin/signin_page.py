@@ -7,10 +7,8 @@ templates. PRESETS is what this server knows of each kind of service before a wo
 what its own screens call them, and which return addresses it takes."""
 
 import datetime
-import ipaddress
 import string
 import time
-import urllib.parse
 
 from flask import render_template, request, session
 from markupsafe import Markup, escape
@@ -23,25 +21,24 @@ from .core import DB_ERRORS, ago, app, BASE, db, t
 
 # The services a person can choose, in the order the cards have them. kind: oidc (people sign in on the service's own
 # page) or ldap (with their directory's ID and password, on this server's form). mark: the letters of its mark, drawn in the
-# pages' own face (no service's logo). asks: the answers its address needs, each a field of the step "Address". takes: the
-# return addresses it registers ("https": only those that start with https; "domain": only those with a domain name;
-# localhost is taken by each). anyone: its accounts are the whole world's, so that new people are not let in unless the owner
-# says so. register: the line that names the field of its own screens the return address goes into. filter and attrs: a
-# directory's example of a filter, and the attributes with a person's ID and with what never changes of them.
+# pages' own face (no service's logo). asks: the answers its address needs, each a field of the step "Address". anyone: its
+# accounts are the whole world's, so that new people are not let in unless the owner says so. register: the line that names the
+# field of its own screens the return address goes into. filter and attrs: a directory's example of a filter, and the
+# attributes with a person's ID and with what never changes of them.
 PRESETS = (
-    {"key": "keycloak", "kind": "oidc", "name": "Keycloak", "mark": "K", "asks": ("address", "realm"), "takes": (),
+    {"key": "keycloak", "kind": "oidc", "name": "Keycloak", "mark": "K", "asks": ("address", "realm"),
      "register": "sso.reg_keycloak", "example": "https://auth.example.com"},
-    {"key": "entra", "kind": "oidc", "name": "Microsoft Entra ID", "mark": "E", "asks": ("tenant",), "takes": ("https",),
+    {"key": "entra", "kind": "oidc", "name": "Microsoft Entra ID", "mark": "E", "asks": ("tenant",),
      "register": "sso.reg_entra", "example": "00000000-0000-0000-0000-000000000000"},
-    {"key": "google", "kind": "oidc", "name": "Google", "mark": "G", "asks": (), "takes": ("https", "domain"), "anyone": True,
+    {"key": "google", "kind": "oidc", "name": "Google", "mark": "G", "asks": (), "anyone": True,
      "register": "sso.reg_google", "example": ""},
-    {"key": "authentik", "kind": "oidc", "name": "Authentik", "mark": "A", "asks": ("address", "application"), "takes": (),
+    {"key": "authentik", "kind": "oidc", "name": "Authentik", "mark": "A", "asks": ("address", "application"),
      "register": "sso.reg_authentik", "example": "https://auth.example.com"},
-    {"key": "adfs", "kind": "oidc", "name": "AD FS", "mark": "FS", "asks": ("address",), "takes": (),
+    {"key": "adfs", "kind": "oidc", "name": "AD FS", "mark": "FS", "asks": ("address",),
      "register": "sso.reg_adfs", "example": "https://adfs.corp.example"},
-    {"key": "okta", "kind": "oidc", "name": "Okta", "mark": "O", "asks": ("address",), "takes": (),
+    {"key": "okta", "kind": "oidc", "name": "Okta", "mark": "O", "asks": ("address",),
      "register": "sso.reg_okta", "example": "https://company.okta.com"},
-    {"key": "oidc", "kind": "oidc", "name": "sso.pick_oidc", "mark": "ID", "asks": ("issuer",), "takes": (),
+    {"key": "oidc", "kind": "oidc", "name": "sso.pick_oidc", "mark": "ID", "asks": ("issuer",),
      "register": "sso.reg_oidc", "example": "https://auth.example.com"},
     {"key": "ad", "kind": "ldap", "name": "Active Directory", "mark": "AD", "account": "dmtq@corp.example",
      "filter": "(sAMAccountName={login})",
@@ -88,25 +85,6 @@ def button_name(preset):
     return {"oidc": "OpenID Connect", "ldap": "LDAP"}.get(preset["key"], preset["name"])
 
 
-def fits(preset, address):
-    """Why a service does not register this return address: None where it does, "https", "domain" or "both" (it needs the
-    two). Each takes localhost as it is, and an address of the kind it asks for."""
-    parts = urllib.parse.urlsplit(address)
-    host = parts.hostname or ""
-    if host == "localhost" or host == "127.0.0.1":
-        return None
-    try:
-        ipaddress.ip_address(host)
-        named = False
-    except ValueError:
-        # A name without a dot is no domain of the internet's (a computer's own name on its network).
-        named = "." in host
-    takes = preset.get("takes") or ()
-    https = "https" in takes and parts.scheme != "https"
-    domain = "domain" in takes and not named
-    return "both" if https and domain else "https" if https else "domain" if domain else None
-
-
 FIT_WORDS = {"https": "sso.fit_https", "domain": "sso.fit_domain", "both": "sso.fit_both"}
 
 
@@ -133,14 +111,6 @@ def why_words(why, values):
         return ""
     key = f"sso.why_{why}"
     return filled(key, values) if key in strings.STRINGS["en"] else filled("sso.why_other", {"detail": why})
-
-
-def known(row):
-    """What a service's own settings say of a reason's values: where it is, its client, its account, its places."""
-    s = row["settings"]
-    return {"address": address_of(row), "host": host_of(row), "client": s.get("client_id", ""), "given": s.get("issuer", ""),
-            "account": s.get("bind_dn", ""), "base": s.get("base", ""), "filter": s.get("filter", ""),
-            "return_url": (row.get("returns") or {}).get("now", "")}
 
 
 def has_line(key):
@@ -202,18 +172,6 @@ def doors(keys):
     return [{"key": key, "words": t(words), "mark": mark} for key, words, mark in DOORS if key in (keys or ())]
 
 
-def address_of(row):
-    """Where a service is: its issuer, or its directory's addresses without the way they are reached by."""
-    s = row["settings"]
-    return s.get("issuer") or ", ".join(url.partition("://")[2] for url in s.get("urls") or [])
-
-
-def host_of(row):
-    """The service's host alone, as its tile's sentence names it."""
-    s = row["settings"]
-    return urllib.parse.urlsplit(s.get("issuer") or (s.get("urls") or [""])[0]).hostname or ""
-
-
 def rules_of(row):
     """Who may sign in with a service, as the steps ask it (signin/owner.py): {"who", "groups", "domain", "admin_groups"}."""
     return owner.rules_of(row.get("rules"), row.get("make_accounts", True))
@@ -250,12 +208,12 @@ def state(row):
         return {"key": "address", "lamp": "wait", "words": t("sso.state_address"), "sum": t("sso.sum_address"), "go": "try"}
     if key == "down":
         return {"key": "down", "lamp": "bad", "words": t("sso.state_down"), "go": "test",
-                "sum": stop_words(row.get("fail_why"), {**known(row), **(row.get("fail_values") or {})}),
+                "sum": stop_words(row.get("fail_why"), {**owner.known(row), **(row.get("fail_values") or {})}),
                 "since": t("sso.since", ago=ago(row["fail_at"]))}
     # In use: its button changes it; a service nobody has signed in with yet is tried first (a return address that is not
     # registered there shows only then).
     return {"key": "on", "lamp": "on", "words": t("sso.state_on"), "go": "change" if ldap or row.get("ok_at") else "try",
-            "sum": t("sso.sum_ldap", host=host_of(row)) if ldap else t("sso.sum_oidc", host=host_of(row))}
+            "sum": t("sso.sum_ldap", host=owner.host_of(row)) if ldap else t("sso.sum_oidc", host=owner.host_of(row))}
 
 
 def stop_words(why, values):
@@ -285,7 +243,7 @@ def service(row, first=False, last=False):
     # The details' facts, in the order a person checks them: what it is, where, its account, who.
     facts = [(t("sso.row_kind"), t("sso.kind_ldap" if ldap else "sso.kind_oidc", name=service_name(preset)), False)]
     if ldap:
-        facts += [(t("db.field_host"), address_of(row), True),
+        facts += [(t("db.field_host"), owner.address_of(row), True),
                   (t("db.field_tls"), "LDAPS" if (s.get("urls") or [""])[0].startswith("ldaps:") else "StartTLS", False),
                   (t("sso.account"), s.get("bind_dn", ""), True), (t("sso.base"), s.get("base") or t("sso.base_auto"), bool(s.get("base")))]
     else:
@@ -299,7 +257,7 @@ def service(row, first=False, last=False):
     return {"id": row["id"], "kind": row["kind"], "name": row["name"], "preset": preset, "mark": preset["mark"],
             "state": state(row), "doors": doors(row.get("doors")), "facts": facts, "certs": certs,
             # (Nobody can have signed in with one that was never on: where it is then.)
-            "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else host_of(row) if row.get("never_on") else t("sso.last_none"),
+            "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else owner.host_of(row) if row.get("never_on") else t("sso.last_none"),
             "return_url": (row.get("returns") or {}).get("now", ""), "events": [event(e) for e in (row.get("events") or [])[:5]],
             "on": bool(row.get("on")), "linked": row.get("linked", 0), "first": first, "last_place": last, "asks": asks["key"], "form": signin_forms.values(row)}
 
@@ -309,11 +267,6 @@ def new_values():
     return {"port": 636, "tls": "ldaps", "who": "all", "doors": list(owner.NEW_DOORS)}
 
 
-def free_name(name, taken):
-    """A name for a new service that no other has (taken, in lower case): its own, or with a number after it."""
-    return next(n for n in (name, *(f"{name} {i}" for i in range(2, 100))) if n.casefold() not in taken)
-
-
 def choices(addresses, names=()):
     """The presets as the cards and the steps read them: the words of their names and fields, the return address a new one has
     (addresses, signin_work.new_addresses()) and whether the service takes it, and the name it starts with beside the ones
@@ -321,8 +274,8 @@ def choices(addresses, names=()):
     taken, out = {n.casefold() for n in names}, []
     for p in PRESETS:
         end, back = addresses.get(p["key"], ("", ""))
-        why = fits(p, back) if back else None
-        out.append({"key": p["key"], "end": end, "back": back, "kind": p["kind"], "name": service_name(p), "button": free_name(button_name(p), taken), "mark": p["mark"],
+        why = owner.fits(p["key"], back) if back else None
+        out.append({"key": p["key"], "end": end, "back": back, "kind": p["kind"], "name": service_name(p), "button": owner.free_name(button_name(p), taken), "mark": p["mark"],
                     "fields": [field(p, name) for name in p.get("asks", ())], "register": t(p["register"]) if p.get("register") else "",
                     "fit": t(FIT_WORDS[why], name=p["name"]) if why else "", "fit_why": why or "",
                     "account": p.get("account", ""), "filter": t("sso.filter_auto", example=p["filter"]) if p.get("filter") else "",

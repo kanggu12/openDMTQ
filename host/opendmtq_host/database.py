@@ -16,7 +16,7 @@ import urllib.request
 
 from .paths import APP, CLI, DATA, ENV_FILE, ROOT, WINDOWS
 # After .paths, which puts the command line's modules on the path.
-from opendmtq_cli import db, env, look
+from opendmtq_cli import db, env, look, signin
 from .output import die, ok, say, warn
 from .settings import listen_port, settings
 
@@ -192,11 +192,20 @@ class HostPlace(db.Place):
         die(msg)
 
 
+def run_signin(name, args):
+    """One of the sign-in services' commands (cli/opendmtq_cli/signin.py add_commands' names), here."""
+    return here(lambda: signin.dispatch(signin.SignIn(HostPlace(), db.InProcess()), name, args))
+
+
 def run(name, args):
     """One of the database's, the cache's or the settings' commands (cli/opendmtq_cli/db.py add_commands' names), here."""
-    commands = db.Commands(HostPlace(), db.InProcess())
+    return here(lambda: db.dispatch(db.Commands(HostPlace(), db.InProcess()), name, args))
+
+
+def here(work):
+    """work() in this program's own Python, its exit status."""
     try:
-        return db.dispatch(commands, name, args)
+        return work()
     except ImportError as e:
         # A driver this Python lacks (pymysql, pg8000, redis): the install brings them.
         die(f"this install lacks {e.name or 'a library'} for that (run host/install.sh again"

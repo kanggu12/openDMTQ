@@ -237,8 +237,8 @@ A host install and the Windows bundle have no HTTPS.
 - `./opendmtq setup` names what is missing (Apache, PHP's module, Java, 7-Zip, the pinned tools): run `host/install.sh`
   again. On Windows, unpack the whole zip again. The commands other than `setup`, `start`, `stop`, `restart`, `status`,
   `run`, `import`, `apk`, `runtime`, `host`, `port`, `password`, `name`, `check`, `repair`, `delete-data`, `uninstall`,
-  `service`, `db`, `cache`, `settings`, `metrics` and `https` (`expose`, `firewall`, `deploy`, `doctor` and the rest) are
-  for Docker Compose only. `https` there says the install answers on plain HTTP alone.
+  `service`, `db`, `cache`, `settings`, `metrics`, `signin` and `https` (`expose`, `firewall`, `deploy`, `doctor` and the
+  rest) are for Docker Compose only. `https` there says the install answers on plain HTTP alone.
 - The logs are in `data/state/logs` (on Windows in the OpenDMTQ folder): `host.log` (the host program's own, in the
   background), `server.log` (Apache and PHP), `programs.log` (the database setup, the admin pages, the app builder).
 - "the server already runs": a server of this folder is running; `./opendmtq stop` stops it. On Windows, it runs in

@@ -22,15 +22,21 @@ The names, every one of them optional in a change:
                                              people: "keep" where they are the same people, "drop" where they are others
 """
 
+import ipaddress
 import re
 import time
+import urllib.parse
 
-from . import events, handoff, links, presets, providers, trial
+from . import events, handoff, ldap, links, presets, providers, trial
 from .errors import WHYS, BadFields, SignInError
 
 WHO = ("all", "groups", "domain", "linked")
 # Where a new service signs people in until the owner says otherwise.
 NEW_DOORS = ("site", "launcher")
+
+# The return addresses a preset registers, where not every one: "https", only those that start with https; "domain", only those
+# with a domain name. Each takes localhost.
+TAKES = {"entra": ("https",), "google": ("https", "domain")}
 
 # What a preset's first step asks, over all of them.
 ANSWERS = ("address", "realm", "tenant", "application", "issuer")
@@ -78,6 +84,9 @@ def people(given, old=None):
     rights come before anything else is asked of the rules (the first that fits a person decides). Raises BadFields."""
     now = {**(rules_of(old.rules, old.make_accounts) if old is not None else rules_of(None, True)),
            **{k: given[k] for k in PEOPLE if given.get(k) is not None}}
+    if given.get("who") is None and (given.get("groups") or given.get("domain")):
+        # Whose people, with no word of who: theirs.
+        now["who"] = "groups" if given.get("groups") else "domain"
     if now["who"] not in WHO:
         raise BadFields({"who": "unknown"})
     groups, admins, domain = names_of(now["groups"]), names_of(now["admin_groups"]), str(now["domain"] or "").strip().lower()
@@ -102,7 +111,9 @@ def fields(given, old=None):
     kind = presets.preset(preset_id)["kind"]
     if old is None:
         # As the steps start: players first, and no new people from a service where the whole world has accounts.
-        given = {"doors": list(NEW_DOORS), "who": "linked" if presets.preset(preset_id)["anyone"] else "all", **{k: v for k, v in given.items() if v is not None}}
+        # (Groups or a domain with no word of who are whose people they are: people().)
+        who = {} if given.get("groups") or given.get("domain") else {"who": "linked" if presets.preset(preset_id)["anyone"] else "all"}
+        given = {"doors": list(NEW_DOORS), **who, **{k: v for k, v in given.items() if v is not None}}
     out = {} if old is not None else {"kind": kind, "name": presets.preset(preset_id)["name"]}
     settings = {}
     answers = {k: given[k] for k in ANSWERS if given.get(k) is not None}
@@ -200,6 +211,44 @@ def new_addresses(base, kept):
     return {preset: (key, handoff.return_url(base, key)) for preset, key in keys.items()}
 
 
+def fits(preset_id, address):
+    """Why a service does not register this return address: None where it does, "https", "domain" or "both" (it needs the
+    two). Each takes localhost as it is, and an address of the kind it asks for."""
+    takes, parts = TAKES.get(preset_id, ()), urllib.parse.urlsplit(address)
+    host = parts.hostname or ""
+    if host in ("localhost", "127.0.0.1"):
+        return None
+    try:
+        ipaddress.ip_address(host)
+        named = False
+    except ValueError:
+        # A name without a dot is no domain of the internet's (a computer's own name on its network).
+        named = "." in host
+    https = "https" in takes and parts.scheme != "https"
+    domain = "domain" in takes and not named
+    return "both" if https and domain else "https" if https else "domain" if domain else None
+
+
+def address_of(row):
+    """Where a service is: its issuer, or its directory's addresses without the way they are reached by."""
+    s = row["settings"]
+    return s.get("issuer") or ", ".join(url.partition("://")[2] for url in s.get("urls") or [])
+
+
+def host_of(row):
+    """The service's host alone, as its tile's sentence names it."""
+    s = row["settings"]
+    return urllib.parse.urlsplit(s.get("issuer") or (s.get("urls") or [""])[0]).hostname or ""
+
+
+def known(row):
+    """What a service's own settings say of a reason's values: where it is, its client, its account, its places."""
+    s = row["settings"]
+    return {"address": address_of(row), "host": host_of(row), "client": s.get("client_id", ""), "given": s.get("issuer", ""),
+            "account": s.get("bind_dn", ""), "base": s.get("base", ""), "filter": s.get("filter", ""),
+            "return_url": (row.get("returns") or {}).get("now", "")}
+
+
 def state_of(one):
     """A row()'s state, one of STATES."""
     if one.get("never_on"):
@@ -227,10 +276,19 @@ def shown(one):
 
 # ------------------------------------------------------------------------------------------------ what is done with one
 
+def free_name(name, taken):
+    """A name for a new service that no other has (taken, in lower case): its own, or with a number after it."""
+    return next(n for n in (name, *(f"{name} {i}" for i in range(2, 100))) if n.casefold() not in taken)
+
+
 def add(db, given):
     """A service added as given says it, last in the order, switched off unless it says on: the Provider. Raises BadFields
     (its names those of providers.py: named() gives the owner's) and what providers.add() raises."""
-    return providers.add(db, fields(given))
+    made = fields(given)
+    if not given.get("name"):
+        # The service's own name, where no other has it.
+        made["name"] = free_name(made["name"], {p.name.casefold() for p in providers.listed(db)})
+    return providers.add(db, made)
 
 
 def change(db, provider_id, given):
@@ -284,3 +342,40 @@ def move(db, provider_id, by):
     to = min(max(at + by, 0), len(ids) - 1)
     ids.insert(to, ids.pop(at))
     return providers.order(db, ids)
+
+
+# ------------------------------------------------------------------------------------------------ an account's person there
+
+def look_up(db, provider, login, account=""):
+    """A directory's person by their ID there, looked up with no password: (the Person, the account they are linked to or "").
+    Raises nobody and the directory's own reasons, and, for an account they are to be linked to, person_linked or
+    account_linked where either is linked to another."""
+    if not handoff.is_login(login):
+        raise SignInError("nobody", login=login)
+    one = ldap.find(db, provider, login)
+    theirs = links.account_of(db, provider.id, one.subject) or ""
+    if account and theirs and theirs.lower() != account.lower():
+        raise SignInError("person_linked", login=one.who, account=theirs)
+    if account and not theirs:
+        free(db, provider.id, account)
+    return one, theirs
+
+
+def free(db, provider_id, account):
+    """Refuses an account that has its person at a service already: another is linked once that one is taken off."""
+    other = next((one["name"] for one in links.of_account(db, account) if one["provider"] == provider_id), None)
+    if other is not None:
+        raise SignInError("account_linked", login=other, account=account)
+
+
+def link(db, provider, account, login, base, owners_id):
+    """An account linked to a person of a service. A directory's is the person of login, linked at once: {"person": their name};
+    at a service with a page of its own only the person can say who they are: {"url", "expires"}, a one-time address for them.
+    owners_id: the ID of the owner's own account, which is linked to nobody."""
+    if provider.kind == "ldap":
+        one, _ = look_up(db, provider, login, account)
+        links.link(db, provider.id, one.subject, account, one.who, owner=owners_id)
+        return {"person": one.who}
+    free(db, provider.id, account)
+    made = handoff.open_once(db, base, "link", provider.id, account)
+    return {"url": made["url"], "expires": made["expires"]}
