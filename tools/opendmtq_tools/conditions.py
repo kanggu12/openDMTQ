@@ -197,7 +197,8 @@ def record_marks(asked, what, many, names):
         return {**marks, "name": name_of("song", asked["song"], names), "chart": f" {chart}" if chart else ""}
     none = {"ko": "", "en": ""}
     of = fill(book()["chart"], {"chart": chart}) if chart else none
-    stars = fill(book()["stars"], {"n": asked["stars"]}) if "stars" in asked else none
+    # Every chart has one star: asked for no more than that, nothing is said of it.
+    stars = fill(book()["stars"], {"n": asked["stars"]}) if asked.get("stars", 1) > 1 else none
     return {**marks, "chart": {lang: of[lang] + stars[lang] for lang in none}}
 
 

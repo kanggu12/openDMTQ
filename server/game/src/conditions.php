@@ -287,7 +287,8 @@ function odq_record_marks(array $asked, string $what, int $many, array $names): 
         return $marks + ['name' => odq_goal_name('song', (int)$asked['song'], $names), 'chart' => $chart === '' ? '' : " $chart"];
     }
     $of = $chart === '' ? ['ko' => '', 'en' => ''] : odq_goal_fill($book['chart'], ['chart' => $chart]);
-    $stars = isset($asked['stars']) ? odq_goal_fill($book['stars'], ['n' => (int)$asked['stars']]) : ['ko' => '', 'en' => ''];
+    // Every chart has one star: asked for no more than that, nothing is said of it.
+    $stars = (int)($asked['stars'] ?? 1) > 1 ? odq_goal_fill($book['stars'], ['n' => (int)$asked['stars']]) : ['ko' => '', 'en' => ''];
     return $marks + ['chart' => ['ko' => $of['ko'] . $stars['ko'], 'en' => $of['en'] . $stars['en']]];
 }
 
