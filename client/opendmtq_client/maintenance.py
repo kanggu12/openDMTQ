@@ -92,6 +92,8 @@ def start_over(app):
     if not dialogs.ask(app, "danger", w("help.reset.title"), w("help.reset.ask"), w("help.reset.detail"),
                        w("help.reset.confirm")):
         return
+    # A sign-in waiting for the browser goes with the server it was for.
+    app.cancel_sign_in()
     actions.reset(app.state)
     app.state.save()
     app.devices = None

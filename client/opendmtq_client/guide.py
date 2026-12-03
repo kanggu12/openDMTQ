@@ -50,6 +50,11 @@ class Guide:
         check = self.app.server_check
         return bool(check and check["state"] == "checking")
 
+    @property
+    def signing_in(self):
+        """SIGN IN is the step on show."""
+        return STEPS[self.index] == "login"
+
     def build(self):
         app, ui, px, w = self.app, self.app.ui, self.app.ui.px, self.app.words
         root = app.root
@@ -130,7 +135,9 @@ class Guide:
             return
         sections = getattr(self, "sections", None)
         if sections is not None and sections.parent.winfo_exists():
-            sections.refresh()
+            if sections.refresh():
+                # A card made again has its own names' column: fitted as the step's were when it was shown.
+                widgets.fit_names(self.content, self.app.ui, pages.rows_that_come("guide:" + STEPS[self.index]))
             self._update_next()
             return
         pages.keep_place(self.body, self.app.root, lambda: self.show(self.index))

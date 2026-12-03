@@ -10,9 +10,10 @@ alone changes and saves it, so a save never catches a change half made.
 import logging
 import queue
 import threading
+import time
 import tkinter as tk
 
-from opendmtq_client import actions, art, i18n, player, safety, theme, widgets
+from opendmtq_client import actions, art, i18n, player, safety, sso, theme, widgets
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
 
@@ -107,6 +108,14 @@ class LauncherApp:
         self.connection_test = None     # the connection test of this run: {"id", "url", "running", "steps": {key: Step},
         #                                 "result"}; its card on the Online page fills in as its steps end
         self.test_runs = 0              # connection tests started in this run (each card is made for one)
+        self.browser_signin = None      # the sign-in under way in the browser: {"flow", "url", "provider", "opened" (a
+        #                                 browser took the address), "coming" (the server is asked for it), "at" (when
+        #                                 the browser was last opened)}, or None
+        self.signin_failed = None       # how the last sign-in in the browser ended without one: {"url", "error", "tone"};
+        #                                 the form says it until the player tries again
+        self.signin_typed = None        # (address, the ID typed there) when a sign-in in the browser took the form's
+        #                                 place: the form has it again after (never the password)
+        self.signin_ways = None         # the form on show follows the providers its server lists (pages.signin_rows)
         self._setup_fonts()
         self._size_window()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
@@ -574,7 +583,6 @@ class LauncherApp:
         """The PLAY page's records asked of the server on a worker thread, for the sign-in in use: the last answer stands
         for REACH_FOR seconds unless `force` (a game that ended). The page follows when they come; nothing is asked while
         not signed in."""
-        import time
         key = self.records_key()
         if key is None or self.records_asked == key:
             return
@@ -597,7 +605,6 @@ class LauncherApp:
     def _records_came(self, key, answer, error):
         """The records' answer: kept for the sign-in it is for, and the PLAY page's card follows. A failure keeps what
         was shown (the server away for a moment); a sign-in that ended is said as the watch says it."""
-        import time
         self.records_asked = None
         if isinstance(error, srv.SignedOut):
             self.state.save()
@@ -650,6 +657,128 @@ class LauncherApp:
         log.info("opened %s on the site in the browser", "the player's page" if linked else "the site's address")
         self.set_status(i18n.Said("status.mypage.opened" if linked else "status.site.opened"), "ok", transient=True)
 
+    def sign_in_with(self, provider):
+        """Sign in to the server PLAY plays on with one of its providers (sso.in_browser's), in the PC's browser: the
+        browser opens, the form gives way to the wait (pages.waiting_rows), and what comes of it is said there, or on
+        the status line from another page. One at a time."""
+        server = self.state.server()
+        if server is None or self.browser_signin is not None:
+            return
+        self.user_acted()
+        self.signin_failed = None
+        try:
+            flow = actions.browser_sign_in(self.state, provider)
+        except OSError as e:
+            # This PC gives no port for the browser to come back to.
+            log.warning("the sign-in in the browser could not start: %s", e)
+            self._no_sign_in(server["url"], e)
+            return
+        going = self.browser_signin = {"flow": flow, "url": server["url"], "provider": provider, "opened": True,
+                                       "coming": False, "at": 0.0}
+        from opendmtq_client import browser_signin
+
+        def work():
+            try:
+                answer = actions.end_browser_sign_in(self.state, flow, coming=lambda: self.post(lambda: coming()),
+                                                     change=self.post)
+                self.post(lambda: self._signed_in_with(going, answer))
+            except browser_signin.Cancelled:
+                # Stopped in this window, which shows the form again already.
+                pass
+            except Exception as e:  # noqa: BLE001  (said in the form, never a silent stop)
+                # Why, in a line that names nobody and holds nothing the browser brought.
+                log.info("no sign-in to %s came of the browser: %s", going["url"], e)
+                self.post(lambda error=e: self._not_signed_in_with(going, error))
+
+        def coming():
+            if self.browser_signin is going:
+                going["coming"] = True
+                self.follow_page("online")
+
+        threading.Thread(target=work, daemon=True, name="browser-sign-in").start()
+        self.open_sign_in()
+        self.follow_page("online")
+
+    def open_sign_in(self):
+        """The address of the sign-in under way opened in the browser, at its start and by Open the browser again; a PC
+        with no browser to open it is said, its address there to copy. On a thread: a browser may take its time."""
+        going = self.browser_signin
+        if going is None or time.monotonic() - going["at"] < 1:
+            # Pressed twice: one tab is enough.
+            return
+        going["at"] = time.monotonic()
+
+        def work():
+            try:
+                actions.open_url(going["flow"].address)
+                opened = True
+            except OSError as e:
+                log.warning("no browser opened for the sign-in: %s", e)
+                opened = False
+            self.post(lambda: said(opened))
+
+        def said(opened):
+            if self.browser_signin is going and going["opened"] != opened:
+                going["opened"] = opened
+                self.follow_page("online")
+
+        threading.Thread(target=work, daemon=True, name="open-sign-in").start()
+
+    def copy_sign_in(self):
+        """The address of the sign-in under way on the clipboard, for a browser that did not open by itself."""
+        if self.browser_signin is not None:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.browser_signin["flow"].address)
+
+    def cancel_sign_in(self):
+        """Stop waiting for the browser: nothing listens any more, and the form is there again."""
+        going, self.browser_signin = self.browser_signin, None
+        if going is not None:
+            going["flow"].cancel()
+
+    def sign_in_on_show(self):
+        """The sign-in's own row is on the screen (the Online page, the guide's SIGN IN): it says how a sign-in went."""
+        if self.guide is not None:
+            return self.guide.signing_in
+        return self.page == "online"
+
+    def _signed_in_with(self, going, answer):
+        """The browser's sign-in came through and is kept (actions.end_browser_sign_in): saved, shown, and said on the
+        status line when the page on show does not say it."""
+        if self.browser_signin is not going:
+            # Cancelled in the meantime: nothing was kept.
+            return
+        self.browser_signin = self.signin_typed = None
+        self.user_acted()
+        self.state.save()
+        # The PLAY page's server plate says who is signed in, as the sign-in's own row does.
+        shown = self.sign_in_on_show() or (self.guide is None and self.page == "play")
+        self.refresh_checks()
+        self.follow_page("online", "play")
+        if not shown:
+            # Kept until the player acts: the player is in the browser now, and reads it on coming back.
+            self.set_status(i18n.Said("status.signed_in", account=answer["account"]), "ok", sticky=True)
+        if not self._game_open():
+            # Over the windows it can go over, the browser's page says the rest: never the keyboard taken from it.
+            self.root.lift()
+
+    def _not_signed_in_with(self, going, error):
+        if self.browser_signin is going:
+            self.browser_signin = None
+            self._no_sign_in(going["url"], error)
+
+    def _no_sign_in(self, url, error):
+        """No sign-in came of the browser: the form is there again and says why; from another page, the status line does,
+        kept until the player acts."""
+        tone = sso.tone(error)
+        self.signin_failed = {"url": url, "error": error, "tone": tone}
+        if not self.sign_in_on_show():
+            self.set_status(i18n.Said("status.error", error=error), tone, sticky=True)
+        self.follow_page("online")
+        if self.signin_ways is not None:
+            # In the form that never gave way (no port for the browser to come back to): said in place.
+            self.signin_ways()
+
     def test_connection(self):
         """The connection test of the server PLAY plays on (connection.py), on a worker thread: its card on the Online page
         is made at once with every step waiting, and each step's row says what it found as it ends, in place."""
@@ -701,7 +830,6 @@ class LauncherApp:
         """The test's finding of whether the server answers as an OpenDMTQ server (its server step got through, as
         actions.reach asks it), kept as the ready check's last answer from the server; the check made again with it,
         the status line and the pages following it."""
-        import time
         if result.step("server").state == "ok":
             reached = True
         else:
@@ -808,8 +936,7 @@ class LauncherApp:
         signed_before = self.state.signed_in(server)
 
         def work():
-            import time
-            reached = actions.reach(self.state)
+            reached = actions.reach(self.state, change=self.post)
             # The answer kept for the ready check that follows, as its own asking would keep it.
             self.server_reached = {"url": server["url"], "reached": reached, "at": time.time()}
             ended = False
@@ -979,6 +1106,10 @@ class LauncherApp:
         REACH_FOR seconds, unless `force`: Check again); the PLAY page and button follow it."""
         self.checks = None
         self.checks_asked += 1
+        if self.browser_signin is not None and self.browser_signin["url"] != self.state.current:
+            # Another server is played on now (picked, forgotten, brought by an installer): the sign-in to the one before
+            # is over, and nothing waits for its browser.
+            self.cancel_sign_in()
         # Which check this is: only the last one asked is taken when it answers.
         asked = self.checks_asked
 
@@ -995,14 +1126,13 @@ class LauncherApp:
     def _reach(self, force):
         """Whether the server PLAY plays on answers (actions.reach), on the ready check's worker thread: asked again
         when its last answer is older than REACH_FOR seconds, is about another server, or `force` says so."""
-        import time
         server = self.state.server()
         if server is None:
             return None
         seen = self.server_reached
         if not force and seen and seen["url"] == server["url"] and time.time() - seen["at"] < REACH_FOR:
             return seen["reached"]
-        reached = actions.reach(self.state)
+        reached = actions.reach(self.state, change=self.post)
         # Kept for the next checks (one dict swapped in whole: a check on another thread reads either one or the other).
         self.server_reached = {"url": server["url"], "reached": reached, "at": time.time()}
         return reached
@@ -1022,6 +1152,9 @@ class LauncherApp:
             return
         self.checks = checks
         self.shown_checks = checks
+        if self.signin_ways is not None:
+            # The check asked the server: a provider it lists since, or no more, shows in the form on show.
+            self.signin_ways()
         self._say_state()
         self._paint_play()
         # The PLAY page, the Help page and the guide's last step each show the check when they are on screen.
@@ -1275,6 +1408,8 @@ class LauncherApp:
             # Closing the window answers an open question with Cancel.
             self.dialog.close(self.dialog.cancel_value)
         self.cancel_download()
+        # Nothing listens for a browser once the window is closed, also while it only hides until the game ends.
+        self.cancel_sign_in()
         self.state.save()
         if self._game_open():
             self.quit_after_game = True
@@ -1288,6 +1423,7 @@ class LauncherApp:
         if self.dialog is not None:
             self.dialog.close(self.dialog.cancel_value)
         self.cancel_download()
+        self.cancel_sign_in()
         try:
             self._go()
         except tk.TclError:

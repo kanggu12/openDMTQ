@@ -4,12 +4,16 @@ port of this machine for one test: its answers follow the real site's, and a tes
 No game file is used: the "app" is a few made-up bytes.
 """
 
+import base64
 import hashlib
 import http.server
 import json
+import secrets
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 ACCOUNT, PASSWORD = "player1", "pass-1234"
 # Accounts whose player the owner banned, with the password above: one until a set time, one until lifted (client.php's
@@ -48,6 +52,25 @@ def made_up_records(now=None):
                          set_at=None)]}
 
 
+# The sign-in providers client.php?about may list, with made-up names: one that signs in on its own page in the browser,
+# and a directory whose ID and password go into the form.
+CLUB, DIRECTORY = {"id": "club", "name": "Club ID", "kind": "oidc"}, {"id": "office", "name": "Office", "kind": "ldap"}
+# The account a sign-in through a provider leads to.
+LINKED_ACCOUNT = "sena"
+
+
+def browse(address, timeout=20):
+    """What a browser does with an address, as far as a sign-in goes: follow it to where it ends. (status, the page's
+    text, its headers) of the last page."""
+    try:
+        # Straight there, whatever proxy the machine has.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(address, timeout=timeout) as answer:
+            return answer.status, answer.read().decode("utf-8"), answer.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace"), e.headers
+
+
 class Site:
     """The stand-in site; start() serves it, stop() ends it. Its fields change how it answers."""
 
@@ -61,6 +84,17 @@ class Site:
         self.requests = []             # (method, path, cookie) of each request
         self.old = False               # an OpenDMTQ from before the PC client: no client.php, its health page only
         self.records = made_up_records()   # client.php?records' answer; None: a server from before records (404)
+        # The sign-in providers of client.php?about (None: a server from before them, which says nothing of any); what a
+        # provider's page ends with ("ok": a code; an error's name; "wait": the player has not finished there), what the
+        # exchange then answers instead of the sign-in ((status, body), or None), how long it takes (seconds), and the
+        # codes given out: {code: the start's query}.
+        self.providers = None
+        self.provider_answer = "ok"
+        self.exchange = None
+        self.exchange_takes = 0
+        self.signin = None             # what ?signin answers whatever is typed ((status, body)): a directory's refusals
+        self.codes = {}
+        self.starts = []               # the queries of /opendmtq/sso/start, as they came
         self.links = True              # client.php?link answers; False: a server from before one-time links (404)
         # client.php?claim (tests/game/claim.php reads the real one's answers): the players by the id their game signs
         # in by, the player the account is linked to (None: none), the players another account has, and whether it
@@ -112,6 +146,36 @@ class Site:
             def _signed(self):
                 return self._cookie() in site.signed_cookies
 
+            def _start(self, query):
+                """A sign-in in the browser begins: the provider's own page, which this stands in for, and the way back to
+                the launcher's port with a code, or with an error's name."""
+                site.starts.append(query)
+                if site.provider_answer == "wait":
+                    return self._json(200, {"page": "the provider's"})
+                back = {}
+                if site.provider_answer == "ok":
+                    back["code"] = secrets.token_urlsafe(32)
+                    site.codes[back["code"]] = query
+                else:
+                    back.update(error=site.provider_answer, provider=query["provider"])
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:%s/done?%s" % (query["port"], urllib.parse.urlencode(back)))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def _exchange(self, form):
+                """A code for the sign-in: once, and only for the verifier whose S256 the start was given."""
+                time.sleep(site.exchange_takes)
+                if site.exchange is not None:
+                    return self._json(*site.exchange)
+                started = site.codes.pop(form.get("code", [""])[0], None)
+                made = base64.urlsafe_b64encode(hashlib.sha256(form.get("verifier", [""])[0].encode()).digest())
+                if started is None or started["challenge"] != made.decode().rstrip("="):
+                    return self._json(400, {"error": "code"})
+                cookie = "opendmtq_dl=%s; expires=Fri, 01-Jan-2049 00:00:00 GMT; path=/; httponly; samesite=Lax" % site.cookie
+                return self._json(200, {"account": LINKED_ACCOUNT, "expires": 1999999999, "provider": CLUB["name"]},
+                                  [("Set-Cookie", cookie)])
+
             def do_GET(self):
                 site.requests.append(("GET", self.path, self._cookie()))
                 if site.old and self.path.startswith("/opendmtq/client.php"):
@@ -121,8 +185,16 @@ class Site:
                     # What every OpenDMTQ answers: its game server's state and the game's patch.
                     return self._json(200 if site.health.get("ok") else 503, site.health)
                 if self.path == "/opendmtq/client.php?about":
-                    return self._json(200, {"opendmtq": site.version, "name": "Stand-in", "address": "127.0.0.1:8080",
-                                            "app": site.app_state == "ok"})
+                    about = {"opendmtq": site.version, "name": "Stand-in", "address": "127.0.0.1:8080",
+                             "app": site.app_state == "ok"}
+                    if site.providers is not None:
+                        # A service's row has its mark and no kind, as the server lists it; a directory's says that it is.
+                        about["providers"] = [dict({"id": p["id"], "name": p["name"]},
+                                                   **({"preset": "keycloak"} if p["kind"] == "oidc" else {"kind": p["kind"]}))
+                                              for p in site.providers]
+                    return self._json(200, about)
+                if self.path.startswith("/opendmtq/sso/start?"):
+                    return self._start(dict(urllib.parse.parse_qsl(self.path.partition("?")[2])))
                 if self.path == "/inspection/status.json":
                     return self._json(200, {"value": {"open_yn": "Y" if site.maintenance else "N", "disable_apps": [],
                                                       "non_kill_apps": []}, "result_code": "000", "resulr_msg": "API_OK"})
@@ -216,8 +288,12 @@ class Site:
                         return self._json(200, {"linked": False, "why": "none" if player is None else "taken"})
                     site.linked = player
                     return self._json(200, {"linked": True, "now": True, "player": {"id": player, "name": "Player %d" % player}})
+                if self.path == "/opendmtq/client.php?sso" and site.providers is not None:
+                    return self._exchange(form)
                 if self.path != "/opendmtq/client.php?signin":
                     return self._json(404, {"error": "none"})
+                if site.signin is not None:
+                    return self._json(*site.signin)
                 if form.get("user", [""])[0] in BANNED and form.get("password", [""])[0] == PASSWORD:
                     return self._json(403, {"error": "banned", "reason": "Made-up scores", "until": BANNED[form["user"][0]]})
                 if form.get("user", [""])[0] == OFF and form.get("password", [""])[0] == PASSWORD:

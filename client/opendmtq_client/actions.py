@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-from opendmtq_client import apps, player, playing, safety
+from opendmtq_client import apps, player, playing, safety, sso
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
 
@@ -67,17 +67,20 @@ def stopping(checks):
 REACH_TIMEOUT = 5
 
 
-def reach(state, timeout=REACH_TIMEOUT):
+def reach(state, timeout=REACH_TIMEOUT, change=at_once):
     """Whether the server PLAY plays on answers as an OpenDMTQ server now: True, or the ServerError it gave; None with
-    no server. The ready check's Server line follows it (readiness)."""
+    no server. The ready check's Server line follows it (readiness). The sign-in providers it lists are kept with it when
+    they changed since (one added, renamed or turned off), made where `change` makes it."""
     server = state.server()
     if server is None:
         return None
     try:
-        srv.about(server["url"], timeout=timeout)
-        return True
+        listed = srv.about(server["url"], timeout=timeout)["providers"]
     except srv.ServerError as e:
         return e
+    if listed != server.get("providers"):
+        change(lambda: server.update(providers=listed))
+    return True
 
 
 def readiness(state, reached=None):
@@ -128,7 +131,7 @@ def connect(state, address, change=at_once):
     base = srv.normalize(address)
     found = srv.about(base)
     # Known, and the one PLAY plays on, once `change` makes it so (the window's own thread, for the window).
-    change(lambda: state.add_server(base, found["name"], found["address"]))
+    change(lambda: state.add_server(base, found["name"], found["address"], found["providers"]))
     return found
 
 
@@ -147,12 +150,12 @@ def move_server(state, old, new, change=at_once):
             # The new address trusted with the server's authority before anything asks it there.
             srv.trust(new, ca)
         if entry is not None and state.server(new) is None:
-            entry.update(url=new, name=found["name"], address=found["address"], app=None)
+            entry.update(url=new, name=found["name"], address=found["address"], providers=found["providers"], app=None)
             if ca:
                 # The old address is no server of this launcher's any more: its authority is not kept for it.
                 srv.trust(old, "")
         else:
-            state.add_server(new, found["name"], found["address"])
+            state.add_server(new, found["name"], found["address"], found["providers"])
         state.current = new
     change(move)
     apps.remove(old)
@@ -164,16 +167,63 @@ def sign_in(state, user, password, change=at_once):
     server = state.server()
     if server is None:
         raise srv.ServerError("connect to a server first", "error.server.none")
-    answer = srv.sign_in(server["url"], user.strip(), password)
+    # A directory's account goes into the same form: a refusal of its own is said with its name.
+    directories = ", ".join(p["name"] for p in sso.in_form(server.get("providers")))
+    answer = srv.sign_in(server["url"], user.strip(), password, directories)
     # The account, the cookie and when it ends, together in one change, made where `change` makes it; an ID an
     # installer brought to fill in has done its part.
     change(lambda: server.update(account=answer["account"], cookie=answer["cookie"], expires=answer["expires"],
-                                 fill=None))
+                                 fill=None, provider=None))
+    return answer
+
+
+def providers(state, change=at_once):
+    """The providers that sign in to the current server in the browser, asked of the server now (and kept with it, where
+    `change` makes it); ServerError when it does not answer."""
+    server = state.server()
+    if server is None:
+        raise srv.ServerError("connect to a server first", "error.server.none")
+    listed = srv.about(server["url"])["providers"]
+    if listed != server.get("providers"):
+        change(lambda: server.update(providers=listed))
+    return sso.in_browser(listed)
+
+
+def browser_sign_in(state, provider):
+    """Begin a sign-in to the current server with `provider` (sso.in_browser's) in the PC's browser: a Flow
+    (browser_signin.py) that listens for it, with the address to open; end_browser_sign_in waits for what comes of it.
+    The page the browser ends on speaks the launcher's language."""
+    from opendmtq_client import browser_signin, i18n
+    server = state.server()
+    if server is None:
+        raise srv.ServerError("connect to a server first", "error.server.none")
+    log.info("signing in to %s in the browser", server["url"])
+    return browser_signin.Flow(server["url"], provider, i18n.Words(state.language), server=server["name"]
+                               if st.has_own_name(server) else "")
+
+
+def end_browser_sign_in(state, flow, coming=None, change=at_once):
+    """Wait for the browser (Flow.wait) and keep the sign-in it brought with the flow's server, as sign_in keeps one; made
+    where `change` makes it, and not at all once the flow was cancelled. Returns the answer."""
+    answer = flow.wait(coming)
+    server = state.server(flow.base)
+
+    def keep():
+        # Cancel, or another server, pressed while the server was asked: that stands.
+        if server is not None and not flow.cancelled:
+            server.update(account=answer["account"], cookie=answer["cookie"], expires=answer["expires"], fill=None,
+                          provider=flow.provider["id"])
+    change(keep)
     return answer
 
 
 def sign_out(state):
-    """Forget the current server's sign-in (the account's ID stays, to fill the form in again)."""
+    """Forget the current server's sign-in. The ID typed for it stays to fill the form in again (a service's account has
+    none to type: its button is the way in again), and no account with it: the player ended this sign-in, so nothing says
+    that one ended by itself."""
+    server = state.server()
+    if server is not None and server.get("account"):
+        server.update(account=None, fill=None if server.get("provider") else server["account"])
     state.forget_sign_in()
 
 
@@ -293,13 +343,16 @@ def link_player(state, change=at_once):
 
 
 def open_url(url):
-    """An address opened in the PC's own browser."""
+    """An address opened in the PC's own browser; OSError when there is none to open it with."""
     safety.refuse_windows_in_tests("the browser")
     if sys.platform == "win32":
         os.startfile(url)
         return
+    import errno
     import webbrowser
-    webbrowser.open(url)
+    if not webbrowser.open(url):
+        # It says so by its answer alone.
+        raise OSError(errno.ENOENT, "no browser was found")
 
 
 def check_app(state, change=at_once):

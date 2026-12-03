@@ -1402,6 +1402,54 @@ class Button(tk.Canvas):
         self._paint("normal" if on else "disabled")
 
 
+def fit_name(font, words, name, room):
+    """`words(name)` with `name` (one an owner typed, of any length) cut at its end until it fits `room` pixels of `font`,
+    an ellipsis where it was cut; whole when it fits."""
+    if font.measure(words(name)) <= room:
+        return words(name)
+    while len(name) > 1 and font.measure(words(name.rstrip() + "\u2026")) > room:
+        name = name[:-1]
+    return words(name.rstrip() + "\u2026")
+
+
+class ButtonLines(tk.Frame):
+    """Buttons side by side in the order they were given, going on on the next line where their box ends (a server may
+    list one sign-in provider or a dozen, in a window of any width): each as wide as its words, GAP between two of them
+    and between two lines. Each button is made in this frame, then given to add()."""
+
+    # Between two buttons, as everywhere in the launcher (logical pixels), and the least width a line is laid for.
+    GAP, LEAST = 8, 120
+
+    def __init__(self, parent, ui, bg=None):
+        super().__init__(parent, bg=bg or parent.cget("bg"), width=1, height=ui.px(Button.HEIGHT))
+        self.ui, self.buttons = ui, []
+        # The box's width is the page's, never the buttons': laid again with it, and once as soon as it is known.
+        self.bind("<Configure>", lambda e: self.lay())
+        self.after_idle(self.lay)
+
+    def add(self, button):
+        self.buttons.append(button)
+        return button
+
+    def lay(self):
+        """Each button in its place for the box's width, the box as tall as its lines."""
+        if not self.winfo_exists() or self.winfo_width() <= 1:
+            return
+        room, gap = max(self.ui.px(self.LEAST), self.winfo_width()), self.ui.px(self.GAP)
+        x = y = 0
+        tall = self.ui.px(Button.HEIGHT)
+        for button in self.buttons:
+            wide = button.winfo_reqwidth()
+            if x and x + wide > room:
+                # No room left on this line.
+                x, y = 0, y + tall + gap
+            button.place(x=x, y=y)
+            x += wide + gap
+        if int(self.cget("height")) != y + tall:
+            # Only a new height: the same one would have the page laid out again for nothing.
+            self.configure(height=y + tall)
+
+
 class PlaySlab(tk.Label):
     """PLAY, as the launcher's bottom bar and the guide's last step show it: the lime slab with its corners cut
     (art.play_button), its word in the site's wide letters in the dark ink that reads on lime. It sits on the bar's own

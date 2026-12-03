@@ -296,7 +296,8 @@ class WindowThread(Folder):
         def about(base):
             time.sleep(next(waits))
             # Each server named after its own address: a name that is not its own was saved before it was set.
-            return {"opendmtq": "0.8.0", "name": "Club at " + base, "address": base[len("http://"):], "app": True}
+            return {"opendmtq": "0.8.0", "name": "Club at " + base, "address": base[len("http://"):], "app": True,
+                    "providers": []}
 
         half_made = []
         with mock.patch.object(srv, "about", about):
@@ -343,7 +344,7 @@ class WindowThread(Folder):
         # The server is not asked here (actions.reach): whether it answers is not what this test is about.
         app = types.SimpleNamespace(state=state, checks=None, checks_asked=0, post=tasks.append, status_sticky=True,
                                     guide=None, check_box=None, _paint_play=lambda: None, _reach=lambda force: None,
-                                    page="play", page_follow=None)
+                                    page="play", page_follow=None, browser_signin=None, signin_ways=None)
         for name in ("refresh_checks", "_checked", "_say_state"):
             setattr(app, name, getattr(launcher.LauncherApp, name).__get__(app))
 

@@ -2,11 +2,13 @@
 
 What the server answers is its site's client.php (server/portal/client.php) and /apk:
 
-  GET  /opendmtq/client.php?about    {"opendmtq", "name", "address", "app"}, no sign-in
+  GET  /opendmtq/client.php?about    {"opendmtq", "name", "address", "app", "providers"}, no sign-in
   POST /opendmtq/client.php?signin   user, password -> {"account", "expires"} and the site's sign-in cookie; 403
                                      {"error": "banned", "reason", "until"} for an account whose player is banned, 403
                                      {"error": "off"} for one switched off on the Accounts page (from 0.11.1), each
                                      after the right password alone
+  POST /opendmtq/client.php?sso      the code a sign-in in the browser brought back, and its verifier (sso.py): what
+                                     ?signin answers (from 0.13, for the providers ?about lists)
   GET  /opendmtq/client.php?app      the app on offer: {"file", "sha256", "size", "built_at", "label", "package",
                                      "address"} (signed in)
   GET  /apk                          the app (signed in)
@@ -44,7 +46,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from opendmtq_client import __version__
+from opendmtq_client import __version__, sso
 from opendmtq_client import state as st
 from opendmtq_client.errors import Worded
 
@@ -355,7 +357,8 @@ def _call(base, path, data=None, cookie=None, timeout=TIMEOUT, ca=None):
 
 
 def about(base, timeout=TIMEOUT, ca=None):
-    """The server's word on itself: {"opendmtq", "name", "address", "app"}; ServerError unless it is an OpenDMTQ server.
+    """The server's word on itself: {"opendmtq", "name", "address", "app", "providers"} (the sign-in providers this
+    launcher may use there, sso.providers); ServerError unless it is an OpenDMTQ server.
     `timeout`: how long to wait for its answer (the ready check waits less than a connect). `ca`: an authority to check
     its certificate with when `base` has none of its own (the server's at its old address: a server that moved)."""
     status, answer, _ = _call(base, "/opendmtq/client.php?about", timeout=timeout, ca=ca)
@@ -367,7 +370,7 @@ def about(base, timeout=TIMEOUT, ca=None):
                               "error.server.too_old", base=base)
         raise ServerError("%s is not an OpenDMTQ server for PCs" % base, "error.server.not_opendmtq", base=base)
     return {"opendmtq": str(answer.get("opendmtq") or ""), "name": str(answer.get("name") or base),
-            "address": str(answer.get("address") or ""), "app": bool(answer.get("app"))}
+            "address": str(answer.get("address") or ""), "app": bool(answer.get("app")), "providers": sso.providers(answer)}
 
 
 def _older_opendmtq(base, ca=None):
@@ -381,13 +384,39 @@ def _older_opendmtq(base, ca=None):
     return status == 200 and isinstance(answer, dict) and "patch" in answer
 
 
-def sign_in(base, user, password):
-    """Sign in to the site with an account its owner made: {"account", "expires", "cookie"}."""
+def sign_in(base, user, password, name=""):
+    """Sign in to the site with an account's ID and password (or a directory's, where the server asks one):
+    {"account", "expires", "cookie"}. `name`: the directory's, for the words of a refusal of its own."""
     data = urllib.parse.urlencode({"user": user, "password": password}).encode("ascii")
     status, answer, headers = _call(base, "/opendmtq/client.php?signin", data)
-    code = (answer or {}).get("error") if isinstance(answer, dict) else None
     if status == 401:
         raise ServerError("the ID or the password is wrong", "error.signin.wrong")
+    return _signed_in(status, answer, headers, name)
+
+
+def sign_in_code(base, code, verifier, name):
+    """The sign-in a browser brought back, with the code it came with and the verifier only this launcher has (sso.py):
+    {"account", "expires", "cookie"}, as sign_in gives it. `name`: the provider's, for the words of a refusal."""
+    status, answer, headers = _call(base, sso.EXCHANGE, sso.exchange_form(code, verifier))
+    return _signed_in(status, answer, headers, name)
+
+
+def refusal(refused, name):
+    """The error for a sign-in through a provider that the server ended with `refused`, an error's name of the
+    protocol's (sso.REFUSALS), in the browser's address or in the exchange's answer. `name`: the provider's."""
+    key, sentence = sso.refusal(refused)
+    return ServerError(sentence, key, name=name)
+
+
+def _signed_in(status, answer, headers, name=""):
+    """The sign-in of an answer of ?signin's or ?sso's, or what the server said instead. `name`: the provider's the sign-in
+    goes through, unless the answer names it."""
+    code = (answer or {}).get("error") if isinstance(answer, dict) else None
+    said = sso.shown(answer["name"]) if isinstance(answer, dict) and isinstance(answer.get("name"), str) else ""
+    refused = sso.refused(answer) if status >= 400 else None
+    if refused and (said or name):
+        # What a provider's account is refused for.
+        raise refusal(refused, said or name)
     if status == 429:
         raise ServerError("too many tries: wait a minute and try again", "error.signin.throttled")
     if status == 503:

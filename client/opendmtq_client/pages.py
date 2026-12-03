@@ -13,7 +13,8 @@ import tkinter as tk
 
 from PIL import ImageTk
 
-from opendmtq_client import actions, apps, art, dialogs, displays, i18n, keys, maintenance, player, theme, updates, widgets
+from opendmtq_client import actions, apps, art, dialogs, displays, i18n, keys, maintenance, player, sso, theme, updates
+from opendmtq_client import widgets
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
 from opendmtq_client import values as choices
@@ -1739,7 +1740,7 @@ def form_row(parent, ui, title, build, top=False):
     # The name in each language the launcher speaks: the page's layout is the same in both, whichever is on show.
     row.odq_names = i18n.every_language(title)
     row.columnconfigure(0, minsize=widgets.name_width(ui, row.odq_names))
-    name = tk.Label(row, text=title, font=ui.fonts.body_bold, fg=theme.TEXT, bg=bg, anchor="w")
+    name = row.name = tk.Label(row, text=title, font=ui.fonts.body_bold, fg=theme.TEXT, bg=bg, anchor="w")
     row.control = build(row)
     row.control.grid(row=0, column=1, sticky="w")
     if top:
@@ -1876,16 +1877,72 @@ def connect_panel(app, parent, rerender):
     return address_row(app, card.body, rerender)
 
 
+# The widest a provider's button may be (logical pixels): a name longer than that is cut with an ellipsis, so that the
+# button fits the narrowest control column, and two of them stand beside each other in the window's usual width.
+PROVIDER_WIDTH = 300
+
+
+def waiting_rows(app, parent, named=True):
+    """The sign-in under way in the browser, where the form was: what to do there, then the browser opened again, the
+    address for another one, and Cancel. Once the browser came back, that the server is being asked."""
+    ui, w = app.ui, app.words
+    going = app.browser_signin
+    name = going["provider"]["name"]
+    row = form_row(parent, ui, w("online.account") if named else None,
+                   lambda row: widgets.Said(row, ui, font=ui.fonts.body))
+    row.pack(fill="x")
+    # Across the column, so that its words wrap to it; a ring while the PC client waits, as everything not there yet.
+    said = row.control
+    said.grid_configure(sticky="we")
+    key = "online.signing" if going["coming"] else "online.signin.waiting" if going["opened"] else "online.signin.no_browser"
+    said.set(w(key, name=name), "warn")
+    if named:
+        # The row's name on the words' first line, however many they wrap to.
+        top = int(str(said.words.pack_info()["pady"]).split()[0].strip("(,"))
+        row.name.grid_configure(sticky="nw", pady=(max(0, top + ui.fonts.body.metrics("ascent")
+                                                       - ui.fonts.body_bold.metrics("ascent")), 0))
+    if going["coming"]:
+        return
+    lines = _answer(row, ui, lambda cell: widgets.ButtonLines(cell, ui), gap=FORM_BUTTON_GAP)
+
+    def copy():
+        app.copy_sign_in()
+        note.set(w("online.signin.copied"), "ok")
+        if not note.master.winfo_manager():
+            note.master.grid(row=row.answers, column=1, sticky="we", pady=(ui.px(ANSWER_GAP), 0))
+
+    def cancel():
+        app.user_acted()
+        app.cancel_sign_in()
+        app.follow_page("online")
+
+    again = lines.add(widgets.Button(lines, ui, w("online.signin.reopen"), app.open_sign_in))
+    copied = lines.add(widgets.Button(lines, ui, w("online.signin.copy"), copy))
+    lines.add(widgets.Button(lines, ui, w("common.cancel"), cancel))
+    # That the address was copied, under the buttons once it was.
+    note = _answer(row, ui, lambda cell: widgets.Said(cell, ui))
+    note.master.grid_remove()
+    # The keyboard on what helps from here: the browser again, or the address where none opened.
+    first = again if going["opened"] else copied
+    first.after_idle(first.focus_set)
+
+
 def signin_rows(app, parent, rerender, named=True):
     """The sign-in on the current server, as rows: who is signed in and Sign out; or the form: the ID and the password,
-    each in its row, the password shown on demand, Sign in under them; Enter in either field signs in. What is wrong
-    is said in place, under the field it is about (an empty one, a wrong password), or under the button. `named`
-    False: who is signed in without the row's name, in the guide's card whose title says it (Signed in, twice)."""
+    each in its row, the password shown on demand, Sign in under them, then a button for each provider of the server that
+    signs in in the browser; Enter in either field signs in. What is wrong is said in place, under the field it is about
+    (an empty one, a wrong password), or under the buttons. While the browser has a sign-in, what it waits for instead
+    (waiting_rows). `named` False: who is signed in without the row's name, in the guide's card whose title says it
+    (Signed in, twice)."""
     ui, w = app.ui, app.words
     server = app.state.server()
     if server is None:
         return
     bg = _surface(parent)
+    # The rows on a frame of the card's colour: the card's holder draws nothing of its own, and what stood there before
+    # (a line, half a row) showed in the room between the form's rows when the form came in a shorter row's place.
+    parent, holder = tk.Frame(parent, bg=bg), parent
+    parent.pack(in_=holder, fill="x")
     if app.state.signed_in(server):
 
         def sign_out():
@@ -1910,6 +1967,9 @@ def signin_rows(app, parent, rerender, named=True):
 
         form_row(parent, ui, w("online.account.signed") if named else None, control).pack(fill="x")
         return
+    if app.browser_signin is not None and app.browser_signin["url"] == server["url"]:
+        waiting_rows(app, parent, named)
+        return
     fields, said, rows = {}, {}, {}
     for i, (key, secret) in enumerate((("online.id", False), ("online.password", True))):
         made = {}
@@ -1929,8 +1989,15 @@ def signin_rows(app, parent, rerender, named=True):
         line.pack(fill="x")
         line.odq_cell = cell
         fields[key], said[key], rows[key] = made["box"], line, row
-    # The ID an installer brought (Play on this PC), else the account signed in before: only the password to type.
-    known = server.get("fill") or server.get("account")
+    # The ID an installer brought (Play on this PC) or the one signed out with, else the account whose sign-in ended: only
+    # the password to type.
+    typed = app.signin_typed
+    known = server.get("fill") or (typed[1] if typed and typed[0] == server["url"] else None)
+    # The provider the account signed in with last: its button is the way in again, the ID of that account no ID to type a
+    # password for.
+    last = next((p for p in sso.in_browser(server.get("providers")) if p["id"] == server.get("provider")), None)
+    if not known and not last:
+        known = server.get("account")
     if known:
         fields["online.id"].entry.insert(0, known)
 
@@ -1951,7 +2018,13 @@ def signin_rows(app, parent, rerender, named=True):
     end.pack(fill="x", pady=(ui.px(FORM_BUTTON_GAP), 0))
     buttons = end.control
     message = _answer(end, ui, lambda cell: widgets.Said(cell, ui))
-    message.set(w("online.signin.hint"))
+
+    def hint():
+        """Whose ID and password the form takes: the owner's accounts, and a directory's where the server asks one."""
+        names = ", ".join(p["name"] for p in sso.in_form(server.get("providers")))
+        message.set(w("online.signin.hint_form", names=names) if names else w("online.signin.hint"))
+
+    hint()
 
     # One sign-in at a time: Enter pressed twice sends one request (the server counts every try).
     asking = {"now": False}
@@ -1968,6 +2041,9 @@ def signin_rows(app, parent, rerender, named=True):
             return
         asking["now"] = True
         message.set(w("online.signing"))
+        # What a sign-in in the browser ended with gives way to this one.
+        app.signin_failed = None
+        show_ways()
 
         def work():
             try:
@@ -1991,7 +2067,7 @@ def signin_rows(app, parent, rerender, named=True):
         if getattr(error, "key", None) == "error.signin.wrong":
             say("online.password", text)
             fields["online.id"].set_error(True)
-            message.set(w("online.signin.hint"))
+            hint()
         else:
             message.set(text, "bad")
         password.focus_set()
@@ -2008,10 +2084,81 @@ def signin_rows(app, parent, rerender, named=True):
     for box in fields.values():
         box.entry.bind("<Return>", lambda e: sign_in())
         box.entry.bind("<KP_Enter>", lambda e: sign_in())
-    # Typing goes to the first empty field; Tab to the next, then Sign in; Enter signs in.
+    sign_button = (widgets.Button(buttons, ui, w("online.signin"), sign_in) if last
+                   else main_button(app, buttons, w("online.signin"), sign_in))
+    sign_button.pack(side="left")
+
+    # The server's providers that sign in in the browser, each with its button under the form, in the server's order, and
+    # under them how the last such sign-in ended without one; nothing for a server without a provider. Made again when
+    # either changed, in place: what is typed stays (app.signin_ways).
+    ways = tk.Frame(parent, bg=bg)
+    shown = {"now": None, "first": None}
+
+    def with_provider(provider):
+        # The ID typed so far is there again if nothing comes of the browser.
+        app.signin_typed = (server["url"], fields["online.id"].entry.get())
+        app.sign_in_with(provider)
+
+    def provider_buttons(parent, offered):
+        lines = widgets.ButtonLines(parent, ui)
+        for provider in offered:
+            words = widgets.fit_name(ui.fonts.body_bold, lambda name: w("online.signin.with", name=name),
+                                     provider["name"], ui.px(PROVIDER_WIDTH - 36))
+            press = lambda provider=provider: with_provider(provider)  # noqa: E731
+            if last is not None and provider["id"] == last["id"]:
+                shown["first"] = lines.add(main_button(app, lines, words, press))
+            else:
+                lines.add(widgets.Button(lines, ui, words, press))
+        return lines
+
+    def show_ways():
+        if not ways.winfo_exists():
+            # The form went; the one on show has its own.
+            return
+        listed = server.get("providers") or []
+        failed = app.signin_failed if app.signin_failed and app.signin_failed["url"] == server["url"] else None
+        now = (list(listed), failed and failed["error"])
+        if shown["now"] == now:
+            return
+        if shown["now"] is not None and not asking["now"] and message.tone is None:
+            # The directories changed with the list: whose ID and password the form takes, as it is now.
+            hint()
+        shown["now"], shown["first"] = now, None
+        for child in ways.winfo_children():
+            child.destroy()
+        offered = sso.in_browser(listed)
+        if last is not None and last not in offered and sign_button not in app.main_buttons:
+            # The provider that was the way in is gone: the form is the page's main action again.
+            app.main_buttons.append(sign_button)
+            sign_button.set_kind("secondary" if app.play_lit() else "primary")
+        if not offered and not failed:
+            ways.pack_forget()
+            return
+
+        def said(cell):
+            line = widgets.Said(cell, ui)
+            line.set(w.error(failed["error"]), failed["tone"])
+            return line
+
+        # In the control's column, as wide as it: the buttons go on on a next line where it ends.
+        row = form_row(ways, ui, "", lambda row: provider_buttons(row, offered) if offered else said(row))
+        row.control.grid_configure(sticky="we")
+        # From the same line as the rows over it, whose names' column is fitted already when this comes later; the room
+        # over it is the frame's own, which draws over whatever stood there before (the card's holders draw nothing).
+        row.columnconfigure(0, minsize=end.columnconfigure(0)["minsize"])
+        row.pack(fill="x", pady=(ui.px(FORM_BUTTON_GAP), 0))
+        if offered and failed:
+            _answer(row, ui, said)
+        if not ways.winfo_manager():
+            ways.pack(fill="x")
+
+    show_ways()
+    app.signin_ways = show_ways
+    # Typing goes to the first empty field; Tab to the next, then Sign in, then the providers; Enter signs in. A player
+    # who signed in with a provider has the keyboard on its button.
     first = fields["online.password"] if known else fields["online.id"]
-    first.entry.after_idle(first.entry.focus_set)
-    main_button(app, buttons, w("online.signin"), sign_in).pack(side="left")
+    focused = shown["first"] if shown["first"] is not None and not known else first.entry
+    focused.after_idle(focused.focus_set)
 
 
 def signin_panel(app, parent, rerender):
@@ -2384,7 +2531,13 @@ def online_keys(app):
 
     def signin_key():
         current = state.server()
-        return (current["url"], state.signed_in(current), current.get("account"), current.get("fill")) if current else None
+        if current is None:
+            return None
+        going = app.browser_signin
+        # With the sign-in in the browser as it stands. The providers follow the server in the form on show by themselves
+        # (app.signin_ways), which keeps what is typed there.
+        return (current["url"], state.signed_in(current), current.get("account"), current.get("fill"),
+                (going["provider"]["id"], going["opened"], going["coming"]) if going else None)
 
     def app_key():
         current = state.server()

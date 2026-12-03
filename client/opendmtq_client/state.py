@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 
+from opendmtq_client import sso
 from opendmtq_client import values as choices
 
 FILE_NAME = "settings.json"
@@ -97,9 +98,14 @@ def _server(entry):
         "name": str(entry.get("name") or entry["url"]),      # what the server calls itself (client.php?about)
         "address": str(entry.get("address") or ""),          # the host and port its app is built for
         "account": entry.get("account") or None,              # the site account signed in as, or None
-        "fill": entry.get("fill") or None,                    # the ID an installer brought to sign in with, or None
+        "fill": entry.get("fill") or None,                    # the ID to fill the form in with (an installer's, or the
+                                                              # one signed out with), or None
         "cookie": entry.get("cookie") or None,                # the site's sign-in cookie for it, or None
         "expires": int(entry.get("expires") or 0),            # when that sign-in ends (Unix time; 0: none)
+        # The sign-in providers the server last listed for this launcher (client.php?about), and the one the account
+        # signed in with (its ID; None: an ID and password), which the form then offers first.
+        "providers": sso.listed(entry.get("providers")),
+        "provider": entry.get("provider") if isinstance(entry.get("provider"), str) else None,
         "app": app if isinstance(app, dict) else None,        # the server's app as it last described it
         # The site account whose link to this PC's game player the server has settled (actions.link_player), or None:
         # PLAY asks no more for it.
@@ -244,8 +250,9 @@ class LauncherState:
         url = url or self.current
         return next((s for s in self.servers if s["url"] == url), None)
 
-    def add_server(self, url, name=None, address=None):
-        """Know a server (or update what it said of itself) and play on it from now on; returns its entry."""
+    def add_server(self, url, name=None, address=None, providers=None):
+        """Know a server (or update what it said of itself) and play on it from now on; returns its entry. `providers`:
+        the sign-in providers it lists ([] for none), None when it was not asked."""
         found = self.server(url)
         if found is None:
             found = _server({"url": url})
@@ -254,6 +261,8 @@ class LauncherState:
             found["name"] = name
         if address:
             found["address"] = address
+        if providers is not None:
+            found["providers"] = providers
         self.current = url
         return found
 
@@ -280,8 +289,8 @@ class LauncherState:
         return True
 
     def forget_sign_in(self, server=None):
-        """The server no longer takes the sign-in (or the player signed out): only the account's name stays, to fill
-        the form in again."""
+        """The server no longer takes the sign-in: only the account's name stays, to fill the form in again and to say
+        whose sign-in ended (actions.sign_out: the player ended it)."""
         server = server or self.server()
         if server:
             server["cookie"] = None
