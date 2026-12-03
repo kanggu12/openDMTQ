@@ -992,7 +992,7 @@ class BesideAGame(Folder):
         # follows and in the launcher's own settings. (Before, --set wrote the launcher's earlier ones over them.)
         self.run_main(["--set", "contrast=10"])
         self.panel(brightness=69, volume=35, eq="bass", eq_low=6)
-        code, said = self.run_main(["--set", "saturation=-60"])
+        code, said = self.run_main(["--set", "Saturation=-60"])
         self.assertEqual((code, said), (0, "saturation=-60\n"))
         wanted = {"brightness": "69", "contrast": "10", "saturation": "-60", "volume": "35", "eq": "bass"}
         self.assertEqual({name: self.file()[name] for name in wanted}, wanted)

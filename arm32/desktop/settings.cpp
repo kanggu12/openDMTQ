@@ -184,6 +184,8 @@ bool settings_picture(const std::string& path, picture::Colour& colour, bool& hd
     while (std::getline(f, line)) {
         const bool read = key_value(line, first, key, value);
         first = false;
+        // The names of values in any case, as load_settings reads them.
+        value = lower(value);
         if (read && key == "hd_textures" && (value == "on" || value == "off")) hd = value == "on";
         int n = 0;
         int* one = read ? colour_key(key, c) : nullptr;
@@ -278,7 +280,7 @@ bool load_settings(const std::string& path) {
                 ok = true;
             }
         } else if (key == "audio_device") {
-            s.audio_device = value == "default" ? "" : value;
+            s.audio_device = lower(value) == "default" ? "" : value;
         } else if (key == "audio_mode") {
             ok = value == "shared" || value == "exclusive";
             if (ok) s.audio_exclusive = value == "exclusive";

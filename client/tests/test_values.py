@@ -326,6 +326,11 @@ class Values(unittest.TestCase):
         back = choices.took_back(choices.normalize({"gamma": 5}), "hd_textures=off\nbrightness=-12\ncontrast=0\nsaturation=101\ngamma=0\n"
                                                                   "render_scale=50\n")
         self.assertEqual(back, {"hd_textures": "off", "brightness": -12, "gamma": 0})
+        # Names and words in any case, as the player reads them in a file written by hand.
+        back = choices.took_back(choices.normalize({}), "HD_Textures=OFF\nBRIGHTNESS = 17\nEq=Bass\n")
+        self.assertEqual(back, {"hd_textures": "off", "brightness": 17, "eq": "bass", "eq_low": 6})
+        self.assertEqual(choices.normalize({"audio_device": "DEFAULT"})["audio_device"], "default")
+        self.assertEqual(choices.normalize({"audio_device": "{0.0.0}.{aB}"})["audio_device"], "{0.0.0}.{aB}")
         self.assertEqual(choices.took_back(choices.normalize({}), choices.settings_text({})), {})
 
     def test_the_buffer_is_low_as_the_players_default(self):

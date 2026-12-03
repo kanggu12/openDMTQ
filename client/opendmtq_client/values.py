@@ -219,7 +219,8 @@ def _one(name, value):
         if not text or any(c in text for c in "\r\n\0") or len(text) > 512:
             raise ChoiceError("audio_device cannot be %r: it is default or a device id" % (value,), "error.choice", name=name,
                               value=value)
-        return text
+        # The word in any case, as every other; an id as it is.
+        return "default" if text.lower() == "default" else text
     if name in LANES:
         # The lanes' keys checked as the Controls page checks them, kept as the player names them.
         return lanes_text(lanes_of(name, value))
@@ -344,7 +345,8 @@ def took_back(values, text):
     found = {}
     for line in text.splitlines():
         name, sep, value = line.partition("=")
-        name = name.strip()
+        # A name in any case, as the player reads it.
+        name = name.strip().lower()
         if not sep or name not in MENU_BACK:
             continue
         # A value as a person may write it in Notepad: in quotes, with spaces round it (a line end of Windows' is gone

@@ -783,8 +783,8 @@ def parse(argv):
         p.error("--sign-in and --sign-in-with are two ways to one sign-in: give one of them")
     if args.another_account and args.sign_in_with is None:
         p.error("--another-account goes with --sign-in-with")
-    # A setting's name without the spaces around it.
-    args.set = [name.strip() + sep + value for name, sep, value in (item.partition("=") for item in args.set)]
+    # A setting's name in any case, as the player reads it in its file.
+    args.set = [name.strip().lower() + sep + value for name, sep, value in (item.partition("=") for item in args.set)]
     alone = [args.repair, args.clear_game_data, args.uninstall]
     others = _jobs(args, maintenance=False)
     if sum(map(bool, alone)) > 1 or (any(alone) and others):

@@ -2117,6 +2117,11 @@ int main() {
               "the colour and the HD textures alone read again, on where the file does not name them");
         read(path, "hd_textures=off\ngamma=4\n");
         check(player::settings_picture(path, now, hd) && now == player::picture::Colour{0, 0, 0, 4} && !hd, "and off where it says so");
+        // A file written by hand is the same at the start and while the game runs.
+        check(!read(path, "HD_Textures = OFF\nBRIGHTNESS=9\n").sharper_pictures && player::settings_picture(path, now, hd) && !hd && now.brightness == 9,
+              "names and off in capitals, at the start and while it runs");
+        bool follows = false;
+        check(player::settings_picture_changed(path, now, follows) && !follows, "so that nothing changes a moment after the start");
         check(!player::settings_picture("no-such-settings-file.txt", now, hd), "no file: the colour stays");
         // What the launcher changed while the game runs, beside what the panel changes: shown is brightness 40, which the
         // panel has not written yet.
@@ -2244,6 +2249,7 @@ int main() {
           "SMAA, Top_Right and Exclusive in capitals");
     check(caps.audio_device == "{0.0.0.00000000}.{ABC-def}", "a device's id keeps its own capitals");
     check(caps.language == "ko", "Language=KO is Korean");
+    check(read(path, "Audio_Device=Default\n").audio_device.empty(), "Default in capitals is the default device");
     check(read(path, "anti_aliasing=MSAA4\n").anti_aliasing == player::Settings::AntiAliasing::kCmaa2, "MSAA4 in capitals is CMAA 2 too");
     // A byte order mark at the file's start, as Notepad saves one: the first key still read.
     const player::Settings& marked = read(path, "\xEF\xBB\xBF" "display=window\r\nvolume=30\r\n");
