@@ -1,0 +1,112 @@
+# Locks, quests and mails
+
+What the game asks of its players and gives them is the owner's to choose: which songs, charts and items are closed and
+what opens them, the quests of the QUEST screen, and the mails of MESSAGE. A server whose owner touches none of it has
+every song open, no quest and no mail.
+
+## Locks
+
+A lock is on a song, a chart or an item. It says what opens it: one condition or up to five, any one of them or all
+together.
+
+| Condition | Opens it for a player |
+|:---|:---|
+| Level | from that level |
+| MAX POINT, Q POINT | who pays the price, once, in the game's own window (songs alone) |
+| Quest | who has done that quest |
+| Record | whose best play is a clear, a rank, an all combo, a perfect play, a score or an accuracy: on one song, or on so many songs of a LINE, a difficulty or so many stars |
+| Achievement | who has it |
+| Plays | after so many plays, of any song or of one |
+| Date | from that day and hour |
+| Gift | who has it from a quest, a mail or the owner's hand |
+| Nobody | no one: it is closed |
+
+- **A song** that is closed stays in the list with a padlock and a word or two on its jacket; a tap says the whole
+  condition and how far the player is with it. A song whose condition is a price opens as it is paid there.
+- **A chart** that is closed says so in the place of its price, and START opens the same window.
+- **An item** that is closed is not among the player's, is not worn and is not for sale to them.
+- **Who has played it keeps it**, unless the lock says otherwise.
+- **One player** can have something opened, closed or left to its lock by hand. That goes before every lock.
+- **As a condition comes to hold**, the player's game shows a line over the song list with the names.
+- A play of something closed is not kept.
+
+A lock may begin and end at a time. The same lock goes on many songs at once.
+
+What **a play of a chart** costs is the game's own (a few charts cost some MAX POINT) until the owner sets another price, or
+none.
+
+## Quests
+
+The QUEST screen has three places. Each has a line of quests and a rule for when the next one comes: each day, each week
+from a day and an hour, or as the one before is done. In each place a player has one quest at a time.
+
+A quest has one to five goals (clears, ranks, all combos, perfect plays, scores, accuracies, combos or just plays, on any
+song, one song, a LINE, a difficulty or so many stars, so many times, each song once or not) and up to three gifts: MAX
+POINT, Q POINT, EXP, a song, a chart or an item. It counts from the moment a player has it, and the gifts are theirs as the
+last goal is reached: the result screen says so.
+
+Four lines are ready-made: a weekly one of twelve quests, a daily one, a row of steps for new players, and the licences from
+level to level. The licences start above the level new players start at. A quest that this server's songs cannot finish
+stands aside, and the next one is there.
+
+## Mails
+
+A mail goes to everybody, to players who come from now on, or to some by name. It has a line for the list, a text, and one
+gift or none, and waits for a number of days or until it is taken back. A player has the gift as they open the mail, once, in
+the game's MESSAGE or on their MY PAGE of the site. A welcome mail for new players is ready-made.
+
+A mail is not changed once it is written: it is taken back, and another is written. What was opened stays with whoever
+opened it.
+
+## Both languages
+
+Every sentence the server makes is in Korean and in English, and a player's game shows its own language's. An owner's own
+words can be written in both, or in one of them, which then stands in both.
+
+## Older apps
+
+The apps and the PC client of 0.14.0 show all of it. One of before has the songs, charts and items closed as well, without the
+words on them, and no quests and mails; at its start it says that there is a new app.
+
+## On the command line
+
+`./opendmtq game` (on Windows `OpenDMTQ.exe game`) does all of it on the server PC, with the server running or not:
+
+```sh
+./opendmtq game                                     # what is locked, each place's quest, the mails
+./opendmtq game songs planes                        # songs by their titles, with their numbers and their charts'
+
+./opendmtq game lock "Paper Planes" --level 20
+./opendmtq game lock song:12,15 chart:120 --record grade=A,line=4,count=10 --max 5000 --look
+./opendmtq game lock songs --nobody                 # every song closed
+./opendmtq game locks
+./opendmtq game unlock song:12                      # --all: everything
+./opendmtq game open 7 song:12                      # for player 7 alone: open, close, rule
+./opendmtq game price chart:120 500                 # own: what the game's own table has
+
+./opendmtq game quest on weekly                     # daily, steps, licences; a quest's number
+./opendmtq game quest add --place game --goal clear,count=3,different --goal all-combo --gift max=2000 --name "Warm up"
+./opendmtq game quest place weekly --day friday --hour 20
+./opendmtq game quests
+
+./opendmtq game mail send "Thanks for playing" --text "See you on Friday." --gift q=50 --days 14
+./opendmtq game mail on welcome
+./opendmtq game mails
+
+./opendmtq game player 7                            # what is closed for them, their quests, their mails
+```
+
+`--look` says what a lock would be and for how many players it would be open, and keeps nothing. `./opendmtq game lock --help`
+has every condition.
+
+## By a program
+
+The API has the same under [Locks](api.md#locks), [Quests](api.md#quests) and [Mails](api.md#mails). Discord and Slack can
+hear of a quest done and of a closed song that opened for a player.
+
+## Backups, moves and deleting
+
+- **A backup** has the locks, the quests, the mails, and who did, opened and has what.
+- **A move** to another database, or of the whole data folder, takes everything along.
+- **A reset of a player's game state** takes their quests, their mails and what they opened back to the beginning: a mail that
+  waits for everybody waits for them again. **Deleting a player** takes it all away.

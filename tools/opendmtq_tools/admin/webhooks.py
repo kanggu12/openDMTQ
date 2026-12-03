@@ -1,7 +1,7 @@
 """The Notices page's Discord and Slack card: the chats the server tells of what happens on it, through webhooks.
 
 The owner adds a webhook's address and picks what its chat hears of: a player starting a broadcast and its end, a new #1 on
-a song's chart, a new #1 of the month, maintenance on and off. A loop of the worker (opendmtq_tools/worker.py, inside
+a song's chart, a new #1 of the month, a quest done, a closed song opened, maintenance on and off. A loop of the worker (opendmtq_tools/worker.py, inside
 this service on one PC; not the game's PHP, whose saves must never wait on a chat) looks every few seconds at what the
 server keeps: the play log (PlayLog) and the best scores (Play),
 who is on air (site.live_now()), and the maintenance notice. What happened since its last look goes into a queue in the
@@ -39,15 +39,16 @@ from flask import flash, has_request_context, redirect, request, session, url_fo
 
 from .. import metrics, shared, songs, strings, windows_client
 from ..data import move
-from . import auth, core, notices, site
+from . import auth, core, goals, notices, site
 from .core import DB_ERRORS, Refused, ago, app, BASE, changed, t, tp
 
-# What a chat can hear of, in the card's order: every one ticked as a new webhook comes, a broadcast's end as its start.
-EVENTS = ("live_on", "live_off", "chart_top", "month_top", "maint_on", "maint_off")
-DEFAULT_EVENTS = EVENTS
+# What a chat can hear of, in the card's order. Ticked as a new webhook comes: every one (a broadcast's end as its start) but the
+# quests and the songs opened, which are many on a server with quests.
+EVENTS = ("live_on", "live_off", "chart_top", "month_top", "quest_done", "song_opened", "maint_on", "maint_off")
+DEFAULT_EVENTS = tuple(e for e in EVENTS if e not in ("quest_done", "song_opened"))
 # Each event's words on the card, as keys of strings.py (written out: the strings' test finds them so).
 EVENT_WORDS = {"live_on": "hook.ev_live_on", "live_off": "hook.ev_live_off", "chart_top": "hook.ev_chart_top",
-               "month_top": "hook.ev_month_top", "maint_on": "hook.ev_maint_on", "maint_off": "hook.ev_maint_off"}
+               "month_top": "hook.ev_month_top", "quest_done": "hook.ev_quest_done", "song_opened": "hook.ev_song_opened", "maint_on": "hook.ev_maint_on", "maint_off": "hook.ev_maint_off"}
 
 # The languages a webhook speaks, with their names as the language switch names them.
 LANGUAGES = ("en", "ko")
@@ -177,7 +178,7 @@ DISCORD_MARKUP = re.compile(r"([\\*_~`|<>\[\]#\-])")
 
 # Each event's colour on Discord: the colour of the site's part its link leads to (style.css), and the warning colour for
 # maintenance; an end in the plain grey.
-COLOURS = {"live_on": 0xFF5F72, "live_off": 0x5C6773, "chart_top": 0x6FD6FF, "month_top": 0xC491FF, "maint_on": 0xFFCF3D,
+COLOURS = {"live_on": 0xFF5F72, "live_off": 0x5C6773, "chart_top": 0x6FD6FF, "month_top": 0xC491FF, "quest_done": 0xC491FF, "song_opened": 0x6FD6FF, "maint_on": 0xFFCF3D,
            "maint_off": 0x8CF23D, "test": 0x8CF23D}
 
 
@@ -522,6 +523,14 @@ def words_of(language, kind, data):
         else:
             sentence = say("hook.msg_month_plain", name=data["name"], score=number(data["score"]), month=month)
         return say("hook.msg_month_title", month=month), sentence, say("hook.link_month"), "/opendmtq/ranking.php?sort=month"
+    if kind == "quest_done":
+        return (say("hook.msg_quest_title"), say("hook.msg_quest", name=data["name"], quest=data["quest_" + language]), say("hook.link_player"),
+                f"/opendmtq/player.php?id={int(data['player'])}")
+    if kind == "song_opened":
+        # Three by name and how many more.
+        sentence = say("hook.msg_opened_more", name=data["name"], songs=data["songs"], n=int(data["more"])) if data.get("more") \
+            else say("hook.msg_opened", name=data["name"], songs=data["songs"])
+        return say("hook.msg_opened_title"), sentence, say("hook.link_song"), f"/opendmtq/song.php?id={int(data['song_id'])}"
     if kind == "maint_on":
         return (say("hook.msg_maint_on_title"), say("hook.msg_maint_on", server=server, message=data.get("message") or songs.DEFAULT_MAINTENANCE),
                 say("hook.link_site"), "/opendmtq/")
@@ -853,7 +862,9 @@ def present(con, now):
     # A start of its own (gen): a look begun from an earlier start, before the loop forgot it (the last webhook deleted, a
     # restore), writes nothing into this one, whatever its number.
     state = {"gen": secrets.token_hex(8), "rev": 0, "cursor": int(cursor), "mark": mark_of(con, int(cursor)) if cursor else None, "at": int(now),
-             "month": {"start": start, "leader": board[0]["id"] if board else None}, "air": air, "maint": maintenance_now()}
+             "month": {"start": start, "leader": board[0]["id"] if board else None}, "air": air, "maint": maintenance_now(),
+             # Up to which moment the quests done and the songs opened are read (look_goals()).
+             "goals": int(now)}
     return state, tops
 
 
@@ -952,7 +963,50 @@ def look(con, state, now):
             new["month"] = {"start": start, "leader": known}
         else:
             new["month"] = {"start": start, "leader": leader["id"] if leader else known}
-    return events, new, tops
+    return events + look_goals(con, new, now), new, tops
+
+
+# A row of a quest done or a song opened is read once it is this old, in seconds: one of the same moment that another save is still
+# writing is read with it then.
+SETTLED = 2
+
+
+def look_goals(con, new, now):
+    """The quests done and the closed songs opened since the last look, into new: [(kind, key, data, when it happened)]. The moment read
+    up to is the last one with any, so that a look with nothing new keeps nothing."""
+    # A state of an earlier release has none: from now on.
+    since, until = int(new.setdefault("goals", int(now))), int(now) - SETTLED
+    done = con.execute("SELECT guid, quest_id, round, done_at FROM PlayerQuest WHERE done_at > ? AND done_at <= ? ORDER BY done_at, guid, quest_id LIMIT ?",
+                       (since, until, BATCH)).fetchall()
+    # What opened by its lock's rules, a payment, a quest or a mail; not by an admin's hand. Only while a lock is on it: a song given
+    # that was open to everybody is no news.
+    opened = con.execute("""SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target
+                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?""",
+                         (since, until, BATCH)).fetchall()
+    if not done and not opened:
+        return []
+    # Both up to the same moment: where one was cut at BATCH, the rest of the other waits with it.
+    last = min([rows[-1][3] for rows in (done, opened) if len(rows) == BATCH] or [max(rows[-1][3] for rows in (done, opened) if rows)])
+    new["goals"] = int(last)
+    known = goals.Known(con)
+    names = {int(r[0]): r[1] for r in con.execute(f"SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0", (core.CHECK_UDID,)).fetchall()}
+    events = []
+    for guid, quest, around, at in done:
+        said = known.names["quests"].get(quest)
+        if at <= last and said and guid in names:
+            events.append(("quest_done", f"quest_done:{quest}:{around}:{guid}",
+                           {"player": int(guid), "name": site.player_name(names[guid], guid), "quest_ko": said["ko"], "quest_en": said["en"]}, int(at)))
+    # What opened for a player at one moment is one message: forty songs at a level are one thing that happened.
+    together = {}
+    for guid, kind, target, at in opened:
+        song = known.charts.get(target, (None,))[0] if kind == "chart" else target
+        if at <= last and guid in names and song in known.songs and song not in known.hidden:
+            together.setdefault((int(guid), int(at)), []).append((known.target(kind, target)["en"], int(song)))
+    for (guid, at), found in together.items():
+        events.append(("song_opened", f"song_opened:{guid}:{at}",
+                       {"player": guid, "name": site.player_name(names[guid], guid), "songs": ", ".join(title for title, _ in found[:3]), "more": max(0, len(found) - 3),
+                        "song_id": found[0][1]}, at))
+    return events
 
 
 def look_live(con, new, now):

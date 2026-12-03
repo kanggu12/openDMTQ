@@ -550,7 +550,7 @@
    },
    "where": [
     "cli/opendmtq_cli/backup.py:322",
-    "tools/opendmtq_tools/admin/backups.py:339"
+    "tools/opendmtq_tools/admin/backups.py:340"
    ],
    "hand": [
     "PRAGMA"
@@ -570,7 +570,7 @@
    },
    "where": [
     "cli/opendmtq_cli/backup.py:325",
-    "tools/opendmtq_tools/admin/backups.py:342"
+    "tools/opendmtq_tools/admin/backups.py:343"
    ],
    "hand": [
     "SQLITE_MASTER"
@@ -913,7 +913,7 @@
    },
    "where": [
     "server/game/src/account.php:188",
-    "tools/opendmtq_tools/admin/webhooks.py:210"
+    "tools/opendmtq_tools/admin/webhooks.py:211"
    ],
    "hand": [
     "TRANSACTION"
@@ -2565,6 +2565,15 @@
    ]
   },
   {
+   "sqlite": "SELECT MAX(opened_at) FROM PlayerMail",
+   "mysql": "SELECT MAX(opened_at) FROM PlayerMail",
+   "mariadb": "SELECT MAX(opened_at) FROM PlayerMail",
+   "pgsql": "SELECT MAX(opened_at) FROM \"PlayerMail\"",
+   "where": [
+    "tools/opendmtq_tools/admin/backups.py:221"
+   ]
+  },
+  {
    "sqlite": "PRAGMA quick_check(1)",
    "mysql": {
     "refused": "pragma"
@@ -2576,7 +2585,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:304"
+    "tools/opendmtq_tools/admin/backups.py:305"
    ],
    "hand": [
     "PRAGMA"
@@ -2595,7 +2604,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:344"
+    "tools/opendmtq_tools/admin/backups.py:345"
    ],
    "hand": [
     "PRAGMA"
@@ -2608,7 +2617,7 @@
    "mariadb": "SELECT COUNT(*) FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT COUNT(*) FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:362",
+    "tools/opendmtq_tools/admin/backups.py:363",
     "tools/opendmtq_tools/admin/status.py:470"
    ]
   },
@@ -2618,7 +2627,7 @@
    "mariadb": "SELECT pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement FROM Play LIMIT 1",
    "pgsql": "SELECT pattern_id, user_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement FROM \"Play\" LIMIT 1",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:363"
+    "tools/opendmtq_tools/admin/backups.py:364"
    ]
   },
   {
@@ -2633,7 +2642,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:842"
+    "tools/opendmtq_tools/admin/backups.py:843"
    ],
    "hand": [
     "PRAGMA"
@@ -2652,7 +2661,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:847"
+    "tools/opendmtq_tools/admin/backups.py:848"
    ],
    "hand": [
     "PRAGMA"
@@ -2671,7 +2680,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:863"
+    "tools/opendmtq_tools/admin/backups.py:864"
    ],
    "hand": [
     "PRAGMA"
@@ -2684,7 +2693,7 @@
    "mariadb": "SELECT id, at, what, target, named, who, extra FROM AuditLog ORDER BY id",
    "pgsql": "SELECT id, at, what, target, named, who, extra FROM \"AuditLog\" ORDER BY id NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:909"
+    "tools/opendmtq_tools/admin/backups.py:910"
    ]
   },
   {
@@ -2693,7 +2702,7 @@
    "mariadb": "DELETE FROM AuditLog",
    "pgsql": "DELETE FROM \"AuditLog\"",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:916",
+    "tools/opendmtq_tools/admin/backups.py:917",
     "tools/opendmtq_tools/server_data.py:429"
    ]
   },
@@ -2703,7 +2712,7 @@
    "mariadb": "INSERT INTO AuditLog (id, at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"AuditLog\" (id, at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:917"
+    "tools/opendmtq_tools/admin/backups.py:918"
    ]
   },
   {
@@ -2857,8 +2866,8 @@
    "mariadb": "DELETE FROM {table} WHERE guid = ?",
    "pgsql": "DELETE FROM {table} WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/game.py:488",
-    "tools/opendmtq_tools/admin/game.py:500"
+    "tools/opendmtq_tools/admin/game.py:493",
+    "tools/opendmtq_tools/admin/game.py:505"
    ]
   },
   {
@@ -2867,7 +2876,7 @@
    "mariadb": "INSERT IGNORE INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at)\n                           SELECT guid, ?, ?, ?, 0, ? FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0 /* odq-ignore-many */",
    "pgsql": "INSERT INTO \"PlayerState\" (guid, mpoint, qpoint, exp, unlimited, changed_at)\n                           SELECT guid, ?, ?, ?, 0, ? FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0 ON CONFLICT (guid) DO NOTHING",
    "where": [
-    "tools/opendmtq_tools/admin/game.py:526"
+    "tools/opendmtq_tools/admin/game.py:531"
    ]
   },
   {
@@ -2876,7 +2885,7 @@
    "mariadb": "INSERT INTO GameSetting (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
-    "tools/opendmtq_tools/admin/game.py:530",
+    "tools/opendmtq_tools/admin/game.py:535",
     "tools/opendmtq_tools/admin/quests.py:206"
    ]
   },
@@ -2886,7 +2895,7 @@
    "mariadb": "INSERT INTO GameSetting (name, value) VALUES ('unlimited', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES ('unlimited', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
-    "tools/opendmtq_tools/admin/game.py:533"
+    "tools/opendmtq_tools/admin/game.py:538"
    ]
   },
   {
@@ -2895,7 +2904,8 @@
    "mariadb": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0",
    "pgsql": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:92"
+    "tools/opendmtq_tools/admin/goals.py:92",
+    "tools/opendmtq_tools/admin/webhooks.py:992"
    ]
   },
   {
@@ -4091,7 +4101,7 @@
     "refused": "transaction"
    },
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:205"
+    "tools/opendmtq_tools/admin/webhooks.py:206"
    ],
    "hand": [
     "TRANSACTION"
@@ -4104,7 +4114,7 @@
    "mariadb": "SELECT hook, COUNT(*) FROM WebhookMessage WHERE state = 'waiting' GROUP BY hook",
    "pgsql": "SELECT hook, COUNT(*) FROM \"WebhookMessage\" WHERE state = 'waiting' GROUP BY hook",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:336"
+    "tools/opendmtq_tools/admin/webhooks.py:337"
    ]
   },
   {
@@ -4113,7 +4123,7 @@
    "mariadb": "SELECT {', '.join(COLUMNS)} FROM Webhook ORDER BY id",
    "pgsql": "SELECT {', '.join(COLUMNS)} FROM \"Webhook\" ORDER BY id NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:337"
+    "tools/opendmtq_tools/admin/webhooks.py:338"
    ]
   },
   {
@@ -4122,7 +4132,7 @@
    "mariadb": "SELECT {', '.join(COLUMNS)} FROM Webhook WHERE id = ?",
    "pgsql": "SELECT {', '.join(COLUMNS)} FROM \"Webhook\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:350"
+    "tools/opendmtq_tools/admin/webhooks.py:351"
    ]
   },
   {
@@ -4131,9 +4141,9 @@
    "mariadb": "SELECT 1 FROM Webhook",
    "pgsql": "SELECT 1 FROM \"Webhook\"",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:368",
-    "tools/opendmtq_tools/admin/webhooks.py:408",
-    "tools/opendmtq_tools/admin/webhooks.py:1046"
+    "tools/opendmtq_tools/admin/webhooks.py:369",
+    "tools/opendmtq_tools/admin/webhooks.py:409",
+    "tools/opendmtq_tools/admin/webhooks.py:1100"
    ]
   },
   {
@@ -4142,7 +4152,7 @@
    "mariadb": "INSERT INTO Webhook (url, kind, lang, events, made_by, made_at) VALUES (?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"Webhook\" (url, kind, lang, events, made_by, made_at) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:370"
+    "tools/opendmtq_tools/admin/webhooks.py:371"
    ]
   },
   {
@@ -4151,7 +4161,7 @@
    "mariadb": "UPDATE Webhook SET lang = ?, events = ? WHERE id = ?",
    "pgsql": "UPDATE \"Webhook\" SET lang = ?, events = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:394"
+    "tools/opendmtq_tools/admin/webhooks.py:395"
    ]
   },
   {
@@ -4160,7 +4170,7 @@
    "mariadb": "SELECT COUNT(*) FROM WebhookMessage WHERE hook = ? AND state = 'waiting'",
    "pgsql": "SELECT COUNT(*) FROM \"WebhookMessage\" WHERE hook = ? AND state = 'waiting'",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:396"
+    "tools/opendmtq_tools/admin/webhooks.py:397"
    ]
   },
   {
@@ -4169,7 +4179,7 @@
    "mariadb": "DELETE FROM WebhookMessage WHERE hook = ?",
    "pgsql": "DELETE FROM \"WebhookMessage\" WHERE hook = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:405"
+    "tools/opendmtq_tools/admin/webhooks.py:406"
    ]
   },
   {
@@ -4178,7 +4188,7 @@
    "mariadb": "DELETE FROM Webhook WHERE id = ?",
    "pgsql": "DELETE FROM \"Webhook\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:406"
+    "tools/opendmtq_tools/admin/webhooks.py:407"
    ]
   },
   {
@@ -4187,7 +4197,7 @@
    "mariadb": "UPDATE Webhook SET ok_at = ?, fail_at = NULL, fail_code = NULL, fail_status = NULL WHERE id = ?",
    "pgsql": "UPDATE \"Webhook\" SET ok_at = ?, fail_at = NULL, fail_code = NULL, fail_status = NULL WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:725"
+    "tools/opendmtq_tools/admin/webhooks.py:734"
    ]
   },
   {
@@ -4196,7 +4206,7 @@
    "mariadb": "UPDATE Webhook SET fail_at = ?, fail_code = ?, fail_status = ? WHERE id = ?",
    "pgsql": "UPDATE \"Webhook\" SET fail_at = ?, fail_code = ?, fail_status = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:727"
+    "tools/opendmtq_tools/admin/webhooks.py:736"
    ]
   },
   {
@@ -4205,7 +4215,7 @@
    "mariadb": "DELETE FROM WebhookState",
    "pgsql": "DELETE FROM \"WebhookState\"",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:736"
+    "tools/opendmtq_tools/admin/webhooks.py:745"
    ]
   },
   {
@@ -4214,8 +4224,8 @@
    "mariadb": "DELETE FROM WebhookTop",
    "pgsql": "DELETE FROM \"WebhookTop\"",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:737",
-    "tools/opendmtq_tools/admin/webhooks.py:1055"
+    "tools/opendmtq_tools/admin/webhooks.py:746",
+    "tools/opendmtq_tools/admin/webhooks.py:1109"
    ]
   },
   {
@@ -4224,7 +4234,7 @@
    "mariadb": "DELETE FROM WebhookMessage",
    "pgsql": "DELETE FROM \"WebhookMessage\"",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:738"
+    "tools/opendmtq_tools/admin/webhooks.py:747"
    ]
   },
   {
@@ -4233,7 +4243,7 @@
    "mariadb": "SELECT value FROM WebhookState WHERE name = 'state'",
    "pgsql": "SELECT value FROM \"WebhookState\" WHERE name = 'state'",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:743"
+    "tools/opendmtq_tools/admin/webhooks.py:752"
    ]
   },
   {
@@ -4242,7 +4252,7 @@
    "mariadb": "SELECT p.user_id, p.score, p.judgement, m.nickname FROM Play p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id\n              WHERE p.pattern_id = ? ORDER BY p.score DESC, p.judgement DESC, p.user_id ASC LIMIT 1",
    "pgsql": "SELECT p.user_id, p.score, p.judgement, m.nickname FROM \"Play\" p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id\n              WHERE p.pattern_id = ? ORDER BY p.score DESC NULLS LAST, p.judgement DESC NULLS LAST, p.user_id ASC NULLS FIRST LIMIT 1",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:758"
+    "tools/opendmtq_tools/admin/webhooks.py:767"
    ]
   },
   {
@@ -4251,7 +4261,7 @@
    "mariadb": "SELECT p.user_id, p.score, p.judgement, m.nickname FROM Play p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id\n               WHERE p.pattern_id = ? AND p.user_id != ? ORDER BY p.score DESC, p.judgement DESC, p.user_id ASC LIMIT 1",
    "pgsql": "SELECT p.user_id, p.score, p.judgement, m.nickname FROM \"Play\" p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id\n               WHERE p.pattern_id = ? AND p.user_id != ? ORDER BY p.score DESC NULLS LAST, p.judgement DESC NULLS LAST, p.user_id ASC NULLS FIRST LIMIT 1",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:761"
+    "tools/opendmtq_tools/admin/webhooks.py:770"
    ]
   },
   {
@@ -4260,7 +4270,7 @@
    "mariadb": "SELECT pattern_id, user_id, score, judgement FROM (\n                   SELECT p.pattern_id, p.user_id, p.score, p.judgement,\n                          ROW_NUMBER() OVER (PARTITION BY p.pattern_id ORDER BY p.score DESC, p.judgement DESC, p.user_id ASC) AS place\n                     FROM Play p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IS NOT NULL) AS ranked\n                WHERE place = 1",
    "pgsql": "SELECT pattern_id, user_id, score, judgement FROM (\n                   SELECT p.pattern_id, p.user_id, p.score, p.judgement,\n                          ROW_NUMBER() OVER (PARTITION BY p.pattern_id ORDER BY p.score DESC NULLS LAST, p.judgement DESC NULLS LAST, p.user_id ASC NULLS FIRST) AS place\n                     FROM \"Play\" p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IS NOT NULL) AS ranked\n                WHERE place = 1",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:764"
+    "tools/opendmtq_tools/admin/webhooks.py:773"
    ]
   },
   {
@@ -4269,7 +4279,7 @@
    "mariadb": "SELECT played_at, user_id, pattern_id FROM PlayLog WHERE id = ?",
    "pgsql": "SELECT played_at, user_id, pattern_id FROM \"PlayLog\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:805"
+    "tools/opendmtq_tools/admin/webhooks.py:814"
    ]
   },
   {
@@ -4278,7 +4288,7 @@
    "mariadb": "SELECT id, user_id, pattern_id, score, played_at FROM PlayLog WHERE played_at >= ? ORDER BY id LIMIT ?",
    "pgsql": "SELECT id, user_id, pattern_id, score, played_at FROM \"PlayLog\" WHERE played_at >= ? ORDER BY id NULLS FIRST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:819"
+    "tools/opendmtq_tools/admin/webhooks.py:828"
    ]
   },
   {
@@ -4287,7 +4297,7 @@
    "mariadb": "SELECT id, user_id, pattern_id, score, played_at FROM PlayLog WHERE id > ? ORDER BY id LIMIT ?",
    "pgsql": "SELECT id, user_id, pattern_id, score, played_at FROM \"PlayLog\" WHERE id > ? ORDER BY id NULLS FIRST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:821"
+    "tools/opendmtq_tools/admin/webhooks.py:830"
    ]
   },
   {
@@ -4296,7 +4306,7 @@
    "mariadb": "SELECT pattern_id FROM WebhookTop WHERE user_id = ?",
    "pgsql": "SELECT pattern_id FROM \"WebhookTop\" WHERE user_id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:836"
+    "tools/opendmtq_tools/admin/webhooks.py:845"
    ]
   },
   {
@@ -4305,8 +4315,8 @@
    "mariadb": "DELETE FROM WebhookTop WHERE pattern_id = ?",
    "pgsql": "DELETE FROM \"WebhookTop\" WHERE pattern_id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:839",
-    "tools/opendmtq_tools/admin/webhooks.py:1023"
+    "tools/opendmtq_tools/admin/webhooks.py:848",
+    "tools/opendmtq_tools/admin/webhooks.py:1077"
    ]
   },
   {
@@ -4315,7 +4325,7 @@
    "mariadb": "UPDATE WebhookTop SET user_id = ?, score = ?, judgement = ? WHERE pattern_id = ?",
    "pgsql": "UPDATE \"WebhookTop\" SET user_id = ?, score = ?, judgement = ? WHERE pattern_id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:841"
+    "tools/opendmtq_tools/admin/webhooks.py:850"
    ]
   },
   {
@@ -4324,7 +4334,7 @@
    "mariadb": "SELECT COALESCE(MAX(id), 0) FROM PlayLog",
    "pgsql": "SELECT COALESCE(MAX(id), 0) FROM \"PlayLog\"",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:848"
+    "tools/opendmtq_tools/admin/webhooks.py:857"
    ]
   },
   {
@@ -4333,7 +4343,25 @@
    "mariadb": "SELECT user_id, score, judgement FROM WebhookTop WHERE pattern_id = ?",
    "pgsql": "SELECT user_id, score, judgement FROM \"WebhookTop\" WHERE pattern_id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:896"
+    "tools/opendmtq_tools/admin/webhooks.py:907"
+   ]
+  },
+  {
+   "sqlite": "SELECT guid, quest_id, round, done_at FROM PlayerQuest WHERE done_at > ? AND done_at <= ? ORDER BY done_at, guid, quest_id LIMIT ?",
+   "mysql": "SELECT guid, quest_id, round, done_at FROM PlayerQuest WHERE done_at > ? AND done_at <= ? ORDER BY done_at, guid, quest_id LIMIT ?",
+   "mariadb": "SELECT guid, quest_id, round, done_at FROM PlayerQuest WHERE done_at > ? AND done_at <= ? ORDER BY done_at, guid, quest_id LIMIT ?",
+   "pgsql": "SELECT guid, quest_id, round, done_at FROM \"PlayerQuest\" WHERE done_at > ? AND done_at <= ? ORDER BY done_at NULLS FIRST, guid NULLS FIRST, quest_id NULLS FIRST LIMIT ?",
+   "where": [
+    "tools/opendmtq_tools/admin/webhooks.py:979"
+   ]
+  },
+  {
+   "sqlite": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
+   "mysql": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
+   "mariadb": "SELECT o.guid, o.kind, o.target, o.at FROM PlayerOpen o JOIN PlayLock l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at, o.guid, o.kind, o.target LIMIT ?",
+   "pgsql": "SELECT o.guid, o.kind, o.target, o.at FROM \"PlayerOpen\" o JOIN \"PlayLock\" l ON l.kind = o.kind AND l.target = o.target\n                             WHERE o.at > ? AND o.at <= ? AND o.state <> 'closed' AND o.how <> 'hand' AND o.kind <> 'item' ORDER BY o.at NULLS FIRST, o.guid NULLS FIRST, o.kind NULLS FIRST, o.target NULLS FIRST LIMIT ?",
+   "where": [
+    "tools/opendmtq_tools/admin/webhooks.py:983"
    ]
   },
   {
@@ -4342,7 +4370,7 @@
    "mariadb": "SELECT id, events FROM Webhook",
    "pgsql": "SELECT id, events FROM \"Webhook\"",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1010"
+    "tools/opendmtq_tools/admin/webhooks.py:1064"
    ]
   },
   {
@@ -4351,7 +4379,7 @@
    "mariadb": "INSERT INTO WebhookMessage (hook, `key`, kind, event, made_at, next_at) VALUES (?, ?, ?, ?, ?, ?) /* odq-ignore */",
    "pgsql": "INSERT INTO \"WebhookMessage\" (hook, key, kind, event, made_at, next_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1018"
+    "tools/opendmtq_tools/admin/webhooks.py:1072"
    ]
   },
   {
@@ -4360,7 +4388,7 @@
    "mariadb": "REPLACE INTO WebhookTop (pattern_id, user_id, score, judgement) VALUES (?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"WebhookTop\" (pattern_id, user_id, score, judgement) VALUES (?, ?, ?, ?) ON CONFLICT (pattern_id) DO UPDATE SET user_id = excluded.user_id, score = excluded.score, judgement = excluded.judgement",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1025"
+    "tools/opendmtq_tools/admin/webhooks.py:1079"
    ]
   },
   {
@@ -4369,8 +4397,8 @@
    "mariadb": "REPLACE INTO WebhookState (name, value) VALUES ('state', ?)",
    "pgsql": "INSERT INTO \"WebhookState\" (name, value) VALUES ('state', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1028",
-    "tools/opendmtq_tools/admin/webhooks.py:1057"
+    "tools/opendmtq_tools/admin/webhooks.py:1082",
+    "tools/opendmtq_tools/admin/webhooks.py:1111"
    ]
   },
   {
@@ -4379,7 +4407,7 @@
    "mariadb": "INSERT INTO WebhookTop (pattern_id, user_id, score, judgement) VALUES (?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"WebhookTop\" (pattern_id, user_id, score, judgement) VALUES (?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1056"
+    "tools/opendmtq_tools/admin/webhooks.py:1110"
    ]
   },
   {
@@ -4388,7 +4416,7 @@
    "mariadb": "SELECT hook, COUNT(*) FROM WebhookMessage WHERE state = 'waiting' AND made_at < ? GROUP BY hook",
    "pgsql": "SELECT hook, COUNT(*) FROM \"WebhookMessage\" WHERE state = 'waiting' AND made_at < ? GROUP BY hook",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1083"
+    "tools/opendmtq_tools/admin/webhooks.py:1137"
    ]
   },
   {
@@ -4397,7 +4425,7 @@
    "mariadb": "UPDATE Webhook SET gave_up = gave_up + ? WHERE id = ?",
    "pgsql": "UPDATE \"Webhook\" SET gave_up = gave_up + ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1087"
+    "tools/opendmtq_tools/admin/webhooks.py:1141"
    ]
   },
   {
@@ -4406,7 +4434,7 @@
    "mariadb": "UPDATE WebhookMessage SET state = 'dropped', done_at = ? WHERE state = 'waiting' AND made_at < ?",
    "pgsql": "UPDATE \"WebhookMessage\" SET state = 'dropped', done_at = ? WHERE state = 'waiting' AND made_at < ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1089"
+    "tools/opendmtq_tools/admin/webhooks.py:1143"
    ]
   },
   {
@@ -4415,7 +4443,7 @@
    "mariadb": "UPDATE WebhookMessage SET state = 'failed', done_at = ? WHERE state = 'sending' AND claim_until < ?",
    "pgsql": "UPDATE \"WebhookMessage\" SET state = 'failed', done_at = ? WHERE state = 'sending' AND claim_until < ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1092"
+    "tools/opendmtq_tools/admin/webhooks.py:1146"
    ]
   },
   {
@@ -4424,7 +4452,7 @@
    "mariadb": "DELETE FROM WebhookMessage WHERE state NOT IN ('waiting', 'sending') AND done_at < ?",
    "pgsql": "DELETE FROM \"WebhookMessage\" WHERE state NOT IN ('waiting', 'sending') AND done_at < ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1094"
+    "tools/opendmtq_tools/admin/webhooks.py:1148"
    ]
   },
   {
@@ -4433,7 +4461,7 @@
    "mariadb": "SELECT m.id, m.hook, m.kind, m.event, m.made_at, m.tries, w.url, w.kind AS chat, w.lang\n                              FROM WebhookMessage m JOIN Webhook w ON w.id = m.hook\n                             WHERE m.state = 'waiting' AND m.next_at <= ?\n                             ORDER BY m.id LIMIT 1",
    "pgsql": "SELECT m.id, m.hook, m.kind, m.event, m.made_at, m.tries, w.url, w.kind AS chat, w.lang\n                              FROM \"WebhookMessage\" m JOIN \"Webhook\" w ON w.id = m.hook\n                             WHERE m.state = 'waiting' AND m.next_at <= ?\n                             ORDER BY m.id NULLS FIRST LIMIT 1",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1095"
+    "tools/opendmtq_tools/admin/webhooks.py:1149"
    ]
   },
   {
@@ -4442,7 +4470,7 @@
    "mariadb": "UPDATE WebhookMessage SET state = 'sending', claim = ?, claim_until = ? WHERE id = ?",
    "pgsql": "UPDATE \"WebhookMessage\" SET state = 'sending', claim = ?, claim_until = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1100"
+    "tools/opendmtq_tools/admin/webhooks.py:1154"
    ]
   },
   {
@@ -4451,7 +4479,7 @@
    "mariadb": "SELECT url FROM Webhook WHERE id = ?",
    "pgsql": "SELECT url FROM \"Webhook\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1107"
+    "tools/opendmtq_tools/admin/webhooks.py:1161"
    ]
   },
   {
@@ -4460,7 +4488,7 @@
    "mariadb": "UPDATE WebhookMessage SET state = 'sent', done_at = ?, claim = NULL WHERE id = ? AND claim = ?",
    "pgsql": "UPDATE \"WebhookMessage\" SET state = 'sent', done_at = ?, claim = NULL WHERE id = ? AND claim = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1118"
+    "tools/opendmtq_tools/admin/webhooks.py:1172"
    ]
   },
   {
@@ -4469,7 +4497,7 @@
    "mariadb": "UPDATE WebhookMessage SET state = 'failed', done_at = ?, claim = NULL, tries = tries + 1 WHERE id = ? AND claim = ?",
    "pgsql": "UPDATE \"WebhookMessage\" SET state = 'failed', done_at = ?, claim = NULL, tries = tries + 1 WHERE id = ? AND claim = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1122"
+    "tools/opendmtq_tools/admin/webhooks.py:1176"
    ]
   },
   {
@@ -4478,7 +4506,7 @@
    "mariadb": "UPDATE WebhookMessage SET state = 'waiting', next_at = ?, claim = NULL, claim_until = NULL, tries = tries + ? WHERE id = ? AND claim = ?",
    "pgsql": "UPDATE \"WebhookMessage\" SET state = 'waiting', next_at = ?, claim = NULL, claim_until = NULL, tries = tries + ? WHERE id = ? AND claim = ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1131"
+    "tools/opendmtq_tools/admin/webhooks.py:1185"
    ]
   },
   {
@@ -4487,7 +4515,7 @@
    "mariadb": "UPDATE WebhookMessage SET next_at = GREATEST(next_at, ?) WHERE hook = ? AND state = 'waiting' AND id != ?",
    "pgsql": "UPDATE \"WebhookMessage\" SET next_at = odq_greatest(next_at, ?) WHERE hook = ? AND state = 'waiting' AND id != ?",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1134"
+    "tools/opendmtq_tools/admin/webhooks.py:1188"
    ]
   },
   {
@@ -4496,7 +4524,7 @@
    "mariadb": "SELECT 1 FROM WebhookMessage LIMIT 1",
    "pgsql": "SELECT 1 FROM \"WebhookMessage\" LIMIT 1",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1145"
+    "tools/opendmtq_tools/admin/webhooks.py:1199"
    ]
   },
   {
@@ -4505,7 +4533,7 @@
    "mariadb": "UPDATE WebhookMessage SET next_at = GREATEST(next_at, ?) WHERE hook = ? AND state = 'waiting'",
    "pgsql": "UPDATE \"WebhookMessage\" SET next_at = odq_greatest(next_at, ?) WHERE hook = ? AND state = 'waiting'",
    "where": [
-    "tools/opendmtq_tools/admin/webhooks.py:1166"
+    "tools/opendmtq_tools/admin/webhooks.py:1220"
    ]
   },
   {

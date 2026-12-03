@@ -576,6 +576,50 @@ class RulesTest(unittest.TestCase):
             webhooks.detect()
             self.assertEqual(sorted((h, k) for h, k, _, _ in inst.queued()), [(1, "maint_on"), (2, "chart_top")])
 
+    def test_a_quest_done_and_what_opened_for_a_player(self):
+        with Server() as inst:
+            inst.hook()
+            webhooks.detect()
+            t = int(time.time())
+            lock, words = json.dumps([{"type": "level", "value": 99}]), json.dumps({"name": {"ko": "첫걸음", "en": "First steps"}})
+            with sqlite3.connect(admin.core.DB) as con:
+                con.executemany("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, changed_at, changed_by) VALUES (?, ?, 'any', ?, 1, 1, 'admin')",
+                                [("song", 1, lock), ("chart", 11, lock), ("chart", 12, lock), ("chart", 21, lock), ("item", 90001, lock)])
+                con.execute("""INSERT INTO Quest (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, made_at, changed_at)
+                               VALUES (4, 'game', 0, '', 1, ?, '[{"what": "clear"}]', '[]', 'all', 0, '[]', 1, 1)""", (words,))
+                con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (7, 4, 20261201, '[1]', ?, ?)", (t + 1, t + 1))
+                # Begun and not done: no news.
+                con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (8, 4, 20261201, '[0]', NULL, ?)", (t + 1,))
+                con.executemany("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, ?, ?, ?, ?, ?)",
+                                [(7, "song", 1, "told", "rule", t + 1), (7, "chart", 11, "told", "rule", t + 1), (7, "chart", 12, "told", "rule", t + 1), (7, "chart", 21, "told", "rule", t + 1),
+                                 (8, "song", 1, "open", "paid", t + 2),
+                                 # An item, one an admin opened by hand, one closed, and a song that has no lock: no news.
+                                 (9, "item", 90001, "told", "rule", t + 2), (9, "chart", 11, "open", "hand", t + 2), (9, "chart", 12, "closed", "hand", t + 2), (9, "song", 2, "open", "mail", t + 2)])
+            # Not read while the moment is still going on, then once, whoever looks again.
+            self.assertEqual(webhooks.detect(now=t + 2), 0)
+            webhooks.detect(now=t + 5)
+            webhooks.detect(now=t + 9)
+            told = [(k, d["name"], d.get("quest_en"), d.get("songs"), d.get("more")) for _, k, d, _ in inst.queued()]
+            self.assertEqual(told[0], ("quest_done", "Sena", "First steps", None, None))
+            self.assertEqual([(k, name, more) for k, name, _, _, more in told[1:]], [("song_opened", "Sena", 1), ("song_opened", "Yuna", 0)])
+            data = inst.queued()[0][2]
+            with admin.app.test_request_context():
+                self.assertEqual(webhooks.words_of("ko", "quest_done", data)[1], "Sena님이 퀘스트를 끝냈어요: 첫걸음")
+                self.assertIn(" and 1 more.", webhooks.words_of("en", "song_opened", inst.queued()[1][2])[1])
+
+    def test_a_state_of_before_the_quests_reads_from_then_on(self):
+        with Server() as inst:
+            inst.hook()
+            webhooks.detect()
+            t = int(time.time())
+            with sqlite3.connect(admin.core.DB) as con:
+                kept = json.loads(con.execute("SELECT value FROM WebhookState WHERE name = 'state'").fetchone()[0])
+                kept.pop("goals")
+                con.execute("UPDATE WebhookState SET value = ? WHERE name = 'state'", (json.dumps(kept),))
+                con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (7, 4, 0, '[1]', ?, ?)", (t - 600, t - 600))
+            self.assertEqual(webhooks.detect(now=t + 5), 0)
+            self.assertEqual(inst.queued(), [])
+
     def test_nothing_is_followed_without_a_webhook(self):
         with Server():
             self.assertEqual(webhooks.detect(), 0)
@@ -1066,15 +1110,15 @@ class CardTest(unittest.TestCase):
             self.assertIn("Pick at least one thing", inst.client.get("/opendmtq/admin/maintenance").get_data(as_text=True))
 
     def test_a_new_webhook_hears_of_everything_as_it_comes(self):
-        # The form starts with every event ticked, a broadcast's end as its start; the API's, sent with none named, the
-        # same (ADM-193).
+        # The form starts with every event ticked, a broadcast's end as its start, but the quests and the songs opened; the
+        # API's, sent with none named, the same (ADM-193).
         with Server() as inst:
             inst.sign_in()
             page = inst.client.get("/opendmtq/admin/maintenance").get_data(as_text=True)
             new = page[page.index('class="hook-new"'):]
             ticked = re.findall(r'<input type="checkbox" name="event" value="(\w+)" checked>', new[:new.index("</form>")])
-            self.assertEqual(ticked, list(webhooks.EVENTS))
-            self.assertEqual(webhooks.DEFAULT_EVENTS, webhooks.EVENTS)
+            self.assertEqual(ticked, list(webhooks.DEFAULT_EVENTS))
+            self.assertEqual(set(webhooks.EVENTS) - set(webhooks.DEFAULT_EVENTS), {"quest_done", "song_opened"})
 
     def test_the_card_in_korean_and_its_delete_asks_first(self):
         with Server() as inst:

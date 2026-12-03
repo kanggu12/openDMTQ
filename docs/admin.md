@@ -216,6 +216,8 @@ Slack, an Incoming Webhook):
 - when someone takes a song's chart's #1 from another player, as the site's leaderboard orders them (not a first clear,
   a tie or a player beating their own record, and nothing of a song the owner hid);
 - when this month's #1 changes, the month's first #1 too;
+- if ticked, when a player finishes a quest, and when closed songs open for a player ([locks, quests and mails](goals.md)),
+  what opened at once in one message;
 - when maintenance begins and ends.
 
 Each webhook has its own language and its own choice of these, and **Send a test** sends one at once and says how it
@@ -389,8 +391,8 @@ game's next start.
 - **Changes.** Every change of this player's made on these pages or through the API: when, what, from what to what, and
   who; the Logs page's Changes tab has them too.
 - **Name, and the game state's reset.** The name, as the Players page's More renames; and the game state back to what a
-  new player starts with (currency, level, items, purchases), the scores, achievements, name and ban as they are, a
-  backup first.
+  new player starts with (currency, level, items, purchases, quests, mails and what they opened), the scores,
+  achievements, name and ban as they are, a backup first.
 
 What a new player starts with, on the Players page: the MAX POINT, the Q POINT and the level, 999,999, 999,999 and 99
 until set otherwise (what every player had before these were kept). Players already on the server keep what they have

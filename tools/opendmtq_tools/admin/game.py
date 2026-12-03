@@ -155,8 +155,8 @@ def write_state(con, pid, values):
 
 def catalog():
     """What the client's tables give the server (custom/catalog.json, songs.py): the items everyone has, the shop's
-    products, the items a player equips by kind, and those items' names as the game shows them in each language. Empty
-    parts without the client's tables."""
+    products, the items a player equips by kind, those items' and the achievements' names as the game shows them in each
+    language, and the charts a play of which costs something. Empty parts without the client's tables."""
     try:
         with open(os.path.join(songs.CUSTOM, "catalog.json"), encoding="utf-8") as f:
             data = json.load(f)
@@ -164,7 +164,7 @@ def catalog():
         data = {}
     data = data if isinstance(data, dict) else {}
     return {"items": data.get("items") or [], "products": data.get("products") or {}, "gear": data.get("gear") or {},
-            "names": data.get("names") or {}}
+            "names": data.get("names") or {}, "achievements": data.get("achievements") or {}, "point_charts": data.get("point_charts") or []}
 
 
 def item_name(cat, item, name=""):
@@ -467,9 +467,14 @@ def unban(pid, seen=None):
     return {"who": who, "was": was}
 
 
+# What the game server keeps of a player besides their scores: their own rows of these go with a reset and with the player. What
+# they opened, their quests and the mails they opened too: a song a mail gave them waits in the mail again.
+STATE_TABLES = ("PlayerState", "PlayerItem", "PlayerUnlock", "PlayerPurchase", "PlayerOpen", "PlayerQuest", "PlayerMail")
+
+
 def reset_game(pid, seen=None):
     """A player's game state back to what a new player starts with (the server's start values, the items everyone has, no
-    purchases), their scores, achievements, name and ban as they are. A backup first, as for the Players page's resets.
+    purchases, no quest done, every mail unopened, every lock by its rules), their scores, achievements, name and ban as they are. A backup first, as for the Players page's resets.
     Returns {who, backup}."""
     with db() as con:
         who = player_or_refuse(con, pid, seen)
@@ -484,7 +489,7 @@ def reset_game(pid, seen=None):
     def work(tx):
         """The player's game state gone in one transaction under their guard."""
         who = player_or_refuse(tx, pid, seen)
-        for table in ("PlayerState", "PlayerItem", "PlayerUnlock", "PlayerPurchase"):
+        for table in STATE_TABLES:
             tx.execute(f"DELETE FROM {table} WHERE guid = ?", (pid,))
         return who
 
@@ -496,7 +501,7 @@ def reset_game(pid, seen=None):
 
 def forget(con, pid):
     """Everything of a player's game state, as they are deleted (players.act's delete, in its transaction)."""
-    for table in ("PlayerState", "PlayerItem", "PlayerUnlock", "PlayerPurchase", "PlayerBan"):
+    for table in (*STATE_TABLES, "PlayerBan"):
         con.execute(f"DELETE FROM {table} WHERE guid = ?", (pid,))
 
 

@@ -1714,7 +1714,9 @@ class ChangeLogPageTest(unittest.TestCase):
         # A value's cases: the actions an account's buttons and the API send (refused otherwise), a player's (players.html
         # and the API), a recording's verbs (recordings.html, act_on()), a player's currencies (game.py, refused otherwise).
         cases = {("accounts.py", "action"): admin.accounts.ACTIONS, ("players.py", "action"): ("rename", "reset", "delete", "live-on", "live-off"),
-                 ("recordings.py", "verb"): ("hide", "show", "delete", "delete-player"), ("game.py", "currency"): tuple(admin.game.CURRENCIES)}
+                 ("recordings.py", "verb"): ("hide", "show", "delete", "delete-player"), ("game.py", "currency"): tuple(admin.game.CURRENCIES),
+                 # What is settled for a player by hand (locks.settle(), refused otherwise).
+                 ("locks.py", "state"): ("open", "closed", "rule")}
 
         def codes(module, node):
             """The strings a code's expression can be: a string, either of two (x if ... else y), pieces added, an f-string."""
@@ -3618,7 +3620,7 @@ class AccountLinkTest(unittest.TestCase):
                 con.execute("UPDATE Member SET puid = CAST(id AS TEXT)")
                 # Sena on a phone, then on the PC client: the newest login's kind. Twin (9) on a phone, never played.
                 con.executemany("INSERT INTO PlayerDevice (puid, kind, at) VALUES (?, ?, ?)", [("7", "android", now - 7200), ("9", "android", now - 50)])
-                con.execute("INSERT OR REPLACE INTO PlayerDevice VALUES ('7', 'pc', ?)", (now - 60,))
+                con.execute("INSERT OR REPLACE INTO PlayerDevice (puid, kind, at) VALUES ('7', 'pc', ?)", (now - 60,))
                 con.executemany("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (7, 1, 1, 'A', 900, 1, ?)",
                                 [(now - 3 * 86400,), (now - 3 * 3600,)])
             page = inst.client.get("/opendmtq/admin/accounts").get_data(as_text=True)

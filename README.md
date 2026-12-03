@@ -171,10 +171,10 @@ database server of yours ([privacy](docs/faq.md#privacy)).
 - **For players:** [playing on a server](docs/play.md) · [the PC client](docs/windows-player.md) ·
   [troubleshooting](docs/troubleshooting.md#for-players)
 - **For server owners:** [installing](docs/install.md) · [the game's files](docs/game-files.md) · [the site and the
-  admin pages](docs/admin.md) · [sign-in services](docs/sign-in.md) · [songs](docs/songs.md) · [playing from outside
-  your home](docs/internet.md) · [live broadcasts](docs/live.md) · [the database](docs/database.md) · [the
-  cache](docs/cache.md) · [monitoring](docs/monitoring.md) · [Kubernetes](docs/kubernetes.md) · [without
-  internet](docs/closed-network.md) · [the API](docs/api.md) ·
+  admin pages](docs/admin.md) · [sign-in services](docs/sign-in.md) · [songs](docs/songs.md) · [locks, quests and
+  mails](docs/goals.md) · [playing from outside your home](docs/internet.md) · [live broadcasts](docs/live.md) · [the
+  database](docs/database.md) · [the cache](docs/cache.md) · [monitoring](docs/monitoring.md) ·
+  [Kubernetes](docs/kubernetes.md) · [without internet](docs/closed-network.md) · [the API](docs/api.md) ·
   [troubleshooting](docs/troubleshooting.md#for-server-owners) · [questions and answers](docs/faq.md)
 
 ## Contributing

@@ -210,14 +210,15 @@ def snapshot(path):
 
 def change_mark():
     """What tells whether the server's data changed since a backup: the schema's version, the rankings' change
-    number, the newest change noted here, purchase made, play token handed out and player account; a network database
-    has no file whose time says it. None while the database cannot say."""
+    number, the newest change noted here, purchase made, play token handed out, player account and mail opened; a network
+    database has no file whose time says it. None while the database cannot say."""
     try:
         with db() as con:
             return [con.value(sql) for sql in (
                 "SELECT MAX(version) FROM OdqSchema", "SELECT SUM(n) FROM BoardStamp", "SELECT MAX(id) FROM AuditLog",
                 "SELECT MAX(id) FROM PlayerPurchase", "SELECT MAX(at) FROM SignIn", "SELECT MAX(id) FROM Member",
-                "SELECT MAX(changed_at) FROM PlayerState", "SELECT MAX(changed_at) FROM LiveSwitch")]
+                "SELECT MAX(changed_at) FROM PlayerState", "SELECT MAX(changed_at) FROM LiveSwitch",
+                "SELECT MAX(opened_at) FROM PlayerMail")]
     except DB_ERRORS:
         return None
 

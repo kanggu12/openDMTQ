@@ -31,6 +31,14 @@ def changes(inst):
     return admin_db.changes(inst.db)
 
 
+def goals_of(guid):
+    """A song opened, a quest done and a mail opened, as the game server keeps them of a player."""
+    with sqlite3.connect(admin.core.DB) as con:
+        con.execute("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, 'song', 1, 'open', 'mail', 1)", (guid,))
+        con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (?, 1, 0, '[1]', 1, 1)", (guid,))
+        con.execute("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, 1, 1, 'game')", (guid,))
+
+
 @unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
 class PlayerGamePageTest(unittest.TestCase):
     """The player's own page and its forms, as a browser sends them (no script: each answers with the page again)."""
@@ -242,12 +250,17 @@ class PlayerGamePageTest(unittest.TestCase):
             csrf, seen = self.server(inst)
             self.send(inst, csrf, seen, action="currency", currency="max", how="set", amount="5")
             self.send(inst, csrf, seen, action="ban", reason="Rest", days="0")
+            goals_of(7)
+            goals_of(8)
             page = self.send(inst, csrf, seen, action="reset")
             self.assertIn("Game state of Sena reset.", page)
             self.assertTrue(any("-before-player-game-reset" in name for name in os.listdir(inst.path("backups"))))
             self.assertIsNone(self.row())
             with sqlite3.connect(admin.core.DB) as con:
                 self.assertEqual(con.execute("SELECT reason, until FROM PlayerBan").fetchall(), [("Rest", None)])
+                # Their quests, the mails they opened and what they opened go too; another player's stay.
+                for table in ("PlayerOpen", "PlayerQuest", "PlayerMail"):
+                    self.assertEqual(con.execute(f"SELECT guid FROM {table}").fetchall(), [(8,)], table)
 
     def test_renaming_on_the_page_comes_back_to_the_page(self):
         with Install() as inst:
@@ -262,9 +275,10 @@ class PlayerGamePageTest(unittest.TestCase):
             csrf, seen = self.server(inst)
             self.send(inst, csrf, seen, action="currency", currency="max", how="set", amount="5")
             self.send(inst, csrf, seen, action="ban", reason="Gone", days="1")
+            goals_of(7)
             inst.client.post(f"/opendmtq/admin/players/7?seen={seen}", data={"csrf": csrf, "action": "delete"})
             with sqlite3.connect(admin.core.DB) as con:
-                for table in ("PlayerState", "PlayerItem", "PlayerBan", "PlayerPurchase"):
+                for table in ("PlayerState", "PlayerItem", "PlayerBan", "PlayerPurchase", "PlayerOpen", "PlayerQuest", "PlayerMail"):
                     self.assertEqual(con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
 
 
