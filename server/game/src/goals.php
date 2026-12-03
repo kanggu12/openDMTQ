@@ -216,8 +216,9 @@ function odq_goal_words(int $guid): array
                  // One button while it cannot be bought.
                  (string)($n + 4) => $judged !== null && $judged['price'] === null ? '1' : ''];
         if ($lock['kind'] === 'song') {
-            // Bought from its popup, for either currency; and left out of the MUSIC SHOP's list.
-            $out[(string)($n + 5)] = $judged !== null && $judged['price'] !== null ? (string)(OPENDMTQ_SONG_PRODUCT + $lock['target']) : '';
+            // Bought from its popup, for what the popup asks: its OK sends this text back as it is (locks.php's odq_buy_song()). And left
+            // out of the MUSIC SHOP's list.
+            $out[(string)($n + 5)] = $judged !== null && $judged['price'] !== null ? (OPENDMTQ_SONG_PRODUCT + $lock['target']) . ':' . implode(':', $judged['price']) : '';
             $out[(string)($n + 6)] = $judged !== null ? '1' : '';
         }
     }

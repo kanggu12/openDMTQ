@@ -63,6 +63,12 @@ function call(string $method, array $params, int $app = 1, ?string $key = null):
     return isset($reply['error']['code']) ? (string)$reply['error']['code'] : ($reply['result'] ?? null);
 }
 
+/* A closed song bought from its popup: OK sends the text of its setting back twice. */
+function buy(int $guid, string $product): mixed
+{
+    return call('shop.buyProductByQPoint', [$guid, $product, $product]);
+}
+
 /* A phone's sign-in as the game makes it, the platform's login then the game's; its answer. */
 function sign_in(int $guid, int $app = 1): array
 {
@@ -219,17 +225,15 @@ lock('song', 1, [['type' => 'level', 'value' => 50], ['type' => 'max', 'value' =
 
 // ------------------------------------------------------------------ GAME-317: bought from its popup
 
-check('GAME-317 a song the player cannot pay for is not sold', call('shop.buyProductByQPoint', [9571, 1000001]) === 'SVC.05008' && !in_array(1, songs(9571), true),
-    call('shop.buyProductByQPoint', [9571, 1000001]));
+check('GAME-317 a song the player cannot pay for is not sold', buy(9571, '1000001:max:3000') === 'SVC.05008' && !in_array(1, songs(9571), true));
 keep(9571, 5000, 50, 1);
 $w = words(9571);
-check('GAME-317 with enough of it the popup has its price and sells it', $w['14'] === '' && $w['15'] === '1000001', $w);
-$bought = call('shop.buyProductByQPoint', [9571, 1000001]);
+check('GAME-317 with enough of it the popup has its price and sells it', $w['14'] === '' && $w['15'] === '1000001:max:3000', $w);
+$bought = buy(9571, $w['15']);
 check('GAME-317 bought: the price is taken, the song is theirs, and the purchase is kept', is_array($bought) && asset(9571)[0] === 2000 && songs(9571) === $all
     && $db->row('SELECT item_id, currency, price, paid FROM PlayerPurchase WHERE guid = 9571 AND product_id = 1000001') == ['item_id' => 0, 'currency' => 'max', 'price' => 3000, 'paid' => 3000],
     [$bought, asset(9571)]);
-call('shop.buyProductByQPoint', [9571, 1000001]);
-check('GAME-317 bought again takes nothing', asset(9571)[0] === 2000);
+check('GAME-317 bought again takes nothing', buy(9571, $w['15']) === 'SVC.05008' && asset(9571)[0] === 2000);
 check('GAME-317 it stays theirs whatever the lock asks later', (function (): bool {
     lock('song', 1, [['type' => 'nobody']]);
     return in_array(1, songs(9571), true) && !in_array(1, songs(9572), true);
@@ -239,6 +243,36 @@ check('GAME-317 closed for them by hand it is closed, also one they paid for', !
 $db->run("DELETE FROM PlayerOpen WHERE guid = 9571");
 $db->run('DELETE FROM PlayLock');
 check('GAME-317 without its lock everything is as it was', songs(9571) === $all && words(9571) === []);
+
+// ------------------------------------------------------------------ GAME-347: a song costs what its popup asked
+
+// The popup is open with 1,000 MAX POINT on it while the owner changes what the song asks.
+keep(9571, 10000, 500, 1);
+lock('song', 1, [['type' => 'max', 'value' => 1000]]);
+$asked = words(9571)['15'];
+lock('song', 1, [['type' => 'max', 'value' => 9000]]);
+check('GAME-347 the price raised while the popup was open takes nothing, and the next popup has the price of now', $asked === '1000001:max:1000' && buy(9571, $asked) === 'SVC.05008'
+    && asset(9571) === [10000, 500, 1] && !in_array(1, songs(9571), true) && words(9571)['15'] === '1000001:max:9000', [$asked, asset(9571)]);
+lock('song', 1, [['type' => 'max', 'value' => 10]]);
+check('GAME-347 so does one that was lowered', buy(9571, $asked) === 'SVC.05008' && asset(9571) === [10000, 500, 1]);
+lock('song', 1, [['type' => 'max', 'value' => 900]]);
+check('GAME-347 a popup that asked for Q POINT never takes MAX POINT', buy(9571, '1000001:q:50') === 'SVC.05008' && asset(9571) === [10000, 500, 1], asset(9571));
+// With both prices the popup of a player who has too little MAX POINT asks for Q POINT; a play earns the rest before OK.
+lock('song', 1, [['type' => 'max', 'value' => 6000], ['type' => 'q', 'value' => 60]]);
+keep(9571, 5900, 500, 1);
+$asked = words(9571)['15'];
+keep(9571, 10000, 500, 1);
+check('GAME-347 of two prices the one the popup asked is taken, whatever the player has by then', $asked === '1000001:q:60' && words(9571)['15'] === '1000001:max:6000' && is_array(buy(9571, $asked))
+    && asset(9571) === [10000, 440, 1] && in_array(1, songs(9571), true), [$asked, asset(9571)]);
+$db->run('DELETE FROM PlayerOpen');
+// All of its rules: the price is asked only once the others hold, and no longer when they do not.
+lock('song', 1, [['type' => 'max', 'value' => 1000], ['type' => 'level', 'value' => 5]], 'all');
+check('GAME-347 a price with a rule beside it that does not hold takes nothing', buy(9571, '1000001:max:1000') === 'SVC.05008' && asset(9571)[0] === 10000);
+check('GAME-347 a text that names no price buys no song', buy(9571, '1000001') === 'SVC.05008' && buy(9571, '1000001:free:0') === 'SVC.05008' && buy(9571, '1000001:max:0') === 'SVC.05008'
+    && buy(9571, "1000001:max:1000\n") === 'SVC.05008' && asset(9571)[0] === 10000 && !in_array(1, songs(9571), true));
+$db->run('DELETE FROM PlayLock');
+// As they were before.
+keep(9571, 2000, 50, 1);
 
 // ------------------------------------------------------------------ GAME-318: charts and items
 
@@ -544,7 +578,7 @@ $before = tables();
 foreach (array_keys(odq_methods()) as $method) {
     foreach ([0, -7, '-8', null, 'x', 987654321] as $nobody) {
         // What a mail, a song's price, a product, an item, a chart's start and a save are asked with.
-        foreach ([[$open, 1], ['1000002', '1000002'], [90001, 1], [30001, 0, 0, 100001], [7], [7, $stat, 100, 0, [0, 0, 0], [0, 0, 0], 'made-up']] as $rest) {
+        foreach ([[$open, 1], ['1000002:max:1', '1000002:max:1'], [90001, 1], [30001, 0, 0, 100001], [7], [7, $stat, 100, 0, [0, 0, 0], [0, 0, 0], 'made-up']] as $rest) {
             call($method, [$nobody, ...$rest], 1, '');
         }
     }
@@ -597,11 +631,11 @@ foreach ([1, 2] as $song) {
     lock('song', $song, [['type' => 'max', 'value' => 400]]);
 }
 words(9571);
-call('shop.buyProductByQPoint', [9571, words(9571)['15'], words(9571)['15']]);
+buy(9571, words(9571)['15']);
 by_hand(9571, 'song', 1, 'closed');
 by_hand(9571, 'song', 2, 'closed');
 check('GAME-344 a song that was paid for is closed by hand, and not sold again meanwhile', !in_array(1, songs(9571), true) && words(9571)['15'] === ''
-    && call('shop.buyProductByQPoint', [9571, 1000001]) === 'SVC.05008' && asset(9571)[0] === 4600, [songs(9571), words(9571), asset(9571)]);
+    && buy(9571, '1000001:max:400') === 'SVC.05008' && asset(9571)[0] === 4600, [songs(9571), words(9571), asset(9571)]);
 $gift = mail_to(['line' => ['en' => 'A song for all']], ['type' => 'song', 'value' => 2]);
 check('GAME-344 a gift of a song that is closed by hand leaves it closed', (call('shop.receiveItem', [9571, $gift])['is_success'] ?? null) === true && !in_array(2, songs(9571), true), songs(9571));
 by_hand(9571, 'song', 1, 'rule');

@@ -36,7 +36,7 @@ function odq_shop_buy_free(array $p)
 function odq_shop_buy_with_points(array $p)
 {
     // A closed song bought from its popup (locks.php); null for anything that is not one.
-    $song = odq_buy_song(odq_intval($p[0] ?? null), odq_intval($p[1] ?? null));
+    $song = odq_buy_song(odq_intval($p[0] ?? null), $p[1] ?? null);
     if ($song !== null) {
         // Monitoring counts it as the shop's purchases are: its currency and what came of it.
         [$outcome, $currency] = $song;

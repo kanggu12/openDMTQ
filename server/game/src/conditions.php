@@ -241,6 +241,17 @@ function odq_rules_judge(array $lock, string $kind, string $mode, OdqFacts $fact
     return ['left' => $left, 'mode' => $mode, 'price' => $price];
 }
 
+/* Whether a closed song (odq_lock_judge()'s answer) opens now for this price, which the player has: of two prices it has, either. */
+function odq_lock_sells(array $judged, string $currency, int $price): bool
+{
+    foreach ($judged['price'] === null ? [] : $judged['left'] as [$rule, $have, $need]) {
+        if ($rule['type'] === $currency && $need === $price && $have >= $need) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* A sentence of goals.json with its marks filled in, in both languages. */
 function odq_goal_fill(array $words, array $marks): array
 {

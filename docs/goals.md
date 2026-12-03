@@ -22,7 +22,8 @@ together.
 | Nobody | no one: it is closed |
 
 - **A song** that is closed stays in the list with a padlock and a word or two on its jacket; a tap says the whole
-  condition and how far the player is with it. A song whose condition is a price opens as it is paid there.
+  condition and how far the player is with it. A song whose condition is a price opens as it is paid there, for what the
+  window asks: with another price by then nothing is taken, and the window has the new one the next time.
 - **A chart** that is closed says so in the place of its price, and START opens the same window.
 - **An item** that is closed is not among the player's, is not worn and is not for sale to them.
 - **Who has played it keeps it**, unless the lock says otherwise. An item a player bought or was given stays theirs under a

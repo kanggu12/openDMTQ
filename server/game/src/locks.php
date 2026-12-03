@@ -168,29 +168,30 @@ function odq_open_for(OdqDb $db, int $guid, string $kind, int $target, string $h
 }
 
 /*
- * A closed song bought from its popup (shop.buyProductByQPoint), for the price the popup asked, MAX POINT or Q: all or nothing.
- * Null when the product is no closed song of this player's, else what came of it: 'bought', 'unlimited' (nothing taken while
- * the player's currency has no end), 'refused', 'failed'; with the currency.
+ * A closed song bought from its popup (shop.buyProductByQPoint), for what the popup asked, "1000187:max:5000" (odq_goal_words()):
+ * its number, the currency and the amount. All or nothing: where the song does not open for that any more, nothing is taken,
+ * and the game has the price of now with the reply, as it asks for its settings in the same request.
+ * Null when the product is no such text, else what came of it: 'bought', 'unlimited' (nothing taken while the player's
+ * currency has no end), 'refused', 'failed'; with the currency.
  */
-function odq_buy_song(int $guid, int $product): ?array
+function odq_buy_song(int $guid, $product): ?array
 {
-    $song = $product - OPENDMTQ_SONG_PRODUCT;
-    $judged = $song > 0 ? odq_closed($guid)["song:$song"] ?? null : null;
-    if ($judged === null) {
+    // As many digits as a number of the database's has.
+    if (!is_string($product) || preg_match('/^(\d{7,9}):(max|q):(\d{1,9})$/D', $product, $asked) !== 1) {
         return null;
     }
-    if ($judged['price'] === null || odq_account_known($guid) !== true) {
-        return ['refused', 'q'];
+    [, $product, $currency, $price] = [0, (int)$asked[1], $asked[2], (int)$asked[3]];
+    $song = $product - OPENDMTQ_SONG_PRODUCT;
+    if (!odq_is_closed($guid, "song:$song") || odq_account_known($guid) !== true) {
+        return ['refused', $currency];
     }
-    $currency = $judged['price'][0];
     try {
-        $outcome = odq_db()->write("player:$guid", static function (OdqDb $db) use ($guid, $product, $song): string {
-            // Judged again behind the player's guard: tapped twice, or the money spent elsewhere meanwhile, takes nothing.
-            $now = odq_lock_judge(odq_locks()["song:$song"], 'song', $song, odq_facts($guid, $db), odq_song_index()['charts']);
-            if ($now === null || $now['price'] === null) {
+        $outcome = odq_db()->write("player:$guid", static function (OdqDb $db) use ($guid, $product, $song, $currency, $price): string {
+            // Judged behind the player's guard: tapped twice, or the money spent elsewhere meanwhile, takes nothing.
+            $now = odq_lock_judge(odq_locks_for($guid)["song:$song"], 'song', $song, odq_facts($guid, $db), odq_song_index()['charts']);
+            if ($now === null || !odq_lock_sells($now, $currency, $price)) {
                 return 'refused';
             }
-            [$currency, $price] = $now['price'];
             $paid = odq_player_state($guid, $db)['unlimited'] ? 0 : $price;
             odq_state_add($db, $guid, $currency === 'max' ? -$paid : 0, $currency === 'q' ? -$paid : 0, 0);
             odq_open_for($db, $guid, 'song', $song, 'paid');
