@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "9d2e61f3",
+ "commit": "a7fe6b15",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1007,7 +1007,7 @@
    "mariadb": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
    "pgsql": "SELECT 1 FROM \"Member\" WHERE guid = :guid LIMIT 1",
    "where": [
-    "server/game/src/game.php:383"
+    "server/game/src/game.php:391"
    ]
   },
   {
@@ -1016,7 +1016,7 @@
    "mariadb": "SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "SELECT score FROM \"Play\" WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:482"
+    "server/game/src/game.php:492"
    ]
   },
   {
@@ -1025,7 +1025,7 @@
    "mariadb": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys)",
    "pgsql": "INSERT INTO \"Play\" (pattern_id, user_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement, keys)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys)",
    "where": [
-    "server/game/src/game.php:491"
+    "server/game/src/game.php:501"
    ]
   },
   {
@@ -1034,7 +1034,7 @@
    "mariadb": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio)\n                          WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "UPDATE \"Play\" SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          \"isAllCombo\" = CASE WHEN \"isAllCombo\" = 'N' THEN :combo ELSE \"isAllCombo\" END,\n                          \"isPerfectPlay\" = CASE WHEN \"isPerfectPlay\" = 'N' THEN :perfect ELSE \"isPerfectPlay\" END,\n                          score = odq_greatest(score, :score), judgement = odq_greatest(judgement, :ratio)\n                          WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:500"
+    "server/game/src/game.php:510"
    ]
   },
   {
@@ -1043,7 +1043,7 @@
    "mariadb": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "pgsql": "INSERT INTO \"PlayLog\" (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "where": [
-    "server/game/src/game.php:511"
+    "server/game/src/game.php:521"
    ]
   },
   {
@@ -1052,7 +1052,7 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:599"
+    "server/game/src/game.php:609"
    ]
   },
   {
@@ -1143,7 +1143,7 @@
    "mariadb": "SELECT name, value FROM GameSetting",
    "pgsql": "SELECT name, value FROM \"GameSetting\"",
    "where": [
-    "server/game/src/player.php:62",
+    "server/game/src/player.php:92",
     "tools/opendmtq_tools/admin/game.py:102"
    ]
   },
@@ -1153,7 +1153,7 @@
    "mariadb": "SELECT mpoint, qpoint, exp, unlimited FROM PlayerState WHERE guid = :g",
    "pgsql": "SELECT mpoint, qpoint, exp, unlimited FROM \"PlayerState\" WHERE guid = :g",
    "where": [
-    "server/game/src/player.php:109"
+    "server/game/src/player.php:139"
    ]
   },
   {
@@ -1162,7 +1162,7 @@
    "mariadb": "INSERT INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES (:g, :m, :q, :e, 0, :now)\n              ON DUPLICATE KEY UPDATE mpoint = VALUES(mpoint), qpoint = VALUES(qpoint), exp = VALUES(exp),\n              changed_at = VALUES(changed_at)",
    "pgsql": "INSERT INTO \"PlayerState\" (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES (:g, :m, :q, :e, 0, :now)\n              ON CONFLICT (guid) DO UPDATE SET mpoint = excluded.mpoint, qpoint = excluded.qpoint, exp = excluded.exp,\n              changed_at = excluded.changed_at",
    "where": [
-    "server/game/src/player.php:147"
+    "server/game/src/player.php:177"
    ]
   },
   {
@@ -1171,7 +1171,7 @@
    "mariadb": "SELECT item_id, owned FROM PlayerItem WHERE guid = :g ORDER BY item_id",
    "pgsql": "SELECT item_id, owned FROM \"PlayerItem\" WHERE guid = :g ORDER BY item_id NULLS FIRST",
    "where": [
-    "server/game/src/player.php:165"
+    "server/game/src/player.php:195"
    ]
   },
   {
@@ -1180,7 +1180,7 @@
    "mariadb": "INSERT INTO PlayerItem (guid, item_id, owned, how, at) VALUES (:g, :i, 1, :how, :now)\n              ON DUPLICATE KEY UPDATE owned = 1, how = VALUES(how), at = VALUES(at)",
    "pgsql": "INSERT INTO \"PlayerItem\" (guid, item_id, owned, how, at) VALUES (:g, :i, 1, :how, :now)\n              ON CONFLICT (guid, item_id) DO UPDATE SET owned = 1, how = excluded.how, at = excluded.at",
    "where": [
-    "server/game/src/player.php:188"
+    "server/game/src/player.php:218"
    ]
   },
   {
@@ -1189,7 +1189,7 @@
    "mariadb": "SELECT reason, since, until, `by` FROM PlayerBan WHERE guid = :g",
    "pgsql": "SELECT reason, since, until, by FROM \"PlayerBan\" WHERE guid = :g",
    "where": [
-    "server/game/src/player.php:210"
+    "server/game/src/player.php:240"
    ]
   },
   {
@@ -1198,7 +1198,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                         ON DUPLICATE KEY UPDATE toast_id = IF(toast <=> 'ban', toast_id, toast_id + 1),\n                         toast = IF(toast <=> 'ban', toast, 'ban')",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                         ON DUPLICATE KEY UPDATE toast_id = IF(toast <=> 'ban', toast_id, toast_id + 1),\n                         toast = IF(toast <=> 'ban', toast, 'ban')",
    "where": [
-    "server/game/src/player.php:282"
+    "server/game/src/player.php:312"
    ],
    "only": [
     "mariadb",
@@ -1212,7 +1212,7 @@
    "mariadb": " WHERE NOT (LiveSwitch.toast <=> 'ban')",
    "pgsql": " WHERE \"LiveSwitch\".toast IS DISTINCT FROM 'ban'",
    "where": [
-    "server/game/src/player.php:287"
+    "server/game/src/player.php:317"
    ]
   },
   {
@@ -1221,7 +1221,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                      ON DUPLICATE KEY UPDATE toast = 'ban', toast_id = LiveSwitch.toast_id + 1{$only}",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                      ON CONFLICT (guid) DO UPDATE SET toast = 'ban', toast_id = \"LiveSwitch\".toast_id + 1{$only}",
    "where": [
-    "server/game/src/player.php:288"
+    "server/game/src/player.php:318"
    ]
   },
   {
@@ -4447,7 +4447,7 @@
    "pgsql": "SELECT COUNT(*) FROM \"IdentityLink\" WHERE provider = ?",
    "where": [
     "tools/opendmtq_tools/signin/links.py:41",
-    "tools/opendmtq_tools/signin/providers.py:675"
+    "tools/opendmtq_tools/signin/providers.py:721"
    ]
   },
   {
@@ -4566,7 +4566,7 @@
    "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM IdentityProvider ORDER BY position, id",
    "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM \"IdentityProvider\" ORDER BY position NULLS FIRST, id NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:191"
+    "tools/opendmtq_tools/signin/providers.py:200"
    ]
   },
   {
@@ -4575,7 +4575,7 @@
    "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM IdentityProvider WHERE id = ?",
    "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM \"IdentityProvider\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:197"
+    "tools/opendmtq_tools/signin/providers.py:206"
    ]
   },
   {
@@ -4584,16 +4584,17 @@
    "mariadb": "SELECT subject FROM IdentityLink WHERE provider = ?",
    "pgsql": "SELECT subject FROM \"IdentityLink\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:575"
+    "tools/opendmtq_tools/signin/providers.py:609",
+    "tools/opendmtq_tools/signin/providers.py:624"
    ]
   },
   {
-   "sqlite": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-   "mysql": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-   "mariadb": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-   "pgsql": "INSERT INTO \"IdentityProvider\" (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "sqlite": "DELETE FROM IdentityLink WHERE provider = ? AND subject = ?",
+   "mysql": "DELETE FROM IdentityLink WHERE provider = ? AND subject = ?",
+   "mariadb": "DELETE FROM IdentityLink WHERE provider = ? AND subject = ?",
+   "pgsql": "DELETE FROM \"IdentityLink\" WHERE provider = ? AND subject = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:629"
+    "tools/opendmtq_tools/signin/providers.py:626"
    ]
   },
   {
@@ -4602,7 +4603,16 @@
    "mariadb": "UPDATE IdentityLink SET subject = ? WHERE provider = ? AND subject = ?",
    "pgsql": "UPDATE \"IdentityLink\" SET subject = ? WHERE provider = ? AND subject = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:679"
+    "tools/opendmtq_tools/signin/providers.py:631"
+   ]
+  },
+  {
+   "sqlite": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "mysql": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "mariadb": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "pgsql": "INSERT INTO \"IdentityProvider\" (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "where": [
+    "tools/opendmtq_tools/signin/providers.py:671"
    ]
   },
   {
@@ -4611,8 +4621,8 @@
    "mariadb": "DELETE FROM IdentityLink WHERE provider = ?",
    "pgsql": "DELETE FROM \"IdentityLink\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:681",
-    "tools/opendmtq_tools/signin/providers.py:742"
+    "tools/opendmtq_tools/signin/providers.py:730",
+    "tools/opendmtq_tools/signin/providers.py:796"
    ]
   },
   {
@@ -4621,8 +4631,8 @@
    "mariadb": "DELETE FROM SignInFlow WHERE provider = ?",
    "pgsql": "DELETE FROM \"SignInFlow\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:686",
-    "tools/opendmtq_tools/signin/providers.py:744"
+    "tools/opendmtq_tools/signin/providers.py:736",
+    "tools/opendmtq_tools/signin/providers.py:798"
    ]
   },
   {
@@ -4631,7 +4641,7 @@
    "mariadb": "UPDATE IdentityProvider SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, rules = ?, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, rules = ?, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:688"
+    "tools/opendmtq_tools/signin/providers.py:738"
    ]
   },
   {
@@ -4640,7 +4650,7 @@
    "mariadb": "UPDATE IdentityProvider SET off = 0, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET off = 0, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:704"
+    "tools/opendmtq_tools/signin/providers.py:758"
    ]
   },
   {
@@ -4649,7 +4659,7 @@
    "mariadb": "UPDATE IdentityProvider SET off = CASE WHEN off = 2 THEN 2 ELSE 1 END, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET off = CASE WHEN off = 2 THEN 2 ELSE 1 END, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:707"
+    "tools/opendmtq_tools/signin/providers.py:761"
    ]
   },
   {
@@ -4658,7 +4668,7 @@
    "mariadb": "UPDATE IdentityProvider SET position = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET position = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:727"
+    "tools/opendmtq_tools/signin/providers.py:781"
    ]
   },
   {
@@ -4667,7 +4677,7 @@
    "mariadb": "DELETE FROM IdentityProvider WHERE id = ?",
    "pgsql": "DELETE FROM \"IdentityProvider\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:739"
+    "tools/opendmtq_tools/signin/providers.py:793"
    ]
   },
   {
@@ -4676,7 +4686,7 @@
    "mariadb": "DELETE FROM SignInEvent WHERE provider = ?",
    "pgsql": "DELETE FROM \"SignInEvent\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:745"
+    "tools/opendmtq_tools/signin/providers.py:799"
    ]
   },
   {
@@ -4685,7 +4695,7 @@
    "mariadb": "UPDATE IdentityProvider SET settings = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET settings = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:765"
+    "tools/opendmtq_tools/signin/providers.py:819"
    ]
   },
   {
