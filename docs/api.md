@@ -2007,7 +2007,7 @@ Refusals:
 
 #### `PUT /game/quests/sets/{set}`
 
-Turns a ready-made line of quests on or off. On: its quests go into its place, whose other ready-made lines go off; one's own quests there stay as they are. Off: what players did stays.
+Turns a ready-made line of quests on or off. On: its quests go into its place, whose other ready-made lines go off, and the next one comes as the line has it; one's own quests there, the day and the hour stay. Off: what players did stays. On again: as it was when it was turned off.
 
 Parameters:
 

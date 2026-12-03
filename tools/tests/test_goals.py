@@ -246,6 +246,53 @@ class QuestsTest(unittest.TestCase):
                 self.assertEqual(on, {None, "other"})
             self.assertEqual([what for what, _, _ in noted()][:4], ["quests:add", "quests:set-on", "quests:set-off", "quests:set-on"])
 
+    def test_a_ready_made_line_off_and_on_is_as_it_was(self):
+        def line():
+            return [(q["id"], q["on"]) for q in self.place("game")["quests"]]
+
+        def rule():
+            return [self.place("game")[part] for part in ("each", "day", "hour")]
+        with Server():
+            quests.set_place("game", day=5, hour=20)
+            quests.switch_set("steps", True)
+            self.assertEqual(rule(), ["done", 5, 20])
+            ids = [q for q, _ in line()]
+            # One made the owner's own, one turned off, one deleted, and the next one each week.
+            quests.save(ids[1], {"gifts": [{"type": "max", "value": 7}]})
+            quests.save(ids[2], {"on": False})
+            quests.delete(ids[3])
+            quests.set_place("game", each="week")
+            was = line()
+            quests.switch_set("steps", False)
+            self.assertEqual([q for q, on in line() if on], [ids[1]])
+            quests.switch_set("steps", True)
+            self.assertEqual((line(), rule()), (was, ["week", 5, 20]))
+            # Again while it is on: nothing at all.
+            before = noted()
+            quests.switch_set("steps", True)
+            self.assertEqual((line(), rule(), noted()), (was, ["week", 5, 20], before))
+            # Another line takes its turn with a rule of its own, and gives it back.
+            quests.switch_set("daily", True)
+            self.assertEqual((rule(), [q["set"] for q in self.place("game")["quests"] if q["on"]]), (["day", 5, 20], [None, "daily"]))
+            quests.switch_set("steps", True)
+            self.assertEqual((line()[:len(was)], rule()), (was, ["week", 5, 20]))
+            # Turned off and one of it on by itself: the line is on again with the rest.
+            quests.switch_set("steps", False)
+            quests.save(ids[0], {"on": True})
+            quests.switch_set("steps", True)
+            self.assertEqual(line()[:len(was)], was)
+            # Each of them off one by one, then the line on: all of it. With none left of it, it begins anew.
+            for q in self.place("game")["quests"]:
+                if q["set"] == "steps":
+                    quests.save(q["id"], {"on": False})
+            quests.switch_set("steps", True)
+            self.assertTrue(all(q["on"] for q in self.place("game")["quests"] if q["set"] == "steps"))
+            for q in self.place("game")["quests"]:
+                if q["set"] == "steps":
+                    quests.delete(q["id"])
+            quests.switch_set("steps", True)
+            self.assertEqual(sum(q["set"] == "steps" for q in self.place("game")["quests"]), len(conditions.book()["sets"]["steps"]["quests"]))
+
     def test_the_licences_start_above_the_level_players_start_at(self):
         with Server():
             found = {s["key"]: s for s in quests.listed()["sets"]}
@@ -259,6 +306,11 @@ class QuestsTest(unittest.TestCase):
             self.assertTrue(0 < found["licences"]["n"] < every)
             quests.switch_set("licences", True)
             self.assertTrue(all(q["level"] > 30 for q in self.place("level")["quests"]))
+            # New players begin lower later: those below are put in, the others are there once.
+            game.save_settings(start_level=1)
+            quests.switch_set("licences", False)
+            quests.switch_set("licences", True)
+            self.assertEqual(sorted(q["level"] for q in self.place("level")["quests"]), [q["level"] for q in conditions.book()["sets"]["licences"]["quests"]])
 
     def test_a_quest_that_changes_is_the_owners_own(self):
         with Server():

@@ -57,9 +57,12 @@ asks for something else begins at 0. Once a quest is deleted, whoever had done i
 the others read that it can no longer be opened that way. No quest ever gets the number of one before it.
 
 Four lines are ready-made: a weekly one of twelve quests, a daily one, a row of steps for new players, and the licences from
-level to level. The licences start above the level new players start at. A quest that this server's songs cannot finish, or
-whose song nobody can open, stands aside, and the next one is there. One that asks for a song only the quest itself opens is
-refused.
+level to level. The licences start above the level new players start at. A line that is turned off and on again is as it was: the
+owner's changes to its quests, those that were off or deleted, and when the next one comes. The day and the hour are the place's,
+whichever line is on.
+
+A quest that this server's songs cannot finish, or whose song nobody can open, stands aside, and the next one is there. One that
+asks for a song only the quest itself opens is refused.
 
 ## Mails
 

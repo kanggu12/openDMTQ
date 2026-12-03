@@ -1987,7 +1987,7 @@ ROUTES = [
           body=[Field("quests", "[integer]", "The ids of all of the place's quests, in their new order.")], answer="QuestList",
           errors=[(404, "place_not_found", "No such place."), (409, "stale", "Not each of the quests the place has now, once; the message has their numbers.")]),
     Route("PUT", "/game/quests/sets/{set}", "write", "quests_set", "Quests", "Turns a ready-made line of quests on or off.",
-          "On: its quests go into its place, whose other ready-made lines go off; one's own quests there stay as they are. Off: what players did stays.",
+          "On: its quests go into its place, whose other ready-made lines go off, and the next one comes as the line has it; one's own quests there, the day and the hour stay. Off: what players did stays. On again: as it was when it was turned off.",
           body=[Field("on", "boolean", "On or off.")], answer="QuestList",
           errors=[(404, "set_not_found", "No such line."), (409, "set_not_for_here", "The line has no quest for this server's players (why, in the list).")]),
     Route("GET", "/players/{player}/quests", "read", "player_quests_get", "Quests", "The quests a player has now, with how far they are, and those they did.", answer="PlayerQuests", errors=[(404, "player_not_found", "No such player.")]),

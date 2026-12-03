@@ -277,11 +277,19 @@ def set_place(place, each=None, day=None, hour=None):
 # ------------------------------------------------------------------------------------------------------- the ready-made lines
 
 def set_quests(con, key):
-    """A ready-made line's quests for this server, as rows: a licence only above the level its new players start at."""
+    """A ready-made line's quests for this server, as [(its number in the line, its row)]: a licence only above the level its new players
+    start at."""
     ready = conditions.book()["sets"][key]
     start = game.settings(con)["start_level"]
-    return [{"place": ready["place"], "words": {"name": q["name"]}, "goals": q["goals"], "gifts": q["gifts"], "who": "all", "since_guid": 0, "players": [],
-             "level": q.get("level"), "from_at": None, "until_at": None, "on": True} for q in ready["quests"] if q.get("level") is None or q["level"] > start]
+    return [(number, {"place": ready["place"], "words": {"name": q["name"]}, "goals": q["goals"], "gifts": q["gifts"], "who": "all", "since_guid": 0, "players": [],
+                      "level": q.get("level"), "from_at": None, "until_at": None, "on": True}) for number, q in enumerate(ready["quests"]) if q.get("level") is None or q["level"] > start]
+
+
+def line_notes(con, place):
+    """What is kept of a place's ready-made lines: last (the line that was turned on last), and by line (its key) put (which of its quests
+    were made here), was (which were on as it was turned off) and each (the place's rule as another line took its turn)."""
+    kept = con.execute("SELECT value FROM GameSetting WHERE name = ?", (f"quest_sets_{place}",)).fetchone()
+    return goals.load(kept[0] if kept else "", {})
 
 
 def sets_view(con, stand):
@@ -292,13 +300,14 @@ def sets_view(con, stand):
         n = len(set_quests(con, key))
         out.append({"key": key, "place": ready["place"], "name": ready["name"], "each": ready["each"], "n": n,
                     "on": any(q["set"] == key and q["on"] for q in stand[ready["place"]]["all"]), "why": None if n else "level", "start_level": game.settings(con)["start_level"],
-                    "first": quest_rules.quest_words(set_quests(con, key)[0], {})["name"] if n else None})
+                    "first": quest_rules.quest_words(set_quests(con, key)[0][1], {})["name"] if n else None})
     return out
 
 
 def switch_set(key, on):
-    """A ready-made line on or off. On: its quests put into its place's line (those there from before are used again), the place's rule
-    set to the line's, and the place's other ready-made lines off. Off: its quests off; what players did stays."""
+    """A ready-made line on or off. On for the first time: its quests put into its place's line, and its next quest coming as the line has
+    it. Off: its quests off; what players did stays. On again: as it was, those that were on and how the next one comes, without what
+    the owner deleted or made their own meanwhile. One line of a place is on at a time; the day and the hour are the place's own."""
     if key not in conditions.book()["sets"]:
         raise Refused(404, "set_not_found", t("goals.no_set"))
     ready = conditions.book()["sets"][key]
@@ -307,24 +316,48 @@ def switch_set(key, on):
         place, now = ready["place"], int(time.time())
         here = [q for q in read(tx) if q["place"] == place]
         mine = [q for q in here if q["set"] == key]
+        notes, rule = line_notes(tx, place), dict(rule_of(tx, place)[0])
+        note = notes.setdefault(key, {})
+
+        def off(line):
+            # Its quests off, with a note of those that were on.
+            was = [q["id"] for q in here if q["set"] == line and q["on"]]
+            if was:
+                notes.setdefault(line, {})["was"] = sorted({*was, *notes[line].get("was", [])})
+                tx.execute("UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND set_key = ? AND is_on = 1", (now, place, line))
+            return bool(was)
+
+        def keep():
+            tx.execute("INSERT INTO GameSetting (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", (f"quest_sets_{place}", json.dumps(notes)))
+
         if not on:
-            tx.execute("UPDATE Quest SET is_on = 0, changed_at = ? WHERE set_key = ? AND is_on = 1", (now, key))
-            return any(q["on"] for q in mine)
+            new = off(key)
+            keep()
+            return new
         wanted = set_quests(tx, key)
         if not wanted:
             raise Refused(409, "set_not_for_here", t("goals.set_level", level=game.settings(tx)["start_level"]))
-        # The owner's own quests of the place (no key) stay in the line as they are.
-        tx.execute("UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND set_key <> ? AND set_key <> '' AND is_on = 1", (now, place, key))
-        last, was_on = max([q["pos"] for q in here], default=-1) + 1, bool(mine) and all(q["on"] for q in mine)
-        for quest in wanted:
-            same = next((q for q in mine if q["goals"] == quest["goals"] and q["words"] == quest["words"]), None)
-            if same is None:
-                insert(tx, quest, last, key, now)
-                last += 1
-            elif not same["on"]:
-                tx.execute("UPDATE Quest SET is_on = 1, changed_at = ? WHERE id = ?", (now, same["id"]))
-        about = conditions.book()["places"][place]
-        return keep_rule(tx, place, {"each": ready["each"], "day": about["day"], "hour": about["hour"]}) or not was_on
+        # The owner's own quests of the place (no line's) stay in it as they are.
+        others = [off(line) for line in sorted({q["set"] for q in here} - {"", key})]
+        # Those that were on as it was turned off; all of them where nothing is known of that and none is on.
+        there = {q["id"] for q in mine}
+        again = there & set(note.pop("was", [])) or ({} if any(q["on"] for q in mine) else there)
+        for number in sorted(again):
+            tx.execute("UPDATE Quest SET is_on = 1, changed_at = ? WHERE id = ?", (now, number))
+        # Without any of it here it is a new one. Else a quest of it that was never here comes to the end (a licence, as new players begin lower).
+        last, put = max([q["pos"] for q in here], default=-1) + 1, set(note.get("put", [])) if mine else set()
+        fresh = [(number, quest) for number, quest in wanted if number not in put]
+        for number, quest in fresh:
+            insert(tx, quest, last, key, now)
+            last += 1
+        note["put"] = sorted(put | {number for number, _ in fresh})
+        if notes.get("last") != key:
+            if notes.get("last"):
+                notes.setdefault(notes["last"], {})["each"] = rule["each"]
+            rule["each"] = note.pop("each", ready["each"]) if mine else ready["each"]
+            notes["last"] = key
+        keep()
+        return any([keep_rule(tx, place, rule), *others, again, fresh])
 
     with db() as con:
         new = con.write("quests", work)
