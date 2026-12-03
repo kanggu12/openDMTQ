@@ -178,7 +178,9 @@ function odq_game_point_charts(array $p)
     // A locked chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own.
     foreach (odq_locked_of(odq_batch_player(), 'chart') as $pattern => $_) {
         $charts = array_filter($charts, fn (array $chart): bool => (int)($chart['pattern_id'] ?? 0) !== $pattern);
-        $charts[] = ['pattern_id' => $pattern, 'song_id' => odq_chart_song($pattern), 'point_type' => 1, 'point_value' => OPENDMTQ_CHART_WORDS + 10 * $pattern];
+        // An app that cannot say the words shows the price itself: a round one.
+        $charts[] = ['pattern_id' => $pattern, 'song_id' => odq_chart_song($pattern), 'point_type' => 1,
+                     'point_value' => odq_app() > 0 ? OPENDMTQ_CHART_WORDS + 10 * $pattern : 99999999];
     }
     return ['getPatternUsePointData' => array_values($charts)];
 }

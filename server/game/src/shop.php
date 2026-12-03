@@ -35,8 +35,8 @@ function odq_shop_buy_free(array $p)
  */
 function odq_shop_buy_with_points(array $p)
 {
-    // A locked song bought from its popup for MAX POINT (goals.php); null for anything that is not one.
-    $song = odq_buy_songs(odq_intval($p[0] ?? null), [odq_intval($p[1] ?? null)], 'max');
+    // A locked song bought from its popup (goals.php); null for anything that is not one.
+    $song = odq_buy_song(odq_intval($p[0] ?? null), odq_intval($p[1] ?? null));
     if ($song !== null) {
         return $song ? ['status' => true, 'product_id' => $p[1] ?? null, 'message' => 'SUCCESS']
             : odq_error('SVC.05008', 'OpenDMTQ: this purchase is not possible on this server; nothing was bought');
@@ -178,7 +178,15 @@ function odq_shop_unlocked(array $p)
         $ids[] = (int)$row['product_id'];
     }
     // An item the server locks says the server's words alone: without the client's own level lock over them (goals.php).
-    return array_values(array_unique(array_merge($ids, array_keys(odq_locked_of(odq_intval($p[0] ?? null), 'item')))));
+    $locked = odq_locked_of(odq_intval($p[0] ?? null), 'item');
+    // Every product of such an item: the tables have one for each store, and the shop shows its own store's.
+    foreach ($locked === [] ? [] : odq_catalog()['products'] as $id => $product) {
+        if (isset($locked[(int)($product['item'] ?? 0)])) {
+            $ids[] = (int)$id;
+        }
+    }
+    // One the player unlocked and the server locks is in it once.
+    return array_values(array_unique($ids));
 }
 
 /*

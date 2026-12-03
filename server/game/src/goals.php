@@ -134,20 +134,28 @@ function odq_rule_have(array $rule, int $guid, array $state, array &$read): arra
     return [0, 1];
 }
 
+/* A price as a sentence takes it: "MAX POINT 500으로", "500 MAX POINT". The ending goes by how the number is read. */
+function odq_price_words(string $currency, int $value): array
+{
+    $name = $currency === 'max' ? 'MAX POINT' : 'Q POINT';
+    $n = number_format($value);
+    return ['ko' => "$name $n" . (in_array($value % 10, [0, 3, 6], true) ? '으로' : '로'), 'en' => "$n $name"];
+}
+
 /* A rule in words: ['short' => words for a jacket or a price's place, 'long' => words of a line, 'one' => a popup's own sentence]. */
 function odq_rule_words(array $rule, array $have): array
 {
     $words = odq_rule_lines($rule, $have);
     $line = $words['long'];
     $n = number_format((int)($rule['value'] ?? 0));
-    $words['one'] = match ($rule['type'] ?? '') {
+    // A record or a number of plays has its sentence beside its line already.
+    $words['one'] ??= match ($rule['type'] ?? '') {
         'level' => ['ko' => "레벨 {$n}부터 열립니다.\n지금 레벨은 $have[0]입니다.", 'en' => "Opens at level $n.\nYou are at level $have[0]."],
-        'max' => ['ko' => "MAX POINT {$n}으로 엽니다.", 'en' => "Opens for $n MAX POINT."],
-        'q' => ['ko' => "Q POINT {$n}으로 엽니다.", 'en' => "Opens for $n Q POINT."],
+        'max', 'q' => ['ko' => odq_price_words($rule['type'], (int)($rule['value'] ?? 0))['ko'] . ' 열립니다.', 'en' => 'Opens for ' . odq_price_words($rule['type'], (int)($rule['value'] ?? 0))['en'] . '.'],
         'quest' => ['ko' => "{$line['ko']} 완료로 열립니다.", 'en' => "{$line['en']}\nopens it."],
-        'record', 'plays' => ['ko' => "{$line['ko']}\n기록으로 열립니다.", 'en' => "{$line['en']}\nopens it."],
         'date' => ['ko' => "{$line['ko']} 열립니다.", 'en' => 'Opens ' . lcfirst($line['en']) . '.'],
-        default => ['ko' => "{$line['ko']}로 열립니다.", 'en' => "{$line['en']} opens it."],
+        'achievement' => ['ko' => "{$line['ko']}로 열립니다.", 'en' => "{$line['en']} opens it."],
+        default => ['ko' => "{$line['ko']}으로 열립니다.", 'en' => "{$line['en']} opens it."],
     };
     return $words;
 }
@@ -174,11 +182,18 @@ function odq_rule_lines(array $rule, array $have): array
             $what = !empty($rule['perfect']) ? 'PERFECT PLAY' : (!empty($rule['all_combo']) ? 'ALL COMBO' : "$grade");
             $many = max(1, (int)($rule['count'] ?? 1));
             $song = isset($rule['song']) ? odq_song_named((int)$rule['song']) : '';
+            // Where: the song and the chart, when the rule names them; what: the rank, or the play it has to be.
+            $where = trim(($song !== '' ? "'$song' " : '') . $chart);
+            $ko = $what === $grade ? "$grade 랭크" : $what;
+            $en = $what === $grade ? "rank $grade" : $what;
             return ['short' => $many > 1 ? ['ko' => "$what x$many", 'en' => "$what x$many"] : $small($what === $grade ? "$grade 랭크" : $what, $what === $grade ? "RANK $grade" : $what),
-                    'long' => ['ko' => trim(($song !== '' ? "'$song' " : '') . $chart) . ($song . $chart !== '' ? '에서 ' : '') . ($what === $grade ? "$grade 랭크" : $what) . ($many > 1 ? " {$many}곡 (지금 $have[0]곡)" : ''),
-                               'en' => ($what === $grade ? "Rank $grade" : $what) . ($many > 1 ? " on $many songs (now $have[0])" : '') . ($song . $chart !== '' ? ' on ' . trim(($song !== '' ? "'$song' " : '') . $chart) : '')]];
+                    'long' => ['ko' => ($where !== '' ? "{$where}에서 " : '') . $ko . ($many > 1 ? " {$many}곡 (지금 $have[0]곡)" : ''),
+                               'en' => ucfirst($en) . ($many > 1 ? " on $many songs (now $have[0])" : '') . ($where !== '' ? " on $where" : '')],
+                    'one' => ['ko' => ($where !== '' ? "{$where}에서\n" : '') . ($many > 1 ? "{$many}곡에서 {$ko}를 받으면 열립니다.\n지금은 $have[0]곡입니다." : "{$ko}를 받으면 열립니다."),
+                              'en' => "Opens with $en" . ($where !== '' ? "\non $where" : '') . ($many > 1 ? " on $many songs.\nYou have $have[0]." : '.')]];
         case 'plays':
-            return ['short' => $small("{$n}번", "$n PLAYS"), 'long' => ['ko' => "{$n}번 플레이 (지금 $have[0]번)", 'en' => "$n plays (now $have[0])"]];
+            return ['short' => $small("{$n}번", "$n PLAYS"), 'long' => ['ko' => "{$n}번 플레이 (지금 $have[0]번)", 'en' => "$n plays (now $have[0])"],
+                    'one' => ['ko' => "{$n}번 플레이하면 열립니다.\n지금은 $have[0]번입니다.", 'en' => "Opens after $n plays.\nYou have $have[0]."]];
         case 'achievement':
             return ['short' => $small('도전 과제', 'GOAL'), 'long' => ['ko' => 'MY PAGE의 도전 과제', 'en' => 'An achievement of MY PAGE']];
         case 'date':
@@ -189,8 +204,8 @@ function odq_rule_lines(array $rule, array $have): array
 }
 
 /*
- * What is closed for a player: target ("song:187") => ['short' => words, 'long' => words, 'max' => a MAX POINT price it is
- * bought for or 0, 'q' => a Q price or 0]. What is open to them by name (bought, given) and what its rules open is not in it.
+ * What is closed for a player: target ("song:187") => ['short' => words, 'long' => words, 'price' => null or what they can
+ * open it for now: ['max'|'q', the amount]]. What is open to them by name (bought, given) and what its rules open is not in it.
  * Once a request and player, unless asked again after a change ($fresh).
  */
 function odq_locked(int $guid, bool $fresh = false): array
@@ -223,25 +238,29 @@ function odq_locked(int $guid, bool $fresh = false): array
         }
         // The nearest one is the jacket's; the popup has each on a line of its own.
         usort($left, fn (array $a, array $b): int => $b[2] <=> $a[2]);
-        // What it can be bought for now: a price among its rules, when the player has it and nothing else is asked with it.
+        // What a song can be bought for now: a price among its rules that the player has, MAX POINT before Q, and nothing
+        // else asked with it. Only a song: what a chart and an item cost is settled by the game's own screens.
         $has = $read['player'] ??= odq_player_state($guid);
-        $price = [];
+        $price = null;
         foreach (['max' => 'mpoint', 'q' => 'qpoint'] as $type => $purse) {
             $value = (int)(array_column(array_column($left, 0), 'value', 'type')[$type] ?? 0);
-            $price[$type] = ($all && count($left) > 1) || (!$has['unlimited'] && $has[$purse] < $value) ? 0 : $value;
+            if ($price === null && $value > 0 && strncmp((string)$target, 'song:', 5) === 0 && !($all && count($left) > 1) && ($has['unlimited'] || $has[$purse] >= $value)) {
+                $price = [$type, $value];
+            }
         }
         // The popup: one rule as a sentence; several under a line that says whether one is enough; a question while its OK buys.
         $head = $all ? ['ko' => '다음이 모두 되면 열립니다.', 'en' => 'Opens once all of these are so.'] : ['ko' => '다음 중 하나로 열립니다.', 'en' => 'Opens with any one of these.'];
-        $ask = $price['max'] > 0 ? number_format($price['max']) : '';
+        $ask = $price === null ? null : odq_price_words($price[0], $price[1]);
         $long = [];
         foreach ($head as $lang => $line) {
-            $lines = implode("\n", array_map(fn (array $one): string => $one[1]['long'][$lang], $left));
-            $long[$lang] = count($left) === 1 ? $left[0][1]['one'][$lang] : "$line\n$lines";
-            if ($ask !== '' && count($left) > 1) {
-                $long[$lang] .= $lang === 'ko' ? "\nMAX POINT {$ask}으로 지금 열까요?" : "\nOpen it now for $ask MAX POINT?";
+            $lines = [count($left) === 1 ? $left[0][1]['one'][$lang] : $line . "\n" . implode("\n", array_map(fn (array $one): string => $one[1]['long'][$lang], $left))];
+            if ($ask !== null) {
+                // With the price as the one rule the question says it all.
+                $lines = [...(count($left) === 1 ? [] : $lines), $lang === 'ko' ? $ask['ko'] . ' 열까요?' : 'Open it for ' . $ask['en'] . '?'];
             }
+            $long[$lang] = implode("\n", $lines);
         }
-        $out[(string)$target] = ['short' => $left[0][1]['short'], 'long' => $long] + $price;
+        $out[(string)$target] = ['short' => $left[0][1]['short'], 'long' => $long, 'price' => $price];
     }
     return $seen[$guid] = $out;
 }
@@ -293,7 +312,7 @@ function odq_song_named(int $id): string
 function odq_goal_words(int $guid): array
 {
     $goals = odq_goals();
-    if ($goals === null || $guid <= 0) {
+    if ($goals === null || $guid <= 0 || odq_app() === 0) {
         return [];
     }
     $out = ['-1' => array_filter($goals['quests'] ?? [], fn ($place) => !empty($place['list'])) ? '1' : '',
@@ -319,17 +338,15 @@ function odq_goal_words(int $guid): array
                      (string)($n + 4) => $lock['long']['ko'] ?? '', (string)($n + 5) => $lock['long']['en'] ?? ''];
             continue;
         }
-        $shop = $lock !== null && $lock['q'] > 0;
         $out += ["$n" => $lock['short']['ko'] ?? '', (string)($n + 1) => $lock['short']['en'] ?? '',
-                 (string)($n + 2) => $lock['long']['ko'] ?? '', (string)($n + 3) => $lock['long']['en'] ?? ''];
+                 (string)($n + 2) => $lock['long']['ko'] ?? '', (string)($n + 3) => $lock['long']['en'] ?? '',
+                 // One button while it cannot be bought.
+                 (string)($n + 4) => $lock !== null && $lock['price'] === null ? '1' : ''];
         if ($kind === 'song') {
-            // One button while it is not for sale at all; bought from its popup for MAX POINT; out of the shop unless for Q.
-            $out[(string)($n + 4)] = $lock !== null && $lock['max'] <= 0 && !$shop ? '1' : '';
-            $out[(string)($n + 5)] = $lock !== null && $lock['max'] > 0 && !$shop ? (string)(1000000 + (int)$id) : '';
-            $out[(string)($n + 6)] = $lock !== null && !$shop ? '1' : '';
-            $out['-3'] = $out['-3'] !== '' || $shop ? '1' : '';
-        } else {
-            $out[(string)($n + 4)] = $lock !== null && !$shop && $lock['max'] <= 0 ? '1' : '';
+            // Bought straight from its popup, for either currency: the MUSIC SHOP has the prices of the client's own table
+            // and only Q, so it stays out of sight and lists none of these.
+            $out[(string)($n + 5)] = $lock !== null && $lock['price'] !== null ? (string)(1000000 + (int)$id) : '';
+            $out[(string)($n + 6)] = $lock !== null ? '1' : '';
         }
     }
     return $out;
@@ -438,7 +455,8 @@ function odq_quest_places(array $quests): array
 function odq_quest_list(int $guid): array
 {
     $out = ['period_quest' => null, 'repeat_quest' => null, 'level_quest' => null];
-    $state = odq_goals() === null || $guid <= 0 ? null : odq_goals_state($guid);
+    // An app of before shows the words of its own table in place of these: it gets none, and they wait for the new app.
+    $state = odq_goals() === null || $guid <= 0 || odq_app() === 0 ? null : odq_goals_state($guid);
     foreach ($state === null ? [] : odq_quests_now($state) as $place => $now) {
         $out[$place . '_quest'] = odq_quest_reply($place, $now, $state);
     }
@@ -452,7 +470,7 @@ function odq_quest_list(int $guid): array
 function odq_quests_play(OdqDb $db, int $guid, array $play): array
 {
     $complete = $going = [];
-    if (odq_goals() !== null && ($places = odq_quests_now($state = odq_goals_state($guid, $db)))) {
+    if (odq_goals() !== null && odq_app() > 0 && ($places = odq_quests_now($state = odq_goals_state($guid, $db)))) {
         foreach ($places as $place => $now) {
             [$quest, $key] = $now;
             if (isset($state['done'][$key])) {
@@ -528,7 +546,8 @@ function odq_mails_for(int $guid, array $state): array
 /* memo.getMemoList for a player. */
 function odq_mail_list(int $guid): array
 {
-    if (odq_goals() === null || $guid <= 0) {
+    // An app of before would show a mail without its text: they wait too.
+    if (odq_goals() === null || $guid <= 0 || odq_app() === 0) {
         return [];
     }
     $out = [];
@@ -581,48 +600,35 @@ function odq_shop_receive(array $p)
 /* ----------------------------------------------------------------------------------------------------- a song bought */
 
 /*
- * A locked song bought: from its popup for MAX POINT, or in the MUSIC SHOP for Q, several at once with 10 Q off for every
- * two, as the client shows it. All or nothing. Null when none of the products is a locked song with that price.
+ * A locked song bought from its popup (shop.buyProductByQPoint), for the price the popup asked: all or nothing. Null when the
+ * product is no locked song, false when it is one that cannot be bought (now).
  */
-function odq_buy_songs(int $guid, array $products, string $currency): ?bool
+function odq_buy_song(int $guid, int $product): ?bool
 {
-    $songs = [];
-    foreach ($products as $product) {
-        $lock = odq_locked_of($guid, 'song')[(int)$product - 1000000] ?? null;
-        if ($lock !== null && $lock[$currency] > 0) {
-            $songs[(int)$product - 1000000] = $lock[$currency];
-        }
-    }
-    if (!$songs || count($songs) !== count($products)) {
+    $song = $product - 1000000;
+    $lock = odq_locked_of($guid, 'song')[$song] ?? null;
+    if ($lock === null) {
         return null;
     }
-    $price = max(0, array_sum($songs) - ($currency === 'q' ? 10 * intdiv(count($songs), 2) : 0));
-    $bought = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $songs, $price, $currency): bool {
+    if ($lock['price'] === null) {
+        return false;
+    }
+    [$currency, $price] = $lock['price'];
+    $bought = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $product, $song, $price, $currency): bool {
         $has = odq_player_state($guid, $db);
+        $state = odq_goals_state($guid, $db);
         $paid = $has['unlimited'] ? 0 : $price;
-        if ($paid > $has[$currency === 'max' ? 'mpoint' : 'qpoint']) {
+        // Tapped twice, or spent elsewhere in between: nothing is taken.
+        if (isset($state['open']["song:$song"]) || $paid > $has[$currency === 'max' ? 'mpoint' : 'qpoint']) {
             return false;
         }
         odq_state_add($db, $guid, $currency === 'max' ? -$paid : 0, $currency === 'q' ? -$paid : 0, 0);
-        $state = odq_goals_state($guid, $db);
-        foreach ($songs as $song => $cost) {
-            $state['open']["song:$song"] = 'paid';
-            $db->run('INSERT INTO PlayerPurchase (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, :i, :c, :price, :paid, :now)',
-                [':g' => $guid, ':p' => 1000000 + $song, ':i' => $song, ':c' => $currency, ':price' => $cost, ':paid' => $has['unlimited'] ? 0 : $cost, ':now' => time()]);
-        }
+        $state['open']["song:$song"] = 'paid';
+        $db->run('INSERT INTO PlayerPurchase (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, :i, :c, :price, :paid, :now)',
+            [':g' => $guid, ':p' => $product, ':i' => $song, ':c' => $currency, ':price' => $price, ':paid' => $paid, ':now' => time()]);
         odq_goals_keep($db, $guid, $state);
         return true;
     });
     odq_locked($guid, true);
     return $bought;
-}
-
-/* shop.buyMultiProductByQPoint [guid, '{"product_id":[..]}']: songs of the MUSIC SHOP, for Q. */
-function odq_shop_buy_songs(array $p)
-{
-    $asked = json_decode(odq_text($p[1] ?? null), true);
-    $products = is_array($asked['product_id'] ?? null) ? array_map('odq_intval', $asked['product_id']) : [];
-    $guid = odq_intval($p[0] ?? null);
-    return $products && odq_buy_songs($guid, array_values(array_unique($products)), 'q')
-        ? ['status' => true, 'message' => 'SUCCESS'] : odq_error('SVC.05008', 'OpenDMTQ: this purchase is not possible on this server; nothing was bought');
 }

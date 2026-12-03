@@ -67,7 +67,6 @@ function odq_methods(): array
         'game.saveplayresultfaillog' => 'odq_game_save_fail_log',
         'game.setslotitem' => 'odq_game_set_slots',
         'shop.buyfreeproduct' => 'odq_shop_buy_free',
-        'shop.buymultiproductbyqpoint' => 'odq_shop_buy_songs',
         'shop.buyproductbyqpoint' => 'odq_shop_buy_with_points',
         'shop.getpackageinfobyguid' => 'odq_shop_packages',
         'shop.getproductforunlock' => 'odq_shop_unlock_product',

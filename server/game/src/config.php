@@ -49,6 +49,21 @@ function odq_base(): string
     return 'http://' . odq_host() . '/';
 }
 
+/*
+ * Which of the server's words the asking app can show: the number the app's build added to the address it asks (tools:
+ * patch_apk.APP_MARK), 0 for an app of before, which shows none.
+ */
+function odq_app(): int
+{
+    return max(0, (int)(is_string($_GET['app'] ?? null) ? $_GET['app'] : 0));
+}
+
+/* The game's own address, as it is told to a game: with its app's mark, which its next calls carry too. */
+function odq_rpc_address(): string
+{
+    return odq_base() . 'DMQ/rpc' . (odq_app() > 0 ? '?app=' . odq_app() : '');
+}
+
 /* The imported content (songs, charts, jackets, the client's tables), read only. Empty on a server without songs. */
 function odq_content_dir(): string
 {

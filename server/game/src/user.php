@@ -60,7 +60,7 @@ function odq_user_login(array $p)
         'recom_code' => 'AAAAAA',
         'displayName' => $p[1] ?? null,
         'profileImg' => $p[2] ?? null,
-        'INTRO_SERVER' => odq_base() . 'DMQ/rpc',
+        'INTRO_SERVER' => odq_rpc_address(),
     ];
 }
 
@@ -176,7 +176,7 @@ function odq_memo_list(array $p)
 function odq_service_info(array $p)
 {
     return [
-        'api_url' => odq_base() . 'DMQ/rpc',
+        'api_url' => odq_rpc_address(),
         'file_server_url' => odq_base() . 'patch',
         // One old client version has its own, older data folder.
         'file_manage_ver' => ($p[0] ?? null) === OPENDMTQ_OLD_CLIENT ? OPENDMTQ_OLD_PATCH_ID : odq_patch_id(),

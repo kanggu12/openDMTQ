@@ -54,7 +54,10 @@ KEYTOOL = os.environ.get("OPENDMTQ_KEYTOOL") or "keytool"
 METADATA = "assets/bin/Data/Managed/Metadata/global-metadata.dat"
 # The game's RPC, the same path on every server: a scheme, a host, then /DMQ/rpc. How the client's server address is
 # found, the original's and that of a client changed for another server alike, whatever host it was given there.
-RPC_LITERAL = re.compile(r"(https?://)([^/\s]+)/DMQ/rpc")
+RPC_LITERAL = re.compile(r"(https?://)([^/\s]+)/DMQ/rpc(?:\?app=\d+)?")
+# What an app built here adds to that address: which of the server's words its screens can say, so that the server sends
+# quests and mails to the apps that show them. Raised with edits that show more; an app without it is one of before.
+APP_MARK = "?app=1"
 # The original client's own hosts for it (client_marks), the live one first: those are no other server.
 OFFICIAL_RPC_HOSTS = client_marks.RPC_HOSTS
 # The literal every original client contains once, its live RPC address: how an original base APK is recognised.
@@ -253,7 +256,7 @@ def is_patchable(path):
 def metadata_edits(host):
     """The original client's IL2CPP literals: original -> replacement. Its two RPC addresses (the live one and a second of
     the same form), whose HTTPS becomes HTTP, and its platform API base and web base (client_marks)."""
-    edits = {f"https://{name}/DMQ/rpc": f"http://{host}/DMQ/rpc" for name in OFFICIAL_RPC_HOSTS}
+    edits = {f"https://{name}/DMQ/rpc": f"http://{host}/DMQ/rpc{APP_MARK}" for name in OFFICIAL_RPC_HOSTS}
     edits.update({old: new.replace("{host}", host) for old, new in client_marks.ADDRESSES.items()})
     return edits
 
@@ -272,14 +275,15 @@ def address_edits(meta, host):
         text = meta.literal(i).decode("utf-8", "replace")
         # The game's requests go to this server over plain HTTP, whatever server the client was made or changed for.
         if RPC_LITERAL.fullmatch(text):
-            edits[text] = f"http://{host}/DMQ/rpc"
+            edits[text] = f"http://{host}/DMQ/rpc{APP_MARK}"
     edits.update({old: new for old, new in metadata_edits(host).items() if meta.find(old)})
     for name in other_hosts(meta):
         pattern = host_pattern(name)
         for i in range(len(meta.entries)):
             text = meta.literal(i).decode("utf-8", "replace")
             m = pattern.fullmatch(text)
-            if m:
+            # The RPC address has its edit already, with the app's mark.
+            if m and text not in edits:
                 edits[text] = f"{'http://' if m.group(1) else ''}{host}{m.group(2) or ''}"
     return edits
 

@@ -135,7 +135,7 @@ class AddressTest(unittest.TestCase):
         meta = il2cpp.Metadata(il2cpp.build(COMMON + OTHER + ["http://play.example.net:8080/www", "play.example.network"]))
         edits = patch_apk.address_edits(meta, HOST)
         self.assertEqual(edits, {
-            "http://play.example.net/DMQ/rpc": f"http://{HOST}/DMQ/rpc",
+            "http://play.example.net/DMQ/rpc": f"http://{HOST}/DMQ/rpc{patch_apk.APP_MARK}",
             "http://play.example.net/api": f"http://{HOST}/api",
             "http://play.example.net": f"http://{HOST}",
             "http://play.example.net:8080/www": f"http://{HOST}/www",
@@ -170,7 +170,7 @@ class AddressTest(unittest.TestCase):
             self.assertEqual(patch_apk.patch_metadata(path, HOST), ["play.example.net"])
             with open(path, "rb") as f:
                 meta = il2cpp.Metadata(f.read())
-            self.assertEqual(len(meta.find(f"http://{HOST}/DMQ/rpc")), 2)
+            self.assertEqual(len(meta.find(f"http://{HOST}/DMQ/rpc{patch_apk.APP_MARK}")), 2)
             self.assertEqual(meta.find("http://play.example.net/DMQ/rpc"), [])
             self.assertEqual(len(meta.find(COMMON[1])), 1)
 

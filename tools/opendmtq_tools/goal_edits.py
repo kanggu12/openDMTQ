@@ -178,9 +178,14 @@ GOAL_EDITS = [
     # In place of its price on its jacket, and in the popup of its tap, which has one button when the shop does not sell it.
     # One sold for MAX POINT is bought right there, and the shop's own list keeps to what it sells. A song's numbers are its own
     # times ten: 0 and 1 the jacket's words, 2 and 3 the popup's, 4 set when it is not sold, 5 the product it is sold as from the
-    # popup, 6 set when the shop leaves it out.
+    # popup, 6 set when the shop leaves it out. A song that is free by the client's own table is not while it has words, and the
+    # jacket gets the dark sheet the list of downloads has.
     ("a locked song says what opens it", {
         "1.3.4": [
+            (0x8CCB0C, Was(52, "179a664d4e47fce97d00ac60edec0ae5"),
+             bytes.fromhex("4810d0e5000051e30000a0031eff2f0110402de9080090e50a10a0e3900100e0aafeffeb000050e30100a0030000a0131080bde8")),
+            (0xD3625C, bytes.fromhex("4800d0e5"),
+             bytes.fromhex("2a5aeeea")),
             (0x8CC8FC, Was(84, "f0065d0612cb82ce674d1b7ee8c959d2"),
              bytes.fromhex(
                 "07402de9080097e50c0090e50010a0e3374a12eb0a10a0e3900100e047ffffeb000050e30800000a04008de5440098e5000050e30400000a"
@@ -215,6 +220,10 @@ GOAL_EDITS = [
              bytes.fromhex("a1e4f9eb")),
         ],
         "1.3.5": [
+            (0x9944F8, Was(52, "c95848965edc32eb7c78cd1cad0d429b"),
+             bytes.fromhex("4810d0e5000051e30000a0031eff2f0110402de9080090e50a10a0e3900100e0aafeffeb000050e30100a0030000a0131080bde8")),
+            (0xC34528, bytes.fromhex("4800d0e5"),
+             bytes.fromhex("f27ff5ea")),
             (0x9942E8, Was(84, "7387c879e75fa65f1735b01f56c39632"),
              bytes.fromhex(
                 "07402de9080097e50c0090e50010a0e39e3f10eb0a10a0e3900100e047ffffeb000050e30800000a04008de5440098e5000050e30400000a"
@@ -253,108 +262,108 @@ GOAL_EDITS = [
     # number, 0 and 1 the box's left, 2 and 3 its right, 4 and 5 the popup.
     ("a locked chart says what opens it", {
         "1.3.4": [
-            (0x8CCB0C, Was(36, "1f87f95b3e1aa7038f29afd72e4daace"),
-             bytes.fromhex("07402de914009de5070250e3020000ba000080e2c5feffeb04008de50740bde8989df7ea")),
+            (0x8CCB40, Was(36, "4f6864ab79f5d2cbe23570910c09f6e9"),
+             bytes.fromhex("07402de914009de5070250e3020000ba000080e2b8feffeb04008de50740bde88b9df7ea")),
             (0xF9DEBC, bytes.fromhex("b458dceb"),
-             bytes.fromhex("12bbe4eb")),
-            (0x8CCB30, Was(36, "040183ee1d8943e77e177dfc5b464abd"),
-             bytes.fromhex("07402de914009de5070250e3020000ba020080e2bcfeffeb04008de50740bde88f9df7ea")),
+             bytes.fromhex("1fbbe4eb")),
+            (0x8CCB64, Was(36, "020db02264355acb6680217009f395c4"),
+             bytes.fromhex("07402de914009de5070250e3020000ba020080e2affeffeb04008de50740bde8829df7ea")),
             (0xF9DEE4, bytes.fromhex("aa58dceb"),
-             bytes.fromhex("11bbe4eb")),
-            (0x8CCB54, Was(80, "4855d2b7ef87a3f8f0f3a2231870f57d"),
+             bytes.fromhex("1ebbe4eb")),
+            (0x8CCB88, Was(80, "d7b4ce1fa6991fc1fa3f3cd4a74610b8"),
              bytes.fromhex(
-                "0e402de90c0098e50c0090e50010a0e3340c0ceb0c0090e5140090e5070250e30e40bdb80000a0b3dc1506ba040080e2acfeffeb0e40bde8"
-                "000050e30020a0110000a0e30030a0e300008de58e1f06ea")),
+                "0e402de90c0098e50c0090e50010a0e3270c0ceb0c0090e5140090e5070250e30e40bdb80000a0b3cf1506ba040080e29ffeffeb0e40bde8"
+                "000050e30020a0110000a0e30030a0e300008de5811f06ea")),
             (0xBCFB98, bytes.fromhex("d509faeb"),
-             bytes.fromhex("edf3f3eb")),
+             bytes.fromhex("faf3f3eb")),
         ],
         "1.3.5": [
-            (0x9944F8, Was(36, "1f87f95b3e1aa7038f29afd72e4daace"),
-             bytes.fromhex("07402de914009de5070250e3020000ba000080e2c5feffeb04008de50740bde8c7b7f4ea")),
+            (0x99452C, Was(36, "9ee4d26d9e5f2ae68e8e0e3cad973744"),
+             bytes.fromhex("07402de914009de5070250e3020000ba000080e2b8feffeb04008de50740bde8bab7f4ea")),
             (0xFB4828, bytes.fromhex("0337dceb"),
-             bytes.fromhex("327fe7eb")),
-            (0x99451C, Was(36, "e937d635acd49f0775b3094a1bcedebb"),
-             bytes.fromhex("07402de914009de5070250e3020000ba020080e2bcfeffeb04008de50740bde8beb7f4ea")),
+             bytes.fromhex("3f7fe7eb")),
+            (0x994550, Was(36, "020db02264355acb6680217009f395c4"),
+             bytes.fromhex("07402de914009de5070250e3020000ba020080e2affeffeb04008de50740bde8b1b7f4ea")),
             (0xFB4850, bytes.fromhex("f936dceb"),
-             bytes.fromhex("317fe7eb")),
-            (0x994540, Was(80, "9f924505e2e23289a9c549e9b7daeee2"),
+             bytes.fromhex("3e7fe7eb")),
+            (0x994574, Was(80, "2c88a36ecba61195155f468f14a6245a"),
              bytes.fromhex(
-                "0e402de90c0098e50c0090e50010a0e3b91d0aeb0c0090e5140090e5070250e30e40bdb80000a0b3679405ba040080e2acfeffeb0e40bde8"
-                "000050e30020a0110000a0e30030a0e300008de5199e05ea")),
+                "0e402de90c0098e50c0090e50010a0e3ac1d0aeb0c0090e5140090e5070250e30e40bdb80000a0b35a9405ba040080e29ffeffeb0e40bde8"
+                "000050e30020a0110000a0e30030a0e300008de50c9e05ea")),
             (0xC1BB88, bytes.fromhex("df76fbeb"),
-             bytes.fromhex("6ce2f5eb")),
+             bytes.fromhex("79e2f5eb")),
         ],
     }),
     # An item's numbers are its own times ten: 0 and 1 in place of its price, 2 and 3 the popup of its Purchase, 4 set while it is
     # not for sale.
     ("the item shop says what opens an item", {
         "1.3.4": [
-            (0x8CCBA4, Was(44, "8ba45d0bedd30f4632cbf933a33a17e4"),
-             bytes.fromhex("07402de90c0099e50010a0e3c75e10eb0a10a0e3900100e09efeffeb000050e304008d150740bde8709df7ea")),
+            (0x8CCBD8, Was(44, "aa5372215ad5123e2e21a2415aad7c98"),
+             bytes.fromhex("07402de90c0099e50010a0e3ba5e10eb0a10a0e3900100e091feffeb000050e304008d150740bde8639df7ea")),
             (0xD31868, bytes.fromhex("490ae6eb"),
-             bytes.fromhex("cd6ceeeb")),
-            (0x8CCBD0, Was(116, "5aaefa13d8adf0531a5016d08a272073"),
+             bytes.fromhex("da6ceeeb")),
+            (0x8CCC04, Was(116, "7542b11b9bf79ae785df9c21d81b5b6a"),
              bytes.fromhex(
-                "e0402de90050a0e10c0095e50010a0e3bb5e10eb0a10a0e3900106e0040086e279feffeb000050e30500a001e040bd08468f110a020086e2"
-                "8bfeffeb0020a0e10000a0e30010a0e30030a0e308d04de200308de56d1f06eb08d08de20010a0e11c0094e50020a0e3b15e00eb0100a0e3"
+                "e0402de90050a0e10c0095e50010a0e3ae5e10eb0a10a0e3900106e0040086e26cfeffeb000050e30500a001e040bd08398f110a020086e2"
+                "7efeffeb0020a0e10000a0e30010a0e30030a0e308d04de200308de5601f06eb08d08de20010a0e11c0094e50020a0e3a45e00eb0100a0e3"
                 "e080bde8")),
             (0xD307D4, bytes.fromhex("510000eb"),
-             bytes.fromhex("fd70eeeb")),
+             bytes.fromhex("0a71eeeb")),
         ],
         "1.3.5": [
-            (0x994590, Was(44, "9a93f048e9817c6b6756475a7c3e92c2"),
-             bytes.fromhex("07402de90c0099e50010a0e327c40ceb0a10a0e3900100e09efeffeb000050e304008d150740bde89fb7f4ea")),
+            (0x9945C4, Was(44, "a682d4bb8014c6f5108629093dd4b360"),
+             bytes.fromhex("07402de90c0099e50010a0e31ac40ceb0a10a0e3900100e091feffeb000050e304008d150740bde892b7f4ea")),
             (0xC2FBB8, bytes.fromhex("1f4aeaeb"),
-             bytes.fromhex("7492f5eb")),
-            (0x9945BC, Was(116, "06c11df89c9bb851ac9609ce353a4fdb"),
+             bytes.fromhex("8192f5eb")),
+            (0x9945F0, Was(116, "33d0ea6c0ee2610bbe1e20cfecf8adbf"),
              bytes.fromhex(
-                "e0402de90050a0e10c0095e50010a0e31bc40ceb0a10a0e3900106e0040086e279feffeb000050e30500a001e040bd08db660a0a020086e2"
-                "8bfeffeb0020a0e10000a0e30010a0e30030a0e308d04de200308de5f89d05eb08d08de20010a0e11c0094e50020a0e3b95e00eb0100a0e3"
+                "e0402de90050a0e10c0095e50010a0e30ec40ceb0a10a0e3900106e0040086e26cfeffeb000050e30500a001e040bd08ce660a0a020086e2"
+                "7efeffeb0020a0e10000a0e30010a0e30030a0e308d04de200308de5eb9d05eb08d08de20010a0e11c0094e50020a0e3ac5e00eb0100a0e3"
                 "e080bde8")),
             (0xC2E014, bytes.fromhex("510000eb"),
-             bytes.fromhex("6899f5eb")),
+             bytes.fromhex("7599f5eb")),
         ],
     }),
     # The lobby's two buttons and the menu's one are hidden on the screens and shown while the settings' numbers -1, -3 and -2
     # are set; the menu then has its four buttons where the game had them.
     ("QUEST, MUSIC SHOP and MESSAGE show while the server has any", {
         "1.3.4": [
-            (0x8CCC44, Was(60, "86ea53f8db99e9616ec454b8e61b7325"),
+            (0x8CCC78, Was(60, "a5611869978e4b462e638df6d3f473e9"),
              bytes.fromhex(
-                "70402de90040a0e10100a0e161feffeb000050e30150a0130050a0030400a0e10010a0e34a7f0feb0510a0e10020a0e36c530aeb0500a0e1"
+                "70402de90040a0e10100a0e154feffeb000050e30150a0130050a0030400a0e10010a0e33d7f0feb0510a0e10020a0e35f530aeb0500a0e1"
                 "7080bde8")),
-            (0x8CCC80, Was(80, "5970ed17a2fc9c54dcf7819f4e6b5eb7"),
+            (0x8CCCB4, Was(80, "46a4034cc616fde24fd9025bd53126ff"),
              bytes.fromhex(
-                "70402de90040a0e1b96611eb140094e50010a0e3f0520aeb0010a0e3626d1beb0040a0e10010e0e3e5ffffeb0400a0e10010a0e35c6d1beb"
-                "0410a0e30020a0e32e711beb0210e0e3ddffffeb7080bde8")),
-            (0x8CCCD0, Was(168, "013a0faf6c042a6e10d40e9039244edc"),
+                "70402de90040a0e1ac6611eb140094e50010a0e3e3520aeb0010a0e3556d1beb0040a0e10010e0e3e5ffffeb0400a0e10010a0e34f6d1beb"
+                "0410a0e30020a0e321711beb0210e0e3ddffffeb7080bde8")),
+            (0x8CCD04, Was(168, "2734ab96a9f5af0bfca5c3f8dcba2bba"),
              bytes.fromhex(
-                "f0412de908d04de20040a0e16dad18eb080094e5080090e50010a0e3da520aeb0010a0e34c6d1beb0010a0e34a6d1beb0040a0e10110e0e3"
-                "cdffffeb000050e31200000a0400a0e10010a0e3426d1beb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e310711beb041096e4"
-                "002000e3a82244e30030a0e300308de5ab6b1beb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
+                "f0412de908d04de20040a0e160ad18eb080094e5080090e50010a0e3cd520aeb0010a0e33f6d1beb0010a0e33d6d1beb0040a0e10110e0e3"
+                "cdffffeb000050e31200000a0400a0e10010a0e3356d1beb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e303711beb041096e4"
+                "002000e3a82244e30030a0e300308de59e6b1beb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
             (0xD2667C, bytes.fromhex("3c0000eb"),
-             bytes.fromhex("7f99eeeb")),
+             bytes.fromhex("8c99eeeb")),
             (0xEF7B6C, bytes.fromhex("c90100eb"),
-             bytes.fromhex("5754e7eb")),
+             bytes.fromhex("6454e7eb")),
         ],
         "1.3.5": [
-            (0x994630, Was(60, "f9eec1f90a7712308991e4f72317b73e"),
+            (0x994664, Was(60, "e104e15ddd5d04a7a47bee30f48c311e"),
              bytes.fromhex(
-                "70402de90040a0e10100a0e161feffeb000050e30150a0130050a0030400a0e10010a0e334740eeb0510a0e10020a0e3fb2e08eb0500a0e1"
+                "70402de90040a0e10100a0e154feffeb000050e30150a0130050a0030400a0e10010a0e327740eeb0510a0e10020a0e3ee2e08eb0500a0e1"
                 "7080bde8")),
-            (0x99466C, Was(80, "2a68edc9fdd6e144213d652343902f81"),
+            (0x9946A0, Was(80, "b667bd0ae68a1ee58f90fb18f29fbd66"),
              bytes.fromhex(
-                "70402de90040a0e1623c0aeb140094e50010a0e37f2e08eb0010a0e3da5d19eb0040a0e10010e0e3e5ffffeb0400a0e10010a0e3d45d19eb"
-                "0510a0e30020a0e3a66119eb0210e0e3ddffffeb7080bde8")),
-            (0x9946BC, Was(168, "9ee6df82a824957c134cabe160c1e8cd"),
+                "70402de90040a0e1553c0aeb140094e50010a0e3722e08eb0010a0e3cd5d19eb0040a0e10010e0e3e5ffffeb0400a0e10010a0e3c75d19eb"
+                "0510a0e30020a0e3996119eb0210e0e3ddffffeb7080bde8")),
+            (0x9946F0, Was(168, "87eee3afc1c2a2e7e46f3aaf3756f40d"),
              bytes.fromhex(
-                "f0412de908d04de20040a0e140a816eb080094e5080090e50010a0e3692e08eb0010a0e3c45d19eb0010a0e3c25d19eb0040a0e10110e0e3"
-                "cdffffeb000050e31200000a0400a0e10010a0e3ba5d19eb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e3886119eb041096e4"
-                "002000e3a82244e30030a0e300308de5235c19eb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
+                "f0412de908d04de20040a0e133a816eb080094e5080090e50010a0e35c2e08eb0010a0e3b75d19eb0010a0e3b55d19eb0040a0e10110e0e3"
+                "cdffffeb000050e31200000a0400a0e10010a0e3ad5d19eb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e37b6119eb041096e4"
+                "002000e3a82244e30030a0e300308de5165c19eb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
             (0xC2370C, bytes.fromhex("3c0000eb"),
-             bytes.fromhex("d6c3f5eb")),
+             bytes.fromhex("e3c3f5eb")),
             (0xF3E0A4, bytes.fromhex("c90100eb"),
-             bytes.fromhex("8459e9eb")),
+             bytes.fromhex("9159e9eb")),
         ],
     }),
 ]
