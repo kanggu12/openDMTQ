@@ -2805,7 +2805,8 @@ SITE_PAGES = {
     # The probes' addresses of each part (/opendmtq/health, /opendmtq/ready), for Kubernetes and whatever watches the server.
     "ready.php": "each part's health and readiness for an orchestrator's probes; the game server's own health is GET /status/health",
 }
-SITE_LIBRARIES = {"lib.php", "live_lib.php", "ranking_lib.php", "auth.php", "strings.php", "me_lib.php", "site_db.php", "client_lib.php"}
+SITE_LIBRARIES = {"lib.php", "live_lib.php", "ranking_lib.php", "auth.php", "strings.php", "me_lib.php", "site_db.php", "client_lib.php",
+                  "signin_lib.php"}
 
 # The page each template is, for its forms without an address of their own (they post to the page).
 TEMPLATE_PAGES = {"accounts.html": "accounts_page", "app.html": "app_page", "backups.html": "backups_page", "dashboard.html": "dashboard",

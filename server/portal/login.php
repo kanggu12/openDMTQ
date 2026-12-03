@@ -2,6 +2,8 @@
 /* The site's sign-in page: every page of the site is behind it (require_sign_in() in lib.php), the app download too.
    An account's ID and password, made on the admin pages' Accounts page; nobody makes their own. */
 require __DIR__ . '/lib.php';
+// The sign-in services' buttons and words.
+require __DIR__ . '/signin_lib.php';
 
 $next = safe_next((string)($_GET['next'] ?? $_POST['next'] ?? '/opendmtq/'));
 
@@ -18,8 +20,8 @@ if (isset($_GET['logout'])) {
 }
 // The message to show, as a key of STRINGS (in the page's language).
 $error = '';
-// A ban's own words, made with its reason, shown in place of the message's key for a banned player's account.
-$banned = '';
+// A ban's own words, made with its reason, or a directory's refusal's with whose it is: shown in place of the message's key.
+$said = '';
 // A one-time link (the PC client's My page on the site, the admin API's): this browser signed in to its account, once,
 // in the minute after it was made, whoever it was signed in as, then on to its page. Not from another site's page, which
 // would sign a visitor in to an account of its own choosing; an account that is off now signs in nobody.
@@ -45,7 +47,7 @@ if (isset($_GET['once'])) {
     // Used, run out or refused: the sign-in page says so, above its form (signed in already, on to the page as below); an
     // account switched off says that it is, and a banned player's account why, in the owner's words, as the form does.
     $error = $row !== null && $row['off'] ? 'signin.off' : ($ban !== null ? 'signin.banned' : 'signin.once_used');
-    $banned = $ban !== null && !$row['off'] ? site_ban_words($ban) : '';
+    $said = $ban !== null && !$row['off'] ? site_ban_words($ban) : '';
     // What came of it, for the figures (one from another site is counted as that refusal alone): a link that signs in
     // nobody is a wrong one, unless the account is off, its player banned, or the server cannot sign anyone in now.
     if (!$cross) {
@@ -96,7 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // The right password of a banned player's account: not a guess, and no sign-in; the owner's reason says why.
         dl_attempt_succeeded($attempt);
         $error = 'signin.banned';
-        $banned = site_ban_words($ban);
+        $said = site_ban_words($ban);
         OdqMetrics::signin('site', 'banned');
     } elseif ($who !== null) {
         // A right password is not a failure.
@@ -116,6 +118,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: ' . $next, true, 303);
         exit;
     } else {
+        // No account's here: a directory's person's, perhaps, who is told what stops them in that directory's own words.
+        $answer = directory_sign_in($user, $password);
+        $said = $answer !== null ? way_words($answer, $user) : '';
         // The attempt stays counted as a failure. Slow down guessing.
         sleep(1);
         $error = 'signin.wrong';
@@ -127,6 +132,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $for_live = strpos($next, '/opendmtq/live.php') === 0;
 // Only the way to the download is about installing; from the header's link it just signs in.
 $for_install = $next === '/apk';
+// The sign-in services that serve the site: the directories in the form's lead, the others under the form.
+$ways = sign_in_ways();
 // The page's colour: the live section's on the way to a broadcast, the site's own otherwise.
 $from = $for_live ? 'live' : '';
 page_header(t('signin.title'), $from);
@@ -138,7 +145,7 @@ page_header(t('signin.title'), $from);
   </div>
   <section class="card signin">
     <h2><?= t($for_live ? 'live.signin' : ($for_install ? 'dl.signin' : 'signin.title')) ?></h2>
-    <p class="signin-lead"><?= t('signin.lead') ?></p>
+    <p class="signin-lead"><?= t('signin.lead') . directories_line($ways) ?></p>
     <?php // The game is for Android; signing in, and watching a broadcast, works on an iPhone as well. ?>
     <?php if ($app = in_app_browser()): ?>
       <?= open_in_browser($app, '/opendmtq/login.php?next=' . rawurlencode($next)) ?>
@@ -152,7 +159,7 @@ page_header(t('signin.title'), $from);
             // the form, in the box. ?>
       <?php if ($error && !$missing): ?>
         <?php // An error, in red: the yellow box is for notices (maintenance, the app being built). ?>
-        <p class="error" role="alert"><?= $banned !== '' ? $banned : t($error) ?></p>
+        <p class="error" role="alert"><?= $said !== '' ? $said : t($error) ?></p>
       <?php endif; ?>
       <?php // Each field's words when it is left empty come from the site's own check (forms.js), in the page's language and
             // look, under the field, not from the browser's bubbles (novalidate): each field's words in its data-missing. A
@@ -177,6 +184,7 @@ page_header(t('signin.title'), $from);
         </div>
         <button class="button" type="submit"><?= t('signin.button') ?></button>
       </form>
+      <?= other_ways($ways, $next) ?>
       </div>
     <?php endif; ?>
   </section>

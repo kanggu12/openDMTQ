@@ -1431,7 +1431,7 @@ a.auth-who:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; 
 @media (max-width: 720px) { .auth-form { gap: 10px; } }
 .signin h2 { font-size: 22px; }
 /* One line under the heading: whose ID and password these are. */
-.signin-lead { margin: 6px 0 0; color: var(--ash); font-size: var(--t-sm); line-height: 1.5; }
+.signin-lead { margin: 6px 0 0; color: var(--ash); font-size: var(--t-sm); line-height: 1.5; text-wrap: pretty; }
 .signin-form { display: grid; gap: 16px; margin: 18px 0 0; }
 /* The sign-in's fields: a sunken slot with the field's mark at its left (a person for the ID, a lock for the password),
    the mark and the slot's edge lit in the section's colour while it has the focus. Taller than the site's other fields: on
@@ -1442,6 +1442,66 @@ a.auth-who:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; 
 .slot > svg { position: absolute; left: 14px; top: 50%; width: 18px; height: 18px; margin-top: -9px; fill: none; stroke: #7d8894; stroke-width: 1.7; pointer-events: none; transition: stroke var(--quick); }
 .slot:focus-within > svg { stroke: var(--accent); }
 .signin-form .button { margin-top: 2px; }
+/* The other ways to sign in, under the form: a rule with "or" between them, then a key for each sign-in service, its mark
+   in a socket at its left, in quiet metal, so that the page keeps its one lit button. Up to three stand one under the
+   other, each in a sentence; from four on, two side by side by their names alone, under the words they share. */
+.or-rule { display: flex; align-items: center; gap: 14px; margin: 20px 0 14px; font-size: var(--t-sm); color: var(--ash); }
+.or-rule::before, .or-rule::after { content: ""; flex: 1; height: 1px; background: var(--seam); }
+.ways { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ways li { display: grid; min-width: 0; }
+.way-button {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  min-height: 48px;
+  padding: 6px 16px 6px 10px;
+  color: #fff;
+  text-decoration: none;
+  background-color: var(--rail-up);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  transition: background-color var(--quick), transform var(--quick);
+}
+a.way-button:hover { background-color: #414b57; }
+a.way-button:active { transform: translateY(1px); }
+a.way-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
+.way-mark { display: grid; place-items: center; width: 32px; height: 32px; font: 800 17px/1 var(--display); color: #fff; background: #11161b; }
+.way-mark.n2 { font-size: 15px; }
+.way-mark.n3 { font-size: 13px; }
+.way-name { min-width: 0; font: 700 var(--t-md)/1.3 var(--text-face); overflow-wrap: anywhere; }
+.ways.many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ways.many .way-button { padding-right: 10px; }
+/* An odd one out goes across both. */
+.ways.many li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* The page between a sign-in service and this server: one panel in the middle of the screen. Its marks, the service's and
+   this server's, with what came of it on the line between them: passed in green, stopped in red, about to be linked in the
+   section's colour. */
+.landing main.wrap { min-height: 100dvh; align-content: center; padding-block: 24px; }
+.landing .signin { margin-top: 0; }
+.land h2 { justify-content: center; text-align: center; }
+.land-pair { display: grid; grid-template-columns: 52px 72px 52px; align-items: center; justify-content: center; margin: 6px 0 18px; }
+.land-pair.alone { grid-template-columns: 52px; }
+.land-pair .way-mark { width: 52px; height: 52px; font-size: 25px; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.05); clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
+.land-pair .way-mark.n2 { font-size: 21px; }
+.land-pair .way-mark.n3 { font-size: 17px; }
+.land-pair .own { clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px); }
+.land-line { position: relative; height: 2px; margin: 0 10px; background: var(--land, var(--accent)); }
+.land-line i { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border-radius: 50%; background: #1b2026 no-repeat center / 13px 13px; box-shadow: 0 0 0 2px var(--land, var(--accent)); }
+.land-pair.ok { --land: #8cf23d; }
+.land-pair.bad { --land: #ff5f72; }
+.land-pair.ok i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238cf23d' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E"); }
+.land-pair.bad i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff5f72' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M7 7l10 10M17 7L7 17'/%3E%3C/svg%3E"); }
+.land-pair.link i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffb23d' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M12 6v12M6 12h12'/%3E%3C/svg%3E"); }
+.land .signin-lead, .land-why, .land-after { margin: 8px 0 0; text-align: center; text-wrap: balance; line-height: 1.55; overflow-wrap: anywhere; }
+.land-why { color: #ffc4cb; font-size: var(--t-md); }
+.land-after { margin-top: 16px; color: var(--ash); font-size: var(--t-sm); }
+.land .button { width: 100%; margin-top: 20px; }
+.land-rows { display: grid; margin: 18px 0 0; }
+.land-rows > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 14px; padding: 11px 0; border-top: 1px solid var(--seam); font-size: var(--t-md); line-height: 1.45; }
+.land-rows > div:last-child { border-bottom: 1px solid var(--seam); }
+.land-rows dt { color: var(--ash); overflow-wrap: anywhere; }
+.land-rows dd { margin: 0; color: #fff; overflow-wrap: anywhere; }
+@media (max-width: 420px) { .land-rows > div { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; } }
 /* A phone held sideways, as the game's own web view shows this page (its score viewer is behind the sign-in): the wordmark
    beside the form, smaller, so that the form is on the screen without scrolling. What else the page says (a notice) goes
    across both. */
