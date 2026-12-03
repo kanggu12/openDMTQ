@@ -5,6 +5,7 @@ database while a phone writes."""
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import sqlite3
@@ -17,6 +18,8 @@ from unittest import mock
 from opendmtq_tools.data import db as dbm
 from opendmtq_tools.data import move
 from opendmtq_tools.data import settings as st
+from opendmtq_tools.signin import presets, providers
+from opendmtq_tools.signin import secrets as sealing
 
 from .test_data_common import FreshDatabases, backend_settings, make_schema, schema_or_skip, sqlite_settings
 
@@ -28,11 +31,13 @@ def dump_text(d):
     return out.getvalue()
 
 
-def put_provider(d, provider_id, name, secret="v1:a-made-up-sealed-secret", off=0, key=""):
-    """A sign-in provider's row as the pages keep one."""
+def put_provider(d, provider_id, name, secret="v1:a-made-up-sealed-secret", off=0, key="", position=1, **settings):
+    """A sign-in provider's row as the pages keep one: a directory where its settings have addresses."""
+    kind, kept = ("ldap", "bind_password") if "urls" in settings else ("oidc", "client_secret")
     d.execute("INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, "
-              "made_at, changed_at, callback) VALUES (?, 'oidc', ?, 1, ?, '[\"site\"]', '{}', ?, 1, '{}', 1, 1, ?)",
-              (provider_id, name, off, '{"client_secret":"' + secret + '"}', key))
+              "made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, '[\"site\"]', ?, ?, 1, '{}', 1, 1, ?)",
+              (provider_id, kind, name, position, off, json.dumps(settings),
+               json.dumps({kept: secret}, separators=(",", ":")), key))
 
 
 def seed(d, plays=60, start=1700000000):
@@ -579,6 +584,179 @@ def backup_kept(test, d):
     test.assertEqual(rows("SELECT value FROM LiveSetting WHERE name = 'on'"), [("1",)])
 
 
+# Where a person signs in at the services that both servers of services_fixture() have: one client at one issuer, one directory
+# by two of its addresses.
+ISSUER = {"issuer": "https://id.example.com/realms/main", "client_id": "opendmtq"}
+DIRECTORY = {"urls": ["ldaps://ldap.example.com"], "base": "dc=example,dc=com"}
+
+
+def services_fixture(live, backup, attr_id="entryUUID"):
+    """A new server whose owner set its sign-in services up, and where four people signed in for the first time (live); and the
+    backup of another server that people sign in to through the same services, under other ids of theirs (backup)."""
+    put_provider(live, "here", "Keycloak", seal(live, "here", "client_secret"), key="keycloak", position=0, **ISSUER)
+    put_provider(live, "library", "Library", seal(live, "library", "bind_password"), **DIRECTORY, attr_id="entryUUID")
+    live.executemany("INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, 50, 60, ?, ?)",
+                     [("sena", "external:now-1", "Keycloak", 1, "here", 4000000000), ("Juno", "external:now-2", "Library", 0, "", None),
+                      ("mina", "external:now-3", "Keycloak", 0, "", None), ("bora", "external:now-4", "Keycloak", 0, "", None)])
+    live.executemany("INSERT INTO IdentityLink (provider, subject, account, name, made_at, last_at) VALUES (?, ?, ?, '', 50, 60)",
+                     [("here", "s-1", "sena"), ("library", "u-2", "Juno"), ("here", "s-3", "mina"), ("here", "s-4", "bora")])
+    backup.execute("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (1, 'one', '1', 'p1', 'u1'), (2, 'two', '2', 'p2', 'u2')")
+    put_provider(backup, "there", "Keycloak", seal(backup, "there", "client_secret"), key="keycloak", position=0,
+                 issuer=ISSUER["issuer"] + "/", client_id="opendmtq")
+    put_provider(backup, "shelves", "Directory", seal(backup, "shelves", "bind_password"), position=1, attr_id=attr_id,
+                 urls=["ldap://other.example.com", "ldap://LDAP.example.com:389"], base="ou=people, dc=example, dc=com")
+    put_provider(backup, "books", "library", seal(backup, "books", "client_secret"), key="google", position=2,
+                 issuer="https://accounts.example.net", client_id="books")
+    backup.executemany("INSERT INTO SiteUser (name, pass, note, admin, created_at, guid, admin_by, admin_until) VALUES (?, ?, '', ?, 5, ?, ?, ?)",
+                       [("sena", "pbkdf2_sha256$sena's own", 1, 1, "there", 1700000000), ("juno", "external:then", 0, 2, "", None),
+                        ("bora", "pbkdf2_sha256$another bora's", 0, None, "", None), ("rumi", "external:then", 1, None, "", None)])
+    backup.executemany("INSERT INTO IdentityLink (provider, subject, account, name, made_at, last_at) VALUES (?, ?, ?, '', 5, 6)",
+                       [("there", "s-1", "sena"), ("shelves", "u-2", "juno"), ("books", "b-1", "rumi")])
+
+
+def seal(d, provider, name):
+    """A secret sealed with d's own key, which is made with the first."""
+    return sealing.seal(d, provider, name, "a made-up secret")
+
+
+def check_services(test, d, said):
+    """Every service once, each person with the account they had, and what the owner reads (services_fixture())."""
+    rows = lambda text: [tuple(r) for r in d.rows(text)]
+    # DB-200: this server's own service where both have it, with the name, the order, the secret and the return address it has here;
+    # one that only the backup has comes with a name of its own.
+    test.assertEqual(rows("SELECT id, name, callback FROM IdentityProvider ORDER BY position"),
+                     [("here", "Keycloak", "keycloak"), ("library", "Library", ""), ("books", "library 2", "google")])
+    test.assertEqual(rows("SELECT provider, subject, account FROM IdentityLink ORDER BY subject"),
+                     [("books", "b-1", "rumi"), ("here", "s-1", "sena"), ("here", "s-3", "mina"), ("library", "u-2", "juno")])
+    # DB-201: the backup's accounts, also of the people who had signed in here: with their password and their player. Who came
+    # through a service alone is signed in still; whom the backup does not know has the account of that sign-in, but for the one whose
+    # ID another has there.
+    test.assertEqual(rows("SELECT name, pass, guid FROM SiteUser ORDER BY name"),
+                     [("bora", "pbkdf2_sha256$another bora's", None), ("juno", "external:now-2", 2), ("mina", "external:now-3", None),
+                      ("rumi", "external:then", None), ("sena", "pbkdf2_sha256$sena's own", 1)])
+    # The admin rights that a service's rules gave are the ones of the last sign-in; the ones the owner gave are the backup's.
+    test.assertEqual(rows("SELECT name, admin_by, admin_until FROM SiteUser WHERE admin = 1 ORDER BY name"),
+                     [("rumi", "", None), ("sena", "here", 4000000000)])
+    # DB-202: what is left to do: the one secret that came with the backup.
+    test.assertEqual(said, {"accounts_left": 0, "providers_left": [], "providers_named": [["library", "library 2"]],
+                            "secrets": [{"name": "library 2", "kind": "oidc", "secrets": ["client_secret"]}]})
+
+
+@unittest.skipUnless(providers.library("oidc"), "needs cryptography (in the tools image)")
+class RestoresWithServices(FreshDatabases):
+    """DB-200 to DB-204: a backup restored on a server whose sign-in services are set up already, people signed in or not."""
+
+    def backup(self, name="services.db3"):
+        """Another database, as a backup's."""
+        d = dbm.Database.connect(sqlite_settings(self.folder, name), "test", schema=self.schema, create=True)
+        self.addCleanup(d.close)
+        make_schema(d, self.schema)
+        return d
+
+    def restored(self, backup):
+        """The backup with what self.lite keeps, twice, as the admin pages' restore does it: before the swap, and at its lock. What
+        the first said, and what the second says of the secrets."""
+        first = backup.write("restore", lambda tx: move.put_kept(tx, move.read_kept(self.lite)))
+        again = backup.write("restore", lambda tx: move.put_kept(tx, move.read_kept(self.lite)))
+        self.assertEqual(first["secrets"], again["secrets"])
+        return first
+
+    def test_the_same_services_are_one_and_everyone_has_their_account(self):
+        backup = self.backup()
+        services_fixture(self.lite, backup)
+        check_services(self, backup, self.restored(backup))
+
+    def test_a_directory_whose_people_are_known_by_another_attribute(self):
+        # The backup's people are known by what its own setting names: this server's takes it over, and who signed in here by the
+        # other one is nobody's person any more. (Their next sign-in makes them again what it made.)
+        backup = self.backup()
+        services_fixture(self.lite, backup, attr_id="uid")
+        backup.execute("UPDATE IdentityLink SET subject = 'juno' WHERE subject = 'u-2'")
+        self.restored(backup)
+        self.assertEqual([json.loads(r[0]).get("attr_id") for r in backup.rows("SELECT settings FROM IdentityProvider ORDER BY position")],
+                         [None, "uid", None])
+        self.assertEqual([tuple(r) for r in backup.rows("SELECT subject, account FROM IdentityLink WHERE provider = 'library'")], [("juno", "juno")])
+        self.assertEqual(backup.value("SELECT pass FROM SiteUser WHERE name = 'juno'"), "external:then")
+
+    def test_what_is_another_service(self):
+        # Another client (some services give a person another lasting id at each), another issuer, another directory, another tree
+        # of the same one: none of them is taken for this server's.
+        same = providers.same_service
+        oidc = {**presets.of_kind("oidc"), **ISSUER}
+        ldap = {**presets.of_kind("ldap"), **DIRECTORY}
+        self.assertTrue(same("oidc", oidc, dict(oidc, issuer=ISSUER["issuer"] + "/")))
+        self.assertFalse(same("oidc", oidc, dict(oidc, client_id="another")))
+        self.assertFalse(same("oidc", oidc, dict(oidc, issuer="https://id.example.com/realms/other")))
+        self.assertTrue(same("ldap", ldap, dict(ldap, base="ou=people,dc=example,dc=com", urls=["ldap://ldap.example.com"])))
+        self.assertTrue(same("ldap", ldap, dict(ldap, base="")))
+        self.assertTrue(same("ldap", ldap, dict(ldap, attr_id="uid")))
+        self.assertFalse(same("ldap", ldap, dict(ldap, urls=["ldaps://ldap.example.net"])))
+        self.assertFalse(same("ldap", ldap, dict(ldap, base="dc=another,dc=com")))
+        # Rows with nothing in them are no service at all.
+        self.assertFalse(same("oidc", presets.of_kind("oidc"), presets.of_kind("oidc")))
+        self.assertFalse(same("ldap", presets.of_kind("ldap"), presets.of_kind("ldap")))
+
+    def test_an_account_the_server_has_for_its_own(self):
+        # DB-203: one account that is more than a first sign-in (a password, a player, a token, rights or a ban of the owner's) and the
+        # server keeps its accounts and services; what of the backup did not come is said.
+        for what, statement in (("a password", "UPDATE SiteUser SET pass = 'pbkdf2_sha256$x' WHERE name = 'mina'"),
+                                ("a player", "UPDATE SiteUser SET guid = 9 WHERE name = 'mina'"),
+                                ("rights the owner gave", "UPDATE SiteUser SET admin = 1 WHERE name = 'mina'"),
+                                ("switched off", "UPDATE SiteUser SET off = 1 WHERE name = 'mina'"),
+                                ("a token", "INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t', 't', 'read', 'h', 'MINA', 0, 1)")):
+            with self.subTest(what):
+                live, backup = self.backup(f"live-{what}.db3"), self.backup(f"backup-{what}.db3")
+                services_fixture(live, backup)
+                live.execute(statement)
+                said = backup.write("restore", lambda tx: move.put_kept(tx, move.read_kept(live)))
+                self.assertEqual([r[0] for r in backup.rows("SELECT name FROM SiteUser ORDER BY name")], ["bora", "Juno", "mina", "sena"])
+                self.assertEqual([r[0] for r in backup.rows("SELECT name FROM IdentityProvider ORDER BY position")], ["Keycloak", "Library"])
+                self.assertEqual(said, {"accounts_left": 1, "providers_left": ["library"], "providers_named": [], "secrets": []})
+
+    def test_a_server_with_players_and_nobody_but_visitors(self):
+        # DB-204: a server that was played on keeps its services, and has no account of its own: the backup's come, their people at
+        # the services that are here.
+        backup = self.backup()
+        services_fixture(self.lite, backup)
+        self.lite.execute("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (1, 'one', '1', 'p1', 'u1')")
+        said = self.restored(backup)
+        self.assertEqual([tuple(r) for r in backup.rows("SELECT provider, account FROM IdentityLink ORDER BY account")],
+                         [("library", "juno"), ("here", "mina"), ("here", "sena")])
+        self.assertEqual((said["accounts_left"], said["providers_left"], said["secrets"]), (0, ["library"], []))
+
+    def test_the_same_service_twice_in_a_backup(self):
+        # A backup of a server that had one service twice (a restore made two of it before): one here, and who signed in through both
+        # has the account they used last.
+        backup = self.backup()
+        services_fixture(self.lite, backup)
+        put_provider(backup, "twice", "Keycloak 2", seal(backup, "twice", "client_secret"), key="keycloak-2", position=3, **ISSUER)
+        backup.execute("INSERT INTO SiteUser (name, pass, created_at) VALUES ('sena-3', 'external:then', 7)")
+        backup.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at, last_at) VALUES ('twice', 's-1', 'sena-3', '', 7, 5)")
+        self.restored(backup)
+        self.assertEqual([tuple(r) for r in backup.rows("SELECT account FROM IdentityLink WHERE subject = 's-1'")], [("sena",)])
+        self.assertEqual(backup.value("SELECT COUNT(*) FROM IdentityProvider"), 3)
+
+    def test_the_live_file_of_an_older_release(self):
+        # DB-205: restored with a new release over a server that was not started with it yet: its file still lacks the columns the
+        # release adds. Its accounts stay all the same (before, none of them could be read, and the backup's took their place).
+        live, backup = self.backup("older.db3"), self.backup()
+        services_fixture(self._other(), backup)
+        live.execute("INSERT INTO SiteUser (name, pass, created_at) VALUES ('here-since', 'pbkdf2_sha256$x', 1)")
+        for table, column in (("SiteUser", "admin_by"), ("SiteUser", "admin_until")):
+            live.raw.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+        live.raw.execute("DROP TABLE IdentityProvider")
+        live.raw.execute("DROP TABLE IdentityLink")
+        live.raw.commit()
+        said = backup.write("restore", lambda tx: move.put_kept(tx, move.read_kept(live)))
+        self.assertEqual([tuple(r) for r in backup.rows("SELECT name, pass, admin, admin_by, admin_until FROM SiteUser")],
+                         [("here-since", "pbkdf2_sha256$x", 0, "", None)])
+        self.assertEqual(said["accounts_left"], 4)
+
+    def _other(self):
+        """A database for the half of a fixture that a test does not need."""
+        return self.backup("other.db3")
+
+
 class KeepRules(FreshDatabases):
     """DB-110: what of today's server a restored database keeps (admin/backups.py's and keep_tokens.py's rules, once):
     today's tokens, accounts (the backup's when the server has none), webhooks (the backup's on a server with nothing of
@@ -716,7 +894,7 @@ class NetworkRestore(FreshDatabases):
 
         t = threading.Thread(target=phone)
         t.start()
-        counts = move.restore_into(self.net, path)
+        counts, _ = move.restore_into(self.net, path)
         restored_at = time.monotonic()
         t.join(30)
         self.assertEqual(counts["PlayLog"], 30)
@@ -740,6 +918,18 @@ class NetworkRestore(FreshDatabases):
         backup_kept(self, self.net)
         self.assertEqual([tuple(r) for r in self.net.rows("SELECT name FROM SiteUser ORDER BY name")], [("Ann",), ("bob",)])
         self.assertEqual([tuple(r) for r in self.net.rows("SELECT url FROM Webhook")], [("https://chat.example/old",)])
+
+    @unittest.skipUnless(providers.library("oidc"), "needs cryptography (in the tools image)")
+    def test_restore_into_a_database_with_the_same_services(self):
+        # DB-200 to DB-202 on the run's network database, in place.
+        backup = dbm.Database.connect(sqlite_settings(self.folder, "backup-services.db3"), "test", schema=self.schema, create=True)
+        self.addCleanup(backup.close)
+        make_schema(backup, self.schema)
+        services_fixture(self.net, backup)
+        path = os.path.join(self.folder, "backup-services-snap.db3")
+        move.snapshot(backup, path)
+        _, said = move.restore_into(self.net, path)
+        check_services(self, self.net, said)
 
     def _scratch(self):
         """A SQLite database the fixture's today's rows go into when today's server is meant to be empty."""

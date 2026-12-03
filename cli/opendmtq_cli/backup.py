@@ -346,8 +346,37 @@ def listing():
                   key=lambda f: (m.group(0) if (m := re.search(r"\d{8}-\d{6}", f)) else "", f), reverse=True)
 
 
+def kept_words(known, cli):
+    """What a restore says of the accounts and the sign-in services beside "restored", as the Backups page does (known: what
+    data/move.py put_kept() answered, {} of tools that say nothing yet), with the commands there are for it: lines, none where
+    everything came and works."""
+    lines, left = [], []
+    if known.get("accounts_left"):
+        left.append(db.counted(known["accounts_left"], "account", "accounts"))
+    left += [f"the sign-in service {name}" for name in known.get("providers_left", ())]
+    if left:
+        lines.append(f"not taken from the backup, as this server keeps its own accounts and sign-in services: {', '.join(left)}. "
+                     f"To have the backup's: {cli} delete-data database, then the restore again")
+    lines += [f"this server has a sign-in service of the same name already: the backup's is called {now} here"
+              for _, now in known.get("providers_named", ())]
+    for one in known.get("secrets", ()):
+        what, option = ("the password of its service account", "--bind-password-file") if one["kind"] == "ldap" else ("its client secret", "--client-secret-file")
+        lines.append(f"people can sign in with {one['name']} once {what} is entered again, as a backup does not hold the key that "
+                     f"opens it: {cli} signin change \"{one['name']}\" {option} -")
+    return lines
+
+
+def known_of(said):
+    """What keep_tokens.py's last line says of the kept, {} where it says nothing."""
+    try:
+        return dict(json.loads((said or "").strip().splitlines()[-1]))
+    except (IndexError, TypeError, ValueError):
+        return {}
+
+
 def restore(name, with_key=False):
-    """Put a backup's database back; also its signing key if asked, or if this install has none."""
+    """Put a backup's database back; also its signing key if asked, or if this install has none. Returns whether the key came, and
+    what the owner has to know of the accounts and the sign-in services (kept_words())."""
     path = name if os.path.isabs(name) else os.path.join(BACKUPS, name)
     if not os.path.isfile(path):
         system.die(f"no such backup: {path}")
@@ -388,6 +417,7 @@ def restore(name, with_key=False):
                 system.die(f"{os.path.basename(path)} could not be restored: "
                            + db.why_words(answer.get("why"), answer.get("detail", ""), db.where_of(answer))
                            + "; nothing changed")
+            known = answer.get("known") or {}
         else:
             # Today's tokens, accounts, webhooks, sign-ins, numbers and keys read from the live database (through its
             # log, which holds the newest) and put in the copy. Then the old database's own log and journal go, as SQLite
@@ -397,11 +427,12 @@ def restore(name, with_key=False):
             passed = []
             for key in variables:
                 passed += ["-e", key]
-            system.compose("--profile", "tools", "run", "--rm", "--no-deps", *mounts, *passed, "--entrypoint", "sh",
+            said = system.compose("--profile", "tools", "run", "--rm", "--no-deps", *mounts, *passed, "--entrypoint", "sh",
                            "tools", "-c", f"python3 -I /in/keep_tokens.py /data/state/dmtq.db3 {RESTORING} "
                            "&& rm -f /data/state/dmtq.db3-wal /data/state/dmtq.db3-shm /data/state/dmtq.db3-journal "
                            f"{RESTORING}.lock && mv {RESTORING} /data/state/dmtq.db3",
                            extra_env=dict(variables, IMPORT_FROM=tmp), capture=True)
+            known = known_of(said.stdout)
         # Added songs travel with the records that refer to them. They go back as the admin pages' restore puts them back:
         # in the tools container, through songs.put_back, which copies them and makes the song list for them in one go
         # under the songs' lock. The admin pages stay up through a restore, and an add, a hide or a removal there waits
@@ -447,14 +478,14 @@ def restore(name, with_key=False):
             shutil.rmtree(KEYSTORE, ignore_errors=True)
             shutil.copytree(ks, KEYSTORE)
             system.own_data_dirs()
-            return True
+            return True, known
         if os.path.isdir(ks) and key_digest(ks) != key_digest(KEYSTORE):
             # A backup from another server (a move to a new PC): its players' phones only take an
             # update signed with the key in the backup.
             system.warn(f"{os.path.basename(path)} holds another signing key than this server's. If this is a "
                         "move from another PC, its players' phones can only update with that key: restore "
                         f"again with ./opendmtq restore {os.path.basename(path)} --with-key")
-    return False
+    return False, known
 
 
 def kept_key_folder(when=None):

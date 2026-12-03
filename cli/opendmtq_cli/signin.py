@@ -241,7 +241,7 @@ class SignIn:
             # A kept certificate is its text: that there is one, not its lines.
             value = "yes" if value is True else "kept" if "-----BEGIN" in str(value) else str(value)
             rows.append((OPTIONS.get(name, name), value))
-        rows += [(OPTIONS.get(name, name).replace("-file", ""), {"set": "kept", "unreadable": "saved on another server: typed again"}[state])
+        rows += [(OPTIONS.get(name, name).replace("-file", ""), {"set": "kept", "unreadable": "came with a backup, without its key: to be entered again"}[state])
                  for name, state in one["secrets"].items() if state != "none"]
         for e in one["signins"]:
             came = e["came"] + (f": {e['says']}" if e["says"] else "")

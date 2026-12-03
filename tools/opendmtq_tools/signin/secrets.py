@@ -104,9 +104,26 @@ def open_sealed(db, provider, name, sealed, places=()):
     return text
 
 
+def opens(key, provider, name, sealed, places=()):
+    """Whether a kept secret opens with a key as ServerKey has it ("" for none there), to be sent to places: asked of no database, as
+    a restored one may have no key yet. True where the library is not there: whether it opens cannot be told, and the provider says
+    no_library."""
+    try:
+        aesgcm, refused = _library()
+    except SignInError:
+        return True
+    try:
+        raw = base64.b64decode(str(sealed).removeprefix(FORM), validate=True)
+        _, typed_for = json.loads(aesgcm(bytes.fromhex(key)).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], _bound_to(provider, name)))
+    except (refused, binascii.Error, ValueError, TypeError):
+        return False
+    return str(sealed).startswith(FORM) and not set(places) - set(typed_for)
+
+
 def state(db, provider, name, sealed, places=()):
-    """What a page says of a kept secret: "none", "set", or "unreadable" (it was saved on another server: it is typed
-    again). "set" too where the library is not there: whether it opens cannot be told, and the provider says no_library."""
+    """What a page says of a kept secret: "none", "set", or "unreadable" (its key is not on this server, or it was typed for
+    another address: it is typed again). "set" too where the library is not there: whether it opens cannot be told, and the provider
+    says no_library."""
     if not sealed:
         return "none"
     try:

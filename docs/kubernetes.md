@@ -182,8 +182,10 @@ it:
    volume, which both keep). The new database has nothing of its own yet (no webhook, account, player or play), so the
    restore keeps the backup's accounts, webhooks, API tokens, broadcast switches and settings and the game's sign-ins:
    the owner's tokens go on working, and the players' games need not sign in again.
+4. With [sign-in services](sign-in.md): enter each one's client secret or password again on the **Sign-in** page. The
+   restore names them. The key that opens the kept ones is in the database that was left, and in no backup.
 
-Back to SQLite is the same three steps with `--set database.driver=sqlite`: the api pod starts from Litestream's
+Back to SQLite is the same steps with `--set database.driver=sqlite`: the api pod starts from Litestream's
 replica, the data as it was before the move, and the restore brings the backup made on the database server.
 
 ### Figures and logs

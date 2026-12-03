@@ -61,8 +61,10 @@ tokens as they are now: a token revoked since the backup stays revoked, and one 
 accounts as they are now too, so each token goes on following its account. A server with nothing of its own yet (no
 webhook, account, player or play: a new PC, or the new database of a move by a backup and its restore) takes the
 backup's tokens instead, beside any made on it since, so the owner's tokens go on working after such a move; one with
-no account yet takes the backup's accounts. The owner's tokens follow the password in `.env`. Where the live database
-was too damaged to copy and was set aside, the backup's tokens and accounts are the ones that stay.
+no account yet (people who only signed in through a service have none of their own there) takes the backup's accounts.
+The owner's tokens follow the password in `.env`. Where the live database was too damaged to copy and was set aside, the
+backup's tokens and accounts are the ones that stay. The job's log says what of the backup's accounts and sign-in
+services did not come, and which services need their secret entered again.
 
 The token is looked at first, and a token that works is never held back. A wrong one counts as a failed sign-in of the
 admin pages: after five in ten minutes from one address, wrong tokens from there are answered `429` (with
@@ -977,7 +979,7 @@ Answer: `200` with [DataParts](#dataparts).
 
 #### `POST /server/data/delete`
 
-Deletes parts of the server's data, as the Server page's Delete does. A backup comes first unless `backup` is false, and stays whatever else goes. The database keeps its tables and the API's tokens, and a recording still being made stays. The job's log says what went.
+Deletes parts of the server's data, as the Server page's Delete does. A backup comes first unless `backup` is false, and stays whatever else goes. The database keeps its tables, the API's tokens and the sign-in services, and a recording still being made stays. The job's log says what went.
 
 Body (JSON):
 
@@ -2519,7 +2521,7 @@ Refusals:
 
 #### `POST /backups/{backup}/restore`
 
-Restores a backup while the server runs. The current state is backed up first. Who is broadcasting, the site's accounts, the API's tokens, the game's sign-ins and the webhooks stay as they are now: they are put into the restored database before it takes the current one's place, and nothing of the restored data goes to a chat. A server with no account yet takes the backup's accounts; one with nothing of its own yet (no webhook, account, player or play: a new PC, or the new database of a move by a backup and its restore) takes the backup's webhooks, API tokens (beside any made on it since), game sign-ins and broadcast switches and settings too.
+Restores a backup while the server runs. The current state is backed up first. Who is broadcasting, the site's accounts, the API's tokens, the game's sign-ins and the webhooks stay as they are now: they are put into the restored database before it takes the current one's place, and nothing of the restored data goes to a chat. A server with no account yet, but for those of people who only signed in through a sign-in service, takes the backup's accounts; one with nothing of its own yet (no webhook, account, player or play: a new PC, or the new database of a move by a backup and its restore) takes the backup's webhooks, API tokens (beside any made on it since), game sign-ins and broadcast switches and settings too. The job's log says how many accounts and which sign-in services of the backup did not come, and which services need their secret entered again.
 
 Parameters:
 
@@ -3869,12 +3871,12 @@ A sign-in service. Never one of its secrets.
 - `name` (string): Its name on the sign-in pages.
 - `preset` (string): Which service it is. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
 - `kind` (string): How it signs people in. One of `oidc`, `ldap`.
-- `state` (string): unfinished (added, never turned on), off, secret (saved on another server: its secret is typed again), cannot (a part of this server it needs is not installed), address (the server's address is another than the one registered there), down (its last sign-in or test could not be done), on. One of `unfinished`, `off`, `secret`, `cannot`, `address`, `down`, `on`.
+- `state` (string): unfinished (added, never turned on), off, secret (the key that opens its secret is not on this server: the secret is entered again), cannot (a part of this server it needs is not installed), address (the server's address is another than the one registered there), down (its last sign-in or test could not be done), on. One of `unfinished`, `off`, `secret`, `cannot`, `address`, `down`, `on`.
 - `says` (string): The same in words.
 - `on` (boolean): True while it signs people in.
 - `doors` (list of string): Where it signs people in: admin, site, launcher.
 - `settings` (object): What it is set to, by the names POST /sign-in/providers takes.
-- `secrets` (object of string): Each of its secrets: set, none, or unreadable (saved on another server).
+- `secrets` (object of string): Each of its secrets: set, none, or unreadable (the key that opens it is not on this server).
 - `return_url` (string, or null): Its return address at this server's address now; null for a directory.
 - `registered_url` (string, or null): The one registered there, as far as this server knows: its own when the service was turned on, the one a test found there, or the one someone last came back to; null before that.
 - `linked` (integer): How many accounts sign in with it.

@@ -13,6 +13,9 @@ Usage: life.py new WHEN                 no service is set and no account is made
        life.py moved WHEN               the server has another address: Keycloak does not take its return address until it is
                                         registered there, the directory's people sign in as ever
        life.py deleted WHEN             the database was deleted: the services are there, the accounts and whose they were are not
+       life.py visited WHEN             the same, and people sign in, on a server that has no account of its own meanwhile
+       life.py anew WHEN                both services set up again on a server that had them, where people then sign in
+       life.py back WHEN                a backup restored there: everyone to the accounts of the backup, one of each service
        life.py backup WHEN              a backup made on the Backups page, its name the last line
        life.py restore WHEN NAME        that backup restored there
        life.py move WHEN KIND [HOST PASSWORD]   the data moved on the Server page: to a MariaDB server (mysql) or back to the file (sqlite)
@@ -122,12 +125,18 @@ def first(when):
     new(when)
 
 
-def set_up(when):
-    """Both services, as an owner adds them."""
+def added():
+    """Both services, as an owner adds them: Keycloak's."""
     office = ways.add("keycloak", "Office", {"address": ways.KEYCLOAK, "realm": "main", "client_id": "opendmtq"},
                       {"client_secret": "opendmtq-client-secret"}, rules=ways.rules("/players/regulars"))
     ways.add("openldap", "Library", {"address": "ldap.example.test", "base": "ou=people,dc=example,dc=test",
                                      "bind_dn": "cn=reader,ou=services,dc=example,dc=test"}, {"bind_password": ways.PASSWORD}, rules=ways.rules("regulars"))
+    return office
+
+
+def set_up(when):
+    """Both services added, and the address that people come back to registered."""
+    office = added()
     got = tried(office)
     check(f"{when}: Keycloak's test says that the return address is not registered there yet", got.get("return") == ("bad", "return_refused"), got)
     register(office)
@@ -179,6 +188,26 @@ def emptied(when):
     tiles(when, "")
     friend()
     everyone(f"{when}, everyone for the first time")
+
+
+def visited(when):
+    """The database was deleted, and the first who come are people of the services: their first sign-ins make accounts again."""
+    check(f"{when}: no account and nobody's link is left", accounts() == {} and all(linked(p) == {} for p in services().values()), accounts())
+    everyone(when)
+
+
+def anew(when):
+    """Both services set up again, by the names they had, on a server with nothing of its own."""
+    check(f"{when}: no account and no service is there", accounts() == {} and services() == {}, (accounts(), list(services())))
+    register(added())
+    everyone(when)
+
+
+def back(when):
+    """Where people had signed in before the restore: each has the account of the backup, and the server's own is there again."""
+    check(f"{when}: one of each service, and the server's own account", sorted(services()) == ["Library", "Office"] and ways.FRIEND in accounts(),
+          (sorted(services()), accounts()))
+    everyone(when)
 
 
 def status(path):
@@ -286,5 +315,5 @@ if __name__ == "__main__":
     print(f"-- {name}", flush=True)
     check(f"{name}: the server answers", answers())
     {"new": new, "first": first, "set": set_up, "all": everyone, "secrets": of_another_server, "moved": at_another_address, "deleted": emptied,
-     "backup": back_up, "restore": restore, "move": move, "stop": stop}[stage](name, *more)
+     "visited": visited, "anew": anew, "back": back, "backup": back_up, "restore": restore, "move": move, "stop": stop}[stage](name, *more)
     sys.exit(1 if ways.failures else 0)

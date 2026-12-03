@@ -926,13 +926,28 @@ def kept_of(live_path, read=None):
 
 def put_all_kept(copy, kept, changes):
     """The restored copy given what the live server keeps, in one transaction of the copy's (a SQLite file apart from the
-    server: nobody else writes to it)."""
+    server: nobody else writes to it). What the owner has to know of it (move.put_kept())."""
 
     def work(tx):
-        move.put_kept(tx, kept)
+        said = move.put_kept(tx, kept)
         put_changes(tx, changes)
+        return said
 
-    copy.write("restore", work)
+    return copy.write("restore", work)
+
+
+def kept_words(known):
+    """What a restore says of the accounts and the sign-in services beside "restored" (known: move.put_kept()'s answer), with what
+    there is to do: [(tone, words)], nothing where everything came and works."""
+    said, left = [], []
+    if known["accounts_left"]:
+        left.append(tp("bak.left_accounts", n=known["accounts_left"]))
+    left += [tp("bak.left_service", name=name) for name in known["providers_left"]]
+    if left:
+        said.append(("note", t("bak.left", what=", ".join(left))))
+    said += [("note", t("bak.named", name=now)) for _, now in known["providers_named"]]
+    # Nobody signs in through these until it is done.
+    return said + [("bad", t("bak.password_again" if one["kind"] == "ldap" else "bak.secret_again", name=one["name"])) for one in known["secrets"]]
 
 
 def restore_backup(name, path):
@@ -981,13 +996,13 @@ def restore_backup(name, path):
                     # Its folder too, where it went with it: the restored file is made there.
                     os.makedirs(os.path.dirname(settings.path), exist_ok=True)
                 # Nothing to keep of a database set aside as damaged, or of none.
-                swap_restored(restored, damaged=kept is not None or missing)
+                known = swap_restored(restored, damaged=kept is not None or missing)
                 if kept is not None or missing:
                     # The owner's sign-in to the site, which the damaged (or missing) database held: made again from
                     # .env, as at a start (owner.pass beside the database kept it before 0.12.0).
                     auth.owner_file_write()
             else:
-                load_restored(restored)
+                known = load_restored(restored)
         except (*DB_ERRORS, OSError, move.MoveError) as e:
             app.logger.exception("restore of %s failed", name)
             if missing:
@@ -1005,7 +1020,7 @@ def restore_backup(name, path):
     # The backup by its day, as its question named it; the state saved before it is the newest backup on the list.
     when = made_words(name)
     said = [("ok", t("bak.restored_missing", when=when) if missing else
-                   t("bak.restored_damaged", when=when, kept=kept) if kept else t("bak.restored", when=when))]
+                   t("bak.restored_damaged", when=when, kept=kept) if kept else t("bak.restored", when=when)), *kept_words(known)]
     # The data is back: the start's note of a database found gone has nothing more to say (the Status page's line).
     from . import status
     status.forget_lost_database()
@@ -1042,7 +1057,8 @@ def swap_restored(restored, damaged=False):
     A damaged live database set aside, or one with nothing of its own yet (a new server: a move by backup and restore),
     has nothing to keep (move.KEPT_NOTHING, or read_kept's empty: the backup's accounts, webhooks, API tokens, sign-in
     providers, game sign-ins and broadcast switches and settings then stay) but the copy's own state. Tokens and webhooks are
-    made and changed under their locks, held from the first look to the swap's end: none comes or goes in between."""
+    made and changed under their locks, held from the first look to the swap's end: none comes or goes in between. Returns what
+    the owner has to know of the kept (move.put_kept())."""
     live_path = core.database_settings().path
     with tokens.LOCK, webhooks.LOCK:
         copy = layer_handle(restored)
@@ -1056,7 +1072,7 @@ def swap_restored(restored, damaged=False):
                 kept, changes = kept_of(live_path)
             # Into the copy while it is still apart from the server: the database that takes the live one's place has them
             # from its first moment.
-            put_all_kept(copy, kept, changes)
+            known = put_all_kept(copy, kept, changes)
         finally:
             copy.close()
 
@@ -1072,15 +1088,16 @@ def swap_restored(restored, damaged=False):
                 put_all_kept(last, fresh, fresh_changes)
 
         swap_in(restored, at_lock=last_look)
+    return known
 
 
 def load_restored(restored):
     """A network database's restore (MySQL, MariaDB, PostgreSQL): the restored copy loaded in one transaction under the
     restore guard, every other writer waiting at its own (move.restore_into, the same keep rules), then the record of
-    changes as it was before it (no restore takes it back)."""
+    changes as it was before it (no restore takes it back). Returns what the owner has to know of the kept (move.put_kept())."""
     with tool_database() as con:
         changes = read_changes(con)
-        move.restore_into(con, restored)
+        _, known = move.restore_into(con, restored)
 
         def work(tx):
             # The lines noted while the restore ran (its own guard kept every writer out) are none: today's go back whole,
@@ -1089,6 +1106,7 @@ def load_restored(restored):
             move.set_identities(tx, [move.schema_of(tx).table("AuditLog")])
 
         con.write("restore", work)
+        return known
 
 
 # A backup a day, by itself, while the owner has that on: only when something changed since the last one, and at most the

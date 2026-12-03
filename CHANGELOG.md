@@ -32,6 +32,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The admin pages show the server's version by the OpenDMTQ name once you are signed in, as the site's home page and the
   PC client do, and everywhere it stands closer to the name.
 - The admin pages' cards say what they are for, and what there is for you to do, in a sentence or two.
+- A restore says how many accounts of the backup did not come, where the server has accounts of its own and keeps them, and
+  how to have the backup's instead.
 
 ### Fixed
 

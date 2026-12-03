@@ -310,6 +310,11 @@ with it, so phones install it over theirs. The `.env` in a backup is for referen
 install and on Windows, restore on the Backups page of the admin pages. It keeps this install's signing key; a
 backup's own key is put in place by itself under the backup's **More**: **Restore the signing key**.
 
+The server's accounts and sign-in services stay as they are now, and the restore says how many accounts and which services
+of the backup did not come. To have the backup's instead, delete the accounts first (**Players, scores and accounts** on
+the Server page, or `./opendmtq delete-data database`) and restore it again. A server with no account of its own takes
+the backup's.
+
 If `./opendmtq doctor` (or a failed app build) says the signing key is missing, put the key alone back from a backup:
 **Restore the signing key** under the backup's **More** on the Backups page (a backup that holds a key offers it), or
 `./opendmtq restore <file> --key-only` with Docker Compose. The database, the added songs and the settings stay as they are, the key in place before is kept

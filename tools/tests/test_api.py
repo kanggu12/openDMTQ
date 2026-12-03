@@ -40,6 +40,7 @@ if HAVE_FLASK:
     from opendmtq_tools.signin import handoff, ldap, links, owner, providers, trial
     from opendmtq_tools.signin.errors import SignInError
     from opendmtq_tools.signin.mapping import Person
+    from tests.test_data_move import put_provider, seal
     from tests.test_song_files import chart, fpk, jacket
 
 V1 = "/opendmtq/api/v1"
@@ -1785,6 +1786,46 @@ class JobTest(unittest.TestCase):
             self.assertTrue(admin.auth.account_pass_ok(admin.auth.account_find("friend")["pass"], new))
             self.assertFalse(admin.auth.account_pass_ok(admin.auth.account_find("friend")["pass"], "hunter22"))
 
+    def test_a_restore_says_what_did_not_come_and_what_is_to_be_entered_again(self):
+        # ADM-590: a restore keeps today's accounts and sign-in services where the server has its own, and said nothing of it: here
+        # with what did not come, and the way to have it; on a new server, with the one thing that is left to do for each service.
+        at_home = dict(issuer="https://id.example.com/realms/main", client_id="opendmtq")
+        with Server() as inst:
+            with admin.core.db() as con:
+                put_provider(con, "gone", "Removed <since>", "v1:another-server's", **at_home)
+                put_provider(con, "two", "Directory", "v1:another-server's", position=2, urls=["ldaps://ldap.example.com"], base="dc=example")
+            for name in ("gone", "gone2"):
+                self.assertEqual(inst.ask("POST", "/accounts", json={"name": name, "password": "hunter22"}).status_code, 201)
+            name = inst.ask("POST", "/backups").get_json()["backup"]["name"]
+            for one in ("gone", "gone2"):
+                self.assertEqual(inst.ask("DELETE", f"/accounts/{one}").status_code, 200)
+            with admin.core.db() as con:
+                con.execute("DELETE FROM IdentityProvider WHERE id = 'gone'")
+            done = wait_job(inst, inst.ask("POST", f"/backups/{name}/restore").get_json()["job"]["id"])
+            self.assertEqual((done["state"], done["log"][1:]), ("done", [
+                "Not taken from the backup, as this server keeps its own accounts and sign-in services: 2 accounts, the sign-in service Removed "
+                "<since>. To have the backup's, delete Players, scores and accounts on the Server page and restore the backup again.",
+                "Enter the password of Directory's service account again on the Sign-in page: a backup does not hold the key that opens it. "
+                "People can sign in with Directory after that."]))
+            # As it says, with the directory's password entered meanwhile, and another service by the name of the backup's.
+            with admin.core.db() as con:
+                con.execute("UPDATE IdentityProvider SET secrets = ? WHERE id = 'two'", (json.dumps({"bind_password": seal(con, "two", "bind_password")}),))
+                put_provider(con, "new", "removed <SINCE>", seal(con, "new", "client_secret"), issuer="https://id.example.net", client_id="x")
+            with mock.patch.dict(os.environ, {"OPENDMTQ_DB": admin.core.DB}):
+                r = inst.ask("POST", "/server/data/delete", json={"parts": ["database"], "backup": False, "confirm": "delete"})
+                done = wait_job(inst, r.get_json()["job"]["id"])
+            self.assertEqual(done["state"], "done", done)
+            done = wait_job(inst, inst.ask("POST", f"/backups/{name}/restore").get_json()["job"]["id"])
+            self.assertEqual((done["state"], done["log"][1:]), ("done", [
+                "This server has a sign-in service of the same name already. The backup's is called Removed <since> 2 here.",
+                "Enter the client secret of Removed <since> 2 again on the Sign-in page: a backup does not hold the key that opens it. "
+                "People can sign in with Removed <since> 2 after that."]))
+            self.assertEqual([a["name"] for a in inst.ask("GET", "/accounts").get_json()["items"]], ["friend", "gone", "gone2", "helper"])
+            # On the page a name is a name, whatever is in it.
+            with admin.app.test_request_context():
+                said = admin.backups.kept_words({"accounts_left": 0, "providers_left": ["<b>"], "providers_named": [["<i>", "<i> 2"]], "secrets": []})
+            self.assertEqual([w.count("&lt;") for _, w in said], [1, 1])
+
     def test_a_restore_keeps_todays_game_sign_ins(self):
         # A game signed in now goes on signing with the key its login gave it; the backup's sign-ins sign nothing (the server
         # makes them, server/game/src/signin.php: written here as it writes them).
@@ -1864,13 +1905,14 @@ class JobTest(unittest.TestCase):
                 real, calls = admin.backups.put_all_kept, []
 
                 def a_phone_signs_in(copy, kept, changes):
-                    real(copy, kept, changes)
+                    said = real(copy, kept, changes)
                     # Between the first look and the swap (the first of the keep rules' two runs): a phone's platform
                     # login, from the game server's connection.
                     if not calls:
                         calls.append(1)
                         with sqlite3.connect(admin.core.DB) as server:
                             server.execute("INSERT INTO SignIn (access, puid, at) VALUES ('noted meanwhile', '8', 3)")
+                    return said
 
                 with mock.patch.object(admin.backups, "put_all_kept", a_phone_signs_in):
                     r = inst.ask("POST", f"/backups/{name}/restore")

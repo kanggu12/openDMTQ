@@ -376,6 +376,34 @@ class RealDatabaseTest(unittest.TestCase):
             self.assertEqual(self.rows_in(backup.DB, "SELECT name, pass, guid FROM SiteUser"), [("sena", "h1", 7)])
             self.assertIsNone(sb.accounts_kept)
 
+    def test_a_restore_says_what_did_not_come_and_what_is_to_be_entered_again(self):
+        # CLI-300: what the data layer says of the kept, in lines with the commands there are for it: from the SQLite file's job, and
+        # from the network database's step. Nothing where all of it came.
+        with Sandbox() as sb:
+            name = self.archived(sb, lambda old: self.with_accounts(old, ("deleted_since", "h1"), ("sena", "h2"), ("also", "h3")))
+            live = self.live(sb)
+            self.with_accounts(live, ("sena", "h2"))
+            live.close()
+            self.assertEqual(sb.call(app.cmd_restore, name=name, with_key=False), 0, sb.output())
+            self.assertIn("not taken from the backup, as this server keeps its own accounts and sign-in services: 2 accounts. To have the "
+                          "backup's: ./opendmtq delete-data database, then the restore again", sb.output())
+        with Sandbox() as sb:
+            name = self.archived(sb, lambda old: self.with_accounts(old, ("sena", "h2")))
+            self.assertEqual(sb.call(app.cmd_restore, name=name, with_key=False), 0, sb.output())
+            self.assertNotIn("the backup", sb.output())
+        known = {"accounts_left": 1, "providers_left": ["Keycloak", "Directory"], "providers_named": [["Google", "Google 2"]],
+                 "secrets": [{"name": "Google 2", "kind": "oidc", "secrets": ["client_secret"]}, {"name": "Samba", "kind": "ldap", "secrets": ["bind_password"]}]}
+        self.assertEqual(backup.kept_words(known, "./opendmtq"), [
+            "not taken from the backup, as this server keeps its own accounts and sign-in services: 1 account, the sign-in service Keycloak, the "
+            "sign-in service Directory. To have the backup's: ./opendmtq delete-data database, then the restore again",
+            "this server has a sign-in service of the same name already: the backup's is called Google 2 here",
+            "people can sign in with Google 2 once its client secret is entered again, as a backup does not hold the key that opens it: "
+            "./opendmtq signin change \"Google 2\" --client-secret-file -",
+            "people can sign in with Samba once the password of its service account is entered again, as a backup does not hold the key that "
+            "opens it: ./opendmtq signin change \"Samba\" --bind-password-file -"])
+        # Tools of a release that says nothing of it yet.
+        self.assertEqual((backup.kept_words({}, "./opendmtq"), backup.known_of("webhooks kept: 2\n"), backup.known_of("")), ([], {}, {}))
+
     def test_the_keep_rules_are_the_data_layers_own(self):
         # CLI-218: the rules live once, in the data layer (data/move.py), the admin pages' restore's too: the restore's
         # script calls them and holds no table or statement of its own (it had copies of four tables' statements, which
@@ -595,7 +623,7 @@ class NetworkDatabaseTest(unittest.TestCase):
                 # What the data layer would load: the copy the runner prepared, at this release's schema.
                 loaded["path"] = os.path.join(sb.data, args[1][len("/data/"):])
                 loaded["version"] = RealDatabaseTest.rows_in(loaded["path"], "SELECT version FROM OdqSchema")
-                return {"ok": True, "rows": {"Member": 2}}
+                return {"ok": True, "rows": {"Member": 2}, "known": {"accounts_left": 3}}
 
             sb.steps["restore-into"] = restore_into
             with tempfile_folder() as tmp:
@@ -605,6 +633,7 @@ class NetworkDatabaseTest(unittest.TestCase):
             self.assertEqual(sb.call(app.cmd_restore, name=name, with_key=False), 0, sb.output())
             self.assertEqual(loaded["version"], [(sb.schema_version(),)])
             self.assertEqual(sb.db_steps[-1]["args"][1], "/data/state/.restoring.db3")
+            self.assertIn("as this server keeps its own accounts and sign-in services: 3 accounts", sb.output())
             self.assertEqual(sb.db_steps[-1]["args"][0]["DATABASE_URL"], "postgres://opendmtq@192.168.1.20/opendmtq")
             # Nothing of the job beside the state folder's own; no SQLite file swapped in.
             self.assertEqual(os.listdir(os.path.join(sb.data, "state")), [])

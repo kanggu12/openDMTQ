@@ -509,7 +509,8 @@ def step_snapshot(env, path):
 def step_restore_into(env, path):
     """A backup's database (path: its snapshot, brought to this release's schema by setup-db.php --snapshot) restored
     into the server's network database in one transaction under the restore guard, today's tokens, accounts, webhooks,
-    sign-ins, numbers, broadcast switches and settings kept. {"ok", "rows" by table}."""
+    sign-ins, numbers, broadcast switches and settings kept. {"ok", "rows" by table, "known": what the owner has to know of the
+    kept (data/move.py put_kept())}."""
     data_db, data_move, _, _ = _layer()
     s, refused = parsed(env)
     if refused:
@@ -519,7 +520,8 @@ def step_restore_into(env, path):
         # With the database's description, as the backup's (step_snapshot).
         return dict(refused, **described(s))
     try:
-        return {"ok": True, "rows": data_move.restore_into(d, path)}
+        rows, known = data_move.restore_into(d, path)
+        return {"ok": True, "rows": rows, "known": known}
     except data_move.MoveError as e:
         return {"ok": False, "why": e.why, "detail": e.detail}
     except data_db.DbError as e:

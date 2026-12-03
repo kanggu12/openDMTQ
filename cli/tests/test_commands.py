@@ -916,7 +916,7 @@ class UpTest(unittest.TestCase):
             # The restore puts a database back: the note goes.
             with mock.patch.object(app.backup, "locate", lambda name: name), \
                     mock.patch.object(app.backup, "create", lambda *a, **k: None), \
-                    mock.patch.object(app.backup, "restore", lambda path, with_key=False: False), \
+                    mock.patch.object(app.backup, "restore", lambda path, with_key=False: (False, {})), \
                     mock.patch.object(app, "ensure_env", lambda **k: None):
                 self.assertEqual(sb.call(app.cmd_restore, name="x.tar.gz", with_key=False, key_only=False), 0, sb.output())
             self.assertFalse(os.path.exists(note))

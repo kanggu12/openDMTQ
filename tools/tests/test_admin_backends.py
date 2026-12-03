@@ -23,6 +23,7 @@ from unittest import mock
 
 from tests.test_admin import HAVE_FLASK, Install
 from tests.test_data_common import backend_settings, empty_tables, make_schema
+from tests.test_data_move import put_provider
 
 if HAVE_FLASK:
     from opendmtq_tools import admin
@@ -240,6 +241,12 @@ class BackendsTest(unittest.TestCase):
         self.ask(inst, "DELETE", f"/webhooks/{hook['webhook']['id']}", out)
         # Backups: one by hand, a player's reset and their deletion (each with its own), the first one restored.
         self.ask(inst, "PUT", "/backups/auto", out, json={"on": False})
+        # A sign-in service and an account that go after the backup, and a service whose secret does not open here: the restore says
+        # both.
+        with admin.core.db() as con:
+            put_provider(con, "gone", "Removed since", "v1:x", issuer="https://id.example.com", client_id="x")
+            put_provider(con, "here", "Directory", "v1:x", position=2, urls=["ldaps://ldap.example.com"], base="dc=example")
+        self.ask(inst, "POST", "/accounts", out, json={"name": "gone", "password": "hunter22"})
         first = self.ask(inst, "POST", "/backups", out)
         name = first["backup"]["name"] if "backup" in first else None
         if name is None:
@@ -249,8 +256,12 @@ class BackendsTest(unittest.TestCase):
         self.ask(inst, "DELETE", "/players/9", out)
         for path in ("/players", "/site/rankings"):
             self.ask(inst, "GET", path, out)
+        self.ask(inst, "DELETE", "/accounts/gone", out)
+        with admin.core.db() as con:
+            con.execute("DELETE FROM IdentityProvider WHERE id = 'gone'")
         job = self.ask(inst, "POST", f"/backups/{name}/restore", out)
-        self.follow(inst, job["job"]["id"], out)
+        said = self.follow(inst, job["job"]["id"], out)["log"]
+        self.assertRegex(" ".join(said), "1 account, the sign-in service Removed since.* password of Directory's service account again")
         # Everything again, after the restore.
         for path in READS:
             self.ask(inst, "GET", path, out)

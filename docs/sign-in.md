@@ -396,9 +396,14 @@ Most directories lock a person after a number of wrong passwords, and one typed 
   linked any more, and how many those are is said.
 - **Off** and on again keeps everything. **Remove** takes the service and its links; the accounts stay, and sign in with
   a password once they have one.
-- **A backup** has the services and whose account is whose, the secrets encrypted with a key that stays on the server.
-  Restored on a new server, a service says that its secret was saved on another server: it is typed again, once. A
-  restore on a server in use leaves its services as they are now.
+- **A backup** has the services and whose account is whose, the secrets encrypted with a key that stays on the server and
+  is in no backup. Restored where that key is not (a new server, another database server, a database that was damaged or
+  gone), the restore names each service whose secret has to be entered again, and its tile does: until then its people
+  cannot sign in, and everyone else can.
+- **A restore on a server in use** leaves its accounts and services as they are now and says what of the backup did not
+  come. On a server with nothing of its own the backup's come. A service that is set up there already (the same client at
+  the same address, the same directory) stays as it is there, and people who signed in before the restore have the
+  backup's account again.
 - **A move** to another database, or of the whole data folder, takes everything along.
 
 ## On the command line

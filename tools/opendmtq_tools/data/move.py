@@ -409,10 +409,15 @@ def table_rows(db, name, order=None):
     schema = schema_of(db)
     table = schema.table(name)
     columns = table.data_columns(db.dialect if db.dialect != "sqlite" else "sqlite")
-    names = ", ".join("rowid" if c == "rowid" and db.dialect == "sqlite" else db.q(c) for c in columns)
+    names = {c: "rowid" if c == "rowid" and db.dialect == "sqlite" else db.q(c) for c in columns}
     by = f" ORDER BY {order}" if order else ""
     try:
-        rows = db.rows(f"SELECT {names} FROM {db.q(name)}{by}")
+        if db.dialect == "sqlite":
+            # The file of a server that was not started with this release yet has not what the release adds: each such column is
+            # what it starts as. (A network database is at this release before anything of it is read.)
+            there = {r[1] for r in db.raw.execute(f"PRAGMA table_info({db.q(name)})")} | {"rowid"}
+            names.update({c: table.column(c).default or "NULL" for c in columns if c not in there})
+        rows = db.rows(f"SELECT {', '.join(names.values())} FROM {db.q(name)}{by}")
     except DbError:
         return []
     return [dict(zip(columns, tuple(r))) for r in rows]
@@ -492,24 +497,35 @@ def sign_ins_of(rows, players):
     return kept
 
 
+def only_signed_in(account, tokens):
+    """Whether an account of SiteUser is nothing but what a person's first sign-in through a sign-in provider made of them: no
+    password, no player of the game, no API token, and nothing that was set on it by hand (admin rights, switched off).
+    Their next sign-in would make the same again, so it is no account of the server's own: a server that
+    anybody visited before its restore is as new as one that nobody did."""
+    by_hand = account["admin"] and account["admin_until"] is None
+    return (str(account["pass"]).startswith("external:") and account["guid"] is None and not account["off"] and not by_hand
+            and not any(str(t["admin"]).lower() == str(account["name"]).lower() and not t["owner"] for t in tokens))
+
+
 def read_kept(live):
     """What of the live server a restored database keeps, read from live (admin/backups.py's rules): the API's tokens, the
-    sign-in providers, the accounts (None when there is none: the backup's then stay) with whose person each is at a
-    provider, the webhooks, whether the server has nothing of its own yet (no webhook, account, player or play: it keeps the
-    backup's webhooks, API tokens, sign-in providers, game sign-ins and broadcast switches and settings then), the game's
-    sign-ins in their order, the broadcast switches and settings, ServerState's rows but the notice, the highest player
-    number handed out, the change number, and every table a backup leaves out (the keys, the sessions: a restore signs
-    nobody out)."""
-    schema = schema_of(live)
+    sign-in providers, the accounts (None when there is none of the server's own: the backup's then stay) with whose person
+    each is at a provider, the accounts that first sign-ins made where it has no other (only_signed_in()), the webhooks,
+    whether the server has nothing of its own yet (no webhook, account, player or play: it keeps the backup's webhooks, API
+    tokens, sign-in providers, game sign-ins and broadcast switches and settings then), the game's sign-ins in their order,
+    the broadcast switches and settings, ServerState's rows but the notice, the highest player number handed out, the change
+    number, and every table a backup leaves out (the keys, the sessions: a restore signs nobody out)."""
     tokens = table_rows(live, "ApiToken")
-    accounts = table_rows(live, "SiteUser") or None
+    there = table_rows(live, "SiteUser")
+    accounts = there if any(not only_signed_in(a, tokens) for a in there) else None
     hooks = table_rows(live, "Webhook")
-    private = {t.name: table_rows(live, t.name) for t in schema.tables
+    private = {t.name: table_rows(live, t.name) for t in schema_of(live).tables
                if not t.backup and t.name not in schema_module.PROCESS_TABLES and t.on(live.dialect)}
     return {
         "tokens": tokens,
         "providers": table_rows(live, "IdentityProvider"),
         "accounts": accounts,
+        "signed_in": [] if accounts else there,
         "links": table_rows(live, "IdentityLink"),
         "webhooks": hooks,
         "empty": not hooks and accounts is None and not has_players(live) and not has_plays(live),
@@ -525,7 +541,7 @@ def read_kept(live):
 
 # What a damaged live database (set aside) leaves to keep: nothing; the backup's accounts, webhooks, tokens, sign-in
 # providers, sign-ins and broadcast switches then stay.
-KEPT_NOTHING = {"tokens": [], "providers": [], "accounts": None, "links": [], "webhooks": [], "empty": True, "sign_ins": [],
+KEPT_NOTHING = {"tokens": [], "providers": [], "accounts": None, "signed_in": [], "links": [], "webhooks": [], "empty": True, "sign_ins": [],
                 "switches": [], "settings": [], "state": [], "number": 0, "stamp": 0, "private": {}}
 
 
@@ -541,41 +557,136 @@ def put_tokens(db, kept):
     put_rows(db, "ApiToken", kept["tokens"])
 
 
-def put_accounts(db, kept):
-    """The site's accounts today's (an account deleted since stays deleted, a password changed since stays changed); a
-    server with none (a new PC, a damaged database set aside) keeps the backup's, or a move would leave every player out."""
-    if kept["accounts"]:
-        put_rows(db, "SiteUser", kept["accounts"])
+def provider_settings(row):
+    """A sign-in provider's settings whole, as its row keeps them (what it leaves out is as a new one has it)."""
+    # Here, as these modules read the database with this package's own.
+    from ..signin import presets
+    return {**presets.of_kind(row["kind"]), **json.loads(row["settings"] or "{}")}
+
+
+def same_providers(theirs, ours):
+    """Which of the backup's sign-in providers are ones of this server's, by their ids: {the backup's: this server's}. The same id,
+    or the very same service set up again here (the same issuer and client, the same directory): a person is the same one there,
+    so two of it would show two buttons and make a second account of everybody."""
+    from ..signin import providers
+    out = {r["id"]: r["id"] for r in theirs if r["id"] in {o["id"] for o in ours}}
+    for r in theirs:
+        if r["id"] not in out:
+            here = next((o["id"] for o in ours if o["kind"] == r["kind"] and providers.same_service(r["kind"], provider_settings(r), provider_settings(o))), None)
+            if here is not None:
+                out[r["id"]] = here
+    return out
 
 
 def put_providers(db, kept):
     """The sign-in providers today's, as the API's tokens are: an old backup brings back no provider removed since, and turns
-    none on again that was switched off since. A server with nothing of its own yet keeps the backup's, with any made here
-    beside them (an owner who set one up before the restore signs in through it still). The backup's secrets are encrypted
-    with its server's key, which no backup holds: on another server they are typed again (signin/secrets.py)."""
-    if kept["empty"]:
-        made_here = {r["id"] for r in kept["providers"]}
-        ends = {r["callback"] for r in kept["providers"]}
-        rows = [r for r in table_rows(db, "IdentityProvider") if r["id"] not in made_here]
-        for r in rows:
-            # Two with one return address would be taken for each other: the one made here is in use.
-            if r["callback"] and r["callback"] in ends:
-                base = re.sub(r"-\d+\Z", "", r["callback"])[:36]
-                r["callback"] = next(end for end in (f"{base}-{n}" for n in range(2, 1000)) if end not in ends | {o["callback"] for o in rows})
-        put_rows(db, "IdentityProvider", rows + kept["providers"])
-        return
-    put_rows(db, "IdentityProvider", kept["providers"])
+    none on again that was switched off since. A server with nothing of its own yet keeps the backup's with the ones made here
+    before them, and of one that both have (same_providers()) this server's: its name, its secret that opens here, its return
+    address that is registered. The backup's secrets are encrypted with its server's key, which no backup holds: on another
+    server they are typed again (signin/secrets.py). Returns ({a provider's id in the backup: its id here} of those that are one,
+    the names of the backup's that did not come, [[a name in the backup, its new one here]])."""
+    theirs, ours = table_rows(db, "IdentityProvider"), sorted(kept["providers"], key=lambda r: (r["position"], r["id"]))
+    same = same_providers(theirs, ours)
+    others = sorted((r for r in theirs if r["id"] not in same), key=lambda r: (r["position"], r["id"]))
+    if kept["accounts"] is None:
+        # The people are the backup's then, each known by what its directory's setting says never changes of one.
+        for r in theirs:
+            here = next((o for o in ours if o["id"] == same.get(r["id"])), None)
+            if here is not None and r["kind"] == "ldap":
+                mine, known = provider_settings(here), provider_settings(r)["attr_id"]
+                if mine["attr_id"].lower() != known.lower():
+                    here["settings"] = json.dumps({**mine, "attr_id": known}, ensure_ascii=False, separators=(",", ":"))
+                    # What a sign-in here knew people by is another thing: those are nobody's any more.
+                    kept["links"] = [link for link in kept["links"] if link["provider"] != here["id"]]
+    if not kept["empty"]:
+        put_rows(db, "IdentityProvider", ours)
+        return same, [r["name"] for r in others], []
+    named = []
+    for r in others:
+        rest = ours + [o for o in others if o is not r]
+        # Two with one return address would be taken for each other: the one made here is in use.
+        ends = {o["callback"] for o in rest}
+        if r["callback"] and r["callback"] in {o["callback"] for o in ours}:
+            base = re.sub(r"-\d+\Z", "", r["callback"])[:36]
+            r["callback"] = next(end for end in (f"{base}-{n}" for n in range(2, 1000)) if end not in ends)
+        # Nor can two with one name be told apart, by the people at their buttons and by the command line.
+        names = {o["name"].casefold() for o in rest}
+        if r["name"].casefold() in names:
+            was, base = r["name"], re.sub(r" \d+\Z", "", r["name"])[:36]
+            r["name"] = next(name for name in (f"{base} {n}" for n in range(2, 1000)) if name.casefold() not in names)
+            named.append([was, r["name"]])
+    put_rows(db, "IdentityProvider", [dict(r, position=i) for i, r in enumerate(ours + others)])
+    return same, [], named
 
 
-def put_links(db, kept):
-    """Whose person each account is at a provider: the accounts' own, so today's with today's accounts and the backup's with
-    the backup's (put_accounts' rule). Only where the restored database has both the provider and the account: a link to a
-    provider that is gone names nobody, and one to an account that is gone would give it to whoever takes that ID next."""
-    rows = kept["links"] if kept["accounts"] else table_rows(db, "IdentityLink")
-    providers = {r["id"] for r in table_rows(db, "IdentityProvider")}
+def joined(account, here):
+    """An account of the backup's whose person signed in on this server before the restore (here: the account that made): the
+    backup's, with what that sign-in settled. The rights that the service's rules gave are today's, the ones given by hand the
+    backup's; and where it has the same ID and no password in both, they stay signed in."""
+    row = dict(account, signed_in_at=max(account["signed_in_at"] or 0, here["signed_in_at"] or 0) or None)
+    if not account["admin"] or account["admin_until"] is not None:
+        row.update({k: here[k] for k in ("admin", "admin_by", "admin_until")})
+    if str(account["pass"]).startswith("external:") and str(account["name"]).lower() == str(here["name"]).lower():
+        row.update({"pass": here["pass"], "signed_out_at": here["signed_out_at"]})
+    return row
+
+
+def put_accounts(db, kept, same):
+    """The site's accounts today's (an account deleted since stays deleted, a password changed since stays changed), and whose
+    person each is at a provider with them. A server with none of its own (a new PC, a damaged database set aside, one where
+    people only signed in through a service) keeps the backup's, or a move would leave every player out: a person who signed in
+    here has the backup's account again, and who is not in the backup keeps the one the sign-in made, unless somebody there has
+    its ID. Only links whose provider and account the restored database has: one to a provider that is gone names nobody, and one
+    to an account that is gone would give it to whoever takes that ID next. same: put_providers'. Returns how many accounts of
+    the backup did not come."""
+    theirs, here = table_rows(db, "SiteUser"), {r["id"] for r in table_rows(db, "IdentityProvider")}
     # A site account's ID is the same in any letter case, as its column compares it.
-    accounts = {str(r["name"]).lower() for r in table_rows(db, "SiteUser")}
-    put_rows(db, "IdentityLink", [r for r in rows if r["provider"] in providers and str(r["account"]).lower() in accounts])
+    id_of = lambda name: str(name).lower()
+    if kept["accounts"]:
+        rows, links = kept["accounts"], kept["links"]
+        left = len({id_of(r["name"]) for r in theirs} - {id_of(r["name"]) for r in rows})
+    else:
+        # The backup's services may go by the ids of this server's own: so do their people, and the rights they gave.
+        rows = [dict(r, admin_by=same.get(r["admin_by"], r["admin_by"])) for r in theirs]
+        at = {id_of(r["name"]): i for i, r in enumerate(rows)}
+        # The newest first: where two services of the backup are one here, a person's last account there is theirs.
+        links = sorted((dict(r, provider=same.get(r["provider"], r["provider"])) for r in table_rows(db, "IdentityLink")),
+                       key=lambda r: (r["last_at"] or 0, r["made_at"]), reverse=True)
+        whose = {}
+        for r in links:
+            whose.setdefault((r["provider"], r["subject"]), at.get(id_of(r["account"])))
+        for one in kept["signed_in"]:
+            people = [r for r in kept["links"] if id_of(r["account"]) == id_of(one["name"])]
+            found = next((i for r in people if (i := whose.get((r["provider"], r["subject"]))) is not None), None)
+            if found is not None:
+                rows[found] = joined(rows[found], one)
+            elif people and id_of(one["name"]) not in at:
+                at[id_of(one["name"])] = len(rows)
+                rows.append(one)
+                links += people
+        left = 0
+    put_rows(db, "SiteUser", rows)
+    names, people, taken = {id_of(r["name"]) for r in rows}, [], set()
+    for r in links:
+        # A person has one account, and an account one person at a service.
+        keys = {(r["provider"], "person", r["subject"]), (r["provider"], "account", id_of(r["account"]))}
+        if r["provider"] in here and id_of(r["account"]) in names and not keys & taken:
+            people.append(r)
+            taken |= keys
+    put_rows(db, "IdentityLink", people)
+    return left
+
+
+def unread_secrets(db):
+    """The sign-in providers of a restored database whose secrets do not open with the key it has, in their order: [{"name",
+    "secrets": [each one's name]}]. They are typed again before anybody signs in there: no backup holds the key."""
+    from ..signin import secrets as sealing
+    key, out = str(db.value("SELECT secret FROM ServerKey WHERE name = ?", (sealing.KEY,)) or ""), []
+    for r in sorted(table_rows(db, "IdentityProvider"), key=lambda r: (r["position"], r["id"])):
+        shut = [name for name, text in json.loads(r["secrets"] or "{}").items() if text and not sealing.opens(key, r["id"], name, text)]
+        if shut:
+            out.append({"name": r["name"], "kind": r["kind"], "secrets": shut})
+    return out
 
 
 def put_webhooks(db, kept):
@@ -648,13 +759,15 @@ def move_stamp(db, kept):
 
 def put_kept(db, kept, in_place=False):
     """The restored database given what the live server keeps (read_kept()): in db's transaction. in_place: db is the
-    live database itself (a network database's restore), whose tables a backup leaves out were never touched."""
-    # Each rule on its own (the SQLite path calls some of them again at its swap's lock: backups.py's last look).
+    live database itself (a network database's restore), whose tables a backup leaves out were never touched. Returns what the
+    owner has to know of it: {"accounts_left": how many accounts of the backup did not come, as this server has its own,
+    "providers_left": the names of its sign-in providers that did not, "providers_named": [[name in the backup, name here]],
+    "secrets": unread_secrets()}."""
+    kept = dict(kept)
     put_tokens(db, kept)
-    put_providers(db, kept)
-    put_accounts(db, kept)
-    # After both: a link stays only with its provider and its account.
-    put_links(db, kept)
+    same, providers_left, named = put_providers(db, kept)
+    # After them: a link stays only with its provider and its account.
+    left = put_accounts(db, kept, same)
     put_webhooks(db, kept)
     # After the accounts and before the numbers: the sign-ins kept are those of the restored database's players.
     put_sign_ins(db, kept)
@@ -664,6 +777,8 @@ def put_kept(db, kept, in_place=False):
     if not in_place:
         put_private(db, kept)
     move_stamp(db, kept)
+    # After the keys.
+    return {"accounts_left": left, "providers_left": providers_left, "providers_named": named, "secrets": unread_secrets(db)}
 
 
 def restore_into(db, path, progress=None):
@@ -671,7 +786,7 @@ def restore_into(db, path, progress=None):
     network database, in one transaction under the restore guard: today's rows to keep read, every backup table's rows
     replaced by the snapshot's, today's put back by the keep rules, the tables a backup leaves out untouched, the
     identities and the change number past the live ones. Every other writer waits at its own guard meanwhile. Returns
-    the rows by table."""
+    the rows by table and what the owner has to know of it (put_kept())."""
     if db.dialect == "sqlite":
         raise MoveError("not_network", "a SQLite restore swaps the file (admin/backups.py)")
     schema = schema_of(db)
@@ -686,10 +801,10 @@ def restore_into(db, path, progress=None):
         # Today's rows read under the restore guard: nothing writes between this look and the restore's end.
         kept = read_kept(tx)
         counts = fill(tx, snap, tables, progress)
-        put_kept(tx, kept, in_place=True)
+        said = put_kept(tx, kept, in_place=True)
         # Again: the keep rules put rows back with their own ids (the sign-ins' row numbers).
         set_identities(tx, tables)
-        return counts
+        return counts, said
 
     try:
         return db.write("restore", work)

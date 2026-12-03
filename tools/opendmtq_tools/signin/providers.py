@@ -304,8 +304,11 @@ def other_service(kind, old, new):
     compared letter for letter, and at another service the same one may be someone else."""
     if kind == "oidc":
         return _issuer_of(old) != _issuer_of(new)
-    if _other_id(old, new):
-        return True
+    return _other_id(old, new) or _other_directory(old, new)
+
+
+def _other_directory(old, new):
+    """Whether a directory's settings may lead to another one."""
     # The tree is a place's end: dc=example,dc=com of ou=people,dc=example,dc=com, or its last part where it has no dc.
     parts = [re.sub(r"\s*([,=])\s*", r"\1", s["base"]).casefold().split(",") for s in (old, new)]
     trees = [[p for p in names if p.startswith("dc=")] or names[-1:] for names in parts]
@@ -317,6 +320,15 @@ def other_service(kind, old, new):
 def _other_id(old, new):
     """Whether a directory's people are told apart by another attribute than they were."""
     return old["attr_id"].lower() != new["attr_id"].lower()
+
+
+def same_service(kind, one, other):
+    """Whether two settings lead to one service, where a person is the same person: the same client of the same issuer (some give
+    a person another lasting id at each client); one directory by an address that both have and the tree their people are in, whichever attribute tells them apart."""
+    if kind == "oidc":
+        return bool(one["issuer"]) and _issuer_of(one) == _issuer_of(other) and one["client_id"] == other["client_id"]
+    hosts = [{host for host, _ in _ldap_places(settings)} for settings in (one, other)]
+    return bool(hosts[0] & hosts[1]) and not _other_directory(one, other)
 
 
 def _issuer(value):

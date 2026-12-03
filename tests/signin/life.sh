@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The life of a Docker Compose server that people sign in to through services, as its owner goes through it on the command line:
 # a first start, a stop and a start, a move to MariaDB, to PostgreSQL and back to SQLite, a backup restored on it, the database
-# deleted, uninstalled with its data kept and installed again, another address, and its backup restored on another server. After
+# deleted and that backup restored after people signed in again, uninstalled with its data kept and installed again, another
+# address, and its backup restored on another server, a new one and one whose services were set up already. After
 # each (tests/signin/life.py): the owner and an account of the server's own sign in, as they always do; Keycloak's and OpenLDAP's
 # people do, to the accounts they had, or the tile says what has to be done, which is then done. The services are the ones
 # tests/signin/run.sh starts; the servers are folders of this tree with the pages' stand-in game files, under Compose projects of
@@ -115,6 +116,19 @@ look() {
   grep -q '^PASS' "$WORK/look.txt" || fail "$2: nothing was looked at"
 }
 
+# A command that also says what is right to say: says <words> <./opendmtq's...>; without words, nothing that is left to do.
+says() {
+  local words=$1
+  shift
+  runs "$@"
+  if [ -n "$words" ] && grep -qF -- "$words" "$WORK/last.log"; then pass "./opendmtq $1 says: $words"
+  elif [ -z "$words" ] && ! grep -qE 'not taken from|is entered again|of the same name' "$WORK/last.log"; then pass "./opendmtq $1 leaves nothing to do"
+  else
+    fail "./opendmtq $1: ${words:-nothing is left to do}"
+    sed 's/^/    /' "$WORK/last.log"
+  fi
+}
+
 newest_backup() { find "$SRV/data/backups" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-; }
 
 "$ROOT/tests/signin/run.sh" --up
@@ -156,12 +170,23 @@ else
   look all "moved to MariaDB"
   runs db use postgres
   look all "moved on to PostgreSQL"
+  # A server that people signed in to before its backup is back is as new as one that nobody visited.
+  runs backup
+  with_services=$(newest_backup)
+  runs delete-data database --yes
+  look visited "the database deleted on PostgreSQL, and people signed in"
+  says "" restore "$(basename "$with_services")"
+  look back "its own backup restored there"
   runs db use sqlite
   look all "and back to SQLite's file"
   runs backup
   with_services=$(newest_backup)
-  runs restore "$(basename "$with_services")"
+  says "" restore "$(basename "$with_services")"
   look all "its own backup restored"
+  runs delete-data database --yes
+  look visited "the database deleted on SQLite, and people signed in"
+  says "" restore "$(basename "$with_services")"
+  look back "its own backup restored after them"
   runs delete-data database --yes
   look deleted "the database deleted"
   runs uninstall --keep-data --yes
@@ -179,8 +204,15 @@ else
   set_up
   starts
   look new "another server, new"
-  runs restore "$WORK/from-another-server.tar.gz"
+  says './opendmtq signin change "Library" --bind-password-file -' restore "$WORK/from-another-server.tar.gz"
   look secrets "the first server's backup restored on it"
+  # The services set up by hand first, people signed in, and the backup after it.
+  runs delete-data database --yes
+  runs signin remove Office --yes
+  runs signin remove Library --yes
+  look anew "another server with the same services set up"
+  says "" restore "$WORK/from-another-server.tar.gz"
+  look back "the first server's backup restored where its services were already"
 fi
 
 echo "$([ $failures = 0 ] && echo PASS || echo FAIL) the life of a server with sign-in services${FROM:+ from $FROM}: $failures failure(s)"

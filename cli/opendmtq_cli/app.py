@@ -895,10 +895,12 @@ def cmd_restore(args):
         system.compose("stop", "server")
     back = True
     try:
-        key = backup.restore(path, with_key=args.with_key)
+        key, known = backup.restore(path, with_key=args.with_key)
         # The database is the backup's now: a start's note that it was gone has done its work.
         backup.clear_lost()
         ok(f"restored {os.path.basename(path)}" + (" and its signing key" if key else ""))
+        for line in backup.kept_words(known, ComposePlace.cli):
+            warn(line)
     finally:
         # Whatever happened, leave the server as it was found.
         if running:

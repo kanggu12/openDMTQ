@@ -188,7 +188,7 @@ class Sandbox:
         words = " ".join(args)
         if "cp /in/dmtq.db3 " in words or "/in/keep_tokens.py" in words or "rm -f /data/state/.restoring.db3" in words:
             # The restore's jobs in the tools container: each shell line, step by step, on this sandbox's folders.
-            self._restore_job(args[-1], (extra_env or {}).get("IMPORT_FROM", ""))
+            return done(0, self._restore_job(args[-1], (extra_env or {}).get("IMPORT_FROM", "")))
         elif "--snapshot" in args:
             # The migrations' runner on the restored copy, in the server's image (data/state is /data there).
             return self._prepare_snapshot(args[args.index("--snapshot") + 1])
@@ -378,7 +378,9 @@ class Sandbox:
     def _restore_job(self, line, folder):
         """The restore's shell lines in the tools container, as the container would run them: /data is this sandbox's data
         folder, /in the folder the restore unpacked the archive into. Each step its own way here: mkdir -p, cp, rm -f, mv,
-        and python3 -I of keep_tokens.py (the module itself, called with the same paths)."""
+        and python3 -I of keep_tokens.py (the module itself, called with the same paths). Returns what they print."""
+        printed = ""
+
         def here(path):
             # A container path on this machine.
             if path.startswith("/data/"):
@@ -403,10 +405,12 @@ class Sandbox:
             elif words[:3] == ["python3", "-I", "/in/keep_tokens.py"]:
                 # The script the restore put beside the archive's files: the package's own module, on a database.
                 if self.is_database(here(words[4])):
-                    self.tokens_kept, self.accounts_kept, self.webhooks_kept = keep_tokens.keep_all(here(words[3]),
-                                                                                                    here(words[4]))
+                    self.tokens_kept, self.accounts_kept, self.webhooks_kept, known = keep_tokens.keep_all(here(words[3]),
+                                                                                                           here(words[4]))
+                    printed += json.dumps(known) + "\n"
             else:
                 raise AssertionError(f"the restore's line has a step this sandbox does not know: {step.strip()}")
+        return printed
 
     def _tool(self, module, *args, extra_env=None, as_invoker=False, service="tools", capture=False, container_env=None):
         # What compose gets and what the module itself gets, together: the tests look at where each part is.

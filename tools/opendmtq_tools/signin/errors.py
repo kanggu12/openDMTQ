@@ -32,7 +32,7 @@ WHYS = {
     # -------- this server's own side
     "no_library": ("down", ("library",)),           # the library the kind needs is not installed (an older host install)
     "secret_missing": ("down", ("secret",)),        # a secret the provider needs was never typed
-    "secret_unreadable": ("down", ("secret",)),     # it was saved on another server
+    "secret_unreadable": ("down", ("secret",)),     # the key that opens it is not here
     "database": ("down", ()),                       # this server's database could not take or give a row now
     # -------- an OpenID Connect provider
     "not_oidc": ("down", ("address", "detail")),    # no discovery document there

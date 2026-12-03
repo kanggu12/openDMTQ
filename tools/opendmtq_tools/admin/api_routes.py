@@ -756,14 +756,14 @@ SHAPES = {
         Field("name", "string", "Its name on the sign-in pages."),
         Field("preset", "string", "Which service it is.", enum=SIGN_IN_PRESETS),
         Field("kind", "string", "How it signs people in.", enum=["oidc", "ldap"]),
-        Field("state", "string", "unfinished (added, never turned on), off, secret (saved on another server: its secret is typed again), cannot (a "
+        Field("state", "string", "unfinished (added, never turned on), off, secret (the key that opens its secret is not on this server: the secret is entered again), cannot (a "
               "part of this server it needs is not installed), address (the server's address is another than the one registered there), down (its "
               "last sign-in or test could not be done), on.", enum=["unfinished", "off", "secret", "cannot", "address", "down", "on"]),
         Field("says", "string", "The same in words."),
         Field("on", "boolean", "True while it signs people in."),
         Field("doors", "[string]", "Where it signs people in: admin, site, launcher."),
         Field("settings", "object", "What it is set to, by the names POST /sign-in/providers takes."),
-        Field("secrets", "{string}", "Each of its secrets: set, none, or unreadable (saved on another server)."),
+        Field("secrets", "{string}", "Each of its secrets: set, none, or unreadable (the key that opens it is not on this server)."),
         Field("return_url", "string", "Its return address at this server's address now; null for a directory.", nullable=True),
         Field("registered_url", "string", "The one registered there, as far as this server knows: its own when the service was turned on, the one a test found there, or the one someone last came back to; null before that.", nullable=True),
         Field("linked", "integer", "How many accounts sign in with it."),
@@ -1424,8 +1424,8 @@ ROUTES = [
     Route("GET", "/server/data", "read", "server_data_get", "Server", "The server's data, part by part, with how much each holds.",
           answer="DataParts"),
     Route("POST", "/server/data/delete", "write", "server_data_delete", "Server", "Deletes parts of the server's data, as the Server page's Delete does.",
-          "A backup comes first unless `backup` is false, and stays whatever else goes. The database keeps its tables and the API's "
-          "tokens, and a recording still being made stays. The job's log says what went.",
+          "A backup comes first unless `backup` is false, and stays whatever else goes. The database keeps its tables, the API's "
+          "tokens and the sign-in services, and a recording still being made stays. The job's log says what went.",
           body=[Field("parts", "[string]", "The parts to delete: any of database, recordings, songs, apps, backups, logs, game."),
                 Field("backup", "boolean", "Make a backup first (default true).", optional=True),
                 Field("confirm", "string", "The word that confirms it: delete.")],
@@ -1896,10 +1896,11 @@ ROUTES = [
     Route("POST", "/backups/{backup}/restore", "write", "backup_restore", "Backups", "Restores a backup while the server runs.",
           "The current state is backed up first. Who is broadcasting, the site's accounts, the API's tokens, the game's "
           "sign-ins and the webhooks stay as they are now: they are put into the restored database before it takes the current "
-          "one's place, and nothing of the restored data goes to a chat. A server with no account yet takes the backup's "
-          "accounts; one with nothing of its own yet (no webhook, account, player or play: a new PC, or the new database of a "
+          "one's place, and nothing of the restored data goes to a chat. A server with no account yet, but for those of people who "
+          "only signed in through a sign-in service, takes the backup's accounts; one with nothing of its own yet (no webhook, account, player or play: a new PC, or the new database of a "
           "move by a backup and its restore) takes the backup's webhooks, API tokens (beside any made on it since), game "
-          "sign-ins and broadcast switches and settings too.",
+          "sign-ins and broadcast switches and settings too. The job's log says how many accounts and which sign-in services of "
+          "the backup did not come, and which services need their secret entered again.",
           answer="JobAnswer", status=202,
           errors=[(404, "backup_not_found", "No such backup."), (409, "busy", "Another restore runs.")]),
     Route("POST", "/backups/{backup}/key", "write", "backup_key", "Backups", "Puts the backup's signing key in place of the server's, and nothing else of it.",
