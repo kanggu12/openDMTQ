@@ -357,6 +357,18 @@ def _menu_rate(room, back, slot):
     return _KEEP_MENU_RATE + arm_branch(room + 0x34, back) + ((slot - (room + 8 + 8)) & 0xFFFFFFFF).to_bytes(4, "little")
 
 
+# The pause button's way to the pause page (IL2CPP_EDITS), in the room of the method that only handed the press on: the scene
+# in r0 stays for the next method, which starts right after this one. An object that is not there leaves the last comparison
+# as "equal", which counts as not running.
+_PAUSE_A_RUNNING_SONG = bytes.fromhex(
+    "3c0090e5" "000050e3"  # the song's scene; is there one?
+    "34109015" "00005113"  # what is loaded for it
+    "10109115" "00005113"  # the part that plays the song
+    "88109115" "02005113"  # its state: 0 plays, 1 paused, 2 stopped, 3 still closed
+    "0000003a"             # plays or paused: on to the pause page
+    "1eff2fe1")            # anything else: the press does nothing
+
+
 # The music list's page edit (IL2CPP_EDITS): the end of the music list's rebuild in 1.3.4, from +0x570, where the count
 # of the list's pages is back, to the read of its page groups. As the game has it: the groups into r4 (from the method's
 # frame, sp + 4); fewer than one page, return; this; the first page; the list's page setter; the GOT's List.get_Item for
@@ -531,6 +543,17 @@ IL2CPP_EDITS = [
                    bytes.fromhex("ec10c0e5" "090055e3" "2f00001a" "140094e5"))],
         "1.3.5": [(0xC0B54C, bytes.fromhex("f510c0e5" "050055e3" "2f00001a" "1c0098e5"),
                    bytes.fromhex("f510c0e5" "090055e3" "2f00001a" "1c0098e5"))],
+    }),
+    # The pause button in a song's top bar asked nothing, though the game's two other ways to the pause page ask whether the
+    # song runs. In 1.3.4 the loading screen lets a tap through to it, so a tap in the corner opened the pause page
+    # unseen behind the loading; its RESTART or SELECT MUSIC, tapped there, then met a song whose sounds were still being
+    # opened, and the game ended by itself. The button now asks the same. 1.3.5's loading screen takes the taps, and its code is
+    # the same, so both have it.
+    ("the pause button waits until the song runs", {
+        "1.3.4": [(0xBA1CB8, bytes.fromhex("00482de9 0db0a0e1 3c0090e5 000050e3 0100000a 0048bde8 020000ea 9ced12eb 0fe0a0e1 80c3ffea"),
+                   _PAUSE_A_RUNNING_SONG)],
+        "1.3.5": [(0xC0C9B8, bytes.fromhex("00482de9 0db0a0e1 3c0090e5 000050e3 0100000a 0048bde8 020000ea fc5c12eb 0fe0a0e1 c39fffea"),
+                   _PAUSE_A_RUNNING_SONG)],
     }),
 ] + goal_edits.GOAL_EDITS
 

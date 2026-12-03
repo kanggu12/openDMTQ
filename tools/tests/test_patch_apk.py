@@ -794,6 +794,24 @@ class CodeEditTest(unittest.TestCase):
             self.assertEqual([i for i, w in enumerate(before) if after[i] != w], [1], version)
             self.assertEqual((before[1], after[1], after[2] >> 24), (0xE3550005, 0xE3550009, 0x1A), version)
 
+    def test_the_pause_button_waits_until_the_song_runs(self):
+        # The button's method in both versions, run word by word: the scene (r0), what is loaded for it, the part that plays, its state.
+        SCENE, SONG, LOADED, PLAYER = 0x4000, 0x5000, 0x6000, 0x7000
+        for version, parts in dict(patch_apk.IL2CPP_EDITS)["the pause button waits until the song runs"].items():
+            (at, _, new), = parts
+            memory = {SCENE + 0x3C: SONG, SONG + 0x34: LOADED, LOADED + 0x10: PLAYER}
+            # 0 plays, 1 is paused: on to the pause page, whose method starts right after this one, with the song's scene. 2 is stopped,
+            # 3 is not open yet, as behind the loading screen: back to the game (RETURN), and nothing called.
+            for state, left in ((0, at + len(new)), (1, at + len(new)), (2, ArmRun.RETURN), (3, ArmRun.RETURN)):
+                run = ArmRun(new, at, memory | {PLAYER + 0x88: state}, r0=SCENE)
+                self.assertEqual((run.left, run.calls), (left, []), f"{version}, state {state}")
+                if left != ArmRun.RETURN:
+                    self.assertEqual(run.r[0], SONG, version)
+            # An object that is not there yet counts as a song that does not run.
+            for missing in memory:
+                run = ArmRun(new, at, memory | {missing: 0, PLAYER + 0x88: 0}, r0=SCENE)
+                self.assertEqual((run.left, run.calls), (ArmRun.RETURN, []), version)
+
     def test_a_partners_gauge_and_recovery_reach_the_song(self):
         # The song's start in both versions, run word by word with the game's own methods answered: what it leaves in the
         # coroutine for the gauge (longer by 0x20, faster by 0x24) and for the add-on's look-up, which goes on after it.
@@ -819,6 +837,52 @@ class CodeEditTest(unittest.TestCase):
             # No item table at all: past the add-on's look-up too, as the game does.
             song = PartnerSong(new, at, worn=30007, items=None)
             self.assertGreater(song.left, addon, version)
+
+
+class ArmRun:
+    """ARM words run one by one, on registers and a memory of words: loads, comparisons and moves of small numbers, branches and
+    calls (noted in `calls`), saving and restoring registers. `left` is the address it goes on at outside its own words."""
+
+    RETURN = 0xFFFFFFF0
+
+    def __init__(self, code, at, memory, **registers):
+        self.memory, self.calls, self.stack = memory, [], []
+        self.r = [registers.get(f"r{n}", 0) for n in range(14)] + [self.RETURN, 0]
+        self.equal = self.carry = False
+        words, pc = arm_words(code), at
+        while at <= pc < at + len(code):
+            pc = self.step(words[(pc - at) // 4], pc)
+        self.left = pc
+
+    def step(self, w, pc):
+        """One instruction: the next one's address."""
+        # Its condition: equal, not equal, lower (the last comparison borrowed), always.
+        if not {0: self.equal, 1: not self.equal, 3: not self.carry, 14: True}[w >> 28]:
+            return pc + 4
+        body, rd, rn, imm = w & 0x0FFFFFFF, w >> 12 & 15, w >> 16 & 15, w & 0xFFF
+        if body >> 24 in (10, 11):
+            to = pc + 8 + ((w & 0xFFFFFF) - ((w & 0x800000) << 1)) * 4
+            if body >> 24 == 10:
+                return to
+            # A call leaves nothing in the registers a call may change.
+            self.calls.append(to)
+            self.r[:4], self.r[12], self.r[14] = [0xBAD] * 4, 0xBAD, pc + 4
+        elif body == 0x012FFF1E:
+            return self.r[14]
+        elif body >> 20 == 0x59:
+            self.r[rd] = self.memory[self.r[rn] + imm]
+        elif body >> 20 == 0x35:
+            self.equal, self.carry = self.r[rn] == imm, self.r[rn] >= imm
+        elif body >> 20 == 0x3A:
+            self.r[rd] = imm
+        elif body >> 16 == 0x92D:
+            self.stack.append([self.r[n] for n in range(16) if w >> n & 1])
+        elif body >> 16 == 0x8BD:
+            for n, value in zip([n for n in range(16) if w >> n & 1], self.stack.pop()):
+                self.r[n] = value
+        else:
+            raise AssertionError(f"an instruction this does not know: {w:08x}")
+        return pc + 4
 
 
 class PartnerSong:

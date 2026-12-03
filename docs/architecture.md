@@ -385,9 +385,10 @@ fetches the images of its screens from the server), so the server reports itself
   page it was on: 1.3.4 built it again at that page, then turned it to its first page; 1.3.5 keeps the page in its own
   code, which its part only checks. The partners for a longer life gauge and a faster refill do what they say: the
   song's start looked the add-on up and gave the gauge 0 for both. The Anti Gameover sold at GAME OVER is put on: the
-  game asked for a state the purchase window never closes in. In a client of another version an edit whose bytes differ
-  is left out whole, with the screen edits that go with it (`ASSET_NEEDS`: the shop keeps its Q tab while it opens on
-  it).
+  game asked for a state the purchase window never closes in. A song's pause button does nothing until the song runs:
+  the loading screen of 1.3.4 lets taps through to it, and RESTART or SELECT MUSIC on the pause page behind it ended the
+  game. In a client of another version an edit whose bytes differ is left out whole, with the screen edits that go with
+  it (`ASSET_NEEDS`: the shop keeps its Q tab while it opens on it).
 - **Project settings** (`assets/bin/Data/globalgamemanagers`, `SETTING_EDITS`): a 32-bit screen in place of a 16-bit
   one, and textures at full size in place of half, each found in its object (PlayerSettings, QualitySettings) wherever
   the file has it.
