@@ -100,8 +100,9 @@ A request that cannot be done answers with its status and:
 ```
 
 `code` is a short word to test for; `message` says the same for a person. Each route lists its own in the reference.
-One error says more beside them: `404 cannot_open` of `GET /setup/folder` names in `nearest` the folder the setup's
-picker opens instead.
+Three errors say more beside them: `404 cannot_open` of `GET /setup/folder` names in `nearest` the folder the setup's
+picker opens instead, `400 bad_fields` of a sign-in service in `fields` each setting that cannot be kept and why, and
+`409 links_asked` in `linked` how many accounts are linked to it.
 
 | Status | When | Codes include |
 |:---:|:---|:---|
@@ -256,6 +257,17 @@ hook=$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: appli
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["webhook"]["id"])')
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$API/webhooks/$hook/test"
 curl -s -H "Authorization: Bearer $TOKEN" "$API/webhooks"
+```
+
+Let people sign in with their Keycloak accounts: the address to register there, then what `keycloak.json` says tested,
+and added. The file keeps the secret out of the process list and the shell's history (`{"preset": "keycloak", "address":
+"https://id.example.com", "realm": "main", "client_id": "opendmtq", "client_secret": "..."}`):
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" "$API/sign-in/presets" \
+  | python3 -c 'import json, sys; print([p["return_url"] for p in json.load(sys.stdin)["items"] if p["preset"] == "keycloak"][0])'
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @keycloak.json "$API/sign-in/test"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @keycloak.json "$API/sign-in/providers"
 ```
 
 Check and repair the server, then move it to another port and start it again there (a host install or the Windows
@@ -1668,6 +1680,8 @@ The Accounts page: the site's accounts.
 | [`POST /accounts/{account}/make-player`](#post-accountsaccountmake-player) | write | Takes an account's admin rights away: it opens the site only. |
 | [`POST /accounts/{account}/link`](#post-accountsaccountlink) | write | Links an account to the game player it is, or unlinks it. |
 | [`DELETE /accounts/{account}`](#delete-accountsaccount) | write | Deletes an account, and its tokens. |
+| [`POST /accounts/{account}/sign-in`](#post-accountsaccountsign-in) | write | Links an account to its person at a sign-in service. |
+| [`DELETE /accounts/{account}/sign-in/{provider}`](#delete-accountsaccountsign-inprovider) | write | Takes an account's link to a sign-in service away. |
 
 #### `GET /accounts`
 
@@ -1823,6 +1837,368 @@ Refusals:
 
 - `404 account_not_found`: No such account.
 - `409 own_account`: The token's own account.
+
+#### `POST /accounts/{account}/sign-in`
+
+Links an account to its person at a sign-in service. A directory's person is looked up by their ID there and linked at once. At a service with its own page only the person can say who they are: the answer has an address for them, which works once, for a week.
+
+Parameters:
+
+- `account` (path, string): An account's ID, in any letter case.
+
+Body (JSON):
+
+- `provider` (string): The service's id.
+- `login` (string, optional): A directory: the person's ID there.
+
+Answer: `200` with [SignInLinked](#signinlinked).
+
+Refusals:
+
+- `404 account_not_found`: No such account.
+- `404 provider_not_found`: No such sign-in service.
+- `409 nobody`: Nobody with that ID there.
+- `409 person_linked`: That person signs in to another account already.
+- `409 account_linked`: The account has its person there already.
+
+#### `DELETE /accounts/{account}/sign-in/{provider}`
+
+Takes an account's link to a sign-in service away. The account stays, and so does its password where it has one.
+
+Parameters:
+
+- `account` (path, string): An account's ID, in any letter case.
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Answer: `200` with [AccountAnswer](#accountanswer).
+
+Refusals:
+
+- `404 account_not_found`: No such account.
+- `404 provider_not_found`: No such sign-in service.
+- `409 already_so`: It is not linked there.
+
+### Sign-in
+
+The Sign-in page: the sign-in services people sign in with beside the accounts' own passwords.
+
+| Route | Scope | What it does |
+|:---|:---:|:---|
+| [`GET /sign-in/presets`](#get-sign-inpresets) | read | The services to choose from, with what each is asked and the address to register there. |
+| [`GET /sign-in/providers`](#get-sign-inproviders) | read | Every sign-in service, with its state and its last sign-ins. |
+| [`POST /sign-in/providers`](#post-sign-inproviders) | write | Adds a sign-in service, and turns it on. |
+| [`PUT /sign-in/order`](#put-sign-inorder) | write | The order people see the services in and directories are asked in. |
+| [`POST /sign-in/test`](#post-sign-intest) | write | Checks a sign-in service that is not added, as the page's steps do. |
+| [`GET /sign-in/trials/{trial}`](#get-sign-intrialstrial) | write | What came of a trial sign-in, once. |
+| [`GET /sign-in/providers/{provider}`](#get-sign-inprovidersprovider) | read | One sign-in service. |
+| [`PUT /sign-in/providers/{provider}`](#put-sign-inprovidersprovider) | write | Changes a sign-in service; what is left out stays as it is. |
+| [`DELETE /sign-in/providers/{provider}`](#delete-sign-inprovidersprovider) | write | Removes a sign-in service. The accounts stay, without their links to it. |
+| [`POST /sign-in/providers/{provider}/enable`](#post-sign-inprovidersproviderenable) | write | Turns a sign-in service on. |
+| [`POST /sign-in/providers/{provider}/disable`](#post-sign-inprovidersproviderdisable) | write | Turns a sign-in service off. |
+| [`POST /sign-in/providers/{provider}/test`](#post-sign-inprovidersprovidertest) | write | Tests a sign-in service as it is, or with changes that are not kept. |
+| [`POST /sign-in/providers/{provider}/try`](#post-sign-inprovidersprovidertry) | write | Makes an address for a trial sign-in, which signs nobody in here. |
+
+#### `GET /sign-in/presets`
+
+The services to choose from, with what each is asked and the address to register there.
+
+Answer: `200` with [SignInPresetList](#signinpresetlist).
+
+#### `GET /sign-in/providers`
+
+Every sign-in service, with its state and its last sign-ins.
+
+Answer: `200` with [SignInProviderList](#signinproviderlist).
+
+#### `POST /sign-in/providers`
+
+Adds a sign-in service, and turns it on. The server's own accounts sign in as before, beside it. `POST /sign-in/test` checks the same settings first.
+
+Body (JSON):
+
+- `preset` (string): Which service it is. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
+- `on` (boolean, optional): False to leave it off: a trial sign-in can be made before anyone sees it. Left out: on.
+- `name` (string, optional): Its name on the sign-in pages, 40 characters at most. Left out when it is added: the preset's own.
+- `doors` (list of string, optional): Where it signs people in: admin (the admin pages), site (the players' site), launcher (the PC client). Left out when it is added: site and launcher.
+- `address` (string, optional): Where it is (keycloak, authentik, adfs, okta, and a directory's host, host:port or whole address, several with spaces between them: the next is asked where one does not answer).
+- `realm` (string, optional): keycloak: the realm.
+- `tenant` (string, optional): entra: the directory (tenant) ID, or one of its domains.
+- `application` (string, optional): authentik: the application's slug.
+- `issuer` (string, optional): oidc: the issuer, letter for letter as the service has it. Any other with its own page takes it in place of its answers.
+- `client_id` (string, optional): With a page of its own: the client's ID there.
+- `client_secret` (string, optional): And its secret.
+- `scopes` (string, optional): What its sign-in asks for, with spaces between them.
+- `claim_login` (string, optional): The claim a new account's ID is made of.
+- `claim_groups` (string, optional): The claim that lists a person's groups; a dot goes into an object (realm_access.roles).
+- `sign_out_there` (boolean, optional): True to sign out there too, with the sign-out here.
+- `bind_dn` (string, optional): A directory: the service account it is read with.
+- `bind_password` (string, optional): And its password.
+- `base` (string, optional): Where its people are. Left out: the directory's own place.
+- `filter` (string, optional): How a person is found by the ID they type, {login} in its place.
+- `group_lookup` (string, optional): How their groups are found: chain (Active Directory's own rule), memberof (the person's own list), search (the groups that name the person), auto (the person's list where there is one, else search).
+- `groups_base` (string, optional): Where its groups are. Left out: where its people are.
+- `groups_filter` (string, optional): How the groups that name a person are found, {dn} and {login} in their places.
+- `attr_id` (string, optional): The attribute that never changes of a person.
+- `attr_login` (string, optional): The attribute with a person's ID.
+- `attr_name` (string, optional): The attribute with a person's name.
+- `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
+- `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
+- `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
+- `client_key_password` (string, optional): The key's password.
+- `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
+- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `domain` (string, optional): With domain: which one.
+- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+
+Answer: `201` with [SignInProviderAnswer](#signinprovideranswer).
+
+Refusals:
+
+- `400 bad_fields`: Settings that cannot be kept as they are (fields names each and why).
+
+#### `PUT /sign-in/order`
+
+The order people see the services in and directories are asked in.
+
+Body (JSON):
+
+- `providers` (list of string): The services' ids in their new order; those left out come after them.
+
+Answer: `200` with [SignInProviderList](#signinproviderlist).
+
+#### `POST /sign-in/test`
+
+Checks a sign-in service that is not added, as the page's steps do. Asks the service itself, ten seconds at most, and keeps nothing.
+
+Body (JSON):
+
+- `preset` (string): Which service it is. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
+- `name` (string, optional): Its name on the sign-in pages, 40 characters at most. Left out when it is added: the preset's own.
+- `doors` (list of string, optional): Where it signs people in: admin (the admin pages), site (the players' site), launcher (the PC client). Left out when it is added: site and launcher.
+- `address` (string, optional): Where it is (keycloak, authentik, adfs, okta, and a directory's host, host:port or whole address, several with spaces between them: the next is asked where one does not answer).
+- `realm` (string, optional): keycloak: the realm.
+- `tenant` (string, optional): entra: the directory (tenant) ID, or one of its domains.
+- `application` (string, optional): authentik: the application's slug.
+- `issuer` (string, optional): oidc: the issuer, letter for letter as the service has it. Any other with its own page takes it in place of its answers.
+- `client_id` (string, optional): With a page of its own: the client's ID there.
+- `client_secret` (string, optional): And its secret.
+- `scopes` (string, optional): What its sign-in asks for, with spaces between them.
+- `claim_login` (string, optional): The claim a new account's ID is made of.
+- `claim_groups` (string, optional): The claim that lists a person's groups; a dot goes into an object (realm_access.roles).
+- `sign_out_there` (boolean, optional): True to sign out there too, with the sign-out here.
+- `bind_dn` (string, optional): A directory: the service account it is read with.
+- `bind_password` (string, optional): And its password.
+- `base` (string, optional): Where its people are. Left out: the directory's own place.
+- `filter` (string, optional): How a person is found by the ID they type, {login} in its place.
+- `group_lookup` (string, optional): How their groups are found: chain (Active Directory's own rule), memberof (the person's own list), search (the groups that name the person), auto (the person's list where there is one, else search).
+- `groups_base` (string, optional): Where its groups are. Left out: where its people are.
+- `groups_filter` (string, optional): How the groups that name a person are found, {dn} and {login} in their places.
+- `attr_id` (string, optional): The attribute that never changes of a person.
+- `attr_login` (string, optional): The attribute with a person's ID.
+- `attr_name` (string, optional): The attribute with a person's name.
+- `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
+- `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
+- `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
+- `client_key_password` (string, optional): The key's password.
+- `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
+- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `domain` (string, optional): With domain: which one.
+- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+- `login` (string, optional): A directory: one person's ID there to look up, with no password.
+
+Answer: `200` with [SignInTest](#signintest).
+
+Refusals:
+
+- `400 bad_fields`: Settings that cannot be kept as they are (fields names each and why).
+
+#### `GET /sign-in/trials/{trial}`
+
+What came of a trial sign-in, once.
+
+Parameters:
+
+- `trial` (path, string): A trial sign-in's id, as the answer that made it gives it.
+
+Answer: `200` with [SignInTrialResult](#signintrialresult).
+
+#### `GET /sign-in/providers/{provider}`
+
+One sign-in service.
+
+Parameters:
+
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Answer: `200` with [SignInProviderAnswer](#signinprovideranswer).
+
+Refusals:
+
+- `404 provider_not_found`: No such sign-in service.
+
+#### `PUT /sign-in/providers/{provider}`
+
+Changes a sign-in service; what is left out stays as it is. A secret is kept for the address it was saved for: with another address it is sent again (400 bad_fields, `secret_again`).
+
+Parameters:
+
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Body (JSON):
+
+- `name` (string, optional): Its name on the sign-in pages, 40 characters at most. Left out when it is added: the preset's own.
+- `doors` (list of string, optional): Where it signs people in: admin (the admin pages), site (the players' site), launcher (the PC client). Left out when it is added: site and launcher.
+- `address` (string, optional): Where it is (keycloak, authentik, adfs, okta, and a directory's host, host:port or whole address, several with spaces between them: the next is asked where one does not answer).
+- `realm` (string, optional): keycloak: the realm.
+- `tenant` (string, optional): entra: the directory (tenant) ID, or one of its domains.
+- `application` (string, optional): authentik: the application's slug.
+- `issuer` (string, optional): oidc: the issuer, letter for letter as the service has it. Any other with its own page takes it in place of its answers.
+- `client_id` (string, optional): With a page of its own: the client's ID there.
+- `client_secret` (string, optional): And its secret.
+- `scopes` (string, optional): What its sign-in asks for, with spaces between them.
+- `claim_login` (string, optional): The claim a new account's ID is made of.
+- `claim_groups` (string, optional): The claim that lists a person's groups; a dot goes into an object (realm_access.roles).
+- `sign_out_there` (boolean, optional): True to sign out there too, with the sign-out here.
+- `bind_dn` (string, optional): A directory: the service account it is read with.
+- `bind_password` (string, optional): And its password.
+- `base` (string, optional): Where its people are. Left out: the directory's own place.
+- `filter` (string, optional): How a person is found by the ID they type, {login} in its place.
+- `group_lookup` (string, optional): How their groups are found: chain (Active Directory's own rule), memberof (the person's own list), search (the groups that name the person), auto (the person's list where there is one, else search).
+- `groups_base` (string, optional): Where its groups are. Left out: where its people are.
+- `groups_filter` (string, optional): How the groups that name a person are found, {dn} and {login} in their places.
+- `attr_id` (string, optional): The attribute that never changes of a person.
+- `attr_login` (string, optional): The attribute with a person's ID.
+- `attr_name` (string, optional): The attribute with a person's name.
+- `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
+- `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
+- `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
+- `client_key_password` (string, optional): The key's password.
+- `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
+- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `domain` (string, optional): With domain: which one.
+- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+- `links` (string, optional): Where the change may make it another service while accounts are linked to its people: keep (the same service at a new address, the accounts stay linked) or drop (another service, the links go and the accounts stay). One of `keep`, `drop`.
+
+Answer: `200` with [SignInProviderAnswer](#signinprovideranswer).
+
+Refusals:
+
+- `400 bad_fields`: Settings that cannot be kept as they are (fields names each and why).
+- `404 provider_not_found`: No such sign-in service.
+- `409 links_asked`: It may be another service now, and links says nothing of the accounts (linked: how many).
+
+#### `DELETE /sign-in/providers/{provider}`
+
+Removes a sign-in service. The accounts stay, without their links to it.
+
+Parameters:
+
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Answer: `200` with [SignInRemoved](#signinremoved).
+
+Refusals:
+
+- `404 provider_not_found`: No such sign-in service.
+
+#### `POST /sign-in/providers/{provider}/enable`
+
+Turns a sign-in service on.
+
+Parameters:
+
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Answer: `200` with [SignInProviderAnswer](#signinprovideranswer).
+
+Refusals:
+
+- `404 provider_not_found`: No such sign-in service.
+- `409 already_so`: It is on already.
+
+#### `POST /sign-in/providers/{provider}/disable`
+
+Turns a sign-in service off. Nobody signs in with it and its button is gone; its settings, its links and the sign-ins made with it stay.
+
+Parameters:
+
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Answer: `200` with [SignInProviderAnswer](#signinprovideranswer).
+
+Refusals:
+
+- `404 provider_not_found`: No such sign-in service.
+- `409 already_so`: It is off already.
+
+#### `POST /sign-in/providers/{provider}/test`
+
+Tests a sign-in service as it is, or with changes that are not kept. Without a body it is the tile's Test, and what comes of it is the service's state.
+
+Parameters:
+
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Body (JSON):
+
+- `name` (string, optional): Its name on the sign-in pages, 40 characters at most. Left out when it is added: the preset's own.
+- `doors` (list of string, optional): Where it signs people in: admin (the admin pages), site (the players' site), launcher (the PC client). Left out when it is added: site and launcher.
+- `address` (string, optional): Where it is (keycloak, authentik, adfs, okta, and a directory's host, host:port or whole address, several with spaces between them: the next is asked where one does not answer).
+- `realm` (string, optional): keycloak: the realm.
+- `tenant` (string, optional): entra: the directory (tenant) ID, or one of its domains.
+- `application` (string, optional): authentik: the application's slug.
+- `issuer` (string, optional): oidc: the issuer, letter for letter as the service has it. Any other with its own page takes it in place of its answers.
+- `client_id` (string, optional): With a page of its own: the client's ID there.
+- `client_secret` (string, optional): And its secret.
+- `scopes` (string, optional): What its sign-in asks for, with spaces between them.
+- `claim_login` (string, optional): The claim a new account's ID is made of.
+- `claim_groups` (string, optional): The claim that lists a person's groups; a dot goes into an object (realm_access.roles).
+- `sign_out_there` (boolean, optional): True to sign out there too, with the sign-out here.
+- `bind_dn` (string, optional): A directory: the service account it is read with.
+- `bind_password` (string, optional): And its password.
+- `base` (string, optional): Where its people are. Left out: the directory's own place.
+- `filter` (string, optional): How a person is found by the ID they type, {login} in its place.
+- `group_lookup` (string, optional): How their groups are found: chain (Active Directory's own rule), memberof (the person's own list), search (the groups that name the person), auto (the person's list where there is one, else search).
+- `groups_base` (string, optional): Where its groups are. Left out: where its people are.
+- `groups_filter` (string, optional): How the groups that name a person are found, {dn} and {login} in their places.
+- `attr_id` (string, optional): The attribute that never changes of a person.
+- `attr_login` (string, optional): The attribute with a person's ID.
+- `attr_name` (string, optional): The attribute with a person's name.
+- `attr_mail` (string, optional): The attribute with a person's e-mail address.
+- `ca` (string, optional): The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the server PC. "" for none.
+- `client_cert` (string, optional): This server's own certificate, where the service asks who connects: its text or its path.
+- `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
+- `client_key_password` (string, optional): The key's password.
+- `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
+- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `domain` (string, optional): With domain: which one.
+- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+- `login` (string, optional): A directory: one person's ID there to look up, with no password.
+
+Answer: `200` with [SignInTest](#signintest).
+
+Refusals:
+
+- `400 bad_fields`: Settings that cannot be kept as they are (fields names each and why).
+- `404 provider_not_found`: No such sign-in service.
+
+#### `POST /sign-in/providers/{provider}/try`
+
+Makes an address for a trial sign-in, which signs nobody in here. Opened in a browser within ten minutes, it goes to the service and back, and says who it is there and what they are here.
+
+Parameters:
+
+- `provider` (path, string): A sign-in service's id, as the list of them gives it.
+
+Answer: `200` with [SignInTrial](#signintrial).
+
+Refusals:
+
+- `404 provider_not_found`: No such sign-in service.
+- `409 no_trial`: A directory has no page of its own to sign in on.
 
 ### Tokens
 
@@ -2562,6 +2938,8 @@ A refusal.
 - `code` (string): What went wrong, as a short word (snake_case). Each route lists its own.
 - `message` (string): The same in an English sentence, for a person.
 - `nearest` (string, optional): With 404 cannot_open from GET /setup/folder: the folder the setup's picker opens instead, the nearest one above that can be read.
+- `fields` (object of string, optional): With 400 bad_fields: each setting of a sign-in service that cannot be kept, and why (missing, unknown, taken, not_https, not_address, secret_again...).
+- `linked` (integer, optional): With 409 links_asked: how many accounts are linked to the service's people.
 
 #### Job
 
@@ -3428,6 +3806,156 @@ An account of the site.
 - `signed_in_at` (integer, or null): When it last signed in (Unix time).
 - `player` (integer, or null): The game player it is linked to.
 - `player_name` (string, or null): That player's name.
+- `password` (boolean): True when it has a password of its own; false for one made at a first sign-in through a sign-in service.
+- `sign_in` (list of [AccountSignIn](#accountsignin)): The sign-in services it signs in with.
+
+#### AccountSignIn
+
+A sign-in service an account signs in with.
+
+- `provider` (string): The service's id.
+- `name` (string): Its name.
+- `as` (string): Who the account is there.
+
+#### SignInLinked
+
+An account linked to a sign-in service, or on its way.
+
+- `account` ([Account](#account)): The account.
+- `person` (string, or null): A directory: the person it is linked to.
+- `url` (string, or null): A service with its own page: the address its person opens once and signs in at, which links the account.
+- `expires` (integer, or null): Until when that address works (Unix time).
+
+#### SignInPreset
+
+A service to choose from.
+
+- `preset` (string): Its name for the routes. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
+- `name` (string): What it is called.
+- `kind` (string): oidc: people sign in on its own page (OpenID Connect). ldap: a directory, whose ID and password work in the sign-in forms. One of `oidc`, `ldap`.
+- `asks` (list of string): The settings that say where it is.
+- `return_url` (string, or null): The address to register there before it is added here; null for a directory.
+- `register` (string, or null): Where in its own screens that address goes.
+- `fits` (boolean): False when it does not take that address as it is.
+- `fit_says` (string, or null): What it takes, then.
+
+#### SignInPresetList
+
+The services to choose from.
+
+- `items` (list of [SignInPreset](#signinpreset)): In the page's order.
+
+#### SignInProvider
+
+A sign-in service. Never one of its secrets.
+
+- `id` (string): Its id.
+- `name` (string): Its name on the sign-in pages.
+- `preset` (string): Which service it is. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
+- `kind` (string): How it signs people in. One of `oidc`, `ldap`.
+- `state` (string): unfinished (added, never turned on), off, secret (saved on another server: its secret is typed again), cannot (a part of this server it needs is not installed), address (the server's address is another than the one registered there), down (its last sign-in or test could not be done), on. One of `unfinished`, `off`, `secret`, `cannot`, `address`, `down`, `on`.
+- `says` (string): The same in words.
+- `on` (boolean): True while it signs people in.
+- `doors` (list of string): Where it signs people in: admin, site, launcher.
+- `settings` (object): What it is set to, by the names POST /sign-in/providers takes.
+- `secrets` (object of string): Each of its secrets: set, none, or unreadable (saved on another server).
+- `return_url` (string, or null): Its return address at this server's address now; null for a directory.
+- `registered_url` (string, or null): The one it last sent someone back to; null before that.
+- `linked` (integer): How many accounts sign in with it.
+- `ok_at` (integer, or null): When someone last signed in with it (Unix time).
+- `fail_at` (integer, or null): When it last could not be asked (Unix time); null once it answers again.
+- `fail_why` (string, or null): Why, as a short word.
+- `fail_says` (string, or null): Why, in words.
+- `signins` (list of [SignInEvent](#signinevent)): Its last five sign-ins, newest first.
+
+#### SignInEvent
+
+A sign-in through a service.
+
+- `at` (integer): When (Unix time).
+- `door` (string): Where: admin, site, launcher; link (an account being linked) or test (a trial).
+- `who` (string): Who, as the service calls them; empty where it did not get that far.
+- `account` (string): Their account here; empty for none.
+- `outcome` (string): What came of it. One of `ok`, `wrong`, `off`, `not_allowed`, `down`, `refused`.
+- `why` (string, or null): Why it did not go through, as a short word.
+- `says` (string, or null): The same in words.
+
+#### SignInProviderList
+
+The sign-in services.
+
+- `items` (list of [SignInProvider](#signinprovider)): In the order people see them and directories are asked.
+
+#### SignInProviderAnswer
+
+A sign-in service.
+
+- `provider` ([SignInProvider](#signinprovider)): The service.
+
+#### SignInRemoved
+
+A sign-in service removed.
+
+- `deleted` (string): Its name.
+- `unlinked` (integer): How many accounts were linked to it. They stay.
+
+#### SignInTest
+
+A test of a sign-in service.
+
+- `ok` (boolean): True when every step passed.
+- `steps` (list of [SignInStep](#signinstep)): Each step in its order.
+- `person` ([SignInPerson](#signinperson), or null): The person looked up (login).
+- `linked` (integer): For a change that may make it another service: how many accounts it would have to say links for, else 0.
+
+#### SignInStep
+
+A step of a test.
+
+- `step` (string): Which.
+- `label` (string): The same in words.
+- `state` (string): ok, bad (it stopped there), ask (only a sign-in tells), skip (not asked for, or not reached). One of `ok`, `bad`, `ask`, `skip`.
+- `why` (string, or null): Why it stopped, as a short word.
+- `says` (string): What was found, or why it stopped.
+- `fix` (string): What makes it pass; empty where its words say so already.
+
+#### SignInPerson
+
+A person of a directory.
+
+- `login` (string): Their ID there.
+- `name` (string): Their name.
+- `email` (string): Their e-mail address.
+- `groups` (list of string): Their groups.
+
+#### SignInTrial
+
+A trial sign-in to make.
+
+- `url` (string): The address to open in a browser, once: it goes on to the service.
+- `expires` (integer): Until when it works (Unix time).
+- `trial` (string): Its id, for GET /sign-in/trials/{trial}.
+
+#### SignInTrialResult
+
+What came of a trial sign-in.
+
+- `done` (boolean): False until the browser is back.
+- `result` ([SignInTried](#signintried), or null): What came of it, this once.
+
+#### SignInTried
+
+Who signed in on trial, and what they are here. Nobody is signed in, and no account is made.
+
+- `ok` (boolean): True when the service and this server understood each other.
+- `why` (string, or null): Why not, as a short word.
+- `says` (string, or null): Why not, in words.
+- `who` (string): Who it is there.
+- `email` (string): Their e-mail address there.
+- `groups` (list of string): Their groups there.
+- `account` (string): The account they have here, or would get.
+- `new` (boolean): True when it would be made at their first sign-in.
+- `rights` (string, or null): What the settings make of them: admin, player, or refuse.
 
 #### AccountList
 

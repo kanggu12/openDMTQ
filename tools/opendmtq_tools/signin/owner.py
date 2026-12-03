@@ -25,10 +25,12 @@ The names, every one of them optional in a change:
 import re
 import time
 
-from . import events, links, presets, providers, trial
+from . import events, handoff, links, presets, providers, trial
 from .errors import WHYS, BadFields, SignInError
 
 WHO = ("all", "groups", "domain", "linked")
+# Where a new service signs people in until the owner says otherwise.
+NEW_DOORS = ("site", "launcher")
 
 # What a preset's first step asks, over all of them.
 ANSWERS = ("address", "realm", "tenant", "application", "issuer")
@@ -98,6 +100,9 @@ def fields(given, old=None):
     preset_id = old.preset if old is not None else given.get("preset")
     base = of_preset(preset_id)
     kind = presets.preset(preset_id)["kind"]
+    if old is None:
+        # As the steps start: players first, and no new people from a service where the whole world has accounts.
+        given = {"doors": list(NEW_DOORS), "who": "linked" if presets.preset(preset_id)["anyone"] else "all", **{k: v for k, v in given.items() if v is not None}}
     out = {} if old is not None else {"kind": kind, "name": presets.preset(preset_id)["name"]}
     settings = {}
     answers = {k: given[k] for k in ANSWERS if given.get(k) is not None}
@@ -167,6 +172,48 @@ def given_of(provider):
     for name in SETTINGS[provider.kind]:
         out[name] = settings[RENAMED.get(name, name)]
     return {**out, "name": provider.name, "doors": list(provider.doors), "on": provider.on, **rules_of(provider.rules, provider.make_accounts)}
+
+
+# ------------------------------------------------------------------------------------------------ what is shown of one
+
+# A service's state, what stops every sign-in before what may: not finished (added, never turned on), off, its secret needs
+# typing again, a part of this server it needs is not there, the server's address is another than the one registered there,
+# its last sign-in or test found that it does not answer as it should, in use.
+STATES = ("unfinished", "off", "secret", "cannot", "address", "down", "on")
+
+
+def row(db, provider, base, most=5):
+    """A kept service as the pages, the API and the command line read it: what it is kept with, its first answers, its return
+    address at this server's address (base), how many accounts are linked to it, its last sign-ins. No secret is in it."""
+    back = handoff.return_url(base)
+    return {**provider.public(db), "answers": presets.answers_of(provider.preset, provider.settings), "given": given_of(provider),
+            "returns": providers.return_state(provider, back), "linked": links.count(db, provider.id),
+            "events": events.listed(db, provider.id, most)}
+
+
+def state_of(one):
+    """A row()'s state, one of STATES."""
+    if one.get("never_on"):
+        return "unfinished"
+    if not one.get("on"):
+        return "off"
+    if one.get("problem"):
+        return "secret" if one["problem"] in ("secret_unreadable", "secret_missing") else "cannot"
+    if (one.get("returns") or {}).get("moved"):
+        return "address"
+    return "down" if one.get("fail_at") and one["fail_at"] > (one.get("ok_at") or 0) else "on"
+
+
+def shown(one):
+    """A row() as the API and the command line answer it: the settings by the names they are given in."""
+    oidc = one["kind"] == "oidc"
+    returns = one["returns"] if oidc else {}
+    return {"id": one["id"], "name": one["name"], "preset": one["preset"], "kind": one["kind"], "state": state_of(one), "on": one["on"],
+            "doors": one["doors"], "settings": {k: v for k, v in one["given"].items() if k not in ("preset", "name", "doors", "on")},
+            # Never a secret itself, only whether there is one.
+            "secrets": one["secrets"], "return_url": returns.get("now"), "registered_url": returns.get("registered") or None,
+            "linked": one["linked"], "ok_at": one["ok_at"], "fail_at": one["fail_at"], "fail_why": one["fail_why"] or None, "fail_values": one["fail_values"],
+            "signins": [{k: e[k] for k in ("at", "door", "who", "account", "outcome", "why", "values")} for e in one["events"]]}
 
 
 # ------------------------------------------------------------------------------------------------ what is done with one

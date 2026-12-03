@@ -26,7 +26,7 @@
     {% for s in page.services %}
     <article class="set-tile" id="way-{{ s.id }}" data-state="{{ s.state.key }}" aria-labelledby="way-{{ s.id }}-title" data-region>
       <div class="tile-head">{{ mark(s.mark) }}<div class="tile-name"><h3 id="way-{{ s.id }}-title">{{ s.name }}</h3><p class="set-state"><span class="lamp {{ s.state.lamp }}"></span><span>{{ s.state.words }}</span></p></div></div>
-      <p class="tile-sum{% if s.state.key == 'down' %} why{% endif %}">{{ s.state.sum }}</p>
+      <p class="tile-sum{% if s.state.key in ('down', 'cannot') %} why{% endif %}">{{ s.state.sum }}</p>
       {% if s.state.key == 'address' %}{{ copy_address(s.return_url) }}
       {% else %}<ul class="tile-facts"><li>{% if s.state.since %}{{ s.state.since }} · {% endif %}{{ s.last }}</li></ul>{% endif %}
       {{ chips(s.doors) }}

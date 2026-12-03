@@ -65,6 +65,17 @@ def found(provider_id):
 
 # ------------------------------------------------------------------------------------------------ the services
 
+def rows():
+    """Every service in its order, as the pages and the API read it (owner.row())."""
+    base = this_pc.site_url()
+    return done(lambda con: [owner.row(con, p, base) for p in providers.listed(con)])
+
+
+def row_of(provider):
+    """One service as rows() has it."""
+    return done(lambda con: owner.row(con, provider, this_pc.site_url()))
+
+
 def add(given):
     """A service added: the Provider. Noted as added only once it is kept for use: what the steps save on their way is not."""
     made = done(lambda con: owner.add(con, given), given.get("preset", ""))

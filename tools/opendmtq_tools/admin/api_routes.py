@@ -80,6 +80,8 @@ PARAMS = {
     "chart": ("integer", "A chart's id (the song list's pattern id)."),
     "item": ("integer", "An item's id, as a player's game state lists it (items)."),
     "webhook": ("integer", "A webhook's id, as the list of webhooks gives it."),
+    "provider": ("string", "A sign-in service's id, as the list of them gives it."),
+    "trial": ("string", "A trial sign-in's id, as the answer that made it gives it."),
 }
 
 # Whether a play was made with the keyboard, which the PC client's player says with its save (the header X-OpenDMTQ-Keys):
@@ -93,6 +95,53 @@ SEEN = Field("seen", "string", "The player's seen value from the list. When give
              "back the backup's players.",
              optional=True)
 
+# What a sign-in service is set to, in the Sign-in page's order: the body of the routes that add, change and test one
+# (signin/owner.py). Every one is optional, and "" is what the service's preset has.
+SIGN_IN_PRESETS = ["keycloak", "entra", "google", "authentik", "adfs", "okta", "oidc", "ad", "openldap", "freeipa", "389ds", "ldap"]
+SIGN_IN_DOORS = ["admin", "site", "launcher"]
+SIGN_IN_SETTINGS = [
+    Field("name", "string", "Its name on the sign-in pages, 40 characters at most. Left out when it is added: the preset's own.", optional=True),
+    Field("doors", "[string]", "Where it signs people in: admin (the admin pages), site (the players' site), launcher (the PC client). "
+          "Left out when it is added: site and launcher.", optional=True),
+    Field("address", "string", "Where it is (keycloak, authentik, adfs, okta, and a directory's host, host:port or whole address, several with "
+          "spaces between them: the next is asked where one does not answer).", optional=True),
+    Field("realm", "string", "keycloak: the realm.", optional=True),
+    Field("tenant", "string", "entra: the directory (tenant) ID, or one of its domains.", optional=True),
+    Field("application", "string", "authentik: the application's slug.", optional=True),
+    Field("issuer", "string", "oidc: the issuer, letter for letter as the service has it. Any other with its own page takes it in place of its answers.",
+          optional=True),
+    Field("client_id", "string", "With a page of its own: the client's ID there.", optional=True),
+    Field("client_secret", "string", "And its secret.", optional=True),
+    Field("scopes", "string", "What its sign-in asks for, with spaces between them.", optional=True),
+    Field("claim_login", "string", "The claim a new account's ID is made of.", optional=True),
+    Field("claim_groups", "string", "The claim that lists a person's groups; a dot goes into an object (realm_access.roles).", optional=True),
+    Field("sign_out_there", "boolean", "True to sign out there too, with the sign-out here.", optional=True),
+    Field("bind_dn", "string", "A directory: the service account it is read with.", optional=True),
+    Field("bind_password", "string", "And its password.", optional=True),
+    Field("base", "string", "Where its people are. Left out: the directory's own place.", optional=True),
+    Field("filter", "string", "How a person is found by the ID they type, {login} in its place.", optional=True),
+    Field("group_lookup", "string", "How their groups are found: chain (Active Directory's own rule), memberof (the person's own list), "
+          "search (the groups that name the person), auto (the person's list where there is one, else search).", optional=True),
+    Field("groups_base", "string", "Where its groups are. Left out: where its people are.", optional=True),
+    Field("groups_filter", "string", "How the groups that name a person are found, {dn} and {login} in their places.", optional=True),
+    Field("attr_id", "string", "The attribute that never changes of a person.", optional=True),
+    Field("attr_login", "string", "The attribute with a person's ID.", optional=True),
+    Field("attr_name", "string", "The attribute with a person's name.", optional=True),
+    Field("attr_mail", "string", "The attribute with a person's e-mail address.", optional=True),
+    Field("ca", "string", "The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the "
+          "server PC. \"\" for none.", optional=True),
+    Field("client_cert", "string", "This server's own certificate, where the service asks who connects: its text or its path.", optional=True),
+    Field("client_key", "string", "That certificate's key: its text or its path. The text is kept encrypted, as every secret is.", optional=True),
+    Field("client_key_password", "string", "The key's password.", optional=True),
+    Field("who", "string", "Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked "
+          "(only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account.", optional=True, enum=["all", "groups", "domain", "linked"]),
+    Field("groups", "[string]", "With groups: whose people. A group's name, or its whole path or place.", optional=True),
+    Field("domain", "string", "With domain: which one.", optional=True),
+    Field("admin_groups", "[string]", "The groups that get admin rights. Empty: the Accounts page says who has them.", optional=True)]
+SIGN_IN_LOGIN = Field("login", "string", "A directory: one person's ID there to look up, with no password.", optional=True)
+SIGN_IN_BAD = [(400, "bad_fields", "Settings that cannot be kept as they are (fields names each and why).")]
+SIGN_IN_GONE = (404, "provider_not_found", "No such sign-in service.")
+
 # The objects the API answers with, by name.
 SHAPES = {
     # What every refusal answers, and the jobs.
@@ -102,7 +151,10 @@ SHAPES = {
         Field("code", "string", "What went wrong, as a short word (snake_case). Each route lists its own."),
         Field("message", "string", "The same in an English sentence, for a person."),
         Field("nearest", "string", "With 404 cannot_open from GET /setup/folder: the folder the setup's picker opens instead, "
-              "the nearest one above that can be read.", optional=True)]),
+              "the nearest one above that can be read.", optional=True),
+        Field("fields", "{string}", "With 400 bad_fields: each setting of a sign-in service that cannot be kept, and why "
+              "(missing, unknown, taken, not_https, not_address, secret_again...).", optional=True),
+        Field("linked", "integer", "With 409 links_asked: how many accounts are linked to the service's people.", optional=True)]),
     "Job": Shape("Work that runs in the background: an app build, an import, a restore, and on the admin pages a backup made, "
                  "a change to the songs, a repair or a deletion of the server's data, and Play on this PC.", [
         Field("id", "string", "Its id, for GET /jobs/{job}."),
@@ -664,7 +716,98 @@ SHAPES = {
         Field("created_at", "integer", "When it was made (Unix time)."),
         Field("signed_in_at", "integer", "When it last signed in (Unix time).", nullable=True),
         Field("player", "integer", "The game player it is linked to.", nullable=True),
-        Field("player_name", "string", "That player's name.", nullable=True)]),
+        Field("player_name", "string", "That player's name.", nullable=True),
+        Field("password", "boolean", "True when it has a password of its own; false for one made at a first sign-in through a sign-in service."),
+        Field("sign_in", "[AccountSignIn]", "The sign-in services it signs in with.")]),
+    "AccountSignIn": Shape("A sign-in service an account signs in with.", [
+        Field("provider", "string", "The service's id."),
+        Field("name", "string", "Its name."),
+        Field("as", "string", "Who the account is there.")]),
+    "SignInLinked": Shape("An account linked to a sign-in service, or on its way.", [
+        Field("account", "Account", "The account."),
+        Field("person", "string", "A directory: the person it is linked to.", nullable=True),
+        Field("url", "string", "A service with its own page: the address its person opens once and signs in at, which links the account.", nullable=True),
+        Field("expires", "integer", "Until when that address works (Unix time).", nullable=True)]),
+    # The Sign-in page: the sign-in services.
+    "SignInPreset": Shape("A service to choose from.", [
+        Field("preset", "string", "Its name for the routes.", enum=SIGN_IN_PRESETS),
+        Field("name", "string", "What it is called."),
+        Field("kind", "string", "oidc: people sign in on its own page (OpenID Connect). ldap: a directory, whose ID and password work in the "
+              "sign-in forms.", enum=["oidc", "ldap"]),
+        Field("asks", "[string]", "The settings that say where it is."),
+        Field("return_url", "string", "The address to register there before it is added here; null for a directory.", nullable=True),
+        Field("register", "string", "Where in its own screens that address goes.", nullable=True),
+        Field("fits", "boolean", "False when it does not take that address as it is."),
+        Field("fit_says", "string", "What it takes, then.", nullable=True)]),
+    "SignInPresetList": Shape("The services to choose from.", [Field("items", "[SignInPreset]", "In the page's order.")]),
+    "SignInProvider": Shape("A sign-in service. Never one of its secrets.", [
+        Field("id", "string", "Its id."),
+        Field("name", "string", "Its name on the sign-in pages."),
+        Field("preset", "string", "Which service it is.", enum=SIGN_IN_PRESETS),
+        Field("kind", "string", "How it signs people in.", enum=["oidc", "ldap"]),
+        Field("state", "string", "unfinished (added, never turned on), off, secret (saved on another server: its secret is typed again), cannot (a "
+              "part of this server it needs is not installed), address (the server's address is another than the one registered there), down (its "
+              "last sign-in or test could not be done), on.", enum=["unfinished", "off", "secret", "cannot", "address", "down", "on"]),
+        Field("says", "string", "The same in words."),
+        Field("on", "boolean", "True while it signs people in."),
+        Field("doors", "[string]", "Where it signs people in: admin, site, launcher."),
+        Field("settings", "object", "What it is set to, by the names POST /sign-in/providers takes."),
+        Field("secrets", "{string}", "Each of its secrets: set, none, or unreadable (saved on another server)."),
+        Field("return_url", "string", "Its return address at this server's address now; null for a directory.", nullable=True),
+        Field("registered_url", "string", "The one it last sent someone back to; null before that.", nullable=True),
+        Field("linked", "integer", "How many accounts sign in with it."),
+        Field("ok_at", "integer", "When someone last signed in with it (Unix time).", nullable=True),
+        Field("fail_at", "integer", "When it last could not be asked (Unix time); null once it answers again.", nullable=True),
+        Field("fail_why", "string", "Why, as a short word.", nullable=True),
+        Field("fail_says", "string", "Why, in words.", nullable=True),
+        Field("signins", "[SignInEvent]", "Its last five sign-ins, newest first.")]),
+    "SignInEvent": Shape("A sign-in through a service.", [
+        Field("at", "integer", "When (Unix time)."),
+        Field("door", "string", "Where: admin, site, launcher; link (an account being linked) or test (a trial)."),
+        Field("who", "string", "Who, as the service calls them; empty where it did not get that far."),
+        Field("account", "string", "Their account here; empty for none."),
+        Field("outcome", "string", "What came of it.", enum=["ok", "wrong", "off", "not_allowed", "down", "refused"]),
+        Field("why", "string", "Why it did not go through, as a short word.", nullable=True),
+        Field("says", "string", "The same in words.", nullable=True)]),
+    "SignInProviderList": Shape("The sign-in services.", [Field("items", "[SignInProvider]", "In the order people see them and directories are asked.")]),
+    "SignInProviderAnswer": Shape("A sign-in service.", [Field("provider", "SignInProvider", "The service.")]),
+    "SignInRemoved": Shape("A sign-in service removed.", [
+        Field("deleted", "string", "Its name."),
+        Field("unlinked", "integer", "How many accounts were linked to it. They stay.")]),
+    "SignInTest": Shape("A test of a sign-in service.", [
+        Field("ok", "boolean", "True when every step passed."),
+        Field("steps", "[SignInStep]", "Each step in its order."),
+        Field("person", "SignInPerson", "The person looked up (login).", nullable=True),
+        Field("linked", "integer", "For a change that may make it another service: how many accounts it would have to say links for, else 0.")]),
+    "SignInStep": Shape("A step of a test.", [
+        Field("step", "string", "Which."),
+        Field("label", "string", "The same in words."),
+        Field("state", "string", "ok, bad (it stopped there), ask (only a sign-in tells), skip (not asked for, or not reached).", enum=["ok", "bad", "ask", "skip"]),
+        Field("why", "string", "Why it stopped, as a short word.", nullable=True),
+        Field("says", "string", "What was found, or why it stopped."),
+        Field("fix", "string", "What makes it pass; empty where its words say so already.")]),
+    "SignInPerson": Shape("A person of a directory.", [
+        Field("login", "string", "Their ID there."),
+        Field("name", "string", "Their name."),
+        Field("email", "string", "Their e-mail address."),
+        Field("groups", "[string]", "Their groups.")]),
+    "SignInTrial": Shape("A trial sign-in to make.", [
+        Field("url", "string", "The address to open in a browser, once: it goes on to the service."),
+        Field("expires", "integer", "Until when it works (Unix time)."),
+        Field("trial", "string", "Its id, for GET /sign-in/trials/{trial}.")]),
+    "SignInTrialResult": Shape("What came of a trial sign-in.", [
+        Field("done", "boolean", "False until the browser is back."),
+        Field("result", "SignInTried", "What came of it, this once.", nullable=True)]),
+    "SignInTried": Shape("Who signed in on trial, and what they are here. Nobody is signed in, and no account is made.", [
+        Field("ok", "boolean", "True when the service and this server understood each other."),
+        Field("why", "string", "Why not, as a short word.", nullable=True),
+        Field("says", "string", "Why not, in words.", nullable=True),
+        Field("who", "string", "Who it is there."),
+        Field("email", "string", "Their e-mail address there."),
+        Field("groups", "[string]", "Their groups there."),
+        Field("account", "string", "The account they have here, or would get."),
+        Field("new", "boolean", "True when it would be made at their first sign-in."),
+        Field("rights", "string", "What the settings make of them: admin, player, or refuse.", nullable=True)]),
     "AccountList": Shape("The accounts.", [
         Field("items", "[Account]", "Every account, by ID."),
         Field("owner", "string", "The owner's ID (ADMIN_USER in .env), which is no account of the list."),
@@ -1039,6 +1182,7 @@ TAGS = [
     ("HTTPS", "The Settings card's HTTPS tile: the certificate the server answers HTTPS with."),
     ("Players", "The Players page."),
     ("Accounts", "The Accounts page: the site's accounts."),
+    ("Sign-in", "The Sign-in page: the sign-in services people sign in with beside the accounts' own passwords."),
     ("Tokens", "The Accounts page: the API's tokens."),
     ("Broadcasts", "The Broadcasts page's top: broadcasts on or off for the server, and their settings."),
     ("Recordings", "The Broadcasts page's recordings."),
@@ -1603,6 +1747,58 @@ ROUTES = [
                   (409, "already_so", "It is linked so already.")]),
     Route("DELETE", "/accounts/{account}", "write", "account_delete", "Accounts", "Deletes an account, and its tokens.", answer="Deleted",
           errors=[(404, "account_not_found", "No such account."), (409, "own_account", "The token's own account.")]),
+    Route("POST", "/accounts/{account}/sign-in", "write", "account_signin_link", "Accounts", "Links an account to its person at a sign-in service.",
+          "A directory's person is looked up by their ID there and linked at once. At a service with its own page only the person can say who "
+          "they are: the answer has an address for them, which works once, for a week.",
+          body=[Field("provider", "string", "The service's id."), Field("login", "string", "A directory: the person's ID there.", optional=True)],
+          answer="SignInLinked",
+          errors=[(404, "account_not_found", "No such account."), SIGN_IN_GONE, (409, "nobody", "Nobody with that ID there."),
+                  (409, "person_linked", "That person signs in to another account already."),
+                  (409, "account_linked", "The account has its person there already.")]),
+    Route("DELETE", "/accounts/{account}/sign-in/{provider}", "write", "account_signin_unlink", "Accounts", "Takes an account's link to a sign-in service away.",
+          "The account stays, and so does its password where it has one.", answer="AccountAnswer",
+          errors=[(404, "account_not_found", "No such account."), SIGN_IN_GONE, (409, "already_so", "It is not linked there.")]),
+    # The Sign-in page (signin_page.py), its functions in signin_work.py, the routes in signin_api.py.
+    Route("GET", "/sign-in/presets", "read", "signin_presets", "Sign-in", "The services to choose from, with what each is asked and the address to register there.",
+          answer="SignInPresetList"),
+    Route("GET", "/sign-in/providers", "read", "signin_providers", "Sign-in", "Every sign-in service, with its state and its last sign-ins.",
+          answer="SignInProviderList"),
+    Route("POST", "/sign-in/providers", "write", "signin_provider_add", "Sign-in", "Adds a sign-in service, and turns it on.",
+          "The server's own accounts sign in as before, beside it. `POST /sign-in/test` checks the same settings first.",
+          body=[Field("preset", "string", "Which service it is.", enum=SIGN_IN_PRESETS),
+                Field("on", "boolean", "False to leave it off: a trial sign-in can be made before anyone sees it. Left out: on.", optional=True),
+                *SIGN_IN_SETTINGS],
+          answer="SignInProviderAnswer", status=201, errors=SIGN_IN_BAD),
+    Route("PUT", "/sign-in/order", "write", "signin_order", "Sign-in", "The order people see the services in and directories are asked in.",
+          body=[Field("providers", "[string]", "The services' ids in their new order; those left out come after them.")], answer="SignInProviderList"),
+    Route("POST", "/sign-in/test", "write", "signin_test", "Sign-in", "Checks a sign-in service that is not added, as the page's steps do.",
+          "Asks the service itself, ten seconds at most, and keeps nothing.",
+          body=[Field("preset", "string", "Which service it is.", enum=SIGN_IN_PRESETS), *SIGN_IN_SETTINGS, SIGN_IN_LOGIN],
+          answer="SignInTest", errors=SIGN_IN_BAD),
+    Route("GET", "/sign-in/trials/{trial}", "write", "signin_trial", "Sign-in", "What came of a trial sign-in, once.", answer="SignInTrialResult"),
+    Route("GET", "/sign-in/providers/{provider}", "read", "signin_provider", "Sign-in", "One sign-in service.", answer="SignInProviderAnswer",
+          errors=[SIGN_IN_GONE]),
+    Route("PUT", "/sign-in/providers/{provider}", "write", "signin_provider_change", "Sign-in", "Changes a sign-in service; what is left out stays as it is.",
+          "A secret is kept for the address it was saved for: with another address it is sent again (400 bad_fields, `secret_again`).",
+          body=[*SIGN_IN_SETTINGS,
+                Field("links", "string", "Where the change may make it another service while accounts are linked to its people: keep (the same service at a "
+                      "new address, the accounts stay linked) or drop (another service, the links go and the accounts stay).", optional=True,
+                      enum=["keep", "drop"])],
+          answer="SignInProviderAnswer",
+          errors=[*SIGN_IN_BAD, SIGN_IN_GONE, (409, "links_asked", "It may be another service now, and links says nothing of the accounts (linked: how many).")]),
+    Route("DELETE", "/sign-in/providers/{provider}", "write", "signin_provider_remove", "Sign-in", "Removes a sign-in service. The accounts stay, without their links to it.",
+          answer="SignInRemoved", errors=[SIGN_IN_GONE]),
+    Route("POST", "/sign-in/providers/{provider}/enable", "write", "signin_provider_enable", "Sign-in", "Turns a sign-in service on.", answer="SignInProviderAnswer",
+          errors=[SIGN_IN_GONE, (409, "already_so", "It is on already.")]),
+    Route("POST", "/sign-in/providers/{provider}/disable", "write", "signin_provider_disable", "Sign-in", "Turns a sign-in service off.",
+          "Nobody signs in with it and its button is gone; its settings, its links and the sign-ins made with it stay.", answer="SignInProviderAnswer",
+          errors=[SIGN_IN_GONE, (409, "already_so", "It is off already.")]),
+    Route("POST", "/sign-in/providers/{provider}/test", "write", "signin_provider_test", "Sign-in", "Tests a sign-in service as it is, or with changes that are not kept.",
+          "Without a body it is the tile's Test, and what comes of it is the service's state.", body=[*SIGN_IN_SETTINGS, SIGN_IN_LOGIN], answer="SignInTest",
+          errors=[*SIGN_IN_BAD, SIGN_IN_GONE]),
+    Route("POST", "/sign-in/providers/{provider}/try", "write", "signin_provider_try", "Sign-in", "Makes an address for a trial sign-in, which signs nobody in here.",
+          "Opened in a browser within ten minutes, it goes to the service and back, and says who it is there and what they are here.",
+          answer="SignInTrial", errors=[SIGN_IN_GONE, (409, "no_trial", "A directory has no page of its own to sign in on.")]),
     # The Accounts page's tokens (tokens.py).
     Route("GET", "/tokens", "read", "tokens_list", "Tokens", "Every API token, with whose it is and whether it works. Never the tokens themselves.",
           answer="TokenList"),
@@ -1829,7 +2025,7 @@ WRITE_ERRORS = [(403, "read_only", "A read token, on a route that takes a write 
                                          "nothing is written until the server has started again on it.")]
 
 # What an error may say besides its code and message, in ErrorBody: these of a refusal's own details only.
-ERROR_FIELDS = ("nearest",)
+ERROR_FIELDS = ("nearest", "fields", "linked")
 
 # The largest whole number the database keeps (SQLite's 64-bit integers): the most a number in a path may be.
 INT_MAX = 2 ** 63 - 1

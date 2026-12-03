@@ -230,26 +230,25 @@ def who_words(row):
 
 
 def state(row):
-    """A service's state: its lamp, its word, what its tile says, and the one thing its button does (change, on, try, test,
-    secret). What stops every sign-in comes before what may: off, a secret that cannot be read, an address the service does
-    not know, no answer."""
-    ldap = row["kind"] == "ldap"
-    if row.get("never_on"):
+    """A service's state (owner.STATES) as its tile shows it: its lamp, its word, what the tile says, and the one thing its
+    button does (change, on, try, test, secret)."""
+    ldap, key = row["kind"] == "ldap", owner.state_of(row)
+    if key == "unfinished":
         # The steps that add it were closed before their end.
         return {"key": "unfinished", "lamp": "wait", "words": t("sso.state_unfinished"), "sum": t("sso.sum_unfinished"), "go": "finish"}
-    if not row.get("on"):
+    if key == "off":
         return {"key": "off", "lamp": "off", "words": t("sso.state_off"), "sum": t("sso.sum_off"), "go": "on"}
-    if row.get("problem") in ("secret_unreadable", "secret_missing"):
+    if key == "secret":
         return {"key": "secret", "lamp": "wait", "go": "secret",
                 "words": t("sso.state_password") if ldap else t("sso.state_secret"),
                 "sum": t("sso.sum_password") if ldap else t("sso.sum_secret")}
-    if row.get("problem"):
+    if key == "cannot":
         # A part of this server the kind needs is not installed.
-        return {"key": "down", "lamp": "bad", "words": t("sso.state_cannot"), "go": "test",
+        return {"key": "cannot", "lamp": "bad", "words": t("sso.state_cannot"), "go": "test",
                 "sum": stop_words(row["problem"], {"library": "ldap3" if ldap else "PyJWT"})}
-    if (row.get("returns") or {}).get("moved"):
+    if key == "address":
         return {"key": "address", "lamp": "wait", "words": t("sso.state_address"), "sum": t("sso.sum_address"), "go": "try"}
-    if row.get("fail_at") and row["fail_at"] > (row.get("ok_at") or 0):
+    if key == "down":
         return {"key": "down", "lamp": "bad", "words": t("sso.state_down"), "go": "test",
                 "sum": stop_words(row.get("fail_why"), {**known(row), **(row.get("fail_values") or {})}),
                 "since": t("sso.since", ago=ago(row["fail_at"]))}
@@ -307,7 +306,7 @@ def service(row, first=False, last=False):
 
 def new_values():
     """What the steps that add a service start with: the defaults a service without groups or rules works with."""
-    return {"port": 636, "tls": "ldaps", "who": "all", "doors": ["site", "launcher"]}
+    return {"port": 636, "tls": "ldaps", "who": "all", "doors": list(owner.NEW_DOORS)}
 
 
 def free_name(name, taken):

@@ -13,9 +13,9 @@ from flask import flash, redirect, request, session, url_for
 from markupsafe import Markup
 
 from ..signin import certs, owner, presets, providers
-from ..signin.errors import BadFields, SignInError
+from ..signin.errors import BadFields
 from . import lifecycle, signin_work
-from .core import DB_ERRORS, Refused, db, t
+from .core import Refused, t
 
 # A directory's two ways to encrypt, as the steps have them: how an address of theirs begins, and its usual port.
 DIRECTORY_TLS = {"ldaps": ("ldaps", 636), "starttls": ("ldap", 389)}
@@ -285,19 +285,10 @@ def say_test(service):
     flash(Markup("{}: {}").format(row.name, said) + (Markup(" ") + signin_page.filled(fix, values_) if signin_page.has_line(fix) else Markup("")), "bad")
 
 
-def answers(provider):
-    """The first answers of a kept service's preset, to open its steps again."""
-    return presets.answers_of(provider.preset, provider.settings)
-
-
 def kept_rows():
-    """Every service as the Sign-in page reads it: what it is kept with, its return address, its last sign-ins. [] while the
-    database is away (its own tile's numbers say nothing then either)."""
-    from ..signin import events, links
+    """Every service as the Sign-in page reads it. [] while the database is away (its own tile's numbers say nothing then
+    either)."""
     try:
-        back = signin_work.return_url()
-        with db() as con:
-            return [{**p.public(con), "answers": answers(p), "returns": providers.return_state(p, back), "linked": links.count(con, p.id),
-                     "events": events.listed(con, p.id, 5)} for p in providers.listed(con)]
-    except DB_ERRORS + (SignInError,):
+        return signin_work.rows()
+    except Refused:
         return []

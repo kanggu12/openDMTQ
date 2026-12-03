@@ -22,7 +22,7 @@ from flask import g, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
 from .. import metrics, server_data, songs
-from . import accounts, api_routes, apps, auth, backups, core, game, insights, jobs, lifecycle, logs, players, recordings, setup, site, site_links, song_pages, this_pc, tokens
+from . import accounts, api_routes, apps, auth, backups, core, game, insights, jobs, lifecycle, logs, players, recordings, setup, signin_page, signin_work, site, site_links, song_pages, this_pc, tokens
 # The site's notice by another name: notice() here is the maintenance notice's answer.
 from . import notice as site_notice
 from . import webhooks
@@ -999,7 +999,9 @@ def account_rows():
     with db() as con:
         choices = auth.game_players(con)
         rows = accounts.listing(con)
-    return rows, choices
+    # Each with the sign-in services it signs in with.
+    links = signin_page.account_links()
+    return [{**{k: r[k] for k in r.keys()}, "links": links.get(r["name"].lower(), [])} for r in rows], choices
 
 
 def account_view(row, choices):
@@ -1008,7 +1010,8 @@ def account_view(row, choices):
     # The setup's note in English, whichever language it was made in.
     return {"name": row["name"], "note": accounts.note_words(row["note"]), "admin": bool(row["admin"]),
             "admin_until": row["admin_until"], "admin_service": row["admin_service"] or None, "enabled": not row["off"], "created_at": row["created_at"],
-            "signed_in_at": row["signed_in_at"], "player": row["guid"], "player_name": names.get(row["guid"]) if row["guid"] is not None else None}
+            "signed_in_at": row["signed_in_at"], "player": row["guid"], "player_name": names.get(row["guid"]) if row["guid"] is not None else None, "password": not signin_work.no_password(row),
+            "sign_in": [{"provider": one["id"], "name": one["service"], "as": one["who"]} for one in row["links"]]}
 
 
 def one_account(name):
@@ -1685,10 +1688,10 @@ def site_live_file(args):
     return app.response_class(playlist, mimetype="application/vnd.apple.mpegurl")
 
 
-# The handlers of routes kept in modules of their own (the server's settings: the database, the cache, the figures, whose
-# pages are their own), which register with @handler as this module's do: imported here, where they are there, before
+# The handlers of routes kept in modules of their own (the server's settings: the database, the cache, the figures; the sign-in
+# services; their pages are their own), which register with @handler as this module's do: imported here, where they are there, before
 # the route table is bound to them.
-HANDLER_MODULES = ("settings", "database_card")
+HANDLER_MODULES = ("settings", "database_card", "signin_api")
 for _name in HANDLER_MODULES:
     if importlib.util.find_spec(f"{__package__}.{_name}") is not None:
         importlib.import_module(f"{__package__}.{_name}")

@@ -36,6 +36,10 @@ if HAVE_FLASK:
     from opendmtq_tools.admin import api, api_routes, setup, tokens
     # The Settings card's modules, whose handlers are in the route table (api.py imports them where it names them).
     from opendmtq_tools.admin import settings as settings_card  # noqa: F401
+    from opendmtq_tools import shared
+    from opendmtq_tools.signin import handoff, ldap, links, owner, providers, trial
+    from opendmtq_tools.signin.errors import SignInError
+    from opendmtq_tools.signin.mapping import Person
     from tests.test_song_files import chart, fpk, jacket
 
 V1 = "/opendmtq/api/v1"
@@ -437,6 +441,67 @@ def a_chat(answer):
 
 a_chat_that_takes_it = a_chat({"ok": True, "status": 204, "code": None, "retry_after": None})
 a_chat_that_is_gone = a_chat({"ok": False, "status": 404, "code": "gone", "retry_after": None})
+
+
+# A sign-in service as POST /sign-in/providers takes one, and a directory: made up, and never asked anything here.
+SERVICE = {"preset": "keycloak", "address": "https://id.example.com", "realm": "studio", "client_id": "opendmtq", "client_secret": "kq7Yb1vTz0wPn4"}
+DIRECTORY = {"preset": "ad", "address": "dc1.corp.example", "bind_dn": "dmtq@corp.example", "bind_password": "Summer-rain-42"}
+
+
+def services(*linked):
+    """Both on the server ({service} and {directory} in a case's path are their ids), the accounts of linked signed in with the
+    first; what asks a service is answered here."""
+    def found(con, provider, login, until=None):
+        """A directory with one person."""
+        if login != "sena":
+            raise SignInError("nobody", login=login)
+        return Person("id-sena", "sena", "Sena Kim", "sena@corp.example", ["players"])
+
+    def tried(con, kind, fields, old=None, return_url="", login="", password=""):
+        """A test that stops at the client, or at nothing, with the one person looked up."""
+        if kind == "oidc" and (fields.get("secrets") or {}).get("client_secret") == "wrong":
+            return trial.answer(kind, {"reach": {"fact": "ms", "ms": 12}}, SignInError("client_wrong", client="opendmtq"))
+        person = {"login": login, "name": "Sena Kim", "email": "sena@corp.example", "groups": ["players"]} if login else None
+        return trial.answer(kind, {key: {} for key, _ in trial.STEPS[kind]}, None, {"person": person})
+
+    def setup(inst):
+        with admin.core.db() as con:
+            one, two = owner.add(con, {**SERVICE, "on": True}), owner.add(con, {**DIRECTORY, "on": True})
+            for name in linked:
+                links.link(con, one.id, "id-" + name, name, name)
+        Server.names.update(service=one.id, directory=two.id)
+        return [mock.patch.object(ldap, "find", found), mock.patch.object(trial, "run", tried)]
+    return setup
+
+
+def services_off(inst):
+    """The same, with the first turned off."""
+    held = services()(inst)
+    with admin.core.db() as con:
+        providers.turn(con, Server.names["service"], False)
+    return held
+
+
+def signin_as_kept(t, inst, r):
+    """The services in their order, what each is set to, and no secret of theirs."""
+    one, two = r.get_json()["items"]
+    t.assertEqual((one["name"], one["state"], one["linked"], one["secrets"]), ("Keycloak", "on", 1, {"client_secret": "set", "client_key": "none", "client_key_password": "none"}))
+    t.assertEqual((one["settings"]["address"], one["settings"]["realm"]), ("https://id.example.com", "studio"))
+    t.assertRegex(one["return_url"], "/opendmtq/sso/callback")
+    t.assertEqual((two["kind"], two["settings"]["bind_dn"], two["secrets"]["bind_password"]), ("ldap", "dmtq@corp.example", "set"))
+    for secret in (SERVICE["client_secret"], DIRECTORY["bind_password"]):
+        t.assertNotIn(secret, r.get_data(as_text=True))
+
+
+def a_trial_that_came_back(inst):
+    """A trial sign-in made and finished in a browser: its id is {trial}."""
+    held = services()(inst)
+    with admin.core.db() as con:
+        Server.names["trial"] = "a" * 32
+        shared.keep_once(con, handoff.TRIAL_KIND, {
+            "ok": True, "why": "", "values": {}, "who": "sena", "email": "sena@example.com", "groups": ["players"], "claims": {}, "role": "player",
+            "account": "sena", "new": True}, 600, hashed=shared.token_hash("a" * 32))
+    return held
 
 
 def port_free_host(inst):
@@ -1075,6 +1140,73 @@ def CASES():
         C("account_link", "POST", "/accounts/friend/link", 409, "already_so", json={"player": None}),
         C("account_delete", "DELETE", "/accounts/friend", 200),
         C("account_delete", "DELETE", "/accounts/nobody", 404, "account_not_found"),
+        # The sign-in services: none of their secrets in any answer.
+        C("account_signin_link", "POST", "/accounts/friend/sign-in", 200, json=lambda: {"provider": Server.names["directory"], "login": "sena"}, setup=services(),
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["person"], r.get_json()["url"], [s["as"] for s in r.get_json()["account"]["sign_in"]]), ("sena", None, ["sena"]))),
+        C("account_signin_link", "POST", "/accounts/friend/sign-in", 200, json=lambda: {"provider": Server.names["service"]}, setup=services(),
+          check=lambda t, inst, r: t.assertRegex(r.get_json()["url"], r"/opendmtq/sso/open#[\w-]{20,}$")),
+        C("account_signin_link", "POST", "/accounts/friend/sign-in", 409, "nobody", json=lambda: {"provider": Server.names["directory"], "login": "yuna"}, setup=services()),
+        C("account_signin_link", "POST", "/accounts/friend/sign-in", 409, "account_linked", json=lambda: {"provider": Server.names["service"]}, setup=services("friend")),
+        C("account_signin_link", "POST", "/accounts/friend/sign-in", 404, "provider_not_found", json={"provider": "none"}),
+        C("account_signin_unlink", "DELETE", "/accounts/friend/sign-in/{service}", 200, setup=services("friend"),
+          check=lambda t, inst, r: t.assertEqual(r.get_json()["account"]["sign_in"], [])),
+        C("account_signin_unlink", "DELETE", "/accounts/friend/sign-in/{service}", 409, "already_so", setup=services()),
+        C("signin_presets", "GET", "/sign-in/presets", 200, check=lambda t, inst, r: t.assertEqual(
+            [p["preset"] for p in r.get_json()["items"]], api_routes.SIGN_IN_PRESETS)),
+        C("signin_presets", "GET", "/sign-in/presets", 401, "no_token", token=None),
+        C("signin_providers", "GET", "/sign-in/providers", 200, token="reader", setup=services("friend"), check=signin_as_kept),
+        C("signin_providers", "GET", "/sign-in/providers", 503, "database_unavailable", setup=broken_database),
+        C("signin_provider_add", "POST", "/sign-in/providers", 201, json=SERVICE, check=lambda t, inst, r: t.assertEqual(
+            (r.get_json()["provider"]["state"], r.get_json()["provider"]["doors"], r.get_json()["provider"]["settings"]["issuer"]),
+            ("on", ["site", "launcher"], "https://id.example.com/realms/studio"))),
+        # Where anyone has an account, no new people unless it is said.
+        C("signin_provider_add", "POST", "/sign-in/providers", 201, json={"preset": "google", "client_id": "x", "client_secret": "y", "on": False},
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["provider"]["state"], r.get_json()["provider"]["settings"]["who"]), ("unfinished", "linked"))),
+        C("signin_provider_add", "POST", "/sign-in/providers", 400, "bad_fields", json={**SERVICE, "address": "http://id.example.com", "who": "groups", "groups": ["a"]},
+          check=lambda t, inst, r: t.assertEqual(r.get_json()["error"]["fields"], {"address": "not_https"})),
+        C("signin_provider_add", "POST", "/sign-in/providers", 400, "bad_field", json={**SERVICE, "preset": "github"}),
+        C("signin_order", "PUT", "/sign-in/order", 200, json=lambda: {"providers": [Server.names["directory"]]}, setup=services(),
+          check=lambda t, inst, r: t.assertEqual([p["name"] for p in r.get_json()["items"]], ["Active Directory", "Keycloak"])),
+        C("signin_order", "PUT", "/sign-in/order", 400, "bad_field", json={"providers": "x"}),
+        C("signin_test", "POST", "/sign-in/test", 200, json={**DIRECTORY, "login": "sena"}, setup=services(),
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["ok"], r.get_json()["person"]["groups"]), (True, ["players"]))),
+        C("signin_test", "POST", "/sign-in/test", 200, json={**SERVICE, "client_secret": "wrong"}, setup=services(),
+          check=lambda t, inst, r: t.assertEqual([(s["why"], s["fix"] != "") for s in r.get_json()["steps"] if s["state"] == "bad"], [("client_wrong", True)])),
+        C("signin_test", "POST", "/sign-in/test", 400, "bad_fields", json={"preset": "ad", "bind_dn": "x", "bind_password": "y"}),
+        C("signin_trial", "GET", "/sign-in/trials/{trial}", 200, setup=a_trial_that_came_back,
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["done"], r.get_json()["result"]["who"], r.get_json()["result"]["new"]), (True, "sena", True))),
+        C("signin_trial", "GET", "/sign-in/trials/none", 200, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"done": False, "result": None})),
+        C("signin_trial", "GET", "/sign-in/trials/none", 403, "read_only", token="reader"),
+        C("signin_provider", "GET", "/sign-in/providers/{directory}", 200, setup=services(), check=lambda t, inst, r: t.assertEqual(
+            (r.get_json()["provider"]["settings"]["address"], r.get_json()["provider"]["return_url"]), ("ldaps://dc1.corp.example", None))),
+        C("signin_provider", "GET", "/sign-in/providers/none", 404, "provider_not_found"),
+        C("signin_provider_change", "PUT", "/sign-in/providers/{service}", 200, json={"who": "groups", "groups": ["players"], "doors": ["launcher"]}, setup=services(),
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["provider"]["doors"], r.get_json()["provider"]["settings"]["groups"], r.get_json()["provider"]["settings"]["client_id"]),
+                                                 (["launcher"], ["players"], "opendmtq"))),
+        # Another address: its secret again, and then whose the linked accounts are.
+        C("signin_provider_change", "PUT", "/sign-in/providers/{service}", 400, "bad_fields", json={"address": "https://id.example.net"}, setup=services("friend"),
+          check=lambda t, inst, r: t.assertEqual(r.get_json()["error"]["fields"], {"client_secret": "secret_again"})),
+        C("signin_provider_change", "PUT", "/sign-in/providers/{service}", 409, "links_asked", json={"address": "https://id.example.net", "client_secret": "z"},
+          setup=services("friend"), check=lambda t, inst, r: t.assertEqual(r.get_json()["error"]["linked"], 1)),
+        C("signin_provider_change", "PUT", "/sign-in/providers/{service}", 200, json={"address": "https://id.example.net", "client_secret": "z", "links": "drop"},
+          setup=services("friend"), check=lambda t, inst, r: t.assertEqual(r.get_json()["provider"]["linked"], 0)),
+        C("signin_provider_change", "PUT", "/sign-in/providers/none", 404, "provider_not_found", json={}),
+        C("signin_provider_remove", "DELETE", "/sign-in/providers/{service}", 200, setup=services("friend"),
+          check=lambda t, inst, r: t.assertEqual(r.get_json(), {"deleted": "Keycloak", "unlinked": 1})),
+        C("signin_provider_remove", "DELETE", "/sign-in/providers/none", 404, "provider_not_found"),
+        C("signin_provider_enable", "POST", "/sign-in/providers/{service}/enable", 409, "already_so", setup=services()),
+        C("signin_provider_enable", "POST", "/sign-in/providers/{service}/enable", 200, setup=services_off, check=lambda t, inst, r: t.assertTrue(r.get_json()["provider"]["on"])),
+        C("signin_provider_disable", "POST", "/sign-in/providers/{service}/disable", 200, setup=services(),
+          check=lambda t, inst, r: t.assertEqual(r.get_json()["provider"]["state"], "off")),
+        C("signin_provider_disable", "POST", "/sign-in/providers/{service}/disable", 409, "already_so", setup=services_off),
+        C("signin_provider_test", "POST", "/sign-in/providers/{directory}/test", 200, json={"login": "sena"}, setup=services(),
+          check=lambda t, inst, r: t.assertEqual(r.get_json()["person"]["login"], "sena")),
+        C("signin_provider_test", "POST", "/sign-in/providers/{service}/test", 200, json={"address": "https://id.example.net", "client_secret": "z"}, setup=services("friend"),
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["ok"], r.get_json()["linked"]), (True, 1))),
+        C("signin_provider_test", "POST", "/sign-in/providers/none/test", 404, "provider_not_found"),
+        C("signin_provider_try", "POST", "/sign-in/providers/{service}/try", 200, setup=services(),
+          check=lambda t, inst, r: t.assertRegex(r.get_json()["url"], r"/opendmtq/sso/open#[\w-]{20,}$")),
+        C("signin_provider_try", "POST", "/sign-in/providers/{directory}/try", 409, "no_trial", setup=services()),
         C("tokens_list", "GET", "/tokens", 200, check=lambda t, inst, r: t.assertNotIn("hash", r.get_data(as_text=True))),
         C("tokens_create", "POST", "/tokens", 201, json={"name": "ci", "scope": "read"}),
         C("tokens_create", "POST", "/tokens", 400, "bad_field", json={"name": "ci", "scope": "admin"}),
@@ -1251,7 +1383,11 @@ class RoutesTest(unittest.TestCase):
             try:
                 path = case["path"].replace("{job}", Server.names.get("job", "none"))
                 path = re.sub(r"{token:(\w+)}", lambda m: Server.names["token:" + m.group(1)], path)
+                path = re.sub(r"{(service|directory|trial)}", lambda m: Server.names[m.group(1)], path)
                 kw = dict(case["kw"])
+                # A body that names what the setup made.
+                if callable(kw.get("json")):
+                    kw["json"] = kw["json"]()
                 if callable(kw.get("data")):
                     kw["data"] = kw["data"](inst)
                 r = inst.ask(case["method"], path, token=case["token"], **kw)
@@ -2603,9 +2739,6 @@ class DocumentTest(unittest.TestCase):
 
 # ------------------------------------------------------------------------------ nothing of the pages without its route
 
-# Why the sign-in services' actions have no routes: a server has none of them to change.
-NO_SERVICES_YET = "the sign-in services' routes come with the services themselves"
-
 # Every admin page's data, and every action of its forms, with the API routes that give the same or do the same. A key is
 # an endpoint (the page, or a form's address), endpoint:action for a form's action, or endpoint?name=value for a page's
 # own variants (a tab, a file). What has no route says why.
@@ -2711,11 +2844,16 @@ PAGE_ACTIONS = {
     "accounts_page:player": ["account_make_player"],
     "accounts_page:link": ["account_link"],
     "accounts_page:delete": ["account_delete"],
-    # The sign-in services: the page shows them, and its forms have nothing to change until there are some.
-    "signin_page": NO_SERVICES_YET, "signin_page:add": NO_SERVICES_YET, "signin_page:connect": NO_SERVICES_YET, "signin_page:who": NO_SERVICES_YET,
-    "signin_page:on": NO_SERVICES_YET, "signin_page:off": NO_SERVICES_YET, "signin_page:test": NO_SERVICES_YET, "signin_page:try": NO_SERVICES_YET,
-    "signin_page:up": NO_SERVICES_YET, "signin_page:down": NO_SERVICES_YET, "signin_page:remove": NO_SERVICES_YET,
-    "accounts_page:sso_link": NO_SERVICES_YET, "accounts_page:sso_unlink": NO_SERVICES_YET,
+    # The sign-in services: a step's check of one that is not added, or of a change, is a test with its settings.
+    "signin_page": ["signin_providers", "signin_provider", "signin_presets"],
+    "signin_page:add": ["signin_provider_add", "signin_test"],
+    "signin_page:connect": ["signin_provider_change", "signin_provider_test"],
+    "signin_page:who": ["signin_provider_change"],
+    "signin_page:on": ["signin_provider_enable"], "signin_page:off": ["signin_provider_disable"],
+    "signin_page:test": ["signin_provider_test"], "signin_page:try": ["signin_provider_try", "signin_trial"],
+    "signin_page:up": ["signin_order"], "signin_page:down": ["signin_order"],
+    "signin_page:remove": ["signin_provider_remove"],
+    "accounts_page:sso_link": ["account_signin_link"], "accounts_page:sso_unlink": ["account_signin_unlink"],
     "accounts_page:token": ["tokens_create"],
     "accounts_page:revoke": ["token_revoke"],
     "recordings_page": ["recordings_list", "recordings_limits", "broadcasts_get"],
@@ -2908,6 +3046,7 @@ GET_ARGS = {
     "login.php?logout": "the site's sign-out: a token is revoked instead",
     "client.php?about": ("view", "status_health"),
     "client.php?signin": "the PC client's sign-in by the site's cookie: the API takes a token instead",
+    "client.php?sso": "the PC client's sign-in by a browser's, for the site's cookie: the API takes a token instead",
     "client.php?app": ("view", "app_get"),
     "client.php?link": "the PC client's one-time sign-in link, by the site's cookie: POST /site/link makes one by a token",
     "client.php?records": ("view", "site_player", "site_player_records"),
