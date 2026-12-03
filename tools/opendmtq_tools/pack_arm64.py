@@ -140,8 +140,10 @@ def run_signer(unsigned_apk, out_dir, keystore, password, alias="opendmtq"):
     run, its output as text. The signer takes the key's password on its command line only (it hands it on to apksigner
     as pass:, so apksigner's env: cannot reach it), and any user of the machine can read a process's command line: its
     arguments go to Java in a file instead (java @file), readable by this user only and gone when the run is."""
+    # The passwords joined to their options: one that begins with a dash (one in 64 of the made ones do) would be read as an
+    # option of its own, and the signer then prints its help, signs nothing and still ends well.
     args = ["-jar", SIGNER, "-a", unsigned_apk, "-o", out_dir, "--ks", keystore, "--ksAlias", alias,
-            "--ksPass", password, "--ksKeyPass", password]
+            f"--ksPass={password}", f"--ksKeyPass={password}"]
     # A folder of its own (mkdtemp's: this user's alone), so that no other program can put a file of its own there.
     folder = tempfile.mkdtemp(prefix="opendmtq-sign-")
     try:

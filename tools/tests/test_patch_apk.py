@@ -166,7 +166,11 @@ class KeyTest(unittest.TestCase):
             with open(w.path("keystore/password.txt"), encoding="utf-8") as f:
                 password = f.read().strip()
             self.assertFalse([part for part in cmd if password in part], cmd)
-            self.assertEqual(held[held.index("--ksPass") + 1], password)
+            # Each password joined to its option: apart from it, one that begins with a dash is read as an option, and the
+            # signer then signs nothing and says it ended well.
+            self.assertIn(f"--ksPass={password}", held)
+            self.assertIn(f"--ksKeyPass={password}", held)
+            self.assertNotIn(password, held)
             self.assertEqual(held[:2], ["-jar", patch_apk.SIGNER])
             self.assertEqual(mode, 0o600)
             self.assertFalse(os.path.exists(cmd[1][1:]))
