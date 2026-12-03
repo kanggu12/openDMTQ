@@ -249,6 +249,22 @@ class QuestsTest(unittest.TestCase):
             again = quests.save(ready["id"], {"goals": moved["goals"], "gifts": moved["gifts"], "words": moved["words"]})
             self.assertEqual(again, moved)
 
+    def test_a_quest_changed_while_a_player_is_at_it(self):
+        with Server() as inst:
+            quest = quests.save(None, {"goals": [{"what": "play", "count": 5}, {"what": "clear", "count": 4, "different": True}], "gifts": []})["id"]
+            # As the game server keeps it with a play.
+            inst.put("INSERT INTO PlayerQuest (guid, quest_id, round, counts, changed_at) VALUES (1, ?, ?, ?, 1)",
+                     [(quest, quests.lines(con, goals.Known(con))["game"]["round"]["id"], json.dumps({"play": 4, "songs: clear": [1, 2, 3]})) for con in [sqlite3.connect(inst.db)]])
+
+            def far():
+                return [(c["have"], c["need"]) for c in quests.player_quests(1)["now"][0]["counts"]]
+            self.assertEqual(far(), [(4, 5), (3, 4)])
+            # Lower targets, the other way round and without "different", and another goal before them.
+            quests.save(quest, {"goals": [{"what": "clear", "count": 5}, {"what": "play", "count": 3}]})
+            self.assertEqual(far(), [(3, 5), (3, 3)])
+            quests.save(quest, {"goals": [{"what": "all_combo", "count": 2}, {"what": "play", "count": 5}]})
+            self.assertEqual(far(), [(0, 2), (4, 5)])
+
     def test_a_quest_nobody_can_finish_here_stands_aside(self):
         with Server() as inst:
             quest = quests.save(None, {"goals": [{"song": 4}]})

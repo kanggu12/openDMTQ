@@ -105,7 +105,7 @@ if (count($quests) === 4) {
     foreach ($paid as $guid => $n) {
         $rows = [];
         foreach ($db->rows('SELECT quest_id, counts, done_at FROM PlayerQuest WHERE guid = :g', [':g' => (int)$guid]) as $row) {
-            $rows[(int)$row['quest_id']][] = [$row['done_at'] !== null, (int)(json_decode($row['counts'], true)[0] ?? 0)];
+            $rows[(int)$row['quest_id']][] = [$row['done_at'] !== null, (int)(array_values(json_decode($row['counts'], true) ?: [])[0] ?? 0)];
         }
         $done = array_keys(array_filter($rows, static fn (array $of): bool => count($of) === 1 && $of[0][0]));
         $should = array_merge($n >= 6 ? [$six] : [], $n >= 12 ? [$twelve] : [], $n >= 2 ? [$weekly] : []);

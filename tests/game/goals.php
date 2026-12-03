@@ -430,5 +430,52 @@ check('GAME-322 with all of it gone nothing says so', (function (): bool {
     return notice(9573)[0] === '';
 })());
 
+// ------------------------------------------------------------------ GAME-340: a quest its owner changes while players are at it
+
+/* A quest's goals as the admin pages change them. */
+function ask(int $quest, array $goals): void
+{
+    global $db;
+    $db->run('UPDATE Quest SET goals = :g WHERE id = :q', [':g' => json_encode($goals), ':q' => $quest]);
+}
+
+/* How far a player is with a place's quest, goal by goal; null where the place has none for them. */
+function far(int $guid, string $place = 'level_quest'): ?array
+{
+    $quest = call('game.getOwnQuestList', [$guid])[$place] ?? null;
+    return $quest === null ? null : array_column($quest['own_quest_missions'], 'play_count');
+}
+
+keep(9571, 1000, 50, 5);
+$easier = quest('level', 0, [['what' => 'play', 'count' => 5]], [['type' => 'q', 'value' => 7]]);
+$after = quest('level', 1, [['what' => 'grade', 'value' => 'S', 'count' => 2], ['what' => 'play', 'count' => 9]], []);
+foreach (range(1, 4) as $_) {
+    save(9571, 10, start(9571, 10));
+}
+$four = far(9571);
+ask($easier, [['what' => 'play', 'count' => 3]]);
+$shown = far(9571);
+$r = save(9571, 10, start(9571, 10));
+check('GAME-340 a quest made easier than a player is far is done with their next play, and the line goes on', $four === [4] && $shown === [3]
+    && ($r['own_quests']['complete']['level_quest']['quest_complete_yn'] ?? null) === 'Y' && asset(9571)[1] === 57 && far(9571) === [0, 0], [$four, $shown, $r, asset(9571), far(9571)]);
+save(9571, 10, start(9571, 10), 60, 40);
+ask($after, [['what' => 'play', 'count' => 9], ['what' => 'clear', 'song' => 7], ['what' => 'grade', 'value' => 'S', 'count' => 3]]);
+check('GAME-340 its goals in another order keep their counts, and a new one among them begins at 0', far(9571) === [1, 0, 0], far(9571));
+save(9571, 10, start(9571, 10));
+ask($after, [['what' => 'all_combo', 'count' => 4]]);
+check('GAME-340 another goal in the place of the others begins at 0', far(9571) === [0], far(9571));
+ask($after, [['what' => 'clear', 'count' => 3, 'different' => 1]]);
+foreach ([1, 10, 19] as $i => $chart) {
+    // Three songs; the second one's play does not count, so that two are kept.
+    save(9571, $chart, start(9571, $chart), $i === 1 ? 10 : 100, $i === 1 ? 90 : 0);
+}
+$two = far(9571);
+ask($after, [['what' => 'clear', 'count' => 2]]);
+$r = save(9571, 10, start(9571, 10), 10, 90);
+check('GAME-340 each song once no longer, it goes on from how many songs there were', $two === [2] && ($r['own_quests']['complete']['level_quest']['quest_complete_yn'] ?? null) === 'Y', [$two, $r['own_quests'] ?? $r]);
+foreach (['Quest', 'PlayerQuest'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
 echo $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);

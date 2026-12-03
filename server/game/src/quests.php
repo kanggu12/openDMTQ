@@ -99,7 +99,9 @@ function odq_quests_now(int $guid, ?OdqDb $db = null, ?int $level = null): array
         $now = odq_quest_now($line['line'], $line['round'], $line['turn'], $guid, $level, $done, time());
         if ($now !== null) {
             [$quest, $round, $at] = $now;
-            $out[$place] = ['quest' => $quest, 'round' => $round, 'at' => $at] + ($rows[$quest['id'] . ':' . $round] ?? ['counts' => [], 'done' => false]);
+            $row = $rows[$quest['id'] . ':' . $round] ?? ['counts' => [], 'done' => false];
+            // The goals' counts in the goals' order as it is now.
+            $out[$place] = ['quest' => $quest, 'round' => $round, 'at' => $at, 'counts' => odq_quest_counts($quest['goals'], $row['counts']), 'done' => $row['done']];
         }
     }
     return $out;
@@ -207,12 +209,13 @@ function odq_quests_play(OdqDb $db, int $guid, int $level, array $play): array
             continue;
         }
         [$counts, $moved, $reached] = odq_quest_counted($now['quest']['goals'], $now['counts'], $play, $chart);
-        if (!$moved) {
+        // Nothing of it, unless its owner made it easier and the player has all it asks by now: then any play finishes it.
+        if (!$moved && !$reached) {
             continue;
         }
         $db->run('INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)
                   ON CONFLICT (guid, quest_id, round) DO UPDATE SET counts = excluded.counts, done_at = excluded.done_at, changed_at = excluded.changed_at',
-            [':g' => $guid, ':q' => $now['quest']['id'], ':r' => $now['round'], ':c' => json_encode($counts), ':d' => $reached ? time() : null, ':now' => time()]);
+            [':g' => $guid, ':q' => $now['quest']['id'], ':r' => $now['round'], ':c' => json_encode(odq_quest_kept($now['quest']['goals'], $counts)), ':d' => $reached ? time() : null, ':now' => time()]);
         foreach ($reached ? $now['quest']['gifts'] : [] as $gift) {
             odq_give($db, $guid, $gift, 'quest');
         }

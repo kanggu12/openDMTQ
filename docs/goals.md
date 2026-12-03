@@ -47,6 +47,10 @@ POINT, Q POINT, EXP, a song, a chart or an item. It counts from the moment a pla
 last goal is reached: the result screen says so. The quest's own page in the game shows all its goals; a text that has no room
 beside them is left out there.
 
+A quest can be changed while players are at it. A goal that asks the same of a play goes on from its count, wherever it stands
+in the list and whatever its new number: with all its goals reached a quest is done with the player's next play. A goal that
+asks for something else begins at 0.
+
 Four lines are ready-made: a weekly one of twelve quests, a daily one, a row of steps for new players, and the licences from
 level to level. The licences start above the level new players start at. A quest that this server's songs cannot finish
 stands aside, and the next one is there.

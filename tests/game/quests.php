@@ -42,6 +42,11 @@ foreach ($book['lines'] as $case) {
     $now = odq_quest_now($case['line'], $case['round'], $case['turn'], $case['guid'], $case['level'], array_fill_keys($case['done'], true), $book['now']);
     check('line: ' . $case['about'], $now === null ? null : [$now[0]['id'], $now[1], $now[2]], $case['now']);
 }
+foreach ($book['kept'] as $case) {
+    $counts = odq_quest_counts($case['goals'], $case['kept']);
+    check('kept: ' . $case['about'], $counts, $case['counts']);
+    check('kept again: ' . $case['about'], odq_quest_kept($case['goals'], $counts), $case['again']);
+}
 foreach ($book['counted'] as $case) {
     check('play: ' . $case['about'], odq_quest_counted($case['goals'], $case['counts'], $case['play'], $book['names']['charts'][$case['play'][0]]),
         [$case['after'], $case['moved'], $case['reached']]);

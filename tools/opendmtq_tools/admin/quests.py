@@ -141,7 +141,7 @@ def texts(quest):
 
 def save(number, sent):
     """Makes a quest (number None: at the end of its place's line, on unless it says otherwise) or changes one. What players have done
-    of it stays; a goal that changed goes on from its count. Returns the quest (view())."""
+    of it stays: a goal whose target changed goes on from its count, another goal in its place begins at 0. Returns the quest (view())."""
     sent = sent if isinstance(sent, dict) else {}
     with db() as con:
         known = goals.Known(con)
@@ -304,17 +304,18 @@ def player_quests(pid):
         who = game.player_or_refuse(con, pid, None)
         known = goals.Known(con)
         stand, level = lines(con, known), game.state(con, pid)["level"]
-        rows = {(r[0], r[1]): {"counts": goals.load(r[2], []), "at": r[3]} for r in con.execute("SELECT quest_id, round, counts, done_at FROM PlayerQuest WHERE guid = ?", (pid,)).fetchall()}
+        rows = {(r[0], r[1]): {"counts": goals.load(r[2], {}), "at": r[3]} for r in con.execute("SELECT quest_id, round, counts, done_at FROM PlayerQuest WHERE guid = ?", (pid,)).fetchall()}
         done = {f"{quest}:{of}" for (quest, of), row in rows.items() if row["at"] is not None}
         now = []
         for place, is_now in stand.items():
             found = quest_rules.quest_now(is_now["line"], is_now["round"], is_now["turn"], pid, level, done, int(time.time()))
             if found:
                 quest, around, _ = found
-                row = rows.get((quest["id"], around), {"counts": [], "at": None})
+                row = rows.get((quest["id"], around), {"counts": {}, "at": None})
+                kept = quest_rules.counts_of(quest["goals"], row["counts"])
                 counts = [{"says": quest_rules.goal_line(goal, known.names), "need": max(1, goal.get("count", 1)),
-                           "have": max(1, goal.get("count", 1)) if row["at"] else min(max(1, goal.get("count", 1)), quest_rules.goal_count(row["counts"][i]) if i < len(row["counts"]) else 0)}
-                          for i, goal in enumerate(quest["goals"])]
+                           "have": max(1, goal.get("count", 1)) if row["at"] else min(max(1, goal.get("count", 1)), quest_rules.goal_count(count))}
+                          for goal, count in zip(quest["goals"], kept)]
                 now.append({"place": place, "quest": quest["id"], "name": quest_rules.quest_words(quest, known.names)["name"], "round": around or None, "counts": counts, "done": row["at"]})
         finished = [{"quest": quest, "name": known.names["quests"].get(quest), "round": of or None, "at": row["at"]} for (quest, of), row in rows.items() if row["at"] is not None]
     return {"who": who, "now": now, "finished": sorted(finished, key=lambda one: -one["at"])[:200]}

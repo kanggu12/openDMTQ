@@ -135,6 +135,19 @@
   {"about": "not for those before", "line": [{"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "new", "since_guid": 100, "players": [], "level": null, "from_at": null, "until_at": null}, {"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}], "round": null, "turn": null, "guid": 100, "level": 1, "done": [], "now": [1, 0, 1]},
   {"about": "not yet, and over", "line": [{"id": 1, "pos": 1, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": 1796382001, "until_at": null}, {"id": 2, "pos": 2, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": 1796382000}, {"id": 3, "pos": 3, "words": {}, "goals": [], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": 1796382000, "until_at": 1796382001}], "round": null, "turn": null, "guid": 7, "level": 9, "done": [], "now": [3, 0, 0]}
  ],
+ "kept": [
+  {"about": "nothing yet", "goals": [{"what": "clear", "count": 3}, {"what": "play", "count": 4, "different": 1}], "kept": {}, "counts": [0, []], "again": {"clear": 0, "songs: play": []}},
+  {"about": "a lower target", "goals": [{"what": "play", "count": 3}], "kept": {"play": 4}, "counts": [4], "again": {"play": 4}},
+  {"about": "another order", "goals": [{"what": "grade", "value": "S", "count": 3}, {"what": "play", "count": 5}], "kept": {"play": 4, "grade, value S": 1}, "counts": [1, 4], "again": {"grade, value S": 1, "play": 4}},
+  {"about": "another goal in the place of one", "goals": [{"what": "clear", "song": 4}], "kept": {"play": 4}, "counts": [0], "again": {"clear, song 4": 0}},
+  {"about": "a goal of the same kind that asks for something else", "goals": [{"what": "score", "value": 90000, "count": 2}, {"what": "clear", "line": 4, "signature": 0, "stars": 2}], "kept": {"score, value 80000": 1, "clear, line 4, signature 1, stars 2": 1}, "counts": [0, 0], "again": {"score, value 90000": 0, "clear, line 4, signature 0, stars 2": 0}},
+  {"about": "one goal taken out", "goals": [{"what": "clear", "count": 2}], "kept": {"clear": 2, "combo, value 80": 0}, "counts": [2], "again": {"clear": 2}},
+  {"about": "each song once no longer: as many as there were songs", "goals": [{"what": "clear", "count": 5}], "kept": {"songs: clear": [2, 1, 4]}, "counts": [3], "again": {"clear": 3}},
+  {"about": "each song once from now on: which songs is not known", "goals": [{"what": "clear", "count": 5, "different": 1}], "kept": {"clear": 3}, "counts": [[]], "again": {"songs: clear": []}},
+  {"about": "both beside each other, the songs the one's alone", "goals": [{"what": "clear", "count": 5}, {"what": "clear", "count": 3, "different": 1}], "kept": {"songs: clear": [2, 1]}, "counts": [0, [2, 1]], "again": {"clear": 0, "songs: clear": [2, 1]}},
+  {"about": "the same asked twice is one count", "goals": [{"what": "clear"}, {"what": "clear", "count": 3}], "kept": {"clear": 2}, "counts": [2, 2], "again": {"clear": 2}},
+  {"about": "what another program wrote", "goals": [{"what": "clear", "count": 2}, {"what": "play", "count": 2, "different": 1}], "kept": {"clear": "two", "songs: play": 2}, "counts": [0, []], "again": {"clear": 0, "songs: play": []}}
+ ],
  "counted": [
   {"about": "a clear", "goals": [{"what": "clear", "count": 3}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [1], "moved": true, "reached": false},
   {"about": "a play below it", "goals": [{"what": "clear", "count": 3}], "counts": [2], "play": [101, "F", 70000, 812, 0, 0, 80], "after": [2], "moved": false, "reached": false},
@@ -147,6 +160,7 @@
   {"about": "its first", "goals": [{"what": "clear", "count": 3, "different": 1}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [[1]], "moved": true, "reached": false},
   {"about": "an accuracy and a score", "goals": [{"what": "accuracy", "value": 81}, {"what": "accuracy", "value": 82}, {"what": "score", "value": 70000}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [1, 0, 1], "moved": true, "reached": false},
   {"about": "ALL COMBO and PERFECT PLAY", "goals": [{"what": "all_combo"}, {"what": "perfect"}], "counts": [], "play": [301, "S", 139000, 1000, 1, 1, 700], "after": [1, 1], "moved": true, "reached": true},
+  {"about": "past a target that was lowered: done by any play", "goals": [{"what": "clear", "count": 3}], "counts": [4], "play": [101, "F", 70000, 812, 0, 0, 80], "after": [4], "moved": false, "reached": true},
   {"about": "no goal is never done", "goals": [], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [], "moved": false, "reached": false}
  ],
  "sound": [

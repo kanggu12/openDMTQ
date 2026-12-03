@@ -184,6 +184,49 @@ function odq_quest_sound(array $quest, array $charts, array $fits): bool
     return true;
 }
 
+/* Which goal it is, whatever its target and its place in the list: what it asks of a play, as "clear, line 4, signature 2". */
+function odq_goal_key(array $goal): string
+{
+    $key = (string)($goal['what'] ?? 'clear');
+    foreach (['value', 'song', 'line', 'signature', 'stars'] as $part) {
+        $key .= isset($goal[$part]) ? ", $part $goal[$part]" : '';
+    }
+    return $key;
+}
+
+/*
+ * How far each goal of a quest is, in their order, from what is kept of them by what they ask (odq_quest_kept()). So a goal goes on
+ * from its count when its target changes or it moves in the list, and one that was not there before begins at 0. Where each song
+ * counts once its songs are kept, under a name of their own: without that from now on, the goal goes on from their number.
+ */
+function odq_quest_counts(array $goals, array $kept): array
+{
+    return array_map(static function (array $goal) use ($kept, $goals): int|array {
+        $key = odq_goal_key($goal);
+        $songs = is_array($kept["songs: $key"] ?? null) ? $kept["songs: $key"] : [];
+        if (!empty($goal['different'])) {
+            return $songs;
+        }
+        // Beside a goal of the same that still counts each song once, the songs are that one's.
+        $theirs = array_filter($goals, static fn (array $other): bool => !empty($other['different']) && odq_goal_key($other) === $key);
+        $many = $kept[$key] ?? ($theirs ? 0 : count($songs));
+        return is_int($many) ? $many : 0;
+    }, array_values($goals));
+}
+
+/* The counts of a quest's goals as they are kept: by what each asks, and two that ask the same of a play as one, the further. */
+function odq_quest_kept(array $goals, array $counts): array
+{
+    $out = [];
+    foreach (array_values($goals) as $i => $goal) {
+        $key = (empty($goal['different']) ? '' : 'songs: ') . odq_goal_key($goal);
+        if (!isset($out[$key]) || odq_goal_count($counts[$i]) > odq_goal_count($out[$key])) {
+            $out[$key] = $counts[$i];
+        }
+    }
+    return $out;
+}
+
 /*
  * A play counted into a quest: [the counts after it, whether any goal went on, whether all are reached]. $play: as a best's
  * row, with the longest combo at its end (conditions.php); $chart: [song, line, signature, stars].

@@ -86,6 +86,14 @@ class Rules(unittest.TestCase):
                 now = quest_rules.quest_now(case["line"], case["round"], case["turn"], case["guid"], case["level"], set(case["done"]), self.book["now"])
                 self.assertEqual(now and [now[0]["id"], now[1], now[2]], case["now"])
 
+    def test_kept(self):
+        """A goal goes on from its count when its target or its place in the list changes; another one begins at 0."""
+        for case in self.book["kept"]:
+            with self.subTest(case["about"]):
+                counts = quest_rules.counts_of(case["goals"], case["kept"])
+                self.assertEqual(counts, case["counts"])
+                self.assertEqual(quest_rules.kept_of(case["goals"], counts), case["again"])
+
     def test_counted(self):
         """What a play counts for."""
         for case in self.book["counted"]:

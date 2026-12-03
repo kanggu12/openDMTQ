@@ -129,6 +129,37 @@ def sound(quest, charts, fits):
             and all(isinstance(goal, dict) and goal.get("what") in asks["what"] and goal_possible(goal, charts, fits) for goal in goals))
 
 
+def goal_key(goal):
+    """Which goal it is, whatever its target and its place in the list: what it asks of a play, as "clear, line 4, signature 2"."""
+    return goal.get("what", "clear") + "".join(f", {part} {goal[part]}" for part in ("value", "song", "line", "signature", "stars") if goal.get(part) is not None)
+
+
+def counts_of(goals, kept):
+    """How far each goal of a quest is, in their order, from what is kept of them by what they ask (as the game server keeps it with a
+    play). So a goal goes on from its count when its target changes or it moves in the list, and one that was not there before begins at 0.
+    Where each song counts once its songs are kept, under a name of their own: without that from now on, the goal goes on from their
+    number."""
+    each, out = {goal_key(goal) for goal in goals if goal.get("different")}, []
+    for goal in goals:
+        key = goal_key(goal)
+        songs = kept.get("songs: " + key)
+        songs = songs if isinstance(songs, list) else []
+        # Beside a goal of the same that still counts each song once, the songs are that one's.
+        many = kept.get(key, 0 if key in each else len(songs))
+        out.append(songs if goal.get("different") else many if isinstance(many, int) else 0)
+    return out
+
+
+def kept_of(goals, counts):
+    """The counts of a quest's goals as they are kept: by what each asks, and two that ask the same of a play as one, the further."""
+    out = {}
+    for goal, count in zip(goals, counts):
+        key = ("songs: " if goal.get("different") else "") + goal_key(goal)
+        if key not in out or goal_count(count) > goal_count(out[key]):
+            out[key] = count
+    return out
+
+
 def counted(goals, counts, play, chart):
     """A play counted into a quest: (the counts after it, whether any goal went on, whether all are reached). play: as a best's
     row, with the longest combo at its end; chart: (song, line, signature, stars)."""

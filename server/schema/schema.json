@@ -334,7 +334,7 @@
     },
     {
       "name": "PlayerQuest",
-      "about": "How far a player is with a quest: how often each goal was reached (JSON: a number, or the songs it was reached on where each song counts once), and when the quest was done and paid. round: the first day of the day or week the quest was on for (20261204), 0 for one that is done once.",
+      "about": "How far a player is with a quest: how often each goal was reached (JSON: by what the goal asks of a play, a number, or the songs it was reached on where each song counts once), and when the quest was done and paid. round: the first day of the day or week the quest was on for (20261204), 0 for one that is done once.",
       "backup": true,
       "since": 3,
       "columns": [
