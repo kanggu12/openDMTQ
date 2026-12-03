@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "f07f6f62",
+ "commit": "ffc0dfc6",
  "dialects": [
   "mysql",
   "mariadb",
@@ -3103,7 +3103,7 @@
    "mariadb": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser",
    "pgsql": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM \"SiteUser\"",
    "where": [
-    "tools/opendmtq_tools/admin/signin_page.py:340"
+    "tools/opendmtq_tools/admin/signin_page.py:346"
    ]
   },
   {
