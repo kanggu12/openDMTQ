@@ -1,11 +1,12 @@
 """Phones signing in and saving at once, against the game server as the game speaks to it: PHONES phones start together,
 every fifth with the device id of the one before
 (two phones of one player); each signs in as the game does (the platform's login with its device id, then the game's own
-login with the token it gave), then plays PLAYS songs: a chart's start (game.getPreviewPlayInfo, which hands the play its
-token) and the play's save (game.savePlayResult with that token), each signed with its own sign-in's key. A 503 of the
-platform's login is tried again a second later, as the SDK does; a save answered SVC.05099 is sent again, as the game's
-own retry popup does. Prints one JSON line: each phone's device id, player, saves and what each earned, the tries made
-again and any error, and the time of every login and save (tests/game/crowd_check.php checks it against the database).
+login with the token it gave), asks for its lists and opens its mails, then plays PLAYS songs: a chart's start
+(game.getPreviewPlayInfo, which hands the play its token) and the play's save (game.savePlayResult with that token, and in the
+same request what the game asks again after a play), each signed with its own sign-in's key. A 503 of the platform's login is
+tried again a second later, as the SDK does; a save answered SVC.05099 is sent again, as the game's own retry popup does. Prints
+one JSON line: each phone's device id, player, saves and what each earned, the quests told done and the songs at its end, the tries
+made again and any error, and the time of every login, list and save (tests/game/crowd_check.php checks it against the database).
 
 Usage: python3 tests/game/crowd.py http://127.0.0.1:18701 [PHONES=50] [PLAYS=6]
 """
@@ -39,21 +40,32 @@ def post(path, body, headers):
         return 0, b""
 
 
-def call(key, method, params):
-    """One call of the game's RPC signed with `key` as the game signs (MD5 of the key and the body): (result, error)."""
-    body = json.dumps([{"id": 1, "method": method, "params": params}]).encode()
-    status, data = post("/DMQ/rpc", body, {"Content-Type": "application/json", "User-Agent": AGENT,
-                                           "Fp": hashlib.md5(key.encode() + body).hexdigest()})
+def batch(key, calls):
+    """Calls of the game's RPC in one request, signed with `key` as the game signs (MD5 of the key and the body), from an app that shows
+    the server's locks, quests and mails (app=1): each one's (result, error)."""
+    body = json.dumps([{"id": i, "method": method, "params": params} for i, (method, params) in enumerate(calls, 1)]).encode()
+    status, data = post("/DMQ/rpc?app=1", body, {"Content-Type": "application/json", "User-Agent": AGENT,
+                                                 "Fp": hashlib.md5(key.encode() + body).hexdigest()})
     try:
-        reply = json.loads(data)[0]
-    except (ValueError, IndexError, KeyError, TypeError):
-        return None, {"code": f"HTTP {status}"}
-    return reply.get("result"), reply.get("error")
+        return [(reply.get("result"), reply.get("error")) for reply in json.loads(data)]
+    except (ValueError, AttributeError, TypeError):
+        return [(None, {"code": f"HTTP {status}"})] * len(calls)
+
+
+def call(key, method, params):
+    """One call alone."""
+    return batch(key, [(method, params)])[0]
+
+
+def look(guid):
+    """What the game asks again after its sign-in and after a play."""
+    return [("game.getUserAsset", [guid]), ("game.getOwnQuestList", [guid]), ("game.getOwnSongList", [guid]), ("game.getDefaultSetting", []),
+            ("game.getPatternUsePointData", [])]
 
 
 def phone(i, udid, start, out):
     """One phone from its start to its last save, its figures into out[i]."""
-    mine = {"udid": udid, "guid": None, "saves": [], "again": 0, "errors": [], "login_s": None, "save_s": []}
+    mine = {"udid": udid, "guid": None, "saves": [], "again": 0, "errors": [], "login_s": None, "list_s": None, "save_s": [], "songs": [], "quests": 0}
     out[i] = mine
     start.wait()
     t0 = time.monotonic()
@@ -78,6 +90,13 @@ def phone(i, udid, start, out):
     mine["login_s"] = time.monotonic() - t0
     guid, key = int(result["guid"]), result["SECRET_KEY"]
     mine["guid"] = guid
+    # The lists of the start, and the mail there is, opened: two phones of one player open it at once.
+    t1 = time.monotonic()
+    lists = batch(key, [*look(guid), ("game.getOwnPatternScore", [guid]), ("shop.getOwnItemList", [guid]), ("game.getOwnAchievementList", [guid]), ("memo.getMemoList", [guid, 0, 50])])
+    mine["list_s"] = time.monotonic() - t1
+    mine["errors"] += [f"list: {error}" for _, error in lists if error is not None]
+    for mail in lists[-1][0] or []:
+        call(key, "shop.receiveItem", [guid, mail["memo_id"]])
     for k in range(PLAYS):
         # A chart of the stand-in songs (nine a song: make_content.php), another for each phone and play: 100 to 199, songs
         # 12 to 23, where protocol.sh's catalog has no chart that costs MAX POINT (a start then takes nothing).
@@ -90,7 +109,8 @@ def phone(i, udid, start, out):
         params = [guid, chart, STAT, 100, 0, [0, 0, 0], [0, 0, 0], started["game_token"]]
         # The game's retry popup sends the same result again after SVC.05099, as often as the player asks.
         for _ in range(10):
-            saved, error = call(key, "game.savePlayResult", params)
+            replies = batch(key, [("game.savePlayResult", params), *look(guid)])
+            saved, error = replies[0]
             if not (error or {}).get("code") == "SVC.05099":
                 break
             mine["again"] += 1
@@ -98,6 +118,9 @@ def phone(i, udid, start, out):
             mine["errors"].append(f"save: {error}")
             continue
         mine["saves"].append({"chart": chart, "mpoint": saved["mpoint"], "exp": saved["exp"]})
+        # The quests it finished, and the songs the player has after it.
+        mine["quests"] += sum(1 for quest in ((saved.get("own_quests") or {}).get("complete") or {}).values() if quest)
+        mine["songs"] = (replies[3][0] or {}).get("song_ids") or []
         mine["save_s"].append(time.monotonic() - t1)
 
 

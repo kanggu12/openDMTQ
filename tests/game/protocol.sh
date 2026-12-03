@@ -567,6 +567,8 @@ if [ -n "${CROWD:-}" ]; then
         OdqDb::main()->run("INSERT INTO GameSetting (name, value) VALUES (:n, :v) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
             [":n" => $name, ":v" => $value]);
     }' || failed=1
+  # Locks, quests and a mail on the server, as its owner has them (CROWD_PLAIN=1: none, for the numbers without them).
+  [ -n "${CROWD_PLAIN:-}" ] || docker exec -i "$NAME" php < "$ROOT/tests/game/crowd_goals.php" || failed=1
   # Monitoring's figures before the crowd and after it (its page, which answers this machine with no key): the crowd's own
   # counts are what they grow by. A page that does not answer leaves a scrape empty, which crowd_counts.py fails.
   scrape() { curl -sf -m 10 "http://127.0.0.1:$PORT/opendmtq/metrics.php" > "$1" 2>/dev/null || : > "$1"; }

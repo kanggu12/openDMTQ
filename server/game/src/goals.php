@@ -215,9 +215,11 @@ function odq_goal_words(int $guid): array
     $closed = odq_closed($guid);
     $names = $locks ? odq_lock_names() : [];
     $now = time();
+    // One lock is often on many songs: what is the same of them is put into words once.
+    $made = [];
     foreach ($locks as $target => $lock) {
         $judged = $closed[$target] ?? null;
-        $words = $judged === null ? null : odq_lock_words($judged, $names, $now);
+        $words = $judged === null ? null : $made[serialize($judged)] ??= odq_lock_words($judged, $names, $now);
         $n = 10 * $lock['target'];
         if ($lock['kind'] === 'chart') {
             // The price's box: what is needed at its right, its left empty; then START's popup.

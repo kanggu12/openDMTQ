@@ -170,6 +170,20 @@ function odq_shop_own_items(array $p)
 }
 
 /*
+ * shop.buyMultiProductByQPoint [guid, products]: songs of the MUSIC SHOP, which the app hides: what is closed opens by its own lock. An
+ * app of before still leads there from a closed song, and says "purchased" whatever the answer is: nothing is taken, and the notice
+ * of the new app comes over the game.
+ */
+function odq_shop_songs(array $p)
+{
+    $guid = odq_intval($p[0] ?? null);
+    if ($guid > 0 && odq_app() === 0 && odq_closed_of($guid, 'song') && odq_request_signed_by($guid)) {
+        odq_notice($guid, 'app');
+    }
+    return odq_error('SVC.05008', 'OpenDMTQ: shop.buyMultiProductByQPoint is not available on this server');
+}
+
+/*
  * shop.getUnlockedProductList [guid]: the products the player unlocked one by one with a level unlock (an item their level
  * did not reach yet, which the shop then sells them), as numbers: the list the client keeps them in.
  */

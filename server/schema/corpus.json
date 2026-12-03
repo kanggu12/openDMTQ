@@ -1099,7 +1099,7 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:651"
+    "server/game/src/game.php:652"
    ]
   },
   {
@@ -1495,7 +1495,7 @@
    "mariadb": "SELECT product_id FROM PlayerUnlock WHERE guid = :g ORDER BY product_id",
    "pgsql": "SELECT product_id FROM \"PlayerUnlock\" WHERE guid = :g ORDER BY product_id NULLS FIRST",
    "where": [
-    "server/game/src/shop.php:180"
+    "server/game/src/shop.php:194"
    ]
   },
   {

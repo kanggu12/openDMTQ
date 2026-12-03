@@ -164,6 +164,18 @@ function notice(int $guid, string $lang = 'en'): array
     return [(string)($reply['toast'] ?? '?'), (string)($reply['toast_kind'] ?? '')];
 }
 
+/* The notice of what a play opened, its wait for the result screen's own messages over: the seconds it was to wait, 0 for none. */
+function waited(int $guid): int
+{
+    global $db;
+    $toast = (string)$db->value("SELECT toast FROM LiveSwitch WHERE guid = $guid");
+    if (preg_match('/^open:(\d+) (.*)$/', $toast, $m) !== 1) {
+        return 0;
+    }
+    $db->run("UPDATE LiveSwitch SET toast = :t WHERE guid = $guid", [':t' => 'open:' . (time() - 1) . " $m[2]"]);
+    return (int)$m[1] - time();
+}
+
 foreach ($players as $id => $_) {
     sign_in($id);
 }
@@ -279,6 +291,8 @@ notice(9571);
 check('GAME-319 closed before the play', !in_array(2, songs(9571), true));
 $r = save(9571, 19, start(9571, 19));
 check('GAME-319 the play that fulfils it opens it at once', is_array($r) && in_array(2, songs(9571), true) && $prices(1) === [61 => 350], $prices(1));
+// The play is the player's first of some achievements, which the result screen says first.
+waited(9571);
 [$said, $kind] = notice(9571, 'ko');
 check('GAME-319 the player\'s game is told by name, once', $kind === 'open' && str_starts_with($said, "새로 열렸어요\n") && str_contains($said, 'Paper Planes')
     && str_contains($said, 'Glass Garden 3 LINE NORMAL') && notice(9571)[0] === '', $said);
@@ -329,10 +343,9 @@ $two = save(9571, 10, $token);
 check('GAME-320 the play that finishes it says so and gives it in the same moment', ($two['own_quests']['complete']['level_quest']['quest_complete_yn'] ?? null) === 'Y'
     && asset(9571)[0] === $max + 2 * 150 + 500 && in_array(5, songs(9571), true), [$two['own_quests'] ?? $two, asset(9571), $max]);
 // The result screen says the quest first: one message for each of the two gifts, so ten seconds.
-$wait = $db->value('SELECT toast FROM LiveSwitch WHERE guid = 9571');
-check('GAME-320 the notice of the song it gave waits for the result\'s own messages', notice(9571) === ['', '']
-    && preg_match('/^open:(\d+) song:5$/', (string)$wait, $m) === 1 && abs((int)$m[1] - time() - 10) <= 3, $wait);
-$db->run('UPDATE LiveSwitch SET toast = :t WHERE guid = 9571', [':t' => 'open:' . (time() - 1) . ' song:5']);
+$none = notice(9571);
+$wait = waited(9571);
+check('GAME-320 the notice of the song it gave waits for the result\'s own messages', $none === ['', ''] && abs($wait - 10) <= 3, [$none, $wait]);
 check('GAME-320 the song it gave is in the notice', notice(9571)[0] === "Unlocked\nMidnight Relay");
 save(9571, 10, $token);
 check('GAME-320 the same save again counts for nothing and gives nothing', asset(9571)[0] === $max + 2 * 150 + 500
@@ -395,6 +408,14 @@ quest('level', 0, [['what' => 'play']], [['type' => 'max', 'value' => 1]]);
 notice(9573);
 $login = sign_in(9573, 0);
 check('GAME-322 one of before hears at its sign-in that there is a new one', notice(9573, 'ko')[1] === 'app' && (int)$db->value("SELECT app FROM PlayerDevice WHERE puid = '9573'") === 0);
+// The shop of songs an app of before leads to: nothing sold, nothing taken, the notice again; none without a closed song.
+lock('song', 4, [['type' => 'nobody']]);
+$had = asset(9573);
+check('GAME-322 buying in its shop of songs takes nothing and says so again', call('shop.buyMultiProductByQPoint', [9573, '{"product_id":[1000004]}'], 0) === 'SVC.05008'
+    && notice(9573, 'ko')[1] === 'app' && asset(9573) === $had && !in_array(4, songs(9573), true));
+$db->run('DELETE FROM PlayLock');
+call('shop.buyMultiProductByQPoint', [9573, '{"product_id":[1000004]}'], 0);
+check('GAME-322 not with every song open', notice(9573)[0] === '');
 check('GAME-322 a new one does not, and its next calls carry its number', (function (): bool {
     $login = sign_in(9573, 1);
     return notice(9573)[0] === '' && in_array('1', array_map(static fn ($v): string => is_string($v) && str_ends_with($v, '/DMQ/rpc?app=1') ? '1' : '', $login), true);

@@ -73,6 +73,7 @@ function odq_methods(): array
         'shop.getownitemlist' => 'odq_shop_own_items',
         'shop.getunlockedproductlist' => 'odq_shop_unlocked',
         'shop.receiveitem' => 'odq_shop_receive',
+        'shop.buymultiproductbyqpoint' => 'odq_shop_songs',
         'shop.upgradeingameitem' => 'odq_shop_upgrade_item',
         'shop.usecoupon' => 'odq_shop_use_coupon',
         'user.getconnectuuid' => 'odq_user_transfer_code',

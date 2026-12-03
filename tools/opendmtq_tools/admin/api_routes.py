@@ -1927,8 +1927,8 @@ ROUTES = [
     # What is locked (locks.py): the same lock for many things at once.
     Route("GET", "/game/locks", "read", "locks_list", "Locks", "What is locked, with what the game says of it and for how many players it is open.", answer="LockList"),
     Route("PUT", "/game/locks", "write", "locks_save", "Locks", "Locks songs, charts or items, or changes what opens them.",
-          "The same for every target; a lock there already is replaced. The game has it at its next look at the song list: as it starts, and as a player "
-          "comes back to the list. A play of a closed chart is not kept.",
+          "The same for every target; a lock there already is replaced. A game has it at its next start and after each song. "
+          "A play of a closed chart is not kept.",
           body=[Field("targets", "[Target]", "What to lock, 1 to 5,000 of them."), *LOCK_BODY], answer="Changed", errors=LOCK_BAD),
     Route("POST", "/game/locks/preview", "read", "locks_preview", "Locks", "What a lock would say and for how many players it would be open, with nothing kept.",
           body=[Field("targets", "[Target]", "What it would lock."), *LOCK_BODY], answer="LockPreview", errors=LOCK_BAD),

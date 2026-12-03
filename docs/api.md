@@ -1690,7 +1690,7 @@ Answer: `200` with [LockList](#locklist).
 
 #### `PUT /game/locks`
 
-Locks songs, charts or items, or changes what opens them. The same for every target; a lock there already is replaced. The game has it at its next look at the song list: as it starts, and as a player comes back to the list. A play of a closed chart is not kept.
+Locks songs, charts or items, or changes what opens them. The same for every target; a lock there already is replaced. A game has it at its next start and after each song. A play of a closed chart is not kept.
 
 Body (JSON):
 
