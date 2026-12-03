@@ -394,7 +394,8 @@ class ExposeTest(unittest.TestCase):
                 self.assertEqual((e["PUBLIC_HOST"], e["LISTEN_PORT"]), (f"192.168.0.10:{port}", str(port)))
                 self.assertNotIn("LAN_PORT", e)
         # The command line's own default.
-        with mock.patch.object(app, "cmd_expose", return_value=0) as ran, mock.patch.object(sys, "argv", ["opendmtq", "expose", "a.example.com"]):
+        with mock.patch.object(app, "cmd_expose", return_value=0) as ran, mock.patch.object(app, "require"), \
+                mock.patch.object(sys, "argv", ["opendmtq", "expose", "a.example.com"]):
             app.main()
         self.assertIsNone(ran.call_args.args[0].port)
 
@@ -793,6 +794,7 @@ class HostNameCommandTest(unittest.TestCase):
         # Registered as the other host commands are, with its name optional (run as a normal user, as the command asks).
         from opendmtq_host import cli
         with mock.patch.object(self.commands, "require_settings", lambda: {"PUBLIC_HOST": "192.168.0.10:8791"}), \
+                mock.patch.object(cli, "settings", lambda: {"PUBLIC_HOST": "192.168.0.10:8791"}), \
                 mock.patch.object(self.commands, "say") as said, mock.patch("os.geteuid", return_value=1000, create=True):
             self.assertEqual(cli.main(["name"]), 0)
         self.assertIn("TECHNIKA Q (192.168.0.10:8791)", said.call_args[0][0])
@@ -1343,8 +1345,8 @@ class MessageTest(unittest.TestCase):
             script.assert_not_called()
             self.assertEqual(sb.env()["LISTEN_PORT"], "8791")
             self.assertIn("The server moved from port 80 to 8791", sb.output())
-        # And the command line takes it.
-        with mock.patch.object(app, "cmd_up", return_value=0) as up:
+        # And the command line takes it (on a server that is set up, which it asks first).
+        with mock.patch.object(app, "cmd_up", return_value=0) as up, mock.patch.object(app, "require"):
             self.assertEqual(app.main(["up", "--no-firewall"]), 0)
         self.assertTrue(up.call_args.args[0].no_firewall)
 

@@ -14,10 +14,34 @@ from .system import DATA, ENV_FILE, ROOT, count, die, ok, step, warn
 def require_host():
     """PUBLIC_HOST from .env, or stop with the fix."""
     host = env.load(ENV_FILE).get("PUBLIC_HOST", "")
+    if not host:
+        die(env.not_set_up())
     problem = env.check_host(host)
     if problem:
         die(f"{problem}; run ./opendmtq setup")
     return host
+
+
+# The commands that do their work before the setup too: those that begin a server here, bring one's data here, look at what is missing
+# or at the backups, or take it all away.
+BEFORE_SETUP = ("setup", "import", "restore", "expose", "backups", "doctor", "uninstall")
+# Those that need no Docker: they read this folder alone, or (doctor) say what is wrong with it among the rest.
+WITHOUT_DOCKER = ("backups", "doctor", "firewall")
+# Those that only show a setting where they are given none.
+SHOWS = {"host": "address", "name": "name", "port": "port"}
+
+
+def require(args):
+    """Before any command's own work: a server that is set up, and a Docker that can be used, where the command needs them. Each is
+    said in the same words whatever was asked, and nothing is begun without them."""
+    # Another deployment, by its address (check --url): nothing here is asked.
+    if args.command == "check" and args.url:
+        return
+    if args.command not in BEFORE_SETUP and not env.load(ENV_FILE).get("PUBLIC_HOST"):
+        die(env.not_set_up())
+    if args.command in WITHOUT_DOCKER or (args.command in SHOWS and getattr(args, SHOWS[args.command]) is None):
+        return
+    system.require_docker()
 
 
 def ensure_env(host=None, quiet=False, reset=None, adopt=True, retry="./opendmtq setup"):
@@ -561,8 +585,6 @@ def cmd_restart(args):
 def cmd_status(args):
     host = env.load(ENV_FILE).get("PUBLIC_HOST", "?")
     look.banner(system.code_version())
-    if host == "?":
-        print("Not set up yet. Start with: ./opendmtq setup\n")
     state = system.container_state()
     # Label and value lines in one column, a state in its colour (look.rows).
     lines = [("server", (state, "ok") if state == "running" else (state or "not created", "warn"))]
@@ -736,7 +758,7 @@ def cmd_port(args):
     values = env.load(ENV_FILE)
     current = values.get("PUBLIC_HOST", "")
     if env.check_host(current):
-        die("no address set up yet; run ./opendmtq setup")
+        die(env.not_set_up())
     now = env.listen_port(values)
     if args.port is None:
         print(f"port {now}: the game, the players' site (http://{current}/), the admin pages and the API")
@@ -794,7 +816,7 @@ def cmd_password(args):
     import secrets
     values = env.load(ENV_FILE)
     if env.check_host(values.get("PUBLIC_HOST", "")):
-        die("no server set up yet; run ./opendmtq setup")
+        die(env.not_set_up())
     new = ""
     # On a terminal: the new password, hidden as it is typed, then again; Enter alone has one made.
     if sys.stdin.isatty():
@@ -1166,7 +1188,7 @@ def cmd_firewall(args):
     host = values.get("PUBLIC_HOST", "")
     # The rule's scope follows the address; without one it would be opened from anywhere.
     if not args.remove and env.check_host(host):
-        die("no address set up yet; run ./opendmtq setup (it opens the firewall too)")
+        die(env.not_set_up())
     port = env.listen_port(values)
     internet = not env.is_lan_only(host)
     print("Windows will ask for administrator permission once.", flush=True)
@@ -1951,11 +1973,8 @@ def database_problem():
 
 # ----------------------------------------------------------------------------- entry point
 
-def main(argv=None):
-    # Our lines and docker's output interleave in the right order even when piped.
-    sys.stdout.reconfigure(line_buffering=True)
-    # Help and usage at the usual width on a terminal that says it has none (look.settle_columns).
-    look.settle_columns()
+def parser():
+    """Every command with what it takes."""
     # The epilog as written, its lines kept: deploy, a maintainer's command for a live server, under a heading of its own
     # there rather than in the list a newcomer reads.
     ap = argparse.ArgumentParser(prog="opendmtq", description="Run a DJMAX Technika Q server for phones on your network.",
@@ -2080,12 +2099,21 @@ def main(argv=None):
     signin.add_commands(sub, run_signin)
     # What is locked in the game, its quests and its mails, likewise.
     game.add_commands(sub, run_game)
+    return ap
 
+
+def main(argv=None):
+    # Our lines and docker's output interleave in the right order even when piped.
+    sys.stdout.reconfigure(line_buffering=True)
+    # Help and usage at the usual width on a terminal that says it has none (look.settle_columns).
+    look.settle_columns()
+    ap = parser()
     args = ap.parse_args(argv)
     if not getattr(args, "fn", None):
         ap.print_help()
         return 0
     try:
+        require(args)
         return args.fn(args) or 0
     except PermissionError as e:
         # Files in data/ of another user (an earlier run with sudo): the way out, not a traceback.

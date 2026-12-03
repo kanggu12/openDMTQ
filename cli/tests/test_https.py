@@ -263,7 +263,7 @@ class CheckTest(unittest.TestCase):
         with Sandbox("") as sb:
             chain, key, ca = given(sb)
             self.assertEqual(run(sb, "https-check", chain=chain, key=key, ca=None), 1)
-            self.assertIn("PUBLIC_HOST is not set: run ./opendmtq setup first", sb.output())
+            self.assertIn("this server is not set up yet: run ./opendmtq setup first", sb.output())
 
 
 class UseTest(unittest.TestCase):
@@ -578,7 +578,7 @@ class HostProgramTest(unittest.TestCase):
         # CLI-231: Docker Compose's ./opendmtq parses each with its files and --ca, and runs it on this copy.
         for argv, name in ((["https"], "https-show"), (["https", "check", "c.pem", "k.pem"], "https-check"),
                            (["https", "use", "c.pem", "k.pem", "--ca", "a.pem"], "https-use"), (["https", "own"], "https-own")):
-            with self.subTest(argv=argv), mock.patch.object(app, "run_https", return_value=0) as ran:
+            with self.subTest(argv=argv), mock.patch.object(app, "require"), mock.patch.object(app, "run_https", return_value=0) as ran:
                 self.assertEqual(app.main(argv), 0)
                 self.assertEqual(ran.call_args.args[0], name)
                 if name == "https-use":

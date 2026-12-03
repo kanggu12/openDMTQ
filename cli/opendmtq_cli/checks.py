@@ -345,7 +345,7 @@ def doctor():
     # .env and the address.
     problem = env.check_host(host)
     if problem:
-        fail(f"{problem}; run ./opendmtq setup (or ./opendmtq host <address>)")
+        fail(env.not_set_up() if not host else f"{problem}; run ./opendmtq setup (or ./opendmtq host <address>)")
         failures += 1
     else:
         detected = env.detect_host()
@@ -367,11 +367,12 @@ def doctor():
             failures += 1
 
     # Docker.
-    system.require_docker()
-    r = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True)
-    if r.returncode != 0:
-        fail("Docker is not running or not reachable (docker info failed)")
+    problem = system.docker_problem()
+    if problem:
+        # Everything below is asked of it.
+        fail(problem)
         return failures + 1
+    r = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True)
     ok(f"Docker {r.stdout.strip()}")
     # Docker Compose new enough for this server's compose.yaml (2.20: depends_on's required: false).
     version = system.compose_version()

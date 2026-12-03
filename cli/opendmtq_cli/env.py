@@ -333,6 +333,11 @@ def port_problem(values):
             f"(LISTEN_PORT); run ./opendmtq host {host}:{listen}")
 
 
+def not_set_up(cli="./opendmtq"):
+    """What every command that is about a server that is set up says before the setup; cli: the program's own name there."""
+    return f"this server is not set up yet: run {cli} setup first"
+
+
 def check_host(address):
     """Error text for an unusable PUBLIC_HOST ("host" or "host:port"), or None when it is fine."""
     if not address:

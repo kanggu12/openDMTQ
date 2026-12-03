@@ -163,5 +163,5 @@ def require_settings():
     """The settings, or stop when setup has not run."""
     values = settings()
     if not values.get("PUBLIC_HOST"):
-        die(f"not set up yet: run {CLI} setup")
+        die(env.not_set_up(CLI))
     return values

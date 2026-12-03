@@ -34,7 +34,7 @@ import re
 import shutil
 import time
 
-from . import db
+from . import db, env
 
 # The largest file a certificate, a chain or a key comes in, as the pages take one (admin/settings.py PEM_MAX).
 PEM_MAX = 256 * 1024
@@ -330,7 +330,7 @@ class Https:
         """The address the certificate's names must cover; stops before the first setup."""
         host = self.place.address()
         if not host:
-            self.place.die(f"PUBLIC_HOST is not set: run {self.place.cli} setup first")
+            self.place.die(env.not_set_up(self.place.cli))
         return host
 
     def read_given(self, path, what):

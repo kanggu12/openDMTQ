@@ -101,7 +101,7 @@ class SignIn:
         """How people reach this server, which the addresses to register and the one-time ones are made of: {"host", "https"}."""
         host = self.host()
         if not host:
-            self.place.die(f"PUBLIC_HOST is not set: run {self.place.cli} setup first")
+            self.place.die(env.not_set_up(self.place.cli))
         return self.reached(host, running=True)
 
     def reached(self, host, running=False):

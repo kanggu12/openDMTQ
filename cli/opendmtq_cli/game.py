@@ -138,7 +138,7 @@ class Game:
             self.place.die(answer["says"])
         why = answer.get("why")
         words = {"none": "the server has no database yet: start it once first",
-                 "old_schema": f"the database is not prepared for this release yet: {self.place.cli} db migrate does it"}.get(why)
+                 "old_schema": db.old_schema_words(self.place.cli)}.get(why)
         return self.place.die(words or f"The database cannot be used: {db.why_words(why, answer.get('detail', ''), db.where_of(answer))}")
 
     def choices(self):

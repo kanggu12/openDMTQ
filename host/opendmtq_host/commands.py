@@ -131,8 +131,7 @@ def cmd_status(args):
     """One screen: the address, whether it runs and answers, the files, the app."""
     values = settings()
     if not values.get("PUBLIC_HOST"):
-        say(f"Not set up yet: run {CLI} setup.")
-        return 1
+        die(env.not_set_up(CLI))
     h = health(values)
     look.banner(version())
     user = values.get("ADMIN_USER") or "admin"
@@ -275,7 +274,7 @@ def cmd_host(args):
     """Show the address phones use, or change it (the app is built again for it)."""
     values = settings()
     if not args.address:
-        say(values.get("PUBLIC_HOST") or "not set up yet")
+        say(values["PUBLIC_HOST"])
         return 0
     problem = env.check_host(args.address)
     if problem:

@@ -101,8 +101,8 @@ a Secret ([its values](kubernetes.md#with-a-database-server)).
   (**Use the data there**) or replaced with this server's after a backup of it (**Replace it with this server's**). On
   the command line, `./opendmtq setup --database <url> [--password-file <file>] [--use-data | --replace]`
   (`OpenDMTQ.exe setup --database <url>` on Windows).
-- **Docker Compose:** `./opendmtq db move <url>` (a database of yours) or `./opendmtq db use mariadb` (one on this PC,
-  [below](#a-database-on-this-pc-with-docker-compose)), before the setup or after it.
+- **Docker Compose:** after the setup, `./opendmtq db move <url>` (a database of yours) or `./opendmtq db use mariadb` (one on
+  this PC, [below](#a-database-on-this-pc-with-docker-compose)).
 - **Kubernetes:** the chart's `database` values ([Kubernetes](kubernetes.md#with-a-database-server)).
 
 ## Moving the data

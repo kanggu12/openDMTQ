@@ -7,17 +7,22 @@ import sys
 from .paths import CLI, WINDOWS
 from .output import die
 # After .paths, which puts the command line's modules on the path.
-from opendmtq_cli import db, game, https, look, signin
+from opendmtq_cli import db, env, game, https, look, signin
 from . import certificate, database
 from .server import cmd_run
 from .commands import (cmd_apk, cmd_backup, cmd_backups, cmd_check, cmd_delete_data, cmd_host, cmd_import, cmd_name, cmd_password, cmd_port,
                        cmd_repair, cmd_restart, cmd_restore, cmd_runtime, cmd_service, cmd_start, cmd_status, cmd_stop, cmd_uninstall)
+from .settings import settings
 from .setup import cmd_setup
 
 
-def main(argv=None):
-    # Help and usage at the usual width on a terminal that says it has none (look.settle_columns).
-    look.settle_columns()
+# The commands that do their work before the setup too: those that begin a server here, bring the game's files, look at the backups,
+# or take it all away; a stop has nothing to stop; the HTTPS group answers alike on every install without containers.
+BEFORE_SETUP = ("setup", "run", "stop", "import", "backups", "uninstall", "service", "https")
+
+
+def parser():
+    """Every command with what it takes."""
     p = argparse.ArgumentParser(prog=CLI, description="Run an OpenDMTQ server without containers.")
     sub = p.add_subparsers(dest="cmd", metavar="<command>")
     s = sub.add_parser("setup", help="first run, or again at any time: settings, game files, server, phone app")
@@ -95,8 +100,16 @@ def main(argv=None):
     signin.add_commands(sub, database.run_signin)
     # What is locked in the game, its quests and its mails, likewise.
     game.add_commands(sub, database.run_game)
+    return p
+
+
+def main(argv=None):
+    # Help and usage at the usual width on a terminal that says it has none (look.settle_columns).
+    look.settle_columns()
+    p = parser()
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) == 1 and argv[0] not in sub.choices and os.path.exists(argv[0]):
+    commands = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction)).choices
+    if len(argv) == 1 and argv[0] not in commands and os.path.exists(argv[0]):
         # A folder or file dropped on OpenDMTQ.exe: imported, the songs with it.
         status = cmd_import(argparse.Namespace(path=argv[0], songs=True, no_game_data=False, names=None))
         if WINDOWS and sys.stdin and sys.stdin.isatty():
@@ -112,4 +125,7 @@ def main(argv=None):
     if not args.cmd:
         # No command (OpenDMTQ.exe double-clicked): set up what is missing, then run.
         args = p.parse_args(["setup"])
+    # Every other one is about a server that is set up: said in the same words whatever was asked.
+    if args.cmd not in BEFORE_SETUP and not settings().get("PUBLIC_HOST"):
+        die(env.not_set_up(CLI))
     return args.fn(args)

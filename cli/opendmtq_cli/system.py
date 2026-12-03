@@ -257,11 +257,41 @@ def cannot_tell():
     return "rootless Docker" if docker_rootless() else None
 
 
-def require_docker():
-    """Stop with an install hint when Docker is missing."""
+# Why Docker cannot be used here, asked once a run (docker_problem); None before.
+_docker_why = None
+
+
+def docker_problem():
+    """Why Docker cannot be used here, with what there is to do, or "" when it can: it is not installed, this user may not use it, or
+    it does not run. Asked once a run, of Docker's own program: every command that needs Docker says the same of it."""
+    global _docker_why
+    if _docker_why is not None:
+        return _docker_why
     if not shutil.which("docker"):
-        die("Docker is not installed or not on PATH: https://docs.docker.com/engine/install/. "
-            "To run without it: host/install.sh, then ./opendmtq setup")
+        _docker_why = ("Docker is not installed or not on PATH: https://docs.docker.com/engine/install/. "
+                       "To run without it: host/install.sh, then ./opendmtq setup")
+        return _docker_why
+    try:
+        r = subprocess.run(["docker", "version", "--format", "{{.Server.Version}}"], capture_output=True, text=True, timeout=30)
+        said = "" if r.returncode == 0 else ((r.stderr or r.stdout).strip().splitlines() or ["it says nothing"])[-1]
+    except subprocess.TimeoutExpired:
+        said = "no answer in 30 seconds"
+    except OSError as e:
+        said = str(e)
+    if not said:
+        _docker_why = ""
+    elif "permission denied" in said.lower():
+        _docker_why = "this user may not use Docker: sudo usermod -aG docker $USER, then sign out of this computer and in again"
+    else:
+        _docker_why = f"Docker does not run: start it (sudo systemctl start docker, or Docker Desktop). It says: {said}"
+    return _docker_why
+
+
+def require_docker():
+    """Stop with what there is to do when Docker cannot be used."""
+    problem = docker_problem()
+    if problem:
+        die(problem)
 
 
 # The oldest Docker Compose that reads this server's compose.yaml: 2.20 takes depends_on's required: false (the optional

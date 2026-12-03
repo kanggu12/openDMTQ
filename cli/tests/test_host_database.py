@@ -414,7 +414,8 @@ class SetupTest(HostCase):
             self.assertRegex("\n".join(said), r"Sign-in +Keycloak: nobody can sign in now\.")
             values.clear()
             del asked[:]
-            self.commands.cmd_status(None)
+            with self.assertRaises(SystemExit):
+                self.commands.cmd_status(None)
             self.assertEqual(asked, [])
 
     def test_a_move_waiting_for_the_next_start(self):

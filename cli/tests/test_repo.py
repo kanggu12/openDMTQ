@@ -1375,6 +1375,7 @@ class HostPortsTest(unittest.TestCase):
         from opendmtq_host import cli
         called = []
         with mock.patch.object(cli.os, "geteuid", return_value=1000, create=True), \
+                mock.patch.object(cli, "settings", lambda: {"PUBLIC_HOST": "192.168.0.10:8791"}), \
                 mock.patch.object(cli, "cmd_start", lambda args: called.append(("start", None))), \
                 mock.patch.object(cli, "cmd_port", lambda args: called.append(("port", args.port))):
             for line in (["start"], ["port", "8792"], ["port"]):

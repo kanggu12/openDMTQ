@@ -96,7 +96,7 @@ class LookTest(unittest.TestCase):
             with open(os.path.join(ROOT, *path), encoding="utf-8") as f:
                 source = f.read()
             main = source[source.index("def main(argv=None):"):]
-            self.assertLess(main.index("look.settle_columns()"), main.index("argparse.ArgumentParser("), path)
+            self.assertLess(main.index("look.settle_columns()"), main.index("parser()"), path)
 
     def test_the_repairs_lines_are_the_command_lines(self):
         # CLI-272: the repair's lines (opendmtq_tools.repair, which a host install's repair runs on its terminal) drawn as

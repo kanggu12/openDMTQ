@@ -87,6 +87,11 @@ OWN_COMMANDS = {"DATABASE": "db move (another database) or db set (the same one)
 
 # ------------------------------------------------------------------------------------------------ words
 
+def old_schema_words(cli):
+    """A database that an update has not prepared yet, and what does it."""
+    return f"the database is not prepared for this release yet: {cli} db migrate does it"
+
+
 def why_words(why, detail="", where=None):
     """A connection's or a target's reason in the pages' words (their db.why_* lines), for the terminal.
     where: what the reason names ({"address", "host", "name", "seconds", "dialect", "kind", "version", "v"})."""
@@ -469,7 +474,7 @@ def step_copy(env, target_env, work):
 
 def step_dump(env, path):
     """The canonical dump of the server's database into path: {"ok", "lines"}."""
-    _, data_move, _, _ = _layer()
+    _, data_move, data_schema, _ = _layer()
     s, refused = parsed(env)
     if refused:
         return refused
@@ -477,6 +482,9 @@ def step_dump(env, path):
     if refused:
         return refused
     try:
+        # An update whose first start is still to come: this release's tables are not all there to be read.
+        if (d.schema_version() or 0) < data_schema.Schema.load().version:
+            return {"ok": False, "why": "old_schema"}
         # UTF-8 with Unix line ends on every system: two dumps compare byte for byte wherever they were made.
         with open(path, "w", encoding="utf-8", newline="\n") as out:
             return {"ok": True, "lines": data_move.dump(d, out)}
@@ -1519,6 +1527,8 @@ class Commands:
         there, here = self.place.scratch(f".dump-{os.getpid()}.jsonl")
         try:
             out = self.runner.run("dump", self.place.environ(), there)
+            if out.get("why") == "old_schema":
+                self.place.die(old_schema_words(self.place.cli))
             if not out.get("ok"):
                 self.place.die(f"no dump: {why_words(out.get('why'), out.get('detail', ''))}")
             # From where the step wrote it to where it was asked for.
