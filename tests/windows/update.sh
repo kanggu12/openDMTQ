@@ -150,7 +150,8 @@ PY
     sleep 2
   done
   expect "DB-150 the players' site and the admin pages answer there" is 200 "http://127.0.0.1:$port/opendmtq/admin/login"
-  expect "DB-150 the database is at this release's schema" test "$(rows 'SELECT MAX(version) FROM OdqSchema')" = "[(1,)]"
+  expect "DB-150 the database is at this release's schema" test "$(rows 'SELECT MAX(version) FROM OdqSchema')" = \
+    "[($(sed -n 's/^  "version": \([0-9]*\),$/\1/p' "/repo/server/schema/schema.json"),)]"
   after="$(rows 'SELECT COUNT(*) FROM Member') $(rows 'SELECT COUNT(*) FROM PlayLog') $(rows 'SELECT COUNT(*) FROM Play')"
   expect "DB-150 every player, play and best of the release's ($before)" test "$after" = "$before"
   expect "DB-150 the owner's sign-in for the site taken into the database" test "$(rows "SELECT COUNT(*) FROM ServerKey WHERE name = 'owner'")" = "[(1,)]"

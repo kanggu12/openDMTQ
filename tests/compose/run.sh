@@ -34,6 +34,8 @@ if [ "$RUN_UID" = 0 ]; then
   RUN_GID=33
 fi
 WORK=$(mktemp -d)
+# The version of this tree's schema, which every database here is brought to.
+VERSION=$(sed -n 's/^  "version": \([0-9]*\),$/\1/p' "$ROOT/server/schema/schema.json")
 failures=0
 cases=("$@")
 [ ${#cases[@]} -gt 0 ] || cases=(sqlite mariadb postgres valkey cli)
@@ -160,7 +162,7 @@ tools_php() {
 migrate() {
   tools_php /opt/opendmtq/game/bin/setup-db.php --migrate-only > "$WORK/migrate.log" 2>&1 &&
     tools_php /opt/opendmtq/game/bin/setup-db.php --check >> "$WORK/migrate.log" 2>&1 &&
-    [ "$(tools_php -r 'require "/opt/opendmtq/game/src/data/db.php"; $d = OdqDb::main(); echo $d->dialect(), " ", $d->schemaVersion();' 2>/dev/null | tail -n 1)" = "$1 1" ]
+    [ "$(tools_php -r 'require "/opt/opendmtq/game/src/data/db.php"; $d = OdqDb::main(); echo $d->dialect(), " ", $d->schemaVersion();' 2>/dev/null | tail -n 1)" = "$1 $VERSION" ]
 }
 # The server's command line in the case's folder, as its owner runs it; never changing Windows' firewall on a WSL machine.
 cli() { (cd "$SRV" && OPENDMTQ_NO_FIREWALL=1 ./opendmtq "$@"); }
@@ -194,7 +196,7 @@ for case in "${cases[@]}"; do
       expect "and nothing is in the databases' folders" test -z "$(find "$SRV/data/mariadb" "$SRV/data/postgres" -mindepth 1 | head -n 1)"
       expect "the server's settings name no database, cache or figures' setting" \
         test -z "$(dc exec -T server sh -c 'env | grep -E "^(DATABASE|CACHE)_[A-Z_]*=.+|^(METRICS|METRICS_FROM|LOG_FORMAT|LOG_LEVEL)=.+"' || true)"
-      expect "the server's data layer is on SQLite at the schema's version" test "$(server_db)" = "sqlite 1"
+      expect "the server's data layer is on SQLite at the schema's version" test "$(server_db)" = "sqlite $VERSION"
       # The command line moves a database only where compose.yaml hands the setting to the server and the admin pages.
       expect "the command line finds every setting handed to the server and the admin pages" \
         python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from opendmtq_cli import app
@@ -215,8 +217,8 @@ sys.exit(any(app.ComposePlace().unheard(k) for k in sys.argv[2:]))' "$SRV/cli" D
       dialect=$case
       [ "$case" = postgres ] && dialect=pgsql
       expect "the migrations' runner in the tools image prepares it" migrate "$dialect"
-      expect "the server's data layer reaches it at the schema's version" test "$(server_db)" = "$dialect 1"
-      expect "and the admin pages' data layer" test "$(admin_db)" = "$dialect 1"
+      expect "the server's data layer reaches it at the schema's version" test "$(server_db)" = "$dialect $VERSION"
+      expect "and the admin pages' data layer" test "$(admin_db)" = "$dialect $VERSION"
       expect "the server answers on its port" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
       expect "the admin pages answer on it" answers "http://127.0.0.1:$PORT/opendmtq/admin/login"
       expect "the import sees none of the secrets and the databases' files" import_sees_nothing
@@ -269,8 +271,8 @@ print(cache.Cache.main(database=lambda: d).get("compose-check"))')" = yes
         [ "$target" = postgres ] && dialect=pgsql
         expect "db use $target moves the data and says so" grep -q "now keeps its data in" "$WORK/use-$target.log"
         expect "the server answers on its port again" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
-        expect "the server's data layer is on $target at the schema's version" test "$(server_db)" = "$dialect 1"
-        expect "and the admin pages'" test "$(admin_db)" = "$dialect 1"
+        expect "the server's data layer is on $target at the schema's version" test "$(server_db)" = "$dialect $VERSION"
+        expect "and the admin pages'" test "$(admin_db)" = "$dialect $VERSION"
         cli db dump "$WORK/dump-$target.jsonl" > "$WORK/dump-$target.log" 2>&1 || true
         expect "DB-148 the dump on $target is SQLite's of before, byte for byte" cmp -s "$WORK/dump-first.jsonl" "$WORK/dump-$target.jsonl"
         # Where they differ, when they do.
@@ -284,7 +286,7 @@ print(cache.Cache.main(database=lambda: d).get("compose-check"))')" = yes
         cli up > "$WORK/up-$target.log" 2>&1 || true
         sed 's/^/    /' "$WORK/up-$target.log" | grep -E 'error|server up' || true
         expect "CLI-260 up after down starts the server on $target again" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
-        expect "CLI-260 the server's data layer is on $target" test "$(server_db)" = "$dialect 1"
+        expect "CLI-260 the server's data layer is on $target" test "$(server_db)" = "$dialect $VERSION"
         cli down > "$WORK/down2-$target.log" 2>&1 || true
         cli restart > "$WORK/restart-$target.log" 2>&1 || true
         sed 's/^/    /' "$WORK/restart-$target.log" | grep -E 'error|backup|server up' || true
