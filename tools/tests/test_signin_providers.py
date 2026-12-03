@@ -810,6 +810,31 @@ class OpenIdConnect(SignedIn):
             self.assertEqual(start(), "")
             later()
 
+    def test_no_document_sends_this_server_elsewhere(self):
+        # SSO-075: a service without encryption on the server's own network whose document, or whose answer, names another computer
+        # there: that one is not asked anything, by a sign-in or by the check. People's browsers go where it says, as ever.
+        other = Lying()
+        threading.Thread(target=other.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+        # The same computer by another name, which is another one as far as the names go.
+        elsewhere = other.issuer.replace("127.0.0.1", "localhost")
+        self.there.document.update(authorization_endpoint=elsewhere + "/auth", end_session_endpoint=elsewhere + "/logout", scopes_supported=["openid", "groups"])
+        self.p = self.provider(settings={"preset": "oidc", "sign_out_there": True}, key="keycloak")
+        self.assertEqual(self.go().why, "")
+        self.assertTrue(handoff.start(self.db, self.p.id, "site", BASE)[0].startswith(elsewhere + "/auth?"))
+        self.there.answers["/token"] = (400, {"error": "invalid_grant"})
+        answer = trial.run(self.db, "oidc", {}, self.p, RETURN)
+        self.assertEqual((answer["ok"], [s["values"].get("fact") for s in answer["steps"] if s["key"] == "return"]), (True, ["return_unsure"]))
+        # Authentik's word for a wrong client, which its sign-in page would tell from a wrong address.
+        self.there.document["token_endpoint"] = urllib.parse.urljoin(self.there.issuer, "/application/o/token/")
+        self.there.answers["/token"] = (400, {"error": "invalid_client"})
+        self.assertEqual([s["why"] for s in trial.run(self.db, "oidc", {}, self.p, RETURN)["steps"] if s["state"] == "bad"], ["client_wrong"])
+        # Sent on to it for the keys.
+        self.there.answers[urllib.parse.urlsplit(self.there.issuer).path + "/certs"] = (302, b"", [("Location", elsewhere + "/certs")])
+        self.assertEqual([s["why"] for s in trial.run(self.db, "oidc", {}, self.p, RETURN)["steps"] if s["state"] == "bad"], ["no_keys"])
+        self.assertEqual(other.asked, [])
+
     def test_the_scope_that_names_groups(self):
         # SSO-070: a service that names groups to a client that asks for them so (Authelia, Dex) is asked for them without a setting,
         # and one whose client may not ask for them still signs people in.

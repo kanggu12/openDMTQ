@@ -235,6 +235,8 @@ def _authentik(document):
 
 def _return_alone(db, tried, document, return_url):
     """Whether a provider's own page names the return address as what is wrong, and not the client."""
+    if not oidc.asks_there(tried, document["authorization_endpoint"]):
+        return False
     try:
         _ask_return(db, tried, document, return_url)
     except SignInError as e:
@@ -253,6 +255,8 @@ def _try_return(db, tried, document, return_url):
     registered just as this one."""
     if not providers.return_state(tried, return_url)["fits"]:
         raise SignInError("return_https", return_url=return_url)
+    if not oidc.asks_there(tried, document["authorization_endpoint"]):
+        return "return_unsure"
     answer = _ask_return(db, tried, document, return_url)
     try:
         return "return_unsure" if _ask_return(db, tried, document, NOBODYS) == answer else "return"
@@ -265,7 +269,7 @@ def _try_sign_out(db, tried, document, return_url):
     """Where signing out here signs out there too: the same address as the one to come back to after it, which many keep in a list of
     its own (Zitadel, Okta). Asked as a browser that nobody is signed in with, so nobody is signed out."""
     url = oidc.sign_out_address(tried, document, return_url) if tried.settings["sign_out_there"] else ""
-    if not url:
+    if not url or not oidc.asks_there(tried, url):
         return
     try:
         status = oidc.ask(tried, db, url, headers={"Accept": "text/html"})[0]

@@ -157,8 +157,8 @@ class _Asks(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
 
 
 class _Follows(urllib.request.HTTPRedirectHandler):
-    """The few redirects that are followed: a document or a key list that moved, never from https to http and never to an
-    unencrypted address outside the server's own network."""
+    """The few redirects that are followed: a document or a key list that moved, to an address that it could have named itself
+    (_may_name())."""
 
     max_redirections = 3
     max_repeats = 2
@@ -167,7 +167,7 @@ class _Follows(urllib.request.HTTPRedirectHandler):
         """The next request, or None: the redirect itself is then the answer."""
         if request.get_method() != "GET" or request.has_header("Authorization") or not request.follow:
             return None
-        if not _may_ask(new) or (request.full_url.startswith("https:") and not new.startswith("https:")):
+        if not _may_name(request.full_url, new):
             return None
         made = super().redirect_request(request, fp, code, message, headers, new)
         if made is not None:
@@ -193,6 +193,12 @@ def _may_name(issuer, url, asked=True):
         return False
     here, there = urllib.parse.urlsplit(issuer), urllib.parse.urlsplit(url)
     return there.scheme == "https" or (here.scheme == "http" and (not asked or here.hostname == there.hostname))
+
+
+def asks_there(provider, url):
+    """Whether this server itself asks an address of the provider's document that a browser is sent to (its sign-in page, its
+    sign-out), to see what it answers. One that it does not ask is the browser's alone."""
+    return _may_name(provider.settings["issuer"], url)
 
 
 def ask(provider, db, url, form=None, headers=None, follow=False, until=None, seen=None):
@@ -423,7 +429,7 @@ def _page(provider, db, kept, until):
     """The sign-in page asked where it is another server than the document's. It is the browser that goes there, and this server may
     have no way to it: one that did not answer it the first time is not asked again."""
     url, issuer = kept["document"]["authorization_endpoint"], provider.settings["issuer"]
-    if host_port(url) == host_port(issuer) or kept["page"] is False or not _may_name(issuer, url):
+    if host_port(url) == host_port(issuer) or kept["page"] is False or not asks_there(provider, url):
         return
     known, error = kept["page"], None
     try:
@@ -457,8 +463,8 @@ def asks_groups(provider, db, document, return_url):
     if (s["preset"], s["scopes"], s["claim_groups"]) != ("oidc", presets.SCOPES, GROUPS) or GROUPS not in _listed(document, "scopes_supported", []):
         # Another service's own scopes are known, and what an owner typed is what is asked for.
         return False
-    if kept["page"] is False:
-        # A sign-in page that this server cannot ask.
+    if kept["page"] is False or not asks_there(provider, document["authorization_endpoint"]):
+        # A sign-in page that this server cannot ask, or does not.
         return False
 
     def known():
