@@ -1185,7 +1185,9 @@ def CASES():
         C("quests_change", "PUT", "/game/quests/5", 200, setup=with_goals, json={"on": False}, check=lambda t, inst, r: t.assertEqual((r.get_json()["quest"]["on"], r.get_json()["quest"]["name"]["en"]), (False, "Warm up"))),
         C("quests_change", "PUT", "/game/quests/5", 404, "quest_not_found", json={"on": False}),
         C("quests_change", "PUT", "/game/quests/5", 400, "bad_body", setup=with_goals, json={}),
-        C("quests_delete", "DELETE", "/game/quests/5", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(admin_db.rows(inst.db, "SELECT COUNT(*) FROM PlayerQuest"), [(0,)])),
+        C("quests_delete", "DELETE", "/game/quests/5", 200, setup=with_goals,
+          # Who had done it has still done it.
+          check=lambda t, inst, r: t.assertEqual(admin_db.rows(inst.db, "SELECT (SELECT COUNT(*) FROM Quest WHERE id = 5), COUNT(*) FROM PlayerQuest WHERE quest_id = 5"), [(0, 1)])),
         C("quests_delete", "DELETE", "/game/quests/6", 404, "quest_not_found", setup=with_goals),
         C("quests_done", "GET", "/game/quests/5/done", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual([(i["id"], i["name"], i["round"]) for i in r.get_json()["items"]], [(7, "Sena", 20261201)])),
         C("quests_done", "GET", "/game/quests/6/done", 404, "quest_not_found", setup=with_goals),

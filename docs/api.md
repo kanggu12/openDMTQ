@@ -1931,7 +1931,7 @@ Refusals:
 
 #### `DELETE /game/quests/{quest}`
 
-Deletes a quest, with how far players were with it. What it gave stays theirs. A lock that asks for it stays closed for those it was not open for.
+Deletes a quest, with how far players were with it. Who has done it keeps what it gave and what a lock opened for it. For the others such a lock says that it can no longer be opened that way (its quest_gone is true). No later quest gets its number.
 
 Parameters:
 
@@ -4356,6 +4356,7 @@ A lock on a song, a chart or an item.
 - `id` (integer): Its id.
 - `name` ([Words](#words), or null): Its name; null for one the server no longer has.
 - `gone` (boolean): True for one the server no longer has.
+- `quest_gone` (boolean): True when a quest its rules ask for was deleted: it stays open for those who had done it, and opens for nobody else by that rule.
 - `song` (integer, or null): The song it is of; null for an item, and for a chart that is gone.
 - `mode` (string): Whether any one of the rules opens it or all of them together. One of `any`, `all`.
 - `rules` (list of [LockRule](#lockrule)): The rules.

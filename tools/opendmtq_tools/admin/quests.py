@@ -128,9 +128,10 @@ def checked(con, sent, known, was=None):
 
 def insert(tx, quest, pos, set_key, now):
     """A quest's row, in the caller's transaction: its number."""
-    tx.execute("""INSERT INTO Quest (place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (quest["place"], pos, set_key, int(quest["on"]), *texts(quest), now, now))
-    return tx.insert_id()
+    number = goals.next_number(tx, "Quest")
+    tx.execute("""INSERT INTO Quest (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (number, quest["place"], pos, set_key, int(quest["on"]), *texts(quest), now, now))
+    return number
 
 
 def texts(quest):
@@ -169,13 +170,14 @@ def save(number, sent):
 
 
 def delete(number):
-    """A quest gone, with how far players were with it. A lock that asks for it is then closed for those who had not done it."""
+    """A quest gone, with how far players were with it. Who has done it keeps what it gave and what a lock opens for it; for the others
+    such a lock says that it can no longer be opened that way."""
     with db() as con:
         known = goals.Known(con)
 
         def work(tx):
             quest = one(tx, number)
-            tx.execute("DELETE FROM PlayerQuest WHERE quest_id = ?", (number,))
+            tx.execute("DELETE FROM PlayerQuest WHERE quest_id = ? AND done_at IS NULL", (number,))
             tx.execute("DELETE FROM Quest WHERE id = ?", (number,))
             return quest
 
@@ -317,6 +319,7 @@ def player_quests(pid):
                            "have": max(1, goal.get("count", 1)) if row["at"] else min(max(1, goal.get("count", 1)), quest_rules.goal_count(count))}
                           for goal, count in zip(quest["goals"], kept)]
                 now.append({"place": place, "quest": quest["id"], "name": quest_rules.quest_words(quest, known.names)["name"], "round": around or None, "counts": counts, "done": row["at"]})
+        # Without a name: one that was deleted since.
         finished = [{"quest": quest, "name": known.names["quests"].get(quest), "round": of or None, "at": row["at"]} for (quest, of), row in rows.items() if row["at"] is not None]
     return {"who": who, "now": now, "finished": sorted(finished, key=lambda one: -one["at"])[:200]}
 

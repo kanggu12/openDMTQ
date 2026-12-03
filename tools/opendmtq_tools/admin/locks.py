@@ -41,6 +41,8 @@ def view(kind, target, lock, known, opened):
     names, now = known.names, int(time.time())
     words = conditions.rule_words((lock["rules"] or [{"type": "nobody"}])[0], None, names, now)
     return {"kind": kind, "id": target, "name": known.target(kind, target), "gone": known.target(kind, target) is None,
+            # A quest its rules ask for was deleted: those who had done it have it, and nobody else by that rule.
+            "quest_gone": any(rule.get("type") == "quest" and rule.get("value") not in known.quests for rule in lock["rules"]),
             "song": known.charts.get(target, (None,))[0] if kind == "chart" else target if kind == "song" else None,
             "mode": lock["mode"], "rules": lock["rules"], "keep_played": bool(lock["keep_played"]), "from": lock["from_at"], "until": lock["until_at"],
             # Whether it is there now, by its own time.

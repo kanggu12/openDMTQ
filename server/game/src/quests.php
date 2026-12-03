@@ -213,6 +213,10 @@ function odq_quests_play(OdqDb $db, int $guid, int $level, array $play): array
         if (!$moved && !$reached) {
             continue;
         }
+        // Deleted since this request read the quests: nothing of it is kept or given.
+        if ($db->value('SELECT COUNT(*) FROM Quest WHERE id = :q', [':q' => $now['quest']['id']]) == 0) {
+            continue;
+        }
         $db->run('INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)
                   ON CONFLICT (guid, quest_id, round) DO UPDATE SET counts = excluded.counts, done_at = excluded.done_at, changed_at = excluded.changed_at',
             [':g' => $guid, ':q' => $now['quest']['id'], ':r' => $now['round'], ':c' => json_encode(odq_quest_kept($now['quest']['goals'], $counts)), ':d' => $reached ? time() : null, ':now' => time()]);

@@ -265,6 +265,34 @@ class QuestsTest(unittest.TestCase):
             quests.save(quest, {"goals": [{"what": "all_combo", "count": 2}, {"what": "play", "count": 5}]})
             self.assertEqual(far(), [(0, 2), (4, 5)])
 
+    def test_a_deleted_quest_leaves_what_was_done(self):
+        with Server() as inst:
+            quest = quests.save(None, {"goals": [{"what": "clear"}], "words": {"name": {"en": "Warm up"}}})["id"]
+            locks.save(["song:1"], {"rules": [{"type": "quest", "value": quest}], "keep_played": False})
+            inst.put("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (?, ?, 0, '{\"clear\": 1}', ?, 1)", [(1, quest, 5), (2, quest, None)])
+            self.assertEqual([(i["open"], i["quest_gone"]) for i in locks.listed()["items"]], [(1, False)])
+            quests.delete(quest)
+            # Who had done it has the song; the list says that nobody else will by this lock.
+            found = locks.listed()["items"][0]
+            self.assertEqual((found["open"], found["quest_gone"], found["line"]["en"]), (1, True, "A deleted quest (opens it no more)"))
+            self.assertEqual(admin_db.rows(inst.db, "SELECT guid FROM PlayerQuest"), [(1,)])
+            self.assertEqual([(q["quest"], q["name"]) for q in quests.player_quests(1)["finished"]], [(quest, None)])
+            self.assertEqual(locks.player_locks(2)["items"][0]["says"]["en"], "The quest that opened this is gone:\nit can no longer be opened.")
+
+    def test_a_number_goes_to_one_quest_and_one_mail_alone(self):
+        with Server() as inst:
+            first = [quests.save(None, {"goals": [{"what": "clear"}]})["id"] for _ in range(2)]
+            for number in first:
+                quests.delete(number)
+            self.assertEqual(quests.save(None, {"goals": [{"what": "clear"}]})["id"], first[-1] + 1)
+            # A ready-made line's numbers go on from there, one each.
+            quests.switch_set("daily", True)
+            numbers = [q["id"] for q in self.place("game")["quests"]]
+            self.assertEqual(numbers, list(range(first[-1] + 1, first[-1] + 1 + len(numbers))))
+            mail = mails.send({"line": {"en": "Hello"}})["id"]
+            inst.put("DELETE FROM Mail WHERE id = ?", [(mail,)])
+            self.assertEqual(mails.send({"line": {"en": "Hello again"}})["id"], mail + 1)
+
     def test_a_quest_nobody_can_finish_here_stands_aside(self):
         with Server() as inst:
             quest = quests.save(None, {"goals": [{"song": 4}]})

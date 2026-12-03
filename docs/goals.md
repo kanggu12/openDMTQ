@@ -49,7 +49,8 @@ beside them is left out there.
 
 A quest can be changed while players are at it. A goal that asks the same of a play goes on from its count, wherever it stands
 in the list and whatever its new number: with all its goals reached a quest is done with the player's next play. A goal that
-asks for something else begins at 0.
+asks for something else begins at 0. Once a quest is deleted, whoever had done it keeps what it gave and what its lock opened;
+the others read that it can no longer be opened that way. No quest ever gets the number of one before it.
 
 Four lines are ready-made: a weekly one of twelve quests, a daily one, a row of steps for new players, and the licences from
 level to level. The licences start above the level new players start at. A quest that this server's songs cannot finish

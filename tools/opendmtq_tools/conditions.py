@@ -211,8 +211,11 @@ def rule_words(rule, have, names, now):
     number = value if isinstance(value, int) else 0
     marks = {"n": f"{number:,}", "ro": number_ro(number), "have": f"{have or 0:,}"}
     short = None
-    # What a player is asked for is gone from the server: nothing to say of it, the thing is closed.
-    if have is not None and (("song" in rule and rule["song"] not in names["songs"]) or (kind == "quest" and value not in names["quests"])):
+    if kind == "quest" and value not in names["quests"]:
+        # Whoever did it before it was deleted has what it opens; for everybody else it is no way any more, and that is said.
+        kind = "quest_gone"
+    elif have is not None and "song" in rule and rule["song"] not in names["songs"]:
+        # The song a player is asked to play is gone from the server: nothing to say of it, the thing is closed.
         kind = "nobody"
     if kind in ("quest", "achievement"):
         marks["name"] = name_of(kind, value, names)
@@ -255,7 +258,9 @@ def lock_words(judged, names, now):
             # The popup's OK buys it, so its text ends with the question; alone, the question says it all.
             lines = [ask[lang]] if len(left) == 1 else [*lines, ask[lang]]
         long[lang] = "\n".join(lines)
-    return {"short": words[0]["short"], "long": long}
+    # The nearest one's, past those that can never be so (a quest that is gone beside a level).
+    ways = [w["short"] for w in words if w["short"] != book()["words"]["nobody"]["short"]]
+    return {"short": ways[0] if ways else words[0]["short"], "long": long}
 
 
 def plain_short(short):

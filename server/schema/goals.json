@@ -78,6 +78,11 @@
    "line": {"ko": "퀘스트 '{name}'", "en": "The quest '{name}'"},
    "say": {"ko": "퀘스트 '{name}' 완료로 열립니다.", "en": "Finishing the quest\n'{name}' opens it."}
   },
+  "quest_gone": {
+   "short": {"ko": "[sub]잠김[/sub]", "en": "[sub]LOCKED[/sub]"},
+   "line": {"ko": "지운 퀘스트 (더는 열 수 없음)", "en": "A deleted quest (opens it no more)"},
+   "say": {"ko": "이 조건이던 퀘스트가 없어져\n더는 열 수 없습니다.", "en": "The quest that opened this is gone:\nit can no longer be opened."}
+  },
   "achievement": {
    "short": {"ko": "[sub]도전 과제[/sub]", "en": "[sub]GOAL[/sub]"},
    "line": {"ko": "도전 과제 '{name}'", "en": "The achievement '{name}'"},

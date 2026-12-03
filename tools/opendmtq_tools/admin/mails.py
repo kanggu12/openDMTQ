@@ -133,11 +133,12 @@ def put(tx, mail, set_key=""):
     now = int(time.time())
     if sum(state_of(m, now) in ("on", "later") for m in read(tx)) >= WAITING_MOST:
         raise Refused(400, "too_many_mails", t("goals.mails_full", n=WAITING_MOST))
-    tx.execute("""INSERT INTO Mail (set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
-               (set_key, json.dumps(mail["words"], ensure_ascii=False), json.dumps(mail["gift"], ensure_ascii=False), mail["who"], mail["since_guid"], json.dumps(mail["players"]),
+    number = goals.next_number(tx, "Mail")
+    tx.execute("""INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
+               (number, set_key, json.dumps(mail["words"], ensure_ascii=False), json.dumps(mail["gift"], ensure_ascii=False), mail["who"], mail["since_guid"], json.dumps(mail["players"]),
                 int(mail["notice"]), mail["show_at"], mail["until_at"], now, acting_who() or ""))
-    return tx.insert_id()
+    return number
 
 
 def send(sent):

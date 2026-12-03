@@ -245,6 +245,18 @@ def both_words(words, most, code):
     return out
 
 
+def next_number(tx, table):
+    """The number of a new quest or mail (table Quest or Mail), in the caller's transaction, whose guard is theirs alone: after the highest
+    there ever was, which is kept (GameSetting), as a number stands in locks, in what players did and opened and in an owner's own notes.
+    So a deleted one's goes to no other, on any database and after a move to another."""
+    name = {"Quest": "last_quest", "Mail": "last_mail"}[table]
+    there = tx.execute("SELECT MAX(id) FROM Quest" if table == "Quest" else "SELECT MAX(id) FROM Mail").fetchone()[0]
+    kept = tx.execute("SELECT value FROM GameSetting WHERE name = ?", (name,)).fetchone()
+    number = max(int(there or 0), game.whole(kept[0]) or 0 if kept else 0) + 1
+    tx.execute("INSERT INTO GameSetting (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", (name, str(number)))
+    return number
+
+
 def for_whom(con, who, named):
     """Who a quest or a mail is for, as it is kept: (who, since_guid, players). who: all, new (whoever comes after now) or some
     (named, their numbers)."""

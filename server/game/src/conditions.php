@@ -307,8 +307,11 @@ function odq_rule_words(array $rule, ?int $have, array $names, int $now): array
     $value = $rule['value'] ?? 0;
     $marks = ['n' => number_format((int)$value), 'ro' => odq_number_ro((int)$value), 'have' => number_format((int)$have)];
     $short = null;
-    // What a player is asked for is gone from the server: nothing to say of it, the thing is closed.
-    if ($have !== null && (isset($rule['song']) && !isset($names['songs'][(int)$rule['song']]) || $type === 'quest' && !isset($names['quests'][(int)$value]))) {
+    if ($type === 'quest' && !isset($names['quests'][(int)$value])) {
+        // Whoever did it before it was deleted has what it opens; for everybody else it is no way any more, and that is said.
+        $type = 'quest_gone';
+    } elseif ($have !== null && isset($rule['song']) && !isset($names['songs'][(int)$rule['song']])) {
+        // The song a player is asked to play is gone from the server: nothing to say of it, the thing is closed.
         $type = 'nobody';
     }
     if ($type === 'quest' || $type === 'achievement') {
@@ -367,7 +370,10 @@ function odq_lock_words(array $judged, array $names, int $now): array
         }
         $long[$lang] = implode("\n", $lines);
     }
-    return ['short' => $words[0]['short'], 'long' => $long];
+    // The nearest one's, past those that can never be so (a quest that is gone beside a level).
+    $shorts = array_column($words, 'short');
+    $ways = array_filter($shorts, static fn (array $short): bool => $short !== odq_goal_book()['words']['nobody']['short']);
+    return ['short' => array_values($ways ?: $shorts)[0], 'long' => $long];
 }
 
 /* A lock as its owner reads it, for nobody in particular: its one rule's line, or all of them under the head. */

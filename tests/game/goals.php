@@ -477,5 +477,35 @@ foreach (['Quest', 'PlayerQuest'] as $table) {
     $db->run("DELETE FROM $table");
 }
 
+// ------------------------------------------------------------------ GAME-341: a quest that is deleted
+
+$gone = quest('level', 0, [['what' => 'play']], [['type' => 'q', 'value' => 5]]);
+lock('song', 5, [['type' => 'quest', 'value' => $gone]]);
+lock('song', 6, [['type' => 'quest', 'value' => $gone], ['type' => 'level', 'value' => 90]]);
+save(9571, 10, start(9571, 10));
+// As the admin pages delete one: how far the others were goes with it.
+$db->run("DELETE FROM PlayerQuest WHERE quest_id = $gone AND done_at IS NULL");
+$db->run("DELETE FROM Quest WHERE id = $gone");
+$w = words(9572);
+check('GAME-341 what a deleted quest opened stays open to who had done it; the others read that it opens nothing any more', in_array(5, songs(9571), true)
+    && in_array(6, songs(9571), true) && !in_array(5, songs(9572), true) && str_contains($w['53'] ?? '', 'can no longer be opened')
+    && ($w['61'] ?? '') === 'LV.90' && str_contains($w['63'] ?? '', 'A deleted quest (opens it no more)'), [songs(9571), songs(9572), $w]);
+$db->run('DELETE FROM PlayLock');
+$db->run('DELETE FROM PlayerQuest');
+// The request read the quests before the deletion, and saves after it.
+$late = quest('level', 0, [['what' => 'play']], [['type' => 'q', 'value' => 5]]);
+$_GET['app'] = '1';
+OdqOnce::forget();
+odq_quests();
+$db->run("DELETE FROM Quest WHERE id = $late");
+[, $q] = asset(9571);
+$said = $db->write('player:9571', static fn (OdqDb $db): array => odq_quests_play($db, 9571, 5, [10, 'S', 1000, 1000, true, true, 100]));
+OdqOnce::forget();
+check('GAME-341 a play saved as its quest is deleted keeps nothing of it and gives nothing', $said['complete']['level_quest'] === null && $said['going']['level_quest'] === null
+    && (int)$db->value("SELECT COUNT(*) FROM PlayerQuest WHERE quest_id = $late") === 0 && asset(9571)[1] === $q, [$said, $q]);
+foreach (['Quest', 'PlayerQuest'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
 echo $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);

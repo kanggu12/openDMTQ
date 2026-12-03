@@ -776,6 +776,7 @@ SHAPES = {
     "Lock": Shape("A lock on a song, a chart or an item.", [
         Field("kind", "string", "What is locked.", enum=LOCK_KINDS), Field("id", "integer", "Its id."),
         Field("name", "Words", "Its name; null for one the server no longer has.", nullable=True), Field("gone", "boolean", "True for one the server no longer has."),
+        Field("quest_gone", "boolean", "True when a quest its rules ask for was deleted: it stays open for those who had done it, and opens for nobody else by that rule."),
         Field("song", "integer", "The song it is of; null for an item, and for a chart that is gone.", nullable=True),
         Field("mode", "string", "Whether any one of the rules opens it or all of them together.", enum=["any", "all"]),
         Field("rules", "[LockRule]", "The rules."), Field("keep_played", "boolean", "True when it stays open for those who have a record on it."),
@@ -1974,7 +1975,7 @@ ROUTES = [
                 Field("on", "boolean", "On or off.", optional=True)], answer="QuestAnswer",
           errors=[(404, "quest_not_found", "No such quest."), (400, "bad_body", "Nothing was sent."), *QUEST_BAD, (400, "line_full", "The other place has 200 quests.")]),
     Route("DELETE", "/game/quests/{quest}", "write", "quests_delete", "Quests", "Deletes a quest, with how far players were with it.",
-          "What it gave stays theirs. A lock that asks for it stays closed for those it was not open for.", answer="Changed", errors=[(404, "quest_not_found", "No such quest.")]),
+          "Who has done it keeps what it gave and what a lock opened for it. For the others such a lock says that it can no longer be opened that way (its quest_gone is true). No later quest gets its number.", answer="Changed", errors=[(404, "quest_not_found", "No such quest.")]),
     Route("GET", "/game/quests/{quest}/done", "read", "quests_done", "Quests", "Who did a quest.", answer="QuestDoneList", errors=[(404, "quest_not_found", "No such quest.")]),
     Route("PUT", "/game/quests/places/{place}", "write", "quests_place", "Quests", "Changes when a place's next quest comes.", "What is left out stays. With another rule the line begins anew.",
           body=[Field("each", "string", "Each day, each week, or as the one before is done.", enum=["day", "week", "done"], optional=True),
