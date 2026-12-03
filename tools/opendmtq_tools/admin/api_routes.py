@@ -968,7 +968,7 @@ SHAPES = {
         Field("on", "boolean", "True while broadcasts are on: only then do phones and PCs send video and does the site show broadcasts."),
         Field("new_players", "boolean", "True when a new player's switch starts on, from their first play (also while broadcasts are off: "
               "it is kept for then)."),
-        Field("quality", "string", "The stream's quality the phones and the PC player are asked for.", enum=["light", "standard", "smooth", "sharp"]),
+        Field("quality", "string", "The stream's quality the phones and the PC client are asked for.", enum=["light", "standard", "smooth", "sharp"]),
         Field("qualities", "[BroadcastQuality]", "Every quality, with what it costs."),
         Field("switched_on", "integer", "Players whose own switch is on."),
         Field("on_air", "integer", "Players on air now (none while broadcasts are off).")]),
@@ -1622,7 +1622,7 @@ ROUTES = [
           "is kept, each player switched on is told once in the game that their broadcast ended, every live window goes at once and running "
           "recordings are closed. On: each player switched on is told in the game, between songs. Players switched off hear of neither: "
           "nothing changes for them. New players turned to start on: "
-          "every player already there counts as chosen for, so only those who come after start on. Phones and the PC player follow "
+          "every player already there counts as chosen for, so only those who come after start on. Phones and the PC client follow "
           "a new quality within 15 seconds.",
           body=[Field("on", "boolean", "Broadcasts on or off for the server.", optional=True),
                 Field("new_players", "boolean", "Whether a new player's switch starts on.", optional=True),

@@ -59,6 +59,23 @@ class AdminStrings(unittest.TestCase):
         self.assertEqual(en - ko, set(), "missing in Korean")
         self.assertEqual(ko - en, set(), "missing in English")
 
+    # 받다 where nothing is downloaded: what the server takes or turns down (a connection, a write, a value, a file it did
+    # not take because it is not signed, an account a restore gives), what a chat takes, an item taken in.
+    TAKEN = re.compile(r"(연결만|연결을|쓰기를|데이터베이스가|숫자를|계정을|이벤트를|주소를|메시지를|서버가) 받|받지 않")
+
+    def test_a_download_is_said_as_a_download(self):
+        # ADM-580: an app, a song, a backup or an installer is downloaded (다운로드), as on the site and in the launcher,
+        # never 받다 (before, in five lines, as: "이 앱을 그대로 받습니다", "설치 파일도 받을 수", "새 곡을 받습니다", "여기서 받은 백업").
+        for text in ("이 앱을 그대로 받습니다", "설치 파일도 받을 수 있습니다", "새 곡을 받습니다", "여기서 받은 백업"):
+            self.assertEqual(self.not_downloaded(text), ["받"], text)
+        for key, text in strings.STRINGS["ko"].items():
+            self.assertEqual(self.not_downloaded(text), [], (key, text))
+
+    @classmethod
+    def not_downloaded(cls, text):
+        """Every 받 of text that should be a download: none the server or a chat takes or turns down (TAKEN)."""
+        return re.findall("받(?!아들)", cls.TAKEN.sub("", text))
+
     def test_both_languages_fill_in_the_same_values(self):
         for key, text in strings.STRINGS["en"].items():
             self.assertEqual(values_in(text), values_in(strings.STRINGS["ko"][key]), key)

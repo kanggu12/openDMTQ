@@ -34,7 +34,7 @@
   {% endif %}
   {# A release's file the tools refused for its signature: what the site does not hand out, and why. #}
   {% for said in refused %}<p class="flash bad" role="status">{{ said }}</p>{% endfor %}
-  <p class="meta">{{ t('app.offer_rule', host=public_host) }}</p>
+  <p class="meta">{{ t('app.offer_rule') }}</p>
   {# Where its name comes from, and the Server page where it is changed (with the command there, where the command line
      changes it). #}
   <p class="meta">{{ t('app.name_where', url=url_for('server_page') ~ '#name') }}</p>

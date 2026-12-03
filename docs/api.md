@@ -1886,7 +1886,7 @@ Answer: `200` with [BroadcastSettings](#broadcastsettings).
 
 #### `PUT /broadcasts`
 
-Turns broadcasts on or off for the server, sets what new players start with and the quality. What is left out stays as it is. Off: phones and PCs send nothing and the site shows nothing of broadcasts; each player's switch is kept, each player switched on is told once in the game that their broadcast ended, every live window goes at once and running recordings are closed. On: each player switched on is told in the game, between songs. Players switched off hear of neither: nothing changes for them. New players turned to start on: every player already there counts as chosen for, so only those who come after start on. Phones and the PC player follow a new quality within 15 seconds.
+Turns broadcasts on or off for the server, sets what new players start with and the quality. What is left out stays as it is. Off: phones and PCs send nothing and the site shows nothing of broadcasts; each player's switch is kept, each player switched on is told once in the game that their broadcast ended, every live window goes at once and running recordings are closed. On: each player switched on is told in the game, between songs. Players switched off hear of neither: nothing changes for them. New players turned to start on: every player already there counts as chosen for, so only those who come after start on. Phones and the PC client follow a new quality within 15 seconds.
 
 Body (JSON):
 
@@ -4028,7 +4028,7 @@ The server's broadcasts as a whole (the Broadcasts page).
 
 - `on` (boolean): True while broadcasts are on: only then do phones and PCs send video and does the site show broadcasts.
 - `new_players` (boolean): True when a new player's switch starts on, from their first play (also while broadcasts are off: it is kept for then).
-- `quality` (string): The stream's quality the phones and the PC player are asked for. One of `light`, `standard`, `smooth`, `sharp`.
+- `quality` (string): The stream's quality the phones and the PC client are asked for. One of `light`, `standard`, `smooth`, `sharp`.
 - `qualities` (list of [BroadcastQuality](#broadcastquality)): Every quality, with what it costs.
 - `switched_on` (integer): Players whose own switch is on.
 - `on_air` (integer): Players on air now (none while broadcasts are off).

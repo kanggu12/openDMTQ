@@ -467,13 +467,13 @@ class ServerPageTest(unittest.TestCase):
 
     def test_it_names_where_these_pages_open(self):
         # On a local network address at the address phones use; on the public port over HTTPS (--admin-public); else on
-        # the server PC alone, never through a proxy, said with what opens them from elsewhere where something does.
+        # the server PC alone, said with what opens them from elsewhere where something does.
         cases = ((("192.168.0.10:8791", "yes", False, False), "http://192.168.0.10:8791/opendmtq/admin/", None),
                  (("game.example.com:8790", "yes", False, False), "https://game.example.com:8790/opendmtq/admin/", None),
                  (("game.example.com:8790", "no", False, False), "http://localhost:8790/opendmtq/admin/",
                   "--admin-public</code> puts them on the public port over HTTPS."),
                  (("game.example.com:8790", "yes", True, False), "http://localhost:8790/opendmtq/admin/",
-                  "A visit that comes through a proxy, one on the server PC too, is one from elsewhere.</p>"),
+                  "These pages open on the server PC alone, as localhost.</p>"),
                  (("game.example.com:8790", "no", False, True), "http://localhost:8000/opendmtq/admin/",
                   "to port 8000 of the api pod opens them."))
         for (host, public, host_install, kubernetes), address, words in cases:
@@ -668,7 +668,7 @@ class PortMoveTest(unittest.TestCase):
                 mock.patch.object(admin.lifecycle, "port_free", lambda port: True):
             inst.sign_in()
             page = inst.client.get("/opendmtq/admin/server").get_data(as_text=True)
-            self.assertIn("Port 8791 carries everything", page)
+            self.assertIn("these pages and the API are on port 8791. Players install the app again after a move.", page)
             self.assertIn('action="/opendmtq/admin/server/port"', page)
             with inst.client.session_transaction("/opendmtq/admin/") as s:
                 csrf = s["csrf"]
@@ -695,16 +695,16 @@ class PortMoveTest(unittest.TestCase):
             headers = self.token(inst)
             inst.sign_in()
             for lang, lead, line in (
-                    ("en", "Port 8791 carries everything: the game, the players' site, these pages and the API. On another port",
+                    ("en", "The game, the site, these pages and the API are on port 8791. After a move, point the router's forward at the new port.",
                      "The phones' app calls http://game.example.com:8443/, and its port 8443 is forwarded to port 8791 of this server."),
-                    ("ko", "8791번 포트 하나로 게임, 플레이어 사이트, 이 관리자 페이지, API가 모두 열립니다. 다른 포트로 옮기면",
+                    ("ko", "게임, 사이트, 관리자 페이지, API가 모두 8791번 포트에서 열립니다. 포트를 옮긴 다음에는 공유기의 포트 포워딩도 새 포트로 바꾸세요.",
                      "휴대폰 앱은 http://game.example.com:8443/로 접속하고, 그 8443번 포트가 이 서버의 8791번 포트로 포워딩됩니다.")):
                 inst.client.set_cookie("opendmtq_lang", lang)
                 page = html.unescape(inst.client.get("/opendmtq/admin/server").get_data(as_text=True))
                 self.assertIn(lead, page)
                 self.assertIn(f'<p class="meta" id="port-forwarded">{line}</p>', page)
-                self.assertNotIn("8443 carries", page)
-                self.assertNotIn("8443번 포트 하나로", page)
+                self.assertNotIn("the API are on port 8443", page)
+                self.assertNotIn("모두 8443번 포트에서", page)
                 self.assertIn('placeholder="8791"', page)
                 self.assertIn("http://localhost:8791/opendmtq/admin/", page)
                 self.assertNotIn("localhost:8443", page)
@@ -719,7 +719,7 @@ class PortMoveTest(unittest.TestCase):
             headers = self.token(inst)
             inst.sign_in()
             page = html.unescape(inst.client.get("/opendmtq/admin/server").get_data(as_text=True))
-            self.assertIn("Port 8791 carries everything: the game, the players' site, these pages and the API. The phones' app calls it.", page)
+            self.assertIn("The game, the site, these pages and the API are on port 8791. Players install the app again after a move.", page)
             self.assertNotIn('id="port-forwarded"', page)
             got = inst.client.get("/opendmtq/api/v1/server", headers=headers).get_json()
             self.assertEqual((got["port"], got["public_port"]), (8791, 8791))
@@ -986,7 +986,7 @@ class AppNameTest(unittest.TestCase):
             inst.sign_in()
             page = inst.client.get("/opendmtq/admin/server").get_data(as_text=True)
             # What phones show now, and the form with the address standing in for a name not given.
-            self.assertIn("On phones the app is called TECHNIKA Q (192.168.0.10:8791)", page)
+            self.assertIn("The app's name on phones: TECHNIKA Q (192.168.0.10:8791)", page)
             self.assertIn('action="/opendmtq/admin/server/name"', page)
             self.assertIn('placeholder="192.168.0.10:8791"', page)
             with inst.client.session_transaction("/opendmtq/admin/") as s:
@@ -1005,7 +1005,7 @@ class AppNameTest(unittest.TestCase):
             # The server started again with it: nothing waits any more.
             with mock.patch.dict(os.environ, {"SERVER_NAME": "Living Room"}):
                 page = inst.client.get("/opendmtq/admin/server").get_data(as_text=True)
-                self.assertIn("On phones the app is called TECHNIKA Q (Living Room)", page)
+                self.assertIn("The app's name on phones: TECHNIKA Q (Living Room)", page)
                 self.assertNotIn("From the next start:", page)
                 # Back to none: the address names the app again.
                 inst.client.post("/opendmtq/admin/server/name", data={"csrf": csrf, "name": ""})
