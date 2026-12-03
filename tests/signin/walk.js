@@ -9,6 +9,8 @@
 const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
 
 const HOME = process.env.HOME_URL;
 const PASSWORD = process.env.PEOPLES_PASSWORD;
@@ -80,12 +82,21 @@ const check = (name, ok, detail = '') => {
     await pause(200);
     return owner.$eval(`${S} .step.on .check-wrap`, w => ({ ok: w.dataset.ok, state: w.dataset.state, words: w.innerText })).catch(() => ({ words: 'no check' }));
   };
-  // The check stopped at the certificate's authority: its file given in the step the button leads to, as it is dropped there.
-  const authority = async () => {
+  // The check stopped at the certificate's authority: its file given in the step the button leads to, as it is dropped there;
+  // a file before it that is none (wrong), which is said under its box and is in the way of nothing after it.
+  const authority = async wrong => {
     const stopped = await checked();
     check('the check stops at an authority this server does not know, and says so', stopped.words.includes('authority'), stopped.words);
     await owner.click(`${S} .step.on [data-add=certs]`);
     await pause(250);
+    if (wrong) {
+      await (await owner.$(`${S} .step.on input[type=file]`)).uploadFile(wrong);
+      await next();
+      await owner.waitForSelector(`${S} .step.on .field-error`, { timeout: LONG }).catch(() => {});
+      const box = await owner.$eval(`${S} .step.on [data-drop]`, d => ({ at: d.closest('[data-page]').dataset.page, named: d.querySelector('[data-name]').textContent, shown: !!d.querySelector('.pem-box').getClientRects().length, why: d.querySelector('.field-error')?.textContent }));
+      check('a file that is no certificate is said under its box, which keeps its name', box.at === 'certs' && box.shown && box.named.startsWith(path.basename(wrong)) && box.why === 'There is no certificate in this file.', JSON.stringify(box));
+      if (process.env.OUT) await owner.screenshot({ path: path.join(process.env.OUT, 'walk-wrong-file.png') });
+    }
     await (await owner.$(`${S} .step.on input[type=file]`)).uploadFile(process.env.CA);
     await pause(300);
     await next();
@@ -128,7 +139,10 @@ const check = (name, ok, detail = '') => {
     await type('client_id', 'opendmtq');
     await type('client_secret', 'opendmtq-client-secret');
     await next();
-    const through = await authority();
+    // (The file beside it on many a server: its key.)
+    const key = path.join(os.tmpdir(), 'id.example.test.key');
+    fs.writeFileSync(key, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    const through = await authority(key);
     check('with that authority\'s certificate every line of the check passes', through.state === 'ok' || through.ok === '1', JSON.stringify(through));
     await next();
     check('then who may sign in is asked', await at_step() === 'who', await at_step());
@@ -166,11 +180,24 @@ const check = (name, ok, detail = '') => {
     await next();
     const reached = await authority();
     check('the directory\'s check passes', reached.state === 'ok' || reached.ok === '1', JSON.stringify(reached));
-    await type('try_login', 'hara');
-    await owner.click(`${S} .try-one button`);
+    const look_up = async who => {
+      await type('try_login', who);
+      await owner.click(`${S} .try-one button`);
+      // The answer about them stands under the field, whoever was asked for before.
+      await owner.waitForFunction((sel, login) => document.querySelector(sel)?.innerText.includes(login), { timeout: LONG }, `${S} .step.on .person-found`, who).catch(() => {});
+      await checked();
+      return text(owner, `${S} .step.on .person-found`);
+    };
+    const nobody = await look_up('nobody-here');
+    check('an ID that nobody has is said, and is in the way of nothing', nobody.includes('nobody-here') && !(await owner.$eval(`${S} [data-next]`, b => b.disabled)), nobody);
+    const someone = await look_up('hara');
+    check('one person is looked up by their ID', someone.includes('hara'), someone);
+    // Closed here and gone on with from its tile: after the check it passed.
+    await Promise.all([owner.waitForNavigation({ waitUntil: 'networkidle0', timeout: LONG }).catch(() => {}), owner.click(`${S} [data-close]`)]);
+    check('closed before its end, it is a tile that says so', (await tiles()).join().endsWith(':unfinished'), await tiles());
+    await owner.$$eval('.set-tile[data-state=unfinished] [data-sheet]', all => all[0].click());
     await pause(400);
-    check('one person is looked up by their ID', (await checked()).words.includes('hara'), (await checked()).words);
-    await next();
+    check('its steps go on after the check', await at_step() === 'who', await at_step());
     await next();
     check('the directory is ready to turn on', await at_step() === 'go', await at_step());
     await turn_on();
@@ -198,6 +225,58 @@ const check = (name, ok, detail = '') => {
     await typed.type('input[type=password]', PASSWORD);
     await leads(typed, () => typed.keyboard.press('Enter'), '/opendmtq/');
     check('a directory\'s person is signed in by the server\'s own form', (await text(typed)).includes('hara') && !(await typed.$('input[type=password]')), typed.url());
+
+    // ---- what stopped working, put right from its tile
+    last = owner;
+    await go(owner, '/opendmtq/admin/signin');
+    const tile = '.set-tile[data-state]';
+    const id = (await owner.$eval(tile, t => t.id)).slice(4);
+    const asked = [];
+    owner.on('request', r => { if (r.method() === 'POST' && /name="step"\r\n\r\ncheck/.test(r.postData() || '')) asked.push(r.url()); });
+    await owner.click(`#way-${id} [data-sheet]`);
+    await pause(400);
+    for (let n = 0; n < 3; n++) await next();
+    check('its certificate has a step of its own now', await at_step() === 'certs', await at_step());
+    await next();
+    await checked();
+    // Back, a path in place of the kept file and none typed: what is kept stays, and the check is made again all the same.
+    const once = asked.length;
+    await owner.click(`${S} [data-back]`);
+    await pause(200);
+    await owner.click(`${S} .step.on [data-way]`);
+    await pause(150);
+    await next();
+    const anew = await checked();
+    check('another way to give a certificate is checked again, and a path left empty keeps the saved one',
+      asked.length === once + 1 && (anew.state === 'ok' || anew.ok === '1'), JSON.stringify([once, asked.length, anew]));
+    await owner.click(`${S} [data-close]`);
+    await pause(200);
+    // The secret is another at Keycloak: kept here with the old one, as it is once somebody there made a new one.
+    await owner.evaluate(async sheet => {
+      const form = [...document.querySelectorAll(`#${sheet} form`)].find(f => f.elements.client_secret);
+      const body = new FormData(form);
+      body.set('client_secret', 'the-one-before');
+      await fetch(location.href, { method: 'POST', body });
+    }, `sheet-${id}`);
+    await go(owner, '/opendmtq/admin/signin');
+    await owner.click(`#way-${id} .tile-more`);
+    await pause(400);
+    await owner.click(`#way-${id}-more form:has(input[name=action][value=test]) button`);
+    await owner.waitForFunction(sel => document.querySelector(sel).dataset.state === 'down', { timeout: LONG }, `#way-${id}`).catch(() => {});
+    await pause(300);
+    const broken = await owner.$eval(`#way-${id}`, t => ({ words: t.innerText, at: t.querySelector('.tile-foot [data-sheet]')?.dataset.at, button: t.querySelector('.tile-foot .btn').innerText.trim() }));
+    check('a tile whose secret is wrong says so, with Change for it', broken.words.includes('Cannot connect') && broken.button === 'Change' && broken.at === 'client', JSON.stringify(broken));
+    await owner.click(`#way-${id} .tile-foot [data-sheet]`);
+    await pause(400);
+    check('which opens at the secret', await at_step() === 'client', await at_step());
+    await type('client_secret', 'opendmtq-client-secret');
+    await next();
+    if (await at_step() === 'certs') await next();
+    const mended = await checked();
+    check('the check passes with the right one', mended.state === 'ok' || mended.ok === '1', JSON.stringify(mended));
+    await next();
+    await turn_on();
+    check('and its tile is in use at once', (await owner.$eval(`#way-${id}`, t => t.dataset.state)) === 'on', await tiles());
 
     // ---- an admin, by their group there
     const admin = await person();

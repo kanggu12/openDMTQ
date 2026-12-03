@@ -188,13 +188,50 @@ class Pages(unittest.TestCase):
             lines = signin_page.check_lines("ldap", {"steps": [step("reach"), step("person"), step("rights")], "found": found})
             self.assertTrue(any("minseo" in line["note"] and "players, staff" in line["note"] for line in lines), lines)
 
+    def test_where_a_check_stopped_has_the_step_that_puts_it_right(self):
+        # PAGE-344: each reason of the owner's own has one, the same in the check's list and on the tile.
+        step = lambda key, state="bad", why="", **values: {"key": key, "state": state, "why": why, "values": values}
+        with admin.app.test_request_context("/"):
+            for kind, key, why, put in (("oidc", "reach", "name_unknown", "where"), ("oidc", "tls", "tls_authority", "certs"), ("oidc", "client", "client_wrong", "client"),
+                                        ("ldap", "reach", "name_unknown", "where_ldap"), ("ldap", "bind", "bind_wrong", "account"), ("ldap", "base", "base_empty", "account"),
+                                        ("oidc", "reach", "timeout", "")):
+                with self.subTest(why, kind=kind):
+                    values = {"address": "dc1.corp.example:636", "host": "dc1.corp.example", "base": "dc=x", "account": "x", "client": "x", "seconds": 5}
+                    self.assertEqual(signin_page.check_lines(kind, {"steps": [step(key, why=why, **values)], "found": {}})[0]["put"], put)
+        # What a step is called in the forms is what it is called here.
+        with open(os.path.join(os.path.dirname(admin.__file__), "templates", "signin_macros.html"), encoding="utf-8") as f:
+            page = f.read()
+        for put in (*signin_page.PUT_RIGHT, "where_ldap"):
+            self.assertIn(f'data-page="{put}"', page)
+
+    def test_the_last_sign_ins_are_people(self):
+        # PAGE-345: the newest of each person, with how many more there were; the owner's own doors and somebody's change of mind
+        # in their own words.
+        now = int(time.time())
+        one = lambda who, outcome, why="", door="site", ago=0: {"at": now - ago, "who": who, "door": door, "outcome": outcome, "why": why, "values": {}, "account": ""}
+        rows = [one("juno", "wrong", "password_wrong", ago=n) for n in range(40)] + [one("Juno", "ok", ago=50), one("sena", "ok", ago=60),
+                one("", "refused", "cancelled", ago=70), one("", "refused", "cancelled", ago=80), one("mina", "ok", door="test", ago=90),
+                one("mina", "not_allowed", "rules_refuse", "test", 95), one("mina", "ok", door="link", ago=99)]
+        with admin.app.test_request_context("/"):
+            shown = [signin_page.event(e) for e in signin_page.by_person(rows)]
+            self.assertEqual([(e["who"], e["words"], e["more"]) for e in shown], [
+                ("juno", "Wrong ID or password", 40), ("sena", "Signed in", 0), ("", "Cancelled", 1), ("mina", "Could sign in", 2)])
+            self.assertEqual([(e["lamp"], e["door"]) for e in shown[2:]], [("off", "Players' site"), ("on", "Try signing in")])
+            self.assertEqual(signin_page.event(rows[-1])["words"], "Linked")
+            self.assertEqual(signin_page.event(rows[-2])["words"], "Could not sign in")
+            # A wrong password that was not even sent says why.
+            stopped = signin_page.event(one("juno", "wrong", "person_stopped"))
+            self.assertIn("juno", str(stopped["why"]))
+            many = [one(f"person-{n}", "ok", ago=n) for n in range(30)]
+            self.assertEqual(len(signin_page.by_person(many)), signin_page.PEOPLE_SHOWN)
+
     def test_the_marks_are_letters_or_the_pages_own_drawing(self):
         for preset in signin_page.PRESETS:
             self.assertRegex(preset["mark"], r"^[A-Z0-9]{0,3}$", preset["key"])
 
     def test_the_page_on_the_way_posts_a_links_key_from_behind_the_hash(self):
         with admin.app.test_request_context("/"):
-            page = lambda **land: admin.core.render_template("signin_land.html", land=signin_page.landing(**land))
+            page = lambda **land: admin.core.render_template("signin_land.html", lands=signin_page.lands(**land))
             opened = page(state="open", to="/opendmtq/sso/open")
             self.assertIn('name="key" value=""', opened)
             self.assertIn("location.hash", opened)
@@ -204,6 +241,22 @@ class Pages(unittest.TestCase):
             self.assertNotIn("a-token", "".join(re.findall(r'(?:href|action)="[^"]*"', handed)))
             for one in (opened, handed):
                 self.assertIn('<meta name="referrer" content="strict-origin">', one)
+                # It goes on by itself, once, and has no switch of the language.
+                self.assertEqual((one.count("<form"), one.count("lang-switch")), (1, 0))
+
+    def test_the_page_between_speaks_both_languages(self):
+        # SSO-097: most of these pages are the answer to an address that works once: the switch has both at hand.
+        with admin.app.test_request_context("/"):
+            for state in (dict(state="link", account="sena", to="/opendmtq/sso/open", form={"key": "k"}), dict(state="linked", account="sena", to="/opendmtq/sso/start"),
+                          dict(state="refused", outcome="not_allowed", why="rules_refuse", who="sena", to="/opendmtq/login.php", other="/opendmtq/sso/start?other=1"),
+                          dict(state="gone")):
+                with self.subTest(state["state"]):
+                    values = dict(state) if state["state"] == "gone" else dict(state, name="Keycloak", mark="K")
+                    page = admin.core.render_template("signin_land.html", lands=signin_page.lands(**values))
+                    self.assertEqual(re.findall(r'<main class="wrap" lang="(\w+)" data-title="[^"]+"( hidden)?>', page), [("en", ""), ("ko", " hidden")])
+                    self.assertIn('href="/opendmtq/lang.php?to=ko&amp;next=%2Fopendmtq%2F"', page)
+                    # The same buttons in both.
+                    self.assertEqual(page.count('class="way-button plain"'), 2 if "other" in state else 0)
 
 
 @unittest.skipUnless(HAVE_FLASK, "Flask is not installed here")
@@ -213,8 +266,10 @@ class SiteWords(unittest.TestCase):
     PORTAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "server", "portal")
     SAME = {"signin.or": "sso.or", "signin.with": "sso.button", "signin.others": "sso.others", "signin.ldap_too": "sso.ldap_too", "signin.way_down": "sso.out_down",
             "signin.way_person_off": "sso.person_person_off", "signin.way_person_locked": "sso.person_person_locked",
+            "signin.way_person_expired": "sso.person_person_expired",
             "signin.way_password_expired": "sso.person_password_expired", "signin.way_rules_refuse": "sso.person_rules_refuse",
-            "signin.way_person_tries": "sso.person_person_tries", "signin.way_no_account": "sso.person_no_account", "signin.way_no_free_id": "sso.person_no_free_id"}
+            "signin.way_person_tries": "sso.person_person_tries", "signin.way_person_stopped": "sso.person_person_stopped",
+            "signin.way_no_account": "sso.person_no_account", "signin.way_no_free_id": "sso.person_no_free_id"}
 
     def setUp(self):
         if not os.path.isdir(self.PORTAL):

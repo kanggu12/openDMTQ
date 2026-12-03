@@ -21,6 +21,8 @@ say = functools.partial(strings.text, "en")
 STATES = {"unfinished": "sso.state_unfinished", "off": "sso.state_off", "secret": "sso.state_secret", "cannot": "sso.state_cannot",
           "address": "sso.state_address", "down": "sso.state_down", "on": "sso.state_on"}
 DOORS = {"site": "sso.door_site", "launcher": "sso.door_launcher", "admin": "sso.door_admin"}
+# The owner's own trials and links, where nobody signs in, and what came of them.
+OWNERS = {"test": ("sso.door_test", {"ok": "sso.came_can", "not_allowed": "sso.came_cannot"}), "link": ("sso.door_link", {"ok": "sso.came_linked"})}
 CAME = {"ok": "sso.came_ok", "wrong": "sso.came_wrong", "off": "sso.came_off", "not_allowed": "sso.came_not_allowed", "down": "sso.came_down",
         "refused": "sso.came_refused"}
 ASKS = {"address": "sso.f_address", "realm": "sso.f_realm", "tenant": "sso.f_tenant", "application": "sso.f_slug", "issuer": "sso.f_issuer"}
@@ -70,13 +72,13 @@ def view(db, provider, base):
     people = out["settings"]
     out["who_words"] = (say("sso.who_groups_short", groups=", ".join(map(owner.called, people["groups"]))) if people["who"] == "groups" else
                         say("sso.who_domain_short", domain=people["domain"]) if people["who"] == "domain" else
-                        say("sso.who_linked_short") if people["who"] == "linked" else say("sso.who_all_short"))
+                        say("sso.who_linked_short") if people["who"] == "linked" else say("sso.who_all_google" if row["preset"] == "google" else "sso.who_all"))
     out["admin_words"] = say("sso.admins_group", group=", ".join(map(owner.called, people["admin_groups"]))) if people["admin_groups"] else say("sso.admins_accounts")
     # Where a directory's are, under their names.
     out["who_places"], out["admin_places"] = owner.places(people["groups"] if people["who"] == "groups" else ()), owner.places(people["admin_groups"])
     out["fail_says"] = reason(out["fail_why"], {**known, **values}, row["name"]) if out["fail_why"] else ""
-    out["signins"] = [{**{k: e[k] for k in ("at", "who", "account")}, "door_words": say(DOORS[e["door"]]) if e["door"] in DOORS else "",
-                       "came": say(CAME.get(e["outcome"], "sso.came_refused")),
+    out["signins"] = [{**{k: e[k] for k in ("at", "who", "account")}, "door_words": say(DOORS.get(e["door"]) or OWNERS[e["door"]][0]),
+                       "came": say("sso.came_cancelled" if e["why"] == "cancelled" else OWNERS.get(e["door"], ("", {}))[1].get(e["outcome"]) or CAME.get(e["outcome"], "sso.came_refused")),
                        "says": reason(e["why"], {"login": e["who"], **e["values"]}, row["name"]) if e["why"] else ""} for e in out["signins"]]
     return out
 

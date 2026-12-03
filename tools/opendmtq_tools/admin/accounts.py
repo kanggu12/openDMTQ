@@ -255,7 +255,7 @@ def look_up(account, service, login):
     another account, and for an account that has its person there."""
     try:
         person, _ = signin_work.person(service, login, account)
-        lines = [{"state": "ok", "label": person.name or person.who, "note": person.who, "certs": False}]
+        lines = [{"state": "ok", "label": person.who, "note": person.name if person.name != person.who else "", "certs": False}]
     except Refused as e:
         lines = [{"state": "bad", "label": t("sso.step_base"), "note": e.words, "certs": False}]
     signin_forms.keep_check("link-check", lines[0]["state"] != "bad", lines)

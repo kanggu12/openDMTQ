@@ -24,17 +24,18 @@
       <div class="tile-foot"><a class="btn" href="{{ url_for('accounts_page') }}">{{ t('sso.local_go') }}</a></div>
     </article>
     {% for s in page.services %}
-    <article class="set-tile" id="way-{{ s.id }}" data-state="{{ s.state.key }}" aria-labelledby="way-{{ s.id }}-title" data-region>
+    <article class="set-tile{% if page.open[0] == s.id %} moved{% endif %}" id="way-{{ s.id }}" data-state="{{ s.state.key }}" aria-labelledby="way-{{ s.id }}-title" data-region>
       <div class="tile-head">{{ mark(s.mark) }}<div class="tile-name"><h3 id="way-{{ s.id }}-title">{{ s.name }}</h3><p class="set-state"><span class="lamp {{ s.state.lamp }}"></span><span>{{ s.state.words }}</span></p></div></div>
       <p class="tile-sum{% if s.state.key in ('down', 'cannot') %} why{% endif %}">{{ s.state.sum }}</p>
       {% if s.state.key == 'address' %}{{ copy_address(s.return_url) }}
       {% else %}<ul class="tile-facts"><li>{% if s.state.since %}{{ s.state.since }} · {% endif %}{{ s.last }}</li></ul>{% endif %}
       {{ chips(s.doors) }}
       <div class="tile-foot">
-        {# Added and never turned on: its steps go on from where they were left, or it goes. #}
-        {% if s.state.go == 'finish' %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('sso.go_finish') }}</a>{{ act(s, 'remove', t('sso.remove'), 'btn btn-danger') }}
+        {# Added and never turned on: its steps go on after the check it passed, or it goes. #}
+        {% if s.state.go == 'finish' %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" data-at="who" aria-haspopup="dialog">{{ t('sso.go_finish') }}</a>{{ act(s, 'remove', t('sso.remove'), 'btn btn-danger', tp('sso.remove_ask_unfinished', name=s.name), tp('sso.remove')) }}
         {% elif s.state.go == 'on' %}{{ act(s, 'on', t('sso.turn_on'), 'btn') }}
         {% elif s.state.go == 'test' %}{{ act(s, 'test', t('db.test'), 'btn') }}
+        {% elif s.state.go == 'put' %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" data-at="{{ s.state.step }}" aria-haspopup="dialog">{{ t('set.change') }}</a>
         {% elif s.state.go == 'try' %}{{ try(s) }}
         {% elif s.state.go == 'secret' %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" data-at="{{ 'account' if s.kind == 'ldap' else 'client' }}" aria-haspopup="dialog">{{ t('sso.go_password') if s.kind == 'ldap' else t('sso.go_secret') }}</a>
         {% else %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('set.change') }}</a>{% endif %}
@@ -48,17 +49,17 @@
           {% if s.kind == 'oidc' and s.state.key != 'address' %}<tr class="across"><td>{{ t('sso.redirect') }}</td><td>{{ copy_address(s.return_url) }}</td></tr>{% endif %}
         </table>
         <section class="sign-ins" aria-labelledby="way-{{ s.id }}-last"><h4 id="way-{{ s.id }}-last">{{ t('sso.events') }}</h4>
-          {% if s.events %}<ol>{% for e in s.events %}<li><span class="lamp {{ e.lamp }}"></span><span class="who"><b>{{ e.who }}</b> {{ e.words }}</span><span class="when" data-tip="{{ e.at }}" tabindex="0">{{ e.door.words ~ ' · ' if e.door else '' }}{{ e.ago }}</span>{% if e.why %}<span class="why">{{ e.why }}</span>{% endif %}</li>{% endfor %}</ol>
+          {% if s.events %}<ol>{% for e in s.events %}<li><span class="lamp {{ e.lamp }}"></span><span class="who">{% if e.who %}<b>{{ e.who }}</b> {% endif %}{{ e.words }}{% if e.more %} <span class="more">{{ t('sso.came_more', n=e.more) }}</span>{% endif %}</span><span class="when" data-tip="{{ e.at }}" tabindex="0">{{ e.door ~ ' · ' if e.door else '' }}{{ e.ago }}</span>{% if e.why %}<span class="why">{{ e.why }}</span>{% endif %}</li>{% endfor %}</ol>
           {% else %}<p class="meta">{{ t('sso.events_none') }}</p>{% endif %}
         </section>
       </div>
       <div class="set-acts">
         {% if s.state.go != 'test' and s.state.key != 'secret' %}{{ act(s, 'test', t('sso.test')) }}{% endif %}
         {% if s.kind == 'oidc' and s.state.go not in ('try', 'on') and s.state.key != 'secret' %}{{ try(s, 'btn btn-sm') }}{% endif %}
-        {% if s.state.go != 'change' %}<a class="btn btn-sm" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('set.change') }}</a>{% endif %}
+        {% if s.state.go not in ('change', 'put') %}<a class="btn btn-sm" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('set.change') }}</a>{% endif %}
         {% if s.on %}{{ act(s, 'off', t('sso.turn_off')) }}{% endif %}
-        {% if not s.first %}{{ act(s, 'up', t('sso.move_up')) }}{% endif %}
-        {% if not s.last_place %}{{ act(s, 'down', t('sso.move_down')) }}{% endif %}
+        {# Which order it is: the one of the buttons on the sign-in pages. #}
+        {% if not (s.first and s.last_place) %}<span class="order" role="group" aria-labelledby="way-{{ s.id }}-order"><span id="way-{{ s.id }}-order">{{ t('sso.move_title') }}</span>{% if not s.first %}{{ act(s, 'up', t('sso.move_up')) }}{% endif %}{% if not s.last_place %}{{ act(s, 'down', t('sso.move_down')) }}{% endif %}</span>{% endif %}
         <span class="grow"></span>{{ act(s, 'remove', t('sso.remove'), 'btn btn-sm btn-danger', tp('sso.remove_ask', name=s.name), tp('sso.remove')) }}
       </div>
     </div></div>

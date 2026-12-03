@@ -37,7 +37,9 @@
 <section class="card account-made" data-once tabindex="-1" aria-labelledby="link-title">
   <h2 id="link-title">{{ t('sso.link_made', account=shown_link.account, name=shown_link.service) }}</h2>
   <p class="meta">{{ t('sso.link_made_line', when=shown_link.until|rec_date) }}</p>
-  {{ copy_address(shown_link.url) }}
+  {# To send as it is, as a new account's message is: whose server it is, whose account, the link and until when it works. #}
+  <textarea class="input invite-box" id="link-message" rows="4" readonly aria-label="{{ t('acc.message') }}">{{ tp('sso.link_message', app=app_name, account=shown_link.account, name=shown_link.service, url=shown_link.url, when=shown_link.until|rec_date) }}</textarea>
+  <div class="btn-line"><button type="button" class="btn" data-copy="#link-message" data-done="{{ t('copy.done') }}" data-fail="{{ t('copy.failed') }}">{{ t('invite.copy') }}</button></div>
 </section>
 {% endif %}
 <section class="card">
@@ -93,13 +95,15 @@
              too (data-twin), so that it is as wide in every row and the rows' buttons stand in columns. #}
           <form method="post" data-ask="{{ tp('acc.ask_password' if a.own else 'sso.ask_password', name=a.name) }}" data-yes="{{ tp('acc.new') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="password"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm">{{ t('acc.new') }}</button></form>
           <form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'on' if a.off else 'off' }}"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm twin" data-twin="{{ t('acc.turn_off') if a.off else t('acc.turn_on') }}">{{ t('acc.turn_on') if a.off else t('acc.turn_off') }}</button></form>
-          <form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'player' if a.admin else 'admin' }}"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm twin" data-twin="{{ t('acc.make_admin') if a.admin else t('acc.drop_admin') }}">{{ t('acc.drop_admin') if a.admin else t('acc.make_admin') }}</button></form>
-          <form method="post" data-ask="{{ tp('acc.ask_delete', name=a.name) }}" data-yes="{{ tp('btn.delete') }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm btn-danger">{{ t('btn.delete') }}</button></form>
+          {% set linked = links.get(a.name|lower, [])|map(attribute='id')|list %}
+          {% set more = services or linked or a.admin and a.admin_until %}
+          <form method="post"{% if more %} class="across"{% endif %} data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'player' if a.admin else 'admin' }}"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm twin" data-twin="{{ t('acc.make_admin') if a.admin else t('acc.drop_admin') }}">{{ t('acc.drop_admin') if a.admin else t('acc.make_admin') }}</button></form>
           {% if a.admin and a.admin_until %}<form method="post" class="across" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="admin"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm">{{ t('sso.rights_keep') }}</button></form>{% endif %}
           {# Who it is at the sign-in services: linked to one more, or taken off one. #}
-          {% set linked = links.get(a.name|lower, [])|map(attribute='id')|list %}
           {% if services|rejectattr('id', 'in', linked)|list %}<a class="btn btn-sm across" href="{{ url_for('accounts_page', link=a.name) }}#sheet-link" role="button" data-sheet="sheet-link" data-account="{{ a.name }}" data-linked="{{ linked|join(',') }}" aria-haspopup="dialog">{{ t('sso.link') }}</a>{% endif %}
           {% for l in links.get(a.name|lower, []) %}<form method="post" class="across" data-ask="{{ tp('sso.unlink_ask', name=l.service, account=a.name) }}" data-yes="{{ tp('sso.unlink', name=l.service) }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="sso_unlink"><input type="hidden" name="name" value="{{ a.name }}"><input type="hidden" name="service" value="{{ l.id }}"><button class="btn btn-sm">{{ t('sso.unlink', name=l.service) }}</button></form>{% endfor %}
+          {# What cannot be undone, last; apart from the rest where there is more of it. #}
+          <form method="post"{% if more %} class="across apart"{% endif %} data-ask="{{ tp('acc.ask_delete', name=a.name) }}" data-yes="{{ tp('btn.delete') }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm btn-danger">{{ t('btn.delete') }}</button></form>
         </div></div></details></td>
       </tr>
     {% endfor %}

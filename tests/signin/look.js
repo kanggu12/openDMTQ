@@ -77,12 +77,13 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
       });
       check(`${tag} ${label}: the sheet is on top`, hit === 'sheet', hit);
     };
-    // A page at a moment. The first time after a page before it is read whole: the faces are font-display: optional, so a first
-    // visit may draw with the fallback.
+    // A page at a moment, in a window that has typed nothing into its steps yet. The first time after a page before it is read
+    // whole: the faces are font-display: optional, so a first visit may draw with the fallback.
     let faces = false;
     const at = async (name, where = '/signin') => {
       await page.goto(`${HOST}/stand/${name}`, { waitUntil: faces ? 'domcontentloaded' : 'networkidle0' });
       faces = true;
+      await page.evaluate(() => sessionStorage.clear());
       await page.goto(`${A}${where}`, { waitUntil: 'networkidle0' });
       await page.evaluate(() => document.fonts.ready);
       await pause(120);
@@ -191,7 +192,8 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await next();
         await step('signin-add-2-where', 'add where', 'where');
         await next();
-        check(`${tag} add: an empty address is said`, !!(await page.$('dialog.sheet[open] .field-error')));
+        const empty = await page.$$eval('dialog.sheet[open] .step.on .field-error', all => all.map(e => e.textContent));
+        check(`${tag} add: every empty field is said, in the same words`, empty.length === 2 && new Set(empty).size === 1, empty);
         await shot('signin-add-2-where-empty');
         await type('input[name=keycloak_address]', 'https://auth.example.com');
         await type('input[name=keycloak_realm]', 'studio');
@@ -205,6 +207,12 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await step('signin-add-3-client-more', 'add client more');
         await page.click('dialog.sheet[open] .step.on details summary');
         await type('input[name=client_id]', 'opendmtq');
+        await type('input[name=client_secret]', 'typed-before');
+        // Loaded anew before its check: the steps go on where they were, with what was typed but the secret.
+        await page.reload({ waitUntil: 'networkidle0' });
+        await open('[data-sheet="sheet-add"]');
+        const back = await page.$$eval('#add-form', ([f]) => ['preset', 'keycloak_address', 'keycloak_realm', 'client_id', 'client_secret', 'name'].map(n => f.elements[n].value).join(' '));
+        check(`${tag} add: loaded anew, what was typed is there, but the secret`, await at_step() === 'client' && back === 'keycloak https://auth.example.com studio opendmtq  Keycloak', back);
         await type('input[name=client_secret]', 'kq7Yb1vTz0wPn4');
         await shot('signin-add-3-client-typed');
         await next();
@@ -267,7 +275,14 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await measure('unfinished');
         await shot('signin-unfinished-1-tile', true);
         await open('.set-tile[data-state=unfinished] [data-sheet]');
+        await step('signin-unfinished-2-who', 'unfinished who', 'who');
+        // Back to its first step: the check is looked at again on the way.
+        await page.click('dialog.sheet[open] [data-back]');
+        await checked();
+        for (let i = 0; i < 2; i++) { await page.click('dialog.sheet[open] [data-back]'); await pause(150); }
         await step('signin-unfinished-2-where', 'unfinished where', 'where');
+        const dash = await page.$eval('dialog.sheet[open] .sheet-steps li:not([hidden])', li => getComputedStyle(li, '::before').content);
+        check(`${tag} unfinished: no line leads into its first step`, dash === 'none', dash);
         const typed = await page.$eval('dialog.sheet[open] input[name=keycloak_address]', f => f.value);
         check(`${tag} unfinished: what was typed is there`, typed === 'https://auth.example.com', typed);
         await next();
@@ -278,7 +293,12 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await next();
         await step('signin-unfinished-4-go', 'unfinished go', 'go');
         await at('unfinished');
-        await anew(() => page.click('.set-tile[data-state=unfinished] .btn-danger'));
+        // Asked first: what was entered goes with it.
+        await page.click('.set-tile[data-state=unfinished] .btn-danger');
+        await page.waitForSelector('#ask[open]');
+        await pause(200);
+        await shot('signin-unfinished-5-remove');
+        await anew(() => page.click('#ask [value=yes]'));
         check(`${tag} unfinished: removed, its tile is gone`, (await tiles()).join() === 'on', await tiles());
       },
       // Adding a directory: its own steps, one person looked up, the summary with its line.
@@ -299,18 +319,22 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await next();
         await checked();
         await step('signin-add-ad-4-check', 'ad check', 'check_ldap');
-        await type('input[name=try_login]', 'dohyun.lee');
-        await page.click('dialog.sheet[open] .try-one button');
-        await pause(300);
-        await checked();
-        await step('signin-add-ad-4-check-person', 'ad person', 'check_ldap');
+        // A person is looked up under the field that asks for them: one who is not there is an answer, and stops nothing.
+        for (const [login, word, state] of [['nobody.here', 'nobody', 'bad'], ['t.cho', 'disabled', 'bad'], ['dohyun.lee', 'person', 'ok']]) {
+          await type('input[name=try_login]', login);
+          await page.click('dialog.sheet[open] .try-one button');
+          await pause(300);
+          await checked();
+          await step(`signin-add-ad-4-check-${word}`, `ad ${word}`, 'check_ldap');
+          const found = await page.$$eval('dialog.sheet[open] .step.on .person-found li', all => all.map(li => li.className));
+          const goes = await page.$eval('dialog.sheet[open] [data-next]', b => !b.disabled);
+          check(`${tag} directory: ${word} is said under the field, and the steps go on`, found.join() === `c-${state}` && goes, found);
+        }
         await next();
-        // Two groups of one name: back at the step that names it, with the places of both.
+        // Two groups of one name: said where it was typed, before the next step, with the places of both.
         await pick('groups');
         await type('input[name=groups]', 'dmtq-players, Studio');
         await next();
-        await step('signin-add-ad-6-go', 'ad go', 'go');
-        await (await mainButton()).click();
         await page.waitForSelector('dialog.sheet[open] .step.on .places', { timeout: 10000 }).catch(() => {});
         await pause(200);
         await step('signin-add-ad-7-which', 'ad which group', 'who');
@@ -323,6 +347,8 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         check(`${tag} directory: one chosen is the answer`, !(await page.$('dialog.sheet[open] .step.on .field-error')));
         await shot('signin-add-ad-7-which-chosen');
         await next();
+        await page.waitForSelector('dialog.sheet[open] .step.on[data-page=go]', { timeout: 10000 }).catch(() => {});
+        await step('signin-add-ad-6-go', 'ad go', 'go');
         await anew(async () => (await mainButton()).click());
         check(`${tag} directory: added`, (await tiles()).join() === 'on', await tiles());
         await page.click('.tile-more');
@@ -345,13 +371,22 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
           await next();
           await checked();
         };
+        // The list's one button is the step that puts it right, where there is one, and Check again beside it.
+        const buttons = () => page.$$eval('dialog.sheet[open] .step.on .check-acts button', all => all.filter(b => b.getClientRects().length).map(b => `${b.dataset.put || 'again'} ${b.classList.contains('btn') ? 'button' : 'link'}`).join());
+        const offers = async (word, want) => { const got = await buttons(); check(`${tag} stop ${word}: ${want}`, got === want, got); };
         await fill('down.example.com', 'x');
         await step('signin-stop-no-answer', 'stop no answer', 'check');
+        await offers('no answer', 'again button');
         await fill('auth.example.com', 'wrong');
         await step('signin-stop-client', 'stop client', 'check');
+        await offers('client', 'client button,again link');
+        await page.click('dialog.sheet[open] .step.on button[data-put=client]');
+        await pause(200);
+        check(`${tag} stop client: its button leads to the secret`, await at_step() === 'client', await at_step());
         await fill('tls.example.com', 'x');
         await step('signin-stop-authority', 'stop authority', 'check');
-        await page.click('dialog.sheet[open] .step.on [data-add=certs]');
+        await offers('authority', 'certs button,again link');
+        await page.click('dialog.sheet[open] .step.on button[data-put=certs]');
         await pause(200);
         await step('signin-stop-certs', 'stop certs', 'certs');
         await page.click('dialog.sheet[open] .step.on details summary');
@@ -409,6 +444,23 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await anew(() => page.click('#way-ad-more-wrap .set-acts form:has(input[value=down]) button'));
         const order = await page.$$eval('.set-tile[data-state]', all => all.map(t => t.id).join());
         check(`${tag} order: one place later, its details open`, order === 'way-keycloak,way-google,way-ad' && await page.$eval('#way-ad-more-wrap', w => !w.hidden), order);
+        const seen = await page.$eval('#way-ad', e => { const r = e.getBoundingClientRect(); return e.classList.contains('moved') && r.top >= 0 && r.top < innerHeight - 60; });
+        check(`${tag} order: the moved tile is on the screen`, seen);
+        await shot('signin-order-moved');
+        // A certificate that is kept: taken out, and kept after all, before anything is saved.
+        await at('three');
+        await open('#way-ad [data-sheet]');
+        await next(); await next(); await next();
+        await step('signin-change-9-certs', 'change certs', 'certs');
+        const kept = () => page.$eval('dialog.sheet[open] .step.on [data-drop]', d => `${d.querySelector('[data-name]').textContent} | ${d.querySelector('[data-out]').textContent}`);
+        const before = await kept();
+        await page.click('dialog.sheet[open] .step.on [data-out]');
+        await pause(150);
+        const out = await kept();
+        await shot('signin-change-9-certs-out');
+        await page.click('dialog.sheet[open] .step.on [data-out]');
+        await pause(150);
+        check(`${tag} change: a kept certificate is taken out, and kept after all`, out !== before && await kept() === before, [before, out]);
         await at('three');
         await open('#way-ad [data-sheet]');
         await pick('who');

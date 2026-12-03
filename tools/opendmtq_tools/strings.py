@@ -694,6 +694,7 @@ STRINGS = {
         "acc.bad_password": "A password is 6 to 64 characters. Leave it empty to have one made.",
         "acc.bad_admin_password": "With admin rights a password is {n} to 64 characters. Leave it empty to have one made.",
         "acc.taken": "The ID “{name}” is taken.",
+        "acc.known": "“{name}” is somebody of a sign-in service. Their account is made at their first sign-in.",
         "acc.gone": "There is no account “{name}” any more.",
         # The API's tokens, on the Accounts page.
         "tok.title": "API tokens",
@@ -2070,6 +2071,7 @@ STRINGS = {
         "acc.bad_password": "비밀번호는 6~64자입니다. 비우면 자동으로 만듭니다.",
         "acc.bad_admin_password": "관리자 권한 계정의 비밀번호는 {n}~64자입니다. 비우면 자동으로 만듭니다.",
         "acc.taken": "이미 있는 아이디입니다: ‘{name}’",
+        "acc.known": "‘{name}’ 아이디는 로그인 서비스 사용자의 것입니다. 계정은 그 사용자가 처음 로그인할 때 만들어집니다.",
         "acc.gone": "없는 계정입니다: ‘{name}’",
         # The API's tokens, on the Accounts page.
         "tok.title": "API 토큰",
@@ -2131,7 +2133,7 @@ STRINGS = {
         "drop.or": " · 파일을 여기에 끌어다 놓아도 됩니다",
         "drop.upto": "최대 {size}",
         "drop.choose": "파일 선택",
-        "drop.change": "변경",
+        "drop.change": "바꾸기",
         "drop.too_big": "{size}: 제한({max})보다 큽니다",
         "login.title": "로그인",
         "login.heading": "관리자 로그인",

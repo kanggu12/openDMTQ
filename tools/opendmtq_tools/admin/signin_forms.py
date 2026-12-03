@@ -6,6 +6,7 @@ asked in; what is done loads the page anew, as a tile comes, goes or moves. The 
 as soon as it passes, not finished and off: a trial sign-in can then be made before anyone else sees it, and steps that are
 closed before their end go on from there."""
 
+import re
 import ssl
 import urllib.parse
 
@@ -22,7 +23,7 @@ DIRECTORY_TLS = {"ldaps": ("ldaps", 636), "starttls": ("ldap", 389)}
 
 # The settings the steps ask by their own name; the rest are asked another way (given_of).
 PLAIN = {"oidc": ("client_id", "scopes", "claim_login", "claim_groups"),
-         "ldap": ("bind_dn", "base", "filter", "groups_base", "attr_login", "attr_id")}
+         "ldap": ("bind_dn", "base", "filter", "groups_base", "attr_login", "attr_id", "tries")}
 
 # What a certificate's or a key's field holds while it stands for the one kept in the server itself, whose text no field can
 # show: sent back as it is, it is left as it is.
@@ -109,6 +110,9 @@ def given_of(form, preset_id, kept=True):
     if "host" in form and chosen["kind"] == "ldap":
         out["address"] = " ".join(addresses(form["host"], form.get("port", "").strip(), form.get("directory_tls", "")))
     out.update({name: form[name].strip() for name in PLAIN[chosen["kind"]] if name in form})
+    if re.fullmatch("[0-9]{1,9}", out.get("tries", "")):
+        # The one that is a number; another text stays, to be said beside its field.
+        out["tries"] = int(out["tries"])
     for name in providers.SECRETS[chosen["kind"]]:
         if name != "client_key" and name in form and (form[name] or not kept):
             # A password as it was typed, its spaces with it.
@@ -188,16 +192,19 @@ def taken(name):
     return accounts.take_once(name)
 
 
-def keep_check(region, ok, lines, has_data=False):
-    """A check of the steps, for their list (region): its lines as signin_page.check_lines() makes them."""
-    keep("signin_check", {"region": region, "ok": bool(ok), "has_data": bool(has_data),
-                          "items": [{**one, "label": str(escape(one["label"])), "note": str(escape(one["note"]))} for one in lines]})
+def keep_check(region, ok, lines, has_data=False, person=()):
+    """A check of the steps, for their list (region): its lines as signin_page.check_lines() makes them, and what was found of
+    the person who was looked up (person), lines as well. put: the step that puts right what it stopped at."""
+    shown = lambda lines: [{**one, "label": str(escape(one["label"])), "note": str(escape(one["note"]))} for one in lines]
+    keep("signin_check", {"region": region, "ok": bool(ok), "has_data": bool(has_data), "items": shown(lines), "person": shown(person),
+                          "put": next((one["put"] for one in lines if one.get("put")), "")})
 
 
 def taken_check():
     """The check that was kept, as the steps' list reads it (settings_macros.html checklist()); None for none."""
     kept = taken("signin_check")
-    return kept and {**kept, "items": [{**one, "label": Markup(one["label"]), "note": Markup(one["note"])} for one in kept["items"]]}
+    return kept and {**kept, **{part: [{**one, "label": Markup(one["label"]), "note": Markup(one["note"])} for one in kept[part]]
+                                for part in ("items", "person")}}
 
 
 def taken_wrong():
@@ -227,16 +234,21 @@ def check(form, service, preset_id, form_id, region):
     try:
         given = given_of(form, preset_id, bool(service))
         answer = signin_work.test(given, service, form.get("try_login", "").strip()[:200])
-        lines, ok = signin_page.check_lines(kind, answer), answer["ok"]
+        lines = signin_page.check_lines(kind, answer)
+        # What comes of one person is an answer about them, under the field that asks for them: the connection is as good as
+        # without them. (What the rules make of them is said where there are rules: who may sign in is asked after this step.)
+        person = [line for line in lines if line["key"] == "person" or line["key"] == "rights" and form.get("action") != "add"]
+        lines = [line for line in lines if line["key"] not in signin_page.ASKED_FOR]
+        ok = not any(line["state"] == "bad" for line in lines)
         if ok and form.get("action") == "add":
             # (Who may sign in is asked after it, and looked at when they are kept.)
             service = keep_draft({k: v for k, v in given.items() if k not in owner.PEOPLE}, service).id
     except (BadFields, Refused) as e:
         refused = signin_work.refusal(e, preset_id) if isinstance(e, BadFields) else e
         say_wrong(refused, form_id, form)
-        ok, lines = False, [{"state": "bad", "label": t("sso.step_reach"), "note": refused.words, "certs": False}]
+        ok, lines, person = False, [{"state": "bad", "label": t("sso.step_reach"), "note": refused.words}], []
     # Another service's people may only look like the ones of this one: asked about on a step of its own.
-    keep_check(region, ok, lines, has_data=ok and bool(answer["linked"]))
+    keep_check(region, ok, lines, has_data=ok and bool(answer["linked"]), person=person)
     if form.get("action") == "add":
         session["signin_draft"] = service
 
@@ -280,6 +292,7 @@ def act(form):
             flash(t("sso.done_on" if turned.on else "sso.done_off", name=turned.name), "ok")
         elif action in ("up", "down"):
             signin_work.move(service, -1 if action == "up" else 1)
+            # Its details stay open, the keyboard on the same button, and the eye is taken to its new place.
             session["signin_open"] = [service, action]
             return whole()
         elif action == "remove":
@@ -295,7 +308,7 @@ def act(form):
 
 
 def step_form(form, action, service):
-    """A form of the steps: its check, a trial sign-in with what it holds, or its last step."""
+    """A form of the steps: its check, its people's groups looked for, a trial sign-in with what it holds, or its last step."""
     prefix = f"w-{service}" if form.get("of") == "service" else "add"
     form_id = {"add": f"{prefix}-form", "connect": f"{prefix}-connect", "who": f"{prefix}-who"}[action]
     preset_id = form.get("preset", "")
@@ -307,6 +320,12 @@ def step_form(form, action, service):
             check(form, service, preset_id, form_id, f"{prefix}-check")
             return redirect(url_for("signin_page"))
         given = given_of(form, preset_id, bool(service))
+        if form.get("step") == "people":
+            # Between the step of who may sign in and the next: a group the directory has none of is said where it was typed.
+            signin_work.look(given, service)
+            if action == "add":
+                session["signin_draft"] = service
+            return redirect(url_for("signin_page"), 303)
         if action == "add":
             if form.get("step") == "try":
                 return redirect(signin_work.trial(keep_draft(given, service).id)["url"], 303)
@@ -336,13 +355,15 @@ def say_test(service):
     values_ = {"name": row.name, **stopped["values"]}
     fix = f"sso.fix_{stopped['why']}"
     said = signin_page.stop_words(stopped["why"], values_)
-    flash(Markup("{}: {}").format(row.name, said) + (Markup(" ") + signin_page.filled(fix, values_) if signin_page.has_line(fix) else Markup("")), "bad")
+    # (On a line of its own, as in the steps' check: the first may end in an address, which has no full stop.)
+    flash(Markup("{}: {}").format(row.name, said) + (Markup("<br>") + signin_page.filled(fix, values_) if signin_page.has_line(fix) else Markup("")), "bad")
 
 
 def kept_rows():
     """Every service as the Sign-in page reads it. [] while the database is away (its own tile's numbers say nothing then
     either)."""
+    from . import signin_page
     try:
-        return signin_work.rows()
+        return signin_work.rows(signin_page.AMONG)
     except Refused:
         return []

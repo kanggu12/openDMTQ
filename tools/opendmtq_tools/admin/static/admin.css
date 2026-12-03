@@ -262,8 +262,9 @@ table.recordings tr[id] { scroll-margin-top: 76px; }
   #name .form-row > .grow { flex: 0 1 28em; }
 }
 main > .card[id] { scroll-margin-top: 118px; }
-@media (max-width: 1240px) { main > .card[id] { scroll-margin-top: 152px; } }
-@media (max-width: 720px) { main > .card[id] { scroll-margin-top: 14px; } }
+.set-tile.moved { scroll-margin-top: 118px; }
+@media (max-width: 1240px) { main > .card[id], .set-tile.moved { scroll-margin-top: 152px; } }
+@media (max-width: 720px) { main > .card[id], .set-tile.moved { scroll-margin-top: 14px; } }
 
 /* ------------------------------------------------------------------ the status page */
 
@@ -1324,7 +1325,8 @@ dialog.sheet {
   /* Nothing hidden at its edge: its body scrolls between its head and its foot. */
   overflow: visible;
   color: var(--chalk);
-  background-color: rgba(26, 31, 37, 0.9);
+  /* Frosted, and solid enough to read on: nothing of the page behind it shows through as a patch. */
+  background-color: rgba(26, 31, 37, 0.97);
   background-image: var(--glass-sheen);
   box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08), -24px 0 60px rgba(0, 0, 0, 0.5);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
@@ -1363,6 +1365,7 @@ dialog.sheet:target:not([open]) { display: flex; flex-direction: column; z-index
 .sheet-steps li[hidden] { display: none; }
 .sheet-steps li + li::before { content: ""; flex: none; width: 18px; height: 2px; margin-right: 0; background: #3a434d; }
 .sheet-steps li.joined::before { background: var(--accent); }
+.sheet-steps li.first::before { content: none; }
 .sheet-steps .n {
   flex: none;
   display: grid;
@@ -1421,6 +1424,8 @@ dialog.sheet[open] .step:not(.on), dialog.sheet[open] .page:not(.on) { display: 
   position: relative;
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr);
+  /* Its words in the middle of its icon's height, or from the icon's top on where they are taller. */
+  grid-template-rows: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
   align-items: start;
   column-gap: 14px;
   padding: 16px 18px;
@@ -1433,9 +1438,12 @@ dialog.sheet[open] .step:not(.on), dialog.sheet[open] .page:not(.on) { display: 
 }
 .pick-card:hover { background-image: linear-gradient(180deg, #333b45 0%, #282e36 100%); }
 .pick-card input { position: absolute; opacity: 0; pointer-events: none; }
-.pick-card .tile-ico { grid-row: 1 / span 3; width: 46px; height: 46px; }
+.pick-card .tile-ico { grid-row: 1 / -1; width: 46px; height: 46px; }
+.pick-card > b { grid-area: 2 / 2; }
+.pick-card > b + span { grid-area: 3 / 2; }
+.pick-card > b + span + span { grid-area: 4 / 2; }
 .pick-card b { font-size: var(--t-md); line-height: 1.35; color: #fff; }
-.pick-card span { font-size: var(--t-sm); line-height: 1.45; color: var(--ash); }
+.pick-card > span { font-size: var(--t-sm); line-height: 1.45; color: var(--ash); }
 .pick-card .tag { position: absolute; top: 16px; right: 28px; padding: 3px 8px; font: 700 var(--t-2xs)/1.2 var(--text-face); color: var(--chalk); background: #0f1317; }
 .pick-card:has(input:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
 .pick-card:has(input:checked)::after {
@@ -1445,10 +1453,11 @@ dialog.sheet[open] .step:not(.on), dialog.sheet[open] .page:not(.on) { display: 
   right: 0;
   width: 26px;
   height: 26px;
-  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232a1700' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") no-repeat 11px 3px / 12px 12px;
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232a1700' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") no-repeat 10px 4px / 12px 12px;
   clip-path: polygon(0 0, 100% 0, 100% 100%);
 }
-.pick-card:has(input:focus-visible) { outline: 2px solid var(--chalk); outline-offset: 2px; }
+/* The keyboard's place inside the card's edge: its cut corner clips what is outside. */
+.pick-card:has(input:focus-visible) { outline: 2px solid var(--chalk); outline-offset: -6px; }
 /* A pick among a few short ones, side by side: raised keys in a sunk track, the chosen one standing up in the section's
    colour; the chosen one's fact on its own line under the track. */
 /* Its top margin is the step's own spacing between its parts. */
@@ -1497,6 +1506,8 @@ dialog.sheet[open] .step:not(.on), dialog.sheet[open] .page:not(.on) { display: 
 .field-pair > .port { flex: 0 0 9em; }
 .field.short { max-width: 14em; }
 .field .meta, .field-fact { margin: 0; color: var(--ash); font-size: var(--t-sm); font-weight: 400; line-height: 1.45; }
+/* What is under two fields at once, as far from the last as a field's own line is. */
+.field + .field-fact { margin-top: 8px; }
 .field.on-hold { display: none; }
 /* Quiet words that open more of the step. */
 .linkish { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; font: 600 var(--t-sm)/1.4 var(--text-face); color: var(--accent); background: none; cursor: pointer; }
@@ -1529,6 +1540,7 @@ details.more-settings > .fields { margin-top: 14px; }
 .pem-box:hover, .pem-box.over { outline-color: var(--accent); }
 .pem-box.over { background-color: #12171c; }
 .pem-box input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pem-box:has(input[aria-invalid="true"]) { outline-color: var(--bad); }
 .pem-box:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: -2px; }
 .pem-box .ico { flex: none; color: var(--ash); }
 .pem-box .what { display: grid; gap: 2px; min-width: 0; }
@@ -1537,7 +1549,7 @@ details.more-settings > .fields { margin-top: 14px; }
 .pem-box .act { margin-left: auto; flex: none; font: 700 var(--t-sm)/1 var(--text-face); color: var(--accent); }
 .pem-drop.picked .pem-box .ico { color: var(--accent); }
 .pem-drop .path[hidden], .pem-drop .pem-box[hidden] { display: none; }
-.pem-drop .switch-way { justify-self: start; }
+.drop-ways { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 /* The check: each item a mark and its name, what it found at the line's end; passed in the game's green, stopped in its
    red, asked about in its yellow, not reached dimmed; while it runs, the marks turn. */
 .checks { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; background: #0b0f13; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.05); }
@@ -1724,16 +1736,23 @@ dialog.sheet[open] .go-inline { display: none; }
 .sign-ins li:last-child { border-bottom: 0; }
 .sign-ins .who { overflow-wrap: anywhere; }
 .sign-ins .who b { margin-right: 6px; font-weight: 600; color: #fff; }
+.sign-ins .more { margin-left: 4px; }
 .sign-ins .when { text-align: right; white-space: nowrap; }
 .sign-ins .why { grid-column: 2 / -1; overflow-wrap: anywhere; }
 .set-acts .grow { flex: 1; }
+/* The order among the sign-in pages' buttons: what it is, and its two. */
+.set-acts .order { display: inline-flex; align-items: center; gap: 10px; margin-left: 14px; color: var(--ash); font-size: var(--t-sm); }
+/* A tile that was moved, in its new place: lit for a moment, so that the eye finds it again. */
+.set-tile.moved { animation: me-arrive 1.4s ease-out; }
+@media (prefers-reduced-motion: reduce) { .set-tile.moved { animation: none; } }
 /* The services to choose from: two columns of small cards under what each kind means for the person who signs in; the last
    of each, any other of its make, across both. */
 .services { display: grid; gap: 10px; font-weight: 400; }
 .services-of { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ash); }
 .services-grid + .services-of { margin-top: 14px; }
 .services-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.pick-card.small { grid-template-columns: 38px minmax(0, 1fr); align-items: center; column-gap: 12px; padding: 10px 24px 10px 12px; }
+.pick-card.small { grid-template: auto / 38px minmax(0, 1fr); align-items: center; column-gap: 12px; padding: 10px 24px 10px 12px; }
+.pick-card.small > b { grid-area: 1 / 2; }
 .pick-card.small .tile-ico { grid-row: auto; width: 38px; height: 38px; font-size: 18px; }
 .pick-card.small .tile-ico.n2 { font-size: 16px; }
 .pick-card.small .tile-ico.n3 { font-size: 14px; }
@@ -1744,7 +1763,7 @@ dialog.sheet[open] .go-inline { display: none; }
 .part { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 18px; }
 .part-cards { display: contents; }
 .switches + .part { margin-top: 18px; }
-.part[hidden], .part-cards[hidden], .step [data-show][hidden] { display: none; }
+.part[hidden], .part.unseen, .part-cards[hidden], .step [data-show][hidden] { display: none; }
 /* The answer a card asks for, under it, in line with the card's words. */
 .under-card { padding: 0 0 6px 78px; }
 /* Where the groups named above are, and the choice where several have one name: a place is long, so one under another. */
@@ -1765,12 +1784,15 @@ dialog.sheet[open] .go-inline { display: none; }
 .try-one { display: flex; align-items: flex-end; gap: 10px; }
 .try-one > .grow { flex: 1 1 0; min-width: 0; }
 .try-one[hidden] { display: none; }
+.person-found:empty, .try-one[hidden] + .person-found { display: none; }
 /* The places, a switch each on a line. */
 .switches { display: grid; gap: 0; font-weight: 400; background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
 .switches .switch { position: relative; min-height: 50px; padding: 0 16px; }
 .switches .switch + .switch { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 .switch-name { display: inline-flex; align-items: center; gap: 12px; }
 .switch-name .ico { width: 20px; height: 20px; color: var(--ash); }
+/* A field's words that were brought into view (admin.js sayWrong) keep their distance from a sheet's foot. */
+.field-error, .form-says { scroll-margin-block: 18px; }
 .switches .field-error { padding: 0 16px 12px; }
 /* The summary: each choice with its name and the word that goes back to change it. */
 .recap-rows { margin: 0; }
@@ -1805,6 +1827,8 @@ dialog.sheet[open] .go-inline { display: none; }
 .small-mark { display: grid; place-items: center; flex: none; width: 24px; height: 18px; margin-right: 8px; font: 800 11px/1 var(--display); color: #dfe5ea; background: #0f1418; box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.6); }
 /* A wide one across the panel's two columns, as a form's button too (the form itself is no box there). */
 .row-more-in .btns > .across, .row-more-in .btns > form.across .btn { grid-column: 1 / -1; }
+/* What cannot be undone, under a line of its own. */
+.row-more-in .btns > form.apart .btn { margin-top: 7px; }
 /* So row by row on a phone too (where a table's buttons go side by side in columns of their own: style.css). */
 .row-more-in .btns:has(> .across) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
 /* The link just made, under its words; in the sheet that makes it, the two it connects, where the step begins. */

@@ -24,16 +24,18 @@
   {% if facts %}<p class="seg-fact" aria-live="polite">{{ facts[chosen] if chosen in facts else '' }}</p>{% endif %}
 </fieldset>{% endmacro %}
 {# A certificate's or a key's file: dropped or chosen in its box, or, said so, a path on the server PC. #}
-{# kept: what stands for a file kept in the server itself, which no path names; the field then holds its mark (#kept). #}
-{% macro drop(id, name, label, current='', kept='') %}<div class="pem-drop{% if current %} picked{% endif %}" data-drop>
+{# kept: what stands for a file kept in the server itself, which no path names; the field then holds its mark (#kept).
+   out: it can be taken out, with nothing in its place. #}
+{% macro drop(id, name, label, current='', kept='', out=False) %}<div class="pem-drop{% if current %} picked{% endif %}" data-drop>
   <b id="{{ id }}-label">{{ label }}</b>
   <label class="pem-box"><input type="file" id="{{ id }}" name="{{ name }}_file" aria-labelledby="{{ id }}-label" accept=".pem,.crt,.cer,.key,application/x-pem-file,application/x-x509-ca-cert">{{ icon('upload') }}<span class="what"><b data-name data-none="{{ t('set.drop_none') }}">{{ t('set.now_file', name=kept or current.split('/')|last) if current else t('set.drop_none') }}</b>{% if current and not kept %}<span>{{ current }}</span>{% endif %}</span><span class="act" data-pick="{{ t('drop.choose') }}" data-change="{{ tp('drop.change') }}">{{ t('drop.change') if current else t('drop.choose') }}</span></label>
-  <input class="input path" id="{{ id }}-path" name="{{ name }}_path" value="{{ current }}" placeholder="{{ t('set.pem_path') }}" aria-labelledby="{{ id }}-label" autocomplete="off" spellcheck="false" hidden>
-  <button type="button" class="linkish switch-way" data-way data-to-path="{{ t('set.drop_path') }}" data-to-file="{{ t('set.drop_file') }}">{{ t('set.drop_path') }}</button>
+  <input class="input path" id="{{ id }}-path" name="{{ name }}_path" value="{{ current }}" placeholder="{{ t('set.secret_keep') if kept else t('set.pem_path') }}" aria-labelledby="{{ id }}-label" autocomplete="off" spellcheck="false" hidden>
+  <div class="drop-ways"><button type="button" class="linkish" data-way data-to-path="{{ t('set.drop_path') }}" data-to-file="{{ t('set.drop_file') }}">{{ t('set.drop_path') }}</button>{% if out %}<button type="button" class="linkish" data-out data-take="{{ t('set.drop_out') }}" data-stay="{{ t('set.drop_back') }}">{{ t('set.drop_out') }}</button>{% endif %}</div>
 </div>{% endmacro %}
 {# A check's list: the server's answer for this region when it has one, else its items waiting; whether it stopped where
-   the certificates' step can change something (data-certs: only then does its step offer it). #}
-{% macro checklist(region, labels) %}{% set mine = check if check and check.region == region else None %}<div class="check-wrap" id="{{ region }}" data-region data-ok="{{ ('1' if mine.ok else '0') if mine else '' }}" data-has-data="{{ '1' if mine and mine.has_data else '' }}" data-certs="{{ '1' if mine and mine['items']|selectattr('certs')|list else '' }}">
+   the certificates' step can change something (data-certs: only then does its step offer it). puts: its step has a button
+   for each step that puts right what it stopped at (data-put, admin.js). #}
+{% macro checklist(region, labels, puts=False) %}{% set mine = check if check and check.region == region else None %}<div class="check-wrap" id="{{ region }}" data-region data-ok="{{ ('1' if mine.ok else '0') if mine else '' }}" data-has-data="{{ '1' if mine and mine.has_data else '' }}" data-certs="{{ '1' if mine and mine['items']|selectattr('certs')|list else '' }}"{% if puts %} data-put="{{ mine.put if mine else '' }}"{% endif %}>
   <ul class="checks">{% if mine %}{% for it in mine['items'] %}<li class="c-{{ it.state }}"><span class="mark" aria-hidden="true"></span><span class="what">{{ it.label }}</span>{% if it.note %}<span class="note">{{ it.note }}</span>{% endif %}</li>{% endfor %}{% else %}{% for label in labels %}<li class="c-wait"><span class="mark" aria-hidden="true"></span><span class="what">{{ label }}</span></li>{% endfor %}{% endif %}</ul>
 </div>{% endmacro %}
 {% macro copy(text, block=False) %}<div class="copy-box">{% if block %}<pre>{{ text|placeholders }}</pre>{% else %}<code class="line">{{ text|placeholders }}</code>{% endif %}<button type="button" class="btn btn-sm" data-copy data-done="{{ t('copy.done') }}" data-fail="{{ t('copy.failed') }}">{{ t('set.copy') }}</button></div>{% endmacro %}

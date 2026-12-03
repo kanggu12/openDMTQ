@@ -15,41 +15,42 @@ from markupsafe import Markup, escape
 
 from .. import strings
 from ..signin import links as kept_links
-from ..signin import owner, providers
+from ..signin import owner, presets, providers
 from . import core, signin_forms, signin_work
 from .core import DB_ERRORS, ago, app, BASE, db, t
 
 # The services a person can choose, in the order the cards have them. kind: oidc (people sign in on the service's own
 # page) or ldap (with their directory's ID and password, on this server's form). mark: the letters of its mark, drawn in the
 # pages' own face (no service's logo). asks: the answers its address needs, each a field of the step "Address". anyone: its
-# accounts are the whole world's, so that new people are not let in unless the owner says so. register: the line that names the
-# field of its own screens the return address goes into. filter and attrs: a directory's example of a filter, and the
-# attributes with a person's ID and with what never changes of them.
+# accounts are the whole world's, so that new people are not let in unless the owner says so. where: the title of the step that
+# asks them. register: the line that names the field of its own screens the return address goes into; at: the one that says
+# where in them the client's ID and secret are, or which account a directory is read with. filter and attrs: a directory's
+# example of a filter, and the attributes with a person's ID and with what never changes of them.
 PRESETS = (
     {"key": "keycloak", "kind": "oidc", "name": "Keycloak", "mark": "K", "asks": ("address", "realm"),
-     "register": "sso.reg_keycloak", "example": "https://auth.example.com"},
+     "where": "sso.where_realm", "register": "sso.reg_keycloak", "at": "sso.at_keycloak", "example": "https://auth.example.com"},
     {"key": "entra", "kind": "oidc", "name": "Microsoft Entra ID", "mark": "E", "asks": ("tenant",),
-     "register": "sso.reg_entra", "example": "00000000-0000-0000-0000-000000000000"},
+     "where": "sso.where_tenant", "register": "sso.reg_entra", "at": "sso.at_entra", "example": "00000000-0000-0000-0000-000000000000"},
     {"key": "google", "kind": "oidc", "name": "Google", "mark": "G", "asks": (), "anyone": True,
-     "register": "sso.reg_google", "example": ""},
+     "where": "sso.where_google", "register": "sso.reg_google", "at": "sso.at_google", "example": ""},
     {"key": "authentik", "kind": "oidc", "name": "Authentik", "mark": "A", "asks": ("address", "application"),
-     "register": "sso.reg_authentik", "example": "https://auth.example.com"},
+     "where": "sso.where_application", "register": "sso.reg_authentik", "at": "sso.at_authentik", "example": "https://auth.example.com"},
     {"key": "adfs", "kind": "oidc", "name": "AD FS", "mark": "FS", "asks": ("address",),
-     "register": "sso.reg_adfs", "example": "https://adfs.corp.example"},
+     "where": "sso.where_title", "register": "sso.reg_adfs", "at": "sso.at_adfs", "example": "https://adfs.corp.example"},
     {"key": "okta", "kind": "oidc", "name": "Okta", "mark": "O", "asks": ("address",),
-     "register": "sso.reg_okta", "example": "https://company.okta.com"},
+     "where": "sso.where_title", "register": "sso.reg_okta", "at": "sso.at_okta", "example": "https://company.okta.com"},
     {"key": "oidc", "kind": "oidc", "name": "sso.pick_oidc", "mark": "ID", "asks": ("issuer",),
-     "register": "sso.reg_oidc", "example": "https://auth.example.com"},
+     "where": "sso.where_issuer", "register": "sso.reg_oidc", "at": "sso.at_oidc", "example": "https://auth.example.com"},
     {"key": "ad", "kind": "ldap", "name": "Active Directory", "mark": "AD", "account": "dmtq@corp.example",
-     "filter": "(sAMAccountName={login})",
+     "filter": "(sAMAccountName={login})", "at": "sso.at_ad",
      "attrs": ("sAMAccountName", "objectGUID")},
-    {"key": "openldap", "kind": "ldap", "name": "OpenLDAP", "mark": "OL", "account": "cn=dmtq,ou=services,dc=corp,dc=example",
+    {"key": "openldap", "kind": "ldap", "name": "OpenLDAP", "mark": "OL", "account": "cn=dmtq,ou=services,dc=corp,dc=example", "at": "sso.at_ldap",
      "filter": "(uid={login})", "attrs": ("uid", "entryUUID")},
-    {"key": "freeipa", "kind": "ldap", "name": "FreeIPA", "mark": "IPA",
+    {"key": "freeipa", "kind": "ldap", "name": "FreeIPA", "mark": "IPA", "at": "sso.at_freeipa",
      "account": "uid=dmtq,cn=sysaccounts,cn=etc,dc=corp,dc=example", "filter": "(uid={login})", "attrs": ("uid", "ipaUniqueID")},
-    {"key": "389ds", "kind": "ldap", "name": "389 Directory Server", "mark": "389",
+    {"key": "389ds", "kind": "ldap", "name": "389 Directory Server", "mark": "389", "at": "sso.at_ldap",
      "account": "uid=dmtq,ou=services,dc=corp,dc=example", "filter": "(uid={login})", "attrs": ("uid", "nsUniqueId")},
-    {"key": "ldap", "kind": "ldap", "name": "sso.pick_ldap", "mark": "", "account": "cn=dmtq,dc=corp,dc=example",
+    {"key": "ldap", "kind": "ldap", "name": "sso.pick_ldap", "mark": "", "account": "cn=dmtq,dc=corp,dc=example", "at": "sso.at_ldap",
      "filter": "(uid={login})", "attrs": ("uid", "entryUUID")},
 )
 BY_KEY = {p["key"]: p for p in PRESETS}
@@ -65,6 +66,10 @@ DOORS = (("site", "sso.door_site", "window"), ("launcher", "sso.door_launcher", 
 # What came of a sign-in (the record's outcomes), with its lamp.
 OUTCOMES = {"ok": ("sso.came_ok", "on"), "wrong": ("sso.came_wrong", "off"), "off": ("sso.came_off", "off"),
             "not_allowed": ("sso.came_not_allowed", "off"), "down": ("sso.came_down", "bad"), "refused": ("sso.came_refused", "bad")}
+# The owner's own doors, where nobody signs in: what a trial and a link came to in their own words.
+OWNERS = {"test": ("sso.door_test", {"ok": "sso.came_can", "not_allowed": "sso.came_cannot"}), "link": ("sso.door_link", {"ok": "sso.came_linked"})}
+# The last sign-ins a service's details have: how many people, and among how many sign-ins they are looked for.
+PEOPLE_SHOWN, AMONG = 10, 300
 
 # The lines of a test as its list shows them: the steps of each line (what a connection goes through is one line, as a person
 # asks one thing of it), and the steps that are asked for only where a person was given to try.
@@ -75,6 +80,16 @@ ASKED_FOR = ("person", "rights")
 GROUPS_NAMED = 5
 # The reasons a certificate of the owner's own can end: the list then offers the certificates' step.
 CERT_WHYS = ("tls_authority", "client_cert_needed", "client_cert_refused", "ca_unreadable", "client_cert_unreadable")
+# The step of the owner's own that puts right what a service was stopped by. What is in no line here is the service's own to
+# put right, or nobody's: it is asked again.
+PUT_RIGHT = {"certs": CERT_WHYS, "client": ("client_wrong",), "account": ("bind_wrong", "bind_needed", "base_unknown", "base_empty", "filter_bad"),
+             "where": ("bad_address", "name_unknown", "tls_name", "tls_none", "not_ldap", "not_oidc", "issuer_differs", "issuer_shared", "return_refused")}
+
+
+def put_right(why, kind):
+    """The step (its page's name) that puts right what stopped a service of a kind; "" for none."""
+    step = next((step for step, whys in PUT_RIGHT.items() if why in whys), "")
+    return "where_ldap" if step == "where" and kind == "ldap" else step
 
 
 def service_name(preset):
@@ -136,12 +151,14 @@ def said(outcome, why, name, who="", account="", minutes=""):
 
 def check_lines(kind, answer):
     """A test's answer (the sign-in module's: {"steps": [{"key", "state", "why", "values"}], "found"}) as the list shows it:
-    [{"state", "label", "note", "certs"}]. A line stops where its first step does and says why and what makes it pass; a step
-    that is asked for only with a person to try stays out until one was."""
+    [{"key", "state", "label", "note", "certs", "put"}], put being the step that puts right what it stopped at. A line stops where
+    its first step does and says why and what makes it pass; a step that is asked for only with a person to try stays out until
+    one was."""
     by = {s["key"]: s for s in answer["steps"]}
     person = (answer.get("found") or {}).get("person")
     out = []
     for keys in CHECK_LINES[kind]:
+        label = t(f"sso.step_{keys[0]}")
         mine = [by[k] for k in keys if k in by]
         if not mine or (keys[0] in ASKED_FOR and mine[0]["state"] == "skip"):
             continue
@@ -151,7 +168,7 @@ def check_lines(kind, answer):
             values = stopped["values"]
             note = sentence(why_words(stopped["why"], values), values.values())
             fix = f"sso.fix_{stopped['why']}"
-            certs = stopped["why"] in CERT_WHYS
+            put, certs = put_right(stopped["why"], kind), stopped["why"] in CERT_WHYS
             # Where the list offers the certificates' step itself, its words are the offer.
             if fix in strings.STRINGS["en"] and not certs:
                 note = note + Markup("<br>") + filled(fix, values)
@@ -159,19 +176,19 @@ def check_lines(kind, answer):
             # What each found, in one line.
             facts = [filled(f"sso.fact_{s['values']['fact']}", {k: v for k, v in s["values"].items() if k != "fact"})
                      for s in mine if s["state"] in ("ok", "ask") and s["values"].get("fact")]
-            note, certs = Markup(", ").join(facts), False
+            note, certs, put = Markup(", ").join(facts), False, ""
             if keys[0] == "person" and person:
                 # Who was found, and the groups that the next step's question is about.
-                who = person["name"] or person["login"]
+                label, who = person["login"], person["name"] or person["login"]
                 note = t("sso.try_groups", who=who, groups=groups_named(person["groups"])) if person["groups"] else t("sso.try_no_groups", who=who)
-        out.append({"state": "bad" if stopped else asks["state"] if asks else mine[-1]["state"], "label": t(f"sso.step_{keys[0]}"),
-                    "note": note, "certs": certs})
+        out.append({"key": keys[0], "state": "bad" if stopped else asks["state"] if asks else mine[-1]["state"], "label": label,
+                    "note": note, "certs": certs, "put": put})
     return out
 
 
 def groups_named(groups):
-    """A person's groups in one line: the first few, and how many more there are."""
-    few = ", ".join(groups[:GROUPS_NAMED])
+    """A person's groups in one line, a directory's by their names: the first few, and how many more there are."""
+    few = ", ".join(map(owner.called, groups[:GROUPS_NAMED]))
     return t("sso.groups_more", groups=few, n=len(groups) - GROUPS_NAMED) if len(groups) > GROUPS_NAMED else few
 
 
@@ -192,12 +209,14 @@ def who_words(row):
         return t("sso.who_groups_short", groups=", ".join(map(owner.called, r["groups"])))
     if r["who"] == "domain":
         return t("sso.who_domain_short", domain=r["domain"])
-    return t("sso.who_linked_short" if r["who"] == "linked" else "sso.who_all_short")
+    if r["who"] == "linked":
+        return t("sso.who_linked_short")
+    return t("sso.who_all_google") if row.get("preset") == "google" else t("sso.who_all")
 
 
 def state(row):
     """A service's state (owner.STATES) as its tile shows it: its lamp, its word, what the tile says, and the one thing its
-    button does (change, on, try, test, secret)."""
+    button does (finish, change, on, try, test, secret, put: changed at the step that puts it right)."""
     ldap, key = row["kind"] == "ldap", owner.state_of(row)
     if key == "unfinished":
         # The steps that add it were closed before their end.
@@ -215,7 +234,9 @@ def state(row):
     if key == "address":
         return {"key": "address", "lamp": "wait", "words": t("sso.state_address"), "sum": t("sso.sum_address"), "go": "try"}
     if key == "down":
-        return {"key": "down", "lamp": "bad", "words": t("sso.state_down"), "go": "test",
+        # What the owner can put right is one press away, at its step; a service that does not answer is asked again.
+        step = put_right(row.get("fail_why"), row["kind"])
+        return {"key": "down", "lamp": "bad", "words": t("sso.state_stopped") if step else t("sso.state_down"), "go": "put" if step else "test", "step": step,
                 "sum": stop_words(row.get("fail_why"), {**owner.known(row), **(row.get("fail_values") or {})}),
                 "since": t("sso.since", ago=ago(row["fail_at"]))}
     # In use: its button changes it; a service nobody has signed in with yet is tried first (a return address that is not
@@ -233,11 +254,28 @@ def stop_words(why, values):
 def event(e):
     """One of a service's last sign-ins: when, who, where, and what came of it with its lamp."""
     words, lamp = OUTCOMES.get(e["outcome"], OUTCOMES["refused"])
-    who = e.get("who") or ""
+    who, why = e.get("who") or "", e.get("why") or ""
+    if why == "cancelled":
+        # Their own choice, and no fault of anyone's.
+        words, lamp = "sso.came_cancelled", "off"
+    door, own = OWNERS.get(e.get("door"), ("", {}))
     # Its reason under it, but for those the outcome says whole.
-    why = why_words(e.get("why"), {"login": who, **(e.get("values") or {})}) if e["outcome"] in ("refused", "down", "not_allowed", "off") else ""
+    told = why != "cancelled" and (e["outcome"] in ("refused", "down", "not_allowed", "off") or why in ("person_tries", "person_stopped"))
     return {"ago": ago(e["at"]), "at": datetime.datetime.fromtimestamp(e["at"]).strftime("%Y-%m-%d %H:%M"), "who": who,
-            "door": next((d for d in doors([e.get("door")])), None), "words": t(words), "lamp": lamp, "why": sentence(why, (who,))}
+            "door": t(door) if door else next((d["words"] for d in doors([e.get("door")])), ""), "words": t(own.get(e["outcome"], words)), "lamp": lamp,
+            "why": sentence(why_words(why, {"login": who, **(e.get("values") or {})}), (who,)) if told else "", "more": e.get("more", 0)}
+
+
+def by_person(events):
+    """The newest sign-in of each person among a service's last ones, the newest first, with how many more there were of theirs
+    (more): one person's many wrong passwords hide nobody else. The owner's own trials and links are theirs alone, and those
+    nobody's name is known of are one for each reason."""
+    newest = {}
+    for e in events:
+        who = (e.get("who") or "").casefold()
+        seen = newest.setdefault((who, e.get("door") in OWNERS, "" if who else (e["outcome"], e.get("why"))), {**e, "more": -1})
+        seen["more"] += 1
+    return list(newest.values())[:PEOPLE_SHOWN]
 
 
 def service(row, first=False, last=False):
@@ -268,7 +306,7 @@ def service(row, first=False, last=False):
             "state": state(row), "doors": doors(row.get("doors")), "facts": [(*fact, places.get(fact[0], ())) for fact in facts], "certs": certs,
             # (Nobody can have signed in with one that was never on: where it is then.)
             "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else owner.host_of(row) if row.get("never_on") else t("sso.last_none"),
-            "return_url": (row.get("returns") or {}).get("now", ""), "events": [event(e) for e in (row.get("events") or [])[:5]],
+            "return_url": (row.get("returns") or {}).get("now", ""), "events": [event(e) for e in by_person(row.get("events") or [])],
             "on": bool(row.get("on")), "linked": row.get("linked", 0), "first": first, "last_place": last, "asks": asks["key"], "form": signin_forms.values(row)}
 
 
@@ -287,9 +325,12 @@ def choices(addresses, names=()):
         why = owner.fits(p["key"], back) if back else None
         out.append({"key": p["key"], "end": end, "back": back, "kind": p["kind"], "name": service_name(p), "button": owner.free_name(button_name(p), taken), "mark": p["mark"],
                     "fields": [field(p, name) for name in p.get("asks", ())], "register": t(p["register"]) if p.get("register") else "",
+                    "where": t(p["where"], name=p["name"]) if p.get("where") else "", "at": t(p["at"]),
                     "fit": t(FIT_WORDS[why], name=p["name"]) if why else "", "fit_why": why or "",
                     "account": p.get("account", ""), "filter": t("sso.filter_auto", example=p["filter"]) if p.get("filter") else "",
-                    "attrs": p.get("attrs", ("", "")), "anyone": bool(p.get("anyone"))})
+                    "attrs": p.get("attrs", ("", "")), "anyone": bool(p.get("anyone")),
+                    # How many wrong passwords of one person a directory is asked with, before the owner says another number.
+                    "tries": owner.of_preset(p["key"])["tries"] if p["kind"] == "ldap" else ""})
     return out
 
 
@@ -333,32 +374,50 @@ def mark_of(row):
     return (BY_KEY.get(row.get("preset")) or BY_KEY[row["kind"]])["mark"]
 
 
-def ways(door, listed=None):
+def ways(door, listed=None, now="", other=""):
     """What a sign-in page shows of the services that serve its door: the buttons (each its name, its mark and where it
-    begins), and the directories whose ID works in the form."""
+    begins), and the directories whose ID works in the form. now: the service by name that the page's words send its visitor
+    to, whose button stands by those words and not among the others; other: the one that let in somebody who may not sign in
+    here, asked for another account by those words (now, with other)."""
     serving = [r for r in (brief() if listed is None else listed) if r.get("on") and door in (r.get("doors") or ())]
     buttons = [{"id": r["id"], "name": r["name"], "mark": mark_of(r)} for r in serving if r["kind"] == "oidc"]
-    return {"buttons": buttons, "ldap": ", ".join(r["name"] for r in serving if r["kind"] == "ldap")}
+    return {"buttons": [b for b in buttons if b["name"] != now], "now": next(({**b, "other": bool(other)} for b in buttons if b["name"] == (now or other)), None),
+            "ldap": ", ".join(r["name"] for r in serving if r["kind"] == "ldap")}
 
 
-def landing(state, name="", mark=None, outcome="", why="", who="", account="", to="", form=None, result=None):
+# Why a person a service knows is not signed in here, where another account of theirs at the service may be.
+ANOTHER = ("account_off", "no_account", "rules_refuse", "not_admin", "no_free_id", "owners_id", "person_linked", "account_linked")
+
+
+def lands(state, **values):
+    """landing() in both languages, by their code: the page's switch shows the other one."""
+    out = {}
+    for code in strings.STRINGS:
+        with core.acting_as(code, None):
+            out[code] = landing(state, **values)
+    return out
+
+
+def landing(state, name="", mark=None, outcome="", why="", who="", account="", to="", other="", form=None, result=None):
     """The page a browser lands on between a service and this server (templates/signin_land.html), by its state:
         hand      signed in at the service, on the way to the site (to, with the fields its form takes: the one-time sign-in)
         open      a one-time link opened: its key, which is in the address behind the # alone, sent on (to) with form's fields
-        refused   a sign-in that did not go through: what its person is told of it (said()), and the way back (to)
+        refused   a sign-in that did not go through: what its person is told of it (said()), the way back (to), and the one to
+                  the service with the question which account (other)
         tried     what the owner's trial sign-in came to: who it is there and what they are here, or why it stopped
         link      an account about to be linked: the button that goes to the service (to, with the link's fields)
-        linked    it is linked
+        linked    it is linked: a sign-in with the service, where it serves the site (to), or the site
         gone      its link was used, or its time is over
     name, mark: the service's. Returns the template's values: the title, one line, rows of facts, one button (form: the
     fields it posts, None for a plain way on; auto: it is sent by itself)."""
-    out = {"mark": mark, "tone": "ok", "title": "", "line": "", "fix": "", "rows": [], "to": "", "form": None, "auto": False, "go": "", "after": ""}
+    out = {"mark": mark, "tone": "ok", "title": "", "line": "", "fix": "", "rows": [], "to": "", "form": None, "auto": False, "go": "", "after": "", "other": "", "another": ""}
     if state == "hand":
         out.update(title=t("sso.land_hand"), line=t("sso.land_hand_line", name=name), to=to, form=form, auto=True, go=t("sso.land_go"))
     elif state == "open":
         out.update(title=t("sso.land_open"), to=to, form={**(form or {}), "key": ""}, auto=True, go=t("sso.land_go"))
     elif state == "refused":
-        out.update(tone="bad", title=t("sso.land_refused"), line=said(outcome, why, name, who, account), to=to, go=t("sso.land_again"))
+        out.update(tone="bad", title=t("sso.land_refused"), line=said(outcome, why, name, who, account), to=to, go=t("sso.land_again"),
+                   other=other, another=t("sso.land_another"))
     elif state == "tried":
         out.update(title=t("sso.land_tried" if result["ok"] else "sso.land_tried_not"), tone="ok" if result["ok"] else "bad", after=t("sso.land_close"))
         if not result["ok"]:
@@ -375,9 +434,10 @@ def landing(state, name="", mark=None, outcome="", why="", who="", account="", t
     elif state == "link":
         out.update(tone="link", title=t("sso.land_link"), line=t("sso.land_link_line", account=account, name=name), to=to, form=form, go=t("sso.button", name=name))
     elif state == "linked":
-        out.update(title=t("sso.land_linked"), line=t("sso.land_linked_line", account=account, name=name), to="/opendmtq/", go=t("sso.land_site"))
+        out.update(title=t("sso.land_linked"), line=t("sso.land_linked_line", account=account, name=name), to=to or "/opendmtq/",
+                   go=t("sso.button", name=name) if to else t("sso.land_site"))
     else:
-        out.update(mark=None, tone="bad", title=t("sso.land_link_gone"), line=t("sso.land_link_gone_line"))
+        out.update(mark=None, tone="bad", title=t("sso.land_link_gone"), line=t("sso.land_link_gone_line"), to="/opendmtq/", go=t("sso.land_site"))
     return out
 
 
@@ -413,6 +473,8 @@ def page_values():
     addresses.update({r["preset"]: (r["key"], r["returns"]["now"]) for r in listed if r["id"] == draft and r["kind"] == "oidc"})
     return {"local": local_accounts(), "services": [service(r, i == 0, i == len(listed) - 1) for i, r in enumerate(listed)],
             "choices": choices(addresses, [r["name"] for r in listed if r["id"] != draft]), "new": new_values(),
+            # (Its address as it was understood, by its fields: a whole one that was pasted is cut to the part that is asked for.)
+            "answers": next(({f"{r['preset']}_{k}": v for k, v in r["answers"].items()} for r in listed if r["id"] == draft), {}),
             "draft": draft, "wrong": signin_forms.taken_wrong(), "open": session.pop("signin_open", None) or ["", ""],
             # The check's lines as they wait, before a person is given to try.
             "checks": {kind: [t(f"sso.step_{keys[0]}") for keys in lines if keys[0] not in ASKED_FOR] for kind, lines in CHECK_LINES.items()}, "doors": doors([d[0] for d in DOORS])}

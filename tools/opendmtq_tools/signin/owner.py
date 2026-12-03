@@ -366,9 +366,14 @@ def change(db, provider_id, given, base=""):
         raise BadFields({"preset": "unknown"})
     made = fields(given, old)
     try:
-        return _registered(db, providers.change(db, provider_id, made), base)
+        new = _registered(db, providers.change(db, provider_id, made), base)
     except BadFields as e:
         raise by_list(e, made.get("rules") or old.rules) from e
+    if new.fail_at and (made.get("settings") or made.get("secrets")):
+        # It is asked another way from now on: what stopped the old one says nothing of it.
+        events.answers(db, provider_id)
+        new = providers.one(db, provider_id)
+    return new
 
 
 def test(db, given, provider_id="", base="", login="", password=""):
@@ -389,6 +394,19 @@ def test(db, given, provider_id="", base="", login="", password=""):
     # How many accounts the change asks about: they are linked to people of the service as it was.
     other = old is not None and providers.other_service(old.kind, old.settings, providers.whole_fields(old.kind, made, old)["settings"])
     return {**out, "linked": links.count(db, old.id) if other else 0}
+
+
+def look(db, given, provider_id=""):
+    """Whether a service could be kept as given says it, the groups of a directory looked for there: nothing is kept. Raises as
+    add() and change() do."""
+    old = providers.one(db, provider_id) if provider_id else None
+    if provider_id and old is None:
+        raise SignInError("provider_gone")
+    made = fields(given, old)
+    try:
+        providers.look(db, old.kind if old is not None else made["kind"], made, old)
+    except BadFields as e:
+        raise by_list(e, made.get("rules") or old.rules) from e
 
 
 def _noted(db, provider, answer):
@@ -440,14 +458,15 @@ def free(db, provider_id, account):
         raise SignInError("account_linked", login=other, account=account)
 
 
-def link(db, provider, account, login, base, owners_id):
+def link(db, provider, account, login, base, owners_id, lang=""):
     """An account linked to a person of a service. A directory's is the person of login, linked at once: {"person": their name};
     at a service with a page of its own only the person can say who they are: {"url", "expires"}, a one-time address for them.
-    owners_id: the ID of the owner's own account, which is linked to nobody."""
+    owners_id: the ID of the owner's own account, which is linked to nobody. lang: the language the address's page is in for a
+    browser that has none chosen here."""
     if provider.kind == "ldap":
         one, _ = look_up(db, provider, login, account)
         links.link(db, provider.id, one.subject, account, one.who, owner=owners_id)
         return {"person": one.who}
     free(db, provider.id, account)
-    made = handoff.open_once(db, base, "link", provider.id, account)
+    made = handoff.open_once(db, base, "link", provider.id, account, lang)
     return {"url": made["url"], "expires": made["expires"]}

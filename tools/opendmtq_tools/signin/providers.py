@@ -552,6 +552,12 @@ def _group_places(db, kind, fields, old=None):
     return found
 
 
+def look(db, kind, fields, old=None):
+    """Whether fields can be kept, what they name in a directory too: nothing is. Raises BadFields as add() and change() do."""
+    _refuse(check_fields(kind, fields, old))
+    _group_places(db, kind, fields, old)
+
+
 def _placed(rules, places):
     """Rules with a place for each name that has one (_group_places)."""
     return {**rules, "rules": [{**rule, "group": places.get(rule["group"], rule["group"])} if "group" in rule else rule

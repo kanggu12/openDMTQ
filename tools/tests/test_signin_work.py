@@ -10,6 +10,7 @@ Flask is installed in the tools image only; outside it these tests are skipped (
 import html
 import importlib.util
 import io
+import json
 import re
 import ssl
 import tempfile
@@ -161,13 +162,16 @@ class Steps(OnAServer):
         self.assertIn('id="add-check" data-region data-ok="1"', page)
         one, = self.kept()
         self.assertEqual((one.never_on, one.on, one.name), (True, False, "Keycloak"))
-        self.assertRegex(page, rf'<span id="add-draft" data-region data-draft><input type="hidden" name="service" value="{one.id}">')
+        self.assertRegex(page, rf'<span id="add-draft" data-region data-draft><input type="hidden" name="service" value="{one.id}" data-answers="')
+        # With its address as it was understood, for the fields it was typed into.
+        answers = json.loads(html.unescape(re.search(r'data-answers="([^"]*)"', page).group(1)))
+        self.assertEqual(answers, {"keycloak_address": self.address, "keycloak_realm": "main"})
         # Nobody else sees it: the sign-in pages are as they were.
         self.assertNotIn("way-button", self.install.client.application.test_client().get("/opendmtq/admin/login").get_data(as_text=True))
         # A trial sign-in with what the last step holds now, in a window of its own.
         away = self.post(self.steps(step="try", service=one.id, who="groups", groups="players"))
         self.assertEqual(away.status_code, 303)
-        self.assertRegex(away.headers["Location"], r"/opendmtq/sso/open#[\w-]{20,}$")
+        self.assertRegex(away.headers["Location"], r"/opendmtq/sso/open\?lang=en#[\w-]{20,}$")
         self.assertEqual(owner.given_of(self.kept()[0])["groups"], ["players"])
         # Turned on: the same one, no second; the script loads the page anew, which says so.
         done = self.post(self.steps(service=one.id, door=["admin", "site"], admins="ops"), script=True)
@@ -386,7 +390,7 @@ class Steps(OnAServer):
         self.service.server_close()
         page = html.unescape(self.post({"action": "test", "service": one.id}, script=True, follow_redirects=True).get_data(as_text=True))
         self.assertIn("Not answering", page)
-        self.assertRegex(re.sub(r"<[^>]+>", "", page), r"Keycloak: Nothing answers at 127\.0\.0\.1:\d+\.? It has to be the address and port")
+        self.assertRegex(re.sub(r"<[^>]+>", " ", page), r"Keycloak: Nothing answers at 127\.0\.0\.1:\d+\.?\s+It has to be the address and port")
 
     def test_a_secret_never_comes_back(self):
         one = self.added(client_secret="zx-very-secret")
@@ -394,6 +398,34 @@ class Steps(OnAServer):
             self.assertNotIn("zx-very-secret", self.page(path), path)
         self.assertIn("Empty: the one set now stays", self.page())
         self.assertEqual(one.settings["client_id"], "opendmtq")
+
+    def test_a_change_of_how_it_is_reached_puts_its_tile_right(self):
+        # SSO-099: what stopped the old address or secret is not said of the new one; a change of its people leaves it.
+        one = self.added()
+        with admin.core.db() as con:
+            con.execute("UPDATE IdentityProvider SET fail_at = ?, fail_why = 'tls_authority' WHERE id = ?", (int(time.time()) - 5, one.id))
+        state = lambda: owner.state_of(next(r for r in admin.signin_work.rows() if r["id"] == one.id))
+        with admin.app.test_request_context("/"):
+            self.assertEqual(state(), "down")
+            self.post({"action": "who", "of": "service", "service": one.id, "who": "linked", "door": ["site"], "name": "Keycloak"})
+            self.assertEqual(state(), "down")
+            self.post(self.steps(action="connect", of="service", service=one.id, client_secret="an0ther"))
+            self.assertEqual(state(), "on")
+
+    def test_a_tiles_button_puts_right_what_it_says(self):
+        # PAGE-343: the step with the address, the certificates or the client where the owner can put it right there; else it is
+        # asked again.
+        one = self.added()
+        for why, step in (("tls_authority", "certs"), ("client_wrong", "client"), ("name_unknown", "where"), ("return_refused", "where"),
+                          ("timeout", ""), ("answered_badly", "")):
+            with self.subTest(why):
+                with admin.core.db() as con:
+                    con.execute("UPDATE IdentityProvider SET fail_at = ?, fail_why = ? WHERE id = ?", (int(time.time()) + 5, why, one.id))
+                page = self.page()
+                foot = re.search(rf'id="way-{one.id}"[\s\S]*?<div class="tile-foot">([\s\S]*?)</div>', page).group(1)
+                self.assertEqual(re.findall(r'data-at="(\w+)"', foot), [step] if step else [])
+                self.assertEqual('value="test"' in foot, not step)
+                self.assertIn("Cannot connect" if step else "Not answering", page)
 
     def test_the_forms_need_the_pages_token(self):
         self.install.client.post(PAGE, data=self.steps())
@@ -439,6 +471,24 @@ class Directory(OnAServer):
         self.assertIn('name="filter" value="(cn={login})"', sheet)
         self.assertIn('name="attr_login" value=""', sheet)
 
+    def test_how_many_wrong_passwords_are_sent_on(self):
+        # SSO-101: the owner's own number, which no field shows while it is the usual one.
+        shown = lambda: re.search(r'name="tries" value="([^"]*)"[^>]* placeholder="([^"]*)"', (lambda page: page[page.index(f'id="sheet-{self.kept()[0].id}"'):])(self.page())).groups()
+        one = self.added(tries="")
+        self.assertEqual((one.settings["tries"], shown()), (4, ("", "4")))
+        send = lambda tries: self.post(self.steps(action="connect", of="service", service=one.id, bind_password="", tries=tries), script=True, follow_redirects=True).get_data(as_text=True)
+        send("2")
+        self.assertEqual((self.kept()[0].settings["tries"], shown()), (2, ("2", "4")))
+        for text in ("0", "21", "many", "1.5", "-1"):
+            with self.subTest(text):
+                form, field, words = self.wrong(send(text))
+                self.assertEqual((form, field), (f"w-{one.id}-connect", "tries"))
+                self.assertIn("1 to 20", words)
+                self.assertEqual(self.kept()[0].settings["tries"], 2)
+        # Emptied, it is the usual one again.
+        send("")
+        self.assertEqual(self.kept()[0].settings["tries"], 4)
+
     def test_the_groups_a_person_types(self):
         # SSO-123: a place in a directory has commas of its own.
         players, admins = "cn=players,ou=groups,dc=corp,dc=example", "CN=Domain Admins,CN=Users,DC=corp,DC=example"
@@ -464,6 +514,12 @@ class Directory(OnAServer):
         self.assertIn('id="add-check-ldap" data-region data-ok="1"', page)
         draft = self.kept()[-1].id
         send = lambda **more: self.post(self.steps(**steps, service=draft, **more), script=True, follow_redirects=True).get_data(as_text=True)
+        # Asked before the next step, where they were typed, and nothing is kept by it.
+        page = send(groups="nobodys, staff", step="people")
+        self.assertEqual(self.wrong(page), ("add-form", "groups", "The directory has no group named nobodys."))
+        self.assertIn(f'<input type="hidden" name="service" value="{draft}">', page)
+        self.assertEqual(self.wrong(send(groups="staff", step="people")), (None, None, ""))
+        self.assertEqual((self.kept()[-1].never_on, owner.given_of(self.kept()[-1])["groups"]), (True, []))
         self.assertEqual(self.wrong(send(groups="nobodys, staff")), ("add-form", "groups", "The directory has no group named nobodys."))
         # Two have the name: both places to choose from, under the field, for each field that names them.
         page = send(groups="players, staff", admins="players")
@@ -601,15 +657,44 @@ class Directory(OnAServer):
             self.assertEqual([r[0] for r in con.execute("SELECT target FROM AuditLog WHERE what = 'login:ok' ORDER BY id DESC LIMIT 1")], ["minseo, 127.0.0.1, Active Directory"])
 
 
+class NewIds(OnAServer):
+    def test_an_id_that_is_somebodys_of_a_directory(self):
+        # SSO-129: an account made here (the Accounts page, the setup's Players step, the API) does not take the ID of somebody whose
+        # account is made at their first sign-in through a directory: they would be another one here for ever.
+        asked = []
+
+        def known(con, login, account="", owner=""):
+            asked.append((login, account, owner))
+            return login.lower() == "mina"
+
+        says = "“%s” is somebody of a sign-in service. Their account is made at their first sign-in."
+        make = lambda name, path=ACCOUNTS: html.unescape(self.post({"action": "create", "name": name, "password": "", "note": ""}, path, follow_redirects=True).get_data(as_text=True))
+        with mock.patch.object(handoff, "known_elsewhere", known):
+            self.assertIn(says % "mina", make("mina"))
+            self.assertIn(says % "Mina", make("Mina", "/opendmtq/admin/setup/player"))
+            self.assertIsNone(admin.auth.account_find("mina"))
+            self.assertNotIn("is somebody of", make("sena"))
+            self.assertIsNotNone(admin.auth.account_find("sena"))
+            self.assertEqual(asked, [("mina", "", "admin"), ("Mina", "", "admin"), ("sena", "", "admin")])
+            # One that an account or the owner has is taken as ever, and no directory is asked.
+            del asked[:]
+            self.assertIn("The ID “SENA” is taken.", make("SENA"))
+            self.assertIn("The ID “Admin” is taken.", make("Admin"))
+            self.assertEqual(asked, [])
+        # A database that does not answer the question refuses nothing by itself.
+        with mock.patch.object(handoff, "known_elsewhere", side_effect=admin.core.DB_ERRORS[0]("away")):
+            self.assertFalse(admin.auth.id_known("juno"))
+
+
 class Links(OnAServer):
     def test_a_service_with_a_page_of_its_own_gets_a_link(self):
         one = self.added()
         admin.accounts.auth.account_create("sena", "password-1")
         page = self.post({"action": "sso_link", "name": "sena", "service": one.id}, ACCOUNTS, follow_redirects=True).get_data(as_text=True)
         self.assertIn("The link that connects “sena” to Keycloak", page)
-        # Shown once, as a new password is.
-        self.assertRegex(html.unescape(re.sub(r"<wbr>|</?code[^>]*>", "", page)), r"/opendmtq/sso/open#[\w-]{20,}")
-        self.assertNotIn("sso/open#", re.sub("<wbr>", "", self.page(ACCOUNTS)))
+        # Shown once, as a new password is: the message to send, with the link in it, in the language of whoever made it.
+        self.assertRegex(page, r'id="link-message"[^>]*>[^<]+, an OpenDMTQ server\nLink your account sena to Keycloak: http[^\s<]+/opendmtq/sso/open\?lang=en#[\w-]{20,}\n')
+        self.assertNotIn("sso/open", self.page(ACCOUNTS))
         # None for an account that has its person there: that link is taken off first.
         with admin.core.db() as con:
             links.link(con, one.id, "person-1", "sena", "sena.kim")
@@ -640,7 +725,7 @@ class Links(OnAServer):
                          (["Admin", "Keycloak,", "until", day(27)], "30 days from the last sign-in with Keycloak"))
         self.assertIn(keep, self.page(ACCOUNTS))
         # Over since; and given by a service that was removed.
-        self.assertEqual(rights("admin_until = ?", end - 30 * 86400), (["Player", "Admin", "until", day(-3)], "30 days from the last sign-in with Keycloak"))
+        self.assertEqual(rights("admin_until = ?", end - 30 * 86400), (["Player", "Admin", "rights", "ended", day(-3)], "30 days from the last sign-in with Keycloak"))
         self.assertNotIn(keep, self.page(ACCOUNTS))
         self.assertEqual(rights("admin_by = 'gone', admin_until = ?", end), (["Admin", "Until", day(27)], None))
         # Without an end from now on.

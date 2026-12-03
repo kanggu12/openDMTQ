@@ -221,7 +221,9 @@ def tried(db, kind, fields, old=None, return_url="", login="", password=""):
     passed.update(bind={"fact": "bind", "account": s["bind_dn"]}, base={"fact": "people_more", "people": "dohyun.lee, seoyeon, t.cho"})
     if not login:
         return trial.answer(kind, passed)
-    # One person looked up: found with their groups, or nobody.
+    # One person looked up: found with their groups, switched off there, or nobody.
+    if login == "t.cho":
+        return trial.answer(kind, passed, SignInError("person_off", login=login))
     if login not in PEOPLE:
         return trial.answer(kind, passed, SignInError("nobody", login=login))
     one = {"login": login, "name": PEOPLE[login][0 if core.lang() == "ko" else 1], "groups": ["dmtq-players", "Studio", "VPN"]}
@@ -230,8 +232,8 @@ def tried(db, kind, fields, old=None, return_url="", login="", password=""):
 
 def said_of(login):
     """What a directory says of an ID typed at the site, whatever the password is."""
-    why = {"seoyeon": "rules_refuse", "dohyun.lee": "person_locked", "jiho": "timeout", "haneul.kim": "no_account"}.get(login, "password_wrong")
-    outcome = {"timeout": "down", "password_wrong": "wrong", "person_locked": "off"}.get(why, "not_allowed")
+    why = {"seoyeon": "rules_refuse", "dohyun.lee": "person_locked", "t.cho": "person_stopped", "jiho": "timeout", "haneul.kim": "no_account"}.get(login, "password_wrong")
+    outcome = {"timeout": "down", "password_wrong": "wrong", "person_stopped": "wrong", "person_locked": "off"}.get(why, "not_allowed")
     # Never counted as a guess: every one of them comes from the run's one address.
     return {"outcome": outcome, "why": why, "account": "", "provider": "ad", "name": "Active Directory", "counts": False}
 
@@ -250,8 +252,8 @@ def landing(state):
     values = {
         "hand": dict(service, to="/opendmtq/login.php", form={"once": "once", "next": "/opendmtq/"}),
         "open": dict(to="/opendmtq/sso/open"),
-        "refused-rules": dict(service, outcome="not_allowed", why="rules_refuse", who="j.park", to="/opendmtq/login.php"),
-        "refused-account": dict(name="Google", mark="G", outcome="not_allowed", why="no_account", who="haneul.kim@example.com", to="/opendmtq/login.php"),
+        "refused-rules": dict(service, outcome="not_allowed", why="rules_refuse", who="j.park", to="/opendmtq/login.php", other="/opendmtq/sso/start?other=1"),
+        "refused-account": dict(name="Google", mark="G", outcome="not_allowed", why="no_account", who="haneul.kim@example.com", to="/opendmtq/login.php", other="/opendmtq/sso/start?other=1"),
         "refused-late": dict(outcome="refused", why="ran_out", to="/opendmtq/login.php"),
         "refused-owner": dict(service, outcome="refused", why="token_signature", to="/opendmtq/login.php"),
         "tried": dict(service, result=tried),
@@ -259,10 +261,10 @@ def landing(state):
                                                    groups=["Design", "Everyone"], role="refuse", account="", new=False)),
         "tried-return": dict(service, result={"ok": False, "why": "return_refused", "values": {"return_url": back()}}),
         "link": dict(service, account="minseo", to="/opendmtq/sso/open", form={"key": "key", "go": "1"}),
-        "linked": dict(service, account="minseo"),
+        "linked": dict(service, account="minseo", to="/opendmtq/sso/start"),
         "gone": {},
     }[state]
-    return signin_page.landing(state.split("-")[0], **values)
+    return signin_page.lands(state.split("-")[0], **values)
 
 
 def stand(app):
@@ -285,11 +287,15 @@ def stand(app):
             keep(moment(name))
             return redirect("/opendmtq/admin/signin")
         if path.startswith("/stand-land/"):
-            page = render_template("signin_land.html", land=landing(path[len("/stand-land/"):]))
+            page = render_template("signin_land.html", lands=landing(path[len("/stand-land/"):]))
             # The page that goes on by itself is looked at: without its script's line.
             return re.sub(r"<script>\(function \(f\).*?</script>", "", page)
         if path.startswith("/stand-said/"):
             why = path[len("/stand-said/"):]
+            if why == "rights_by_service":
+                # As the form answers the right password of an account whose admin rights a service's group gave.
+                flash(signin_page.said("not_allowed", why, "Keycloak", "minseo"), "bad")
+                return render_template("login.html", disabled=False, name="minseo", ways=signin_page.ways("admin", now="Keycloak"))
             outcome = {"rules_refuse": "not_allowed", "not_admin": "not_allowed", "timeout": "down"}[why]
             flash(signin_page.said(outcome, why, "Active Directory" if why == "timeout" else "Keycloak", "j.park"), "bad")
             return redirect("/opendmtq/admin/login")

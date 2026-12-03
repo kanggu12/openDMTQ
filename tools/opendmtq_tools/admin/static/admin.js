@@ -40,10 +40,11 @@ document.addEventListener('submit', e => {
 }, true);
 // What is wrong with a field, said in the page's look under it (or above its form), the field marked and focused: for a
 // form sent, and for a step of a sheet's change before its Next (settings_sheets.html).
-function sayWrong(form, wrong) {
-  for (const f of form.querySelectorAll('[aria-invalid]')) unmark(f);
+// also: one more of them, beside those said already; the keyboard stays where it is.
+function sayWrong(form, wrong, also = false) {
+  if (!also) for (const f of form.querySelectorAll('[aria-invalid]')) unmark(f);
   // The field's own box: its labelled field, or the drop box a file field is in.
-  const holder = wrong.closest('.field, .drop');
+  const holder = wrong.closest('.field, .drop, .pem-drop');
   let says;
   if (holder && form.contains(holder)) {
     says = document.createElement('span');
@@ -71,6 +72,9 @@ function sayWrong(form, wrong) {
     } else if (holder.matches('.field')) {
       // One under the other: in the field, under its box.
       holder.append(says);
+    } else if (holder.matches('.pem-drop')) {
+      // A certificate's file: under its box, which keeps the file's name, above the other way to give it.
+      holder.querySelector('.drop-ways').before(says);
     } else {
       // A drop box: right under it.
       holder.after(says);
@@ -89,12 +93,16 @@ function sayWrong(form, wrong) {
     says.id = says.id || `${wrong.id || wrong.name}-error`;
   }
   says.setAttribute('role', 'alert');
-  // The rule's words; the browser's own only for a field that has none.
-  says.textContent = (wrong.validity.customError && wrong.validationMessage) || wrong.dataset.bad || wrong.validationMessage;
+  // The rule's words; an empty field's own where its rule is about what is typed; the browser's only for a field that has none.
+  says.textContent = (wrong.validity.customError && wrong.validationMessage) || (wrong.validity.valueMissing && wrong.dataset.empty)
+    || wrong.dataset.bad || wrong.validationMessage;
   // The field itself, marked, named by its words, and in reach of the keyboard.
   wrong.setAttribute('aria-invalid', 'true');
   wrong.setAttribute('aria-describedby', says.id);
+  if (also) return;
   wrong.focus();
+  // The field alone comes into view by that: its words may still be under a sheet's foot.
+  says.scrollIntoView({ block: 'nearest' });
 }
 // A field's mark gone, and its own words with it (wherever they were put: the field names them).
 function unmark(field) {
@@ -1299,6 +1307,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
   // Back on the details that were open when the page was sent: their last button, pressed again.
   const again = document.querySelector('.set-more:not([hidden]) [autofocus]');
   if (again) again.focus({ preventScroll: true });
+  // The tile it was pressed for, which may stand in another place now: on the screen, where its light shows it.
+  document.querySelector('.set-tile.moved')?.scrollIntoView({ block: 'nearest' });
   // Code to copy: the page's one copy button (data-copy with no element named copies the code in its own box).
   if (!sheets.length) return;
   let opener = null;
@@ -1333,6 +1343,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     const dirty = new WeakMap();
     let at = null;
     let sending = null;
+    // The step that comes once the server has looked at the answers of the one before it.
+    let ahead = null;
     const formOf = page => page.closest('form');
     // The change chosen on the first page, else the sheet's one form's.
     const path = () => {
@@ -1387,6 +1399,15 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
           if (!wrap || wrap.dataset.certs !== '1') add.hidden = true;
         }
       }
+      // Where a check stopped, the step that puts it right is its list's one button (data-put), and Check again a quiet one.
+      const result = at.hasAttribute('data-check') && checkOf(at);
+      if (result && result.dataset.put !== undefined) {
+        const put = result.dataset.put;
+        for (const to of at.querySelectorAll('button[data-put]')) to.hidden = to.dataset.put !== put;
+        const again = at.querySelector('.check-acts [data-run]');
+        for (const look of ['btn', 'btn-sm']) again.classList.toggle(look, !put);
+        again.classList.toggle('linkish', !!put);
+      }
       // An authority's file only for a certificate that is checked.
       for (const part of sheet.querySelectorAll('[data-tls]')) {
         const form = part.closest('form');
@@ -1440,7 +1461,9 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
           const k = steps.indexOf(p);
           li.classList.toggle('is-done', k < now);
           li.classList.toggle('is-now', k === now);
-          // The line into it filled where the step shown before it is done (hidden steps in between do not count).
+          // The line into it, none into the first one shown, filled where the step shown before it is done (hidden steps in between
+          // do not count).
+          li.classList.toggle('first', !before);
           li.classList.toggle('joined', !!before && before.classList.contains('is-done'));
           before = li;
           if (k === now) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
@@ -1493,15 +1516,18 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       sending = form;
       form.requestSubmit(page.querySelector('[data-run]'));
     };
-    // A step's fields as its form's checks hold them, before Next: the first that breaks its rule is said under it.
+    // A step's fields as its form's checks hold them, before Next: each that breaks its rule is said under it, the keyboard on the
+    // first.
     const valid = page => {
       const form = formOf(page);
       if (!form || page.tagName !== 'FIELDSET') return true;
       const mode = form.querySelector('input[name=by]:checked');
       for (const f of page.querySelectorAll('[data-need]')) f.required = !!mode && f.dataset.need === mode.value;
-      const wrong = [...page.querySelectorAll('input, select, textarea')].find(f => f.willValidate && !f.validity.valid);
-      if (!wrong) return true;
-      sayWrong(form, wrong);
+      const wrong = [...page.querySelectorAll('input, select, textarea')].filter(f => f.willValidate && !f.validity.valid);
+      if (!wrong.length) return true;
+      sayWrong(form, wrong[0]);
+      // (The cards of one choice are one answer.)
+      for (const f of wrong.slice(1)) if (f.name !== wrong[0].name && f.closest('.field') !== wrong[0].closest('.field')) sayWrong(form, f, true);
       return false;
     };
     next.addEventListener('click', () => {
@@ -1517,6 +1543,17 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       }
       if (i === steps.length - 1) { sheet.close(); return; }
       if (!valid(at)) return;
+      // Answers that the server looks at first (the groups of a directory, which may have none of that name): the next step
+      // comes with its answer.
+      const look = at.querySelector('[data-look]');
+      const form = look && !look.matches(':disabled') && formOf(at);
+      if (form && [...form.querySelectorAll('[data-places]')].some(p => { const f = form.elements[p.dataset.places]; return !f.matches(':disabled') && f.value.trim(); })) {
+        ahead = steps[i + 1];
+        sending = form;
+        next.disabled = true;
+        form.requestSubmit(look);
+        return;
+      }
       show(steps[i + 1]);
     });
     back.addEventListener('click', () => {
@@ -1566,6 +1603,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       // Something the server does not take as it is: said beside its field, in the step that asks it.
       const wrong = document.getElementById('sign-in-wrong');
       const form = wrong && wrong.dataset.form && document.getElementById(wrong.dataset.form);
+      const to = ahead;
+      ahead = null;
       if (form && sheet.contains(form)) {
         sending = null;
         const field = [...form.querySelectorAll(`[name="${CSS.escape(wrong.dataset.field)}"]`)].find(f => !f.matches(':disabled')) || null;
@@ -1575,19 +1614,27 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
           // Its More, or the path of a file, open where it is.
           const more = field.closest('details');
           if (more) more.open = true;
-          if (field.hidden) field.closest('[data-drop]').querySelector('[data-way]').click();
-          field.setCustomValidity(wrong.dataset.words);
+          // (Of a file that was chosen, at its box: its path was not asked for.)
+          const told = field.hidden ? field.closest('[data-drop]').querySelector('input[type=file]') : field;
+          told.setCustomValidity(wrong.dataset.words);
           // Several groups of one name: their places, to choose one, under the field that names them. One chosen is its answer.
           for (const pick of wrong.querySelectorAll('[data-group]')) {
             const at = form.querySelector(`[data-places="${CSS.escape(pick.dataset.of)}"]`);
             for (const old of at.querySelectorAll(`[data-group="${CSS.escape(pick.dataset.group)}"]`)) old.remove();
             at.append(pick);
-            pick.addEventListener('change', () => { for (const f of [field, form.elements[pick.dataset.of]]) { f.setCustomValidity(''); unmark(f); } });
+            pick.addEventListener('change', () => { const f = form.elements[pick.dataset.of]; f.setCustomValidity(''); unmark(f); });
           }
           // "Left empty, it stays" is not so any more.
           if (field.type === 'password') field.placeholder = '';
-          sayWrong(form, field);
-          field.addEventListener('input', () => field.setCustomValidity(''), { once: true });
+          sayWrong(form, told);
+          // It stands until anything of the form is changed, which the server looks at anew: another file puts this one right,
+          // and the old address the secret that the new one asked for.
+          const changed = () => {
+            told.setCustomValidity('');
+            unmark(told);
+            for (const kind of ['input', 'change']) form.removeEventListener(kind, changed);
+          };
+          for (const kind of ['input', 'change']) form.addEventListener(kind, changed);
           return;
         }
       }
@@ -1597,9 +1644,18 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
         return;
       }
       sending = null;
+      // An address as the server understood it, in place of the whole one that was pasted.
+      const draft = sheet.querySelector('[data-draft] input[data-answers]');
+      for (const [name, value] of Object.entries(draft ? JSON.parse(draft.dataset.answers) : {})) {
+        for (const f of sheet.querySelectorAll(`input[name="${CSS.escape(name)}"]`)) f.value = value;
+      }
+      if (to && onPath(to)) { show(to); return; }
       // The path may have changed with the answer (another server's data there adds its step): the list follows it.
       mark(at);
       foot();
+      // What was found of one person, under the field that asked for them.
+      const person = at.querySelector('.person-found li:last-child');
+      if (person) person.scrollIntoView({ block: 'nearest' });
     });
     // A pick's fact on its own line under the pick (an encryption mode's, who may read the figures).
     for (const field of sheet.querySelectorAll('.seg-field')) {
@@ -1661,15 +1717,28 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const way = drop.querySelector('[data-way]');
       const name = drop.querySelector('[data-name]');
       const act = drop.querySelector('.act');
-      // A file kept in the server itself has no path: its mark stays while nothing else is given in its place.
+      // A file kept in the server itself has no path: it stays while nothing is given in its place, until it is taken out.
       const kept = path.defaultValue === '#kept' ? name.textContent : '';
+      const out = drop.querySelector('[data-out]');
+      let stays = !!kept;
+      if (kept) path.value = '';
       const said = () => {
         const f = file.files[0];
         if (f) name.textContent = `${f.name} · ${f.size < 1024 ? `${f.size} B` : `${(f.size / 1024).toFixed(1)} KB`}`;
-        else if (!path.value) name.textContent = name.dataset.none;
-        drop.classList.toggle('picked', !!f || !!path.value);
-        act.textContent = f || path.value ? act.dataset.change : act.dataset.pick;
+        else if (!path.value) name.textContent = stays ? kept : name.dataset.none;
+        drop.classList.toggle('picked', !!f || !!path.value || stays);
+        act.textContent = f || path.value || stays ? act.dataset.change : act.dataset.pick;
       };
+      // Sent as what it is: kept, while neither a file nor a path takes its place.
+      if (kept) path.form.addEventListener('formdata', e => { if (stays && !file.files.length && !path.value.trim() && e.formData.has(path.name)) e.formData.set(path.name, '#kept'); });
+      if (out) {
+        out.addEventListener('click', () => {
+          stays = !stays;
+          out.textContent = stays ? out.dataset.take : out.dataset.stay;
+          dirty.set(path.form, true);
+          said();
+        });
+      }
       file.addEventListener('change', said);
       for (const kind of ['dragenter', 'dragover']) box.addEventListener(kind, e => { e.preventDefault(); box.classList.add('over'); });
       for (const kind of ['dragleave', 'drop']) box.addEventListener(kind, () => box.classList.remove('over'));
@@ -1681,11 +1750,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       });
       way.addEventListener('click', () => {
         const toPath = path.hidden;
-        if (kept && toPath && path.value === '#kept') path.value = '';
-        else if (kept && !toPath && !path.value) {
-          path.value = '#kept';
-          name.textContent = kept;
-        }
+        // Another file or none goes with it, with no key pressed: its step is checked again.
+        if (path.form) dirty.set(path.form, true);
         path.hidden = !toPath;
         box.hidden = toPath;
         way.textContent = toPath ? way.dataset.toFile : way.dataset.toPath;
@@ -1765,12 +1831,14 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const asked = where && pages.find(p => p.dataset.page === where);
       const flow = asked && sheet.querySelector(`input[data-flow][value="${asked.dataset.path}"]`);
       if (flow) flow.checked = true;
+      if (asked && asked.hasAttribute('data-optional')) added.add(where);
       const steps = route();
       show(asked && steps.includes(asked) ? asked : at && steps.includes(at) ? at : steps[0]);
     };
     // The rest is for the sheets whose steps follow a choice made in them (the Sign-in page's, the Accounts page's).
     if (!sheet.querySelector('[data-show], [data-fill]')) return;
     followChoices(sheet);
+    keepTyped();
     // Enter in a field goes on as Next does (the browser's own choice would be the form's first button, a check's); in the
     // check's own field, its button.
     sheet.addEventListener('keydown', e => {
@@ -1780,6 +1848,37 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       if (own) own.querySelector('button').click();
       else if (!next.disabled) next.click();
     });
+
+    // What was typed into steps whose check has not passed yet (data-keep) is there again when the page was loaded anew, at the
+    // step it was left at: in this window alone, and never a password or a file. A check that passed keeps it in the server.
+    function keepTyped() {
+      const name = sheet.dataset.keep;
+      if (!name) return;
+      const form = sheet.querySelector('form');
+      const fields = [...form.elements].filter(f => f.name && f.matches('input, select, textarea') && !f.matches('[type=hidden], [type=password], [type=file]'));
+      const picked = f => f.matches('[type=radio], [type=checkbox]');
+      const key = f => `${f.name}|${picked(f) ? f.value : f.id}`;
+      let kept = null;
+      try { kept = JSON.parse(sessionStorage.getItem(name)); } catch (_) { /* a browser that keeps nothing for pages: as before */ }
+      // Kept in the server by now, or added: nothing more to bring back.
+      const over = () => !!sheet.querySelector('[data-draft] input');
+      const keep = () => {
+        try {
+          if (over()) sessionStorage.removeItem(name);
+          else if (at) sessionStorage.setItem(name, JSON.stringify({ at: at.dataset.page, fields: Object.fromEntries(fields.map(f => [key(f), picked(f) ? f.checked : f.value])) }));
+        } catch (_) { /* as above */ }
+      };
+      if (kept && kept.fields) {
+        const back = fields.filter(f => key(f) in kept.fields && (picked(f) ? f.checked : f.value) !== kept.fields[key(f)]);
+        for (const f of back) if (picked(f)) f.checked = kept.fields[key(f)]; else f.value = kept.fields[key(f)];
+        // The parts that go with a choice follow it, and then what was typed into them.
+        for (const f of back.filter(one => picked(one) && one.checked)) f.dispatchEvent(new Event('change', { bubbles: true }));
+        for (const f of back.filter(one => !picked(one))) { f.value = kept.fields[key(f)]; f.dispatchEvent(new Event('input', { bubbles: true })); }
+        at = route().find(p => p.dataset.page === kept.at) || null;
+      }
+      for (const kind of ['input', 'change', 'odq:step']) sheet.addEventListener(kind, keep);
+      document.addEventListener('odq:swapped', keep);
+    }
   }
 
   // The parts of a sheet's steps that go with a choice made in its form (the Sign-in page's: signin_macros.html), and what
@@ -1854,7 +1953,11 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       if (kind === 'value') return form.elements[name] ? form.elements[name].value.trim() : '';
       if (kind === 'short') {
         const f = form.querySelector(`[name="${name}"]:checked`);
-        return f ? f.dataset.short.replace(/\{(\w+)\}/g, (_, n) => (form.elements[n] ? form.elements[n].value.trim() : '')) : '';
+        if (!f) return '';
+        if (f.dataset.short) return f.dataset.short.replace(/\{(\w+)\}/g, (_, n) => (form.elements[n] ? form.elements[n].value.trim() : ''));
+        // The card's own words, the part of them that goes with the service chosen.
+        const words = f.closest('.pick-card').querySelector('b');
+        return ([...words.children].find(part => !part.hidden) || words).textContent;
       }
       if (kind === 'boxes') return [...form.querySelectorAll(`[name="${name}"]:checked`)].map(f => f.closest('label').querySelector('[data-word]').textContent).join(', ');
       const step = form.querySelector(`[data-page="${name}"]`);
@@ -1864,6 +1967,12 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     };
     for (const form of sheet.querySelectorAll('form')) {
       form.addEventListener('change', e => {
+        // The question that comes with a choice just made (the admin pages' own group) is brought above the sheet's foot.
+        if (e.target.matches('input[type=checkbox]') && e.target.checked && e.isTrusted) {
+          for (const part of form.querySelectorAll(`[data-show^="${e.target.name}=${e.target.value}"]`)) {
+            requestAnimationFrame(() => { if (!part.hidden) part.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+          }
+        }
         if (e.target.matches('input[name=preset]')) another(e.target);
         if (e.target.matches('input[name=who]')) e.target.dataset.touched = '1';
         for (const port of form.querySelectorAll(`[data-port-of="${e.target.name}"]`)) {
@@ -1896,7 +2005,9 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const form = e.detail.page.closest('form');
       if (!form) return;
       for (const el of e.detail.page.querySelectorAll('[data-fill]')) {
-        el.textContent = filled(form, el.dataset.fill);
+        const text = filled(form, el.dataset.fill);
+        // In words of its own, with others for a field left empty (the group that gets admin rights).
+        el.textContent = !el.dataset.words ? text : text ? el.dataset.words.replace('{group}', text) : el.dataset.none;
         // Nothing to say of it (Google's address is always the same): no row.
         const row = el.closest('div');
         if (!el.textContent) row.hidden = true;

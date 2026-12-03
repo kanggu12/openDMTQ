@@ -15,7 +15,7 @@ LABELS = {"preset": "sso.at_service", "key": "sso.redirect", "name": "sso.name",
           "tenant": "sso.f_tenant", "application": "sso.f_slug", "issuer": "sso.f_issuer", "client_id": "sso.client_id",
           "client_secret": "sso.client_secret", "scopes": "sso.scopes", "claim_login": "sso.claim_name", "claim_groups": "sso.claim_groups",
           "bind_dn": "sso.account", "bind_password": "db.field_password", "base": "sso.base", "filter": "sso.filter",
-          "groups_base": "sso.groups_base", "attr_login": "sso.attr_login", "attr_id": "sso.attr_id", "ca": "db.field_ca",
+          "groups_base": "sso.groups_base", "attr_login": "sso.attr_login", "attr_id": "sso.attr_id", "tries": "sso.tries", "ca": "db.field_ca",
           "client_cert": "db.field_cert", "client_key": "set.file_key", "client_key_password": "db.field_key_password",
           "who": "sso.row_who", "groups": "sso.groups_short", "domain": "sso.domain", "admin_groups": "sso.admins"}
 
@@ -63,10 +63,10 @@ def found(provider_id):
 
 # ------------------------------------------------------------------------------------------------ the services
 
-def rows():
-    """Every service in its order, as the pages and the API read it (owner.row())."""
+def rows(signins=5):
+    """Every service in its order, as the pages and the API read it (owner.row()), each with as many of its last sign-ins."""
     base = this_pc.site_url()
-    return done(lambda con: [owner.row(con, p, base) for p in providers.listed(con)])
+    return done(lambda con: [owner.row(con, p, base, signins) for p in providers.listed(con)])
 
 
 def new_addresses(kept=None):
@@ -97,6 +97,12 @@ def change(provider_id, given, what="connect"):
     elif not old.never_on:
         changed("signin_page:who" if what == "who" else "signin_page:connect", new.name)
     return new
+
+
+def look(given, provider_id=""):
+    """Whether a service could be kept as given says it, a directory's groups looked for there; nothing is kept."""
+    old = found(provider_id) if provider_id else None
+    done(lambda con: owner.look(con, given, provider_id), old.preset if old else given.get("preset", ""), old.name if old else "")
 
 
 def turn(provider_id, on):
@@ -145,7 +151,7 @@ def trial(provider_id):
     # A directory has no page of its own to sign in on.
     if provider.kind != "oidc":
         raise Refused(409, "no_trial", t("sso.no_trial", name=provider.name))
-    return done(lambda con: handoff.open_once(con, this_pc.site_url(), "trial", provider_id), name=provider.name)
+    return done(lambda con: handoff.open_once(con, this_pc.site_url(), "trial", provider_id, lang=page_lang()), name=provider.name)
 
 
 def trial_result(token):
@@ -164,6 +170,12 @@ def person(provider_id, login, account=""):
     return done(lambda con: owner.look_up(con, provider, login, account), name=provider.name)
 
 
+def page_lang():
+    """The language of the page a one-time address is made on; "" for the API, which speaks English to every caller and says
+    nothing of who opens it."""
+    return "" if core.in_api() else core.lang()
+
+
 def link(account, provider_id, login=""):
     """An account linked to a person of a service. A directory's is the person of login, linked at once: {"person": their name};
     at a service with a page of its own only the person can say who they are: {"url", "expires"}, a one-time address for them."""
@@ -171,7 +183,7 @@ def link(account, provider_id, login=""):
     if not row:
         raise refusal(SignInError("no_account", login=account))
     provider, account = found(provider_id), row["name"]
-    out = done(lambda con: owner.link(con, provider, account, login, this_pc.site_url(), core.ADMIN_USER), name=provider.name)
+    out = done(lambda con: owner.link(con, provider, account, login, this_pc.site_url(), core.ADMIN_USER, page_lang()), name=provider.name)
     changed("accounts_page:sso_link", f"{account}, {provider.name}")
     return out
 
