@@ -270,7 +270,7 @@ class Directory:
             # 0 ran out, 1 locked, 2 to be changed first. (389 Directory Server calls an account that was switched off locked
             # here, and only its words tell the two apart.)
             return {0: "password_expired", 1: "person_locked", 2: "password_expired"}.get(policy, "password_wrong")
-        for sign, why in ((OFF, "person_off"), (ENDED, "person_off"), (LOCKED, "person_locked"), (r"expired", "password_expired")):
+        for sign, why in ((OFF, "person_off"), (ENDED, "person_expired"), (LOCKED, "person_locked"), (r"expired", "password_expired")):
             if re.search(sign, words, re.I):
                 return why
         return "password_wrong"

@@ -1655,7 +1655,9 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       foot();
       // What was found of one person, under the field that asked for them.
       const person = at.querySelector('.person-found li:last-child');
-      if (person) person.scrollIntoView({ block: 'nearest' });
+      // Where a check stopped, the button that puts it right is seen with it, on a phone too.
+      const next = person || at.querySelector('.check-wrap[data-put][data-ok="0"] ~ .check-acts');
+      if (next) next.scrollIntoView({ block: 'nearest' });
     });
     // A pick's fact on its own line under the pick (an encryption mode's, who may read the figures).
     for (const field of sheet.querySelectorAll('.seg-field')) {

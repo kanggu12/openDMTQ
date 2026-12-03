@@ -316,10 +316,12 @@ STATE_WORDS = {"unfinished": "sso.state_unfinished", "off": "sso.state_off", "se
 
 # The reasons a certificate of the owner's own can end: a check that stops on one offers the certificates' step.
 CERT_WHYS = ("tls_authority", "client_cert_needed", "client_cert_refused", "ca_unreadable", "client_cert_unreadable")
-# The step of the owner's own that puts right what a service was stopped by. What is in no line here is the service's own to
-# put right, or nobody's: it is asked again.
+# The step of the owner's own that puts right what a service was stopped by; return: the step of its address, for the redirect
+# address there, to register at the service. What is in no line here is the service's own to put right, or nobody's: it is
+# asked again.
 PUT_RIGHT = {"certs": CERT_WHYS, "client": ("client_wrong",), "account": ("bind_wrong", "bind_needed", "base_unknown", "base_empty", "filter_bad"),
-             "where": ("bad_address", "name_unknown", "tls_name", "tls_none", "not_ldap", "not_oidc", "issuer_differs", "issuer_shared", "return_refused")}
+             "where": ("bad_address", "name_unknown", "tls_name", "tls_none", "not_ldap", "not_oidc", "issuer_differs", "issuer_shared"),
+             "return": ("return_refused", "sign_out_refused")}
 
 
 def put_right(why, kind):

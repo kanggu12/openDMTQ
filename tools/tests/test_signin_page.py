@@ -199,16 +199,20 @@ class Pages(unittest.TestCase):
         step = lambda key, state="bad", why="", **values: {"key": key, "state": state, "why": why, "values": values}
         with admin.app.test_request_context("/"):
             for kind, key, why, put in (("oidc", "reach", "name_unknown", "where"), ("oidc", "tls", "tls_authority", "certs"), ("oidc", "client", "client_wrong", "client"),
+                                        ("oidc", "return", "return_refused", "return"), ("oidc", "return", "sign_out_refused", "return"),
                                         ("ldap", "reach", "name_unknown", "where_ldap"), ("ldap", "bind", "bind_wrong", "account"), ("ldap", "base", "base_empty", "account"),
                                         ("oidc", "reach", "timeout", "")):
                 with self.subTest(why, kind=kind):
-                    values = {"address": "dc1.corp.example:636", "host": "dc1.corp.example", "base": "dc=x", "account": "x", "client": "x", "seconds": 5}
+                    values = {"address": "dc1.corp.example:636", "host": "dc1.corp.example", "base": "dc=x", "account": "x", "client": "x", "seconds": 5, "return_url": BACK}
                     self.assertEqual(signin_page.check_lines(kind, {"steps": [step(key, why=why, **values)], "found": {}})[0]["put"], put)
         # What a step is called in the forms is what it is called here.
         with open(os.path.join(os.path.dirname(admin.__file__), "templates", "signin_macros.html"), encoding="utf-8") as f:
             page = f.read()
         for put in (*owner.PUT_RIGHT, "where_ldap"):
-            self.assertIn(f'data-page="{put}"', page)
+            if put != "return":
+                self.assertIn(f'data-page="{put}"', page)
+        # The redirect address is in the step of the service's address.
+        self.assertIn("'where' if step == 'return'", page)
 
     def test_the_last_sign_ins_are_people(self):
         # PAGE-345: the newest of each person, with how many more there were; the owner's own doors and somebody's change of mind

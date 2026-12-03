@@ -46,7 +46,7 @@
 {% macro comes_from(list, one) %}<p class="field-fact">{% for c in list %}<span{% if not one %} data-show="preset={{ c.key }}" hidden{% endif %}>{{ c.at }}</span>{% endfor %}</p>{% endmacro %}
 
 {# The button of the step that puts right what a check stopped at, and Check again beside it (admin.js: data-put). #}
-{% macro check_acts(steps) %}<div class="check-acts">{% for step, words in steps %}<button type="button" class="btn btn-sm" data-put="{{ step }}"{% if step == 'certs' %} data-add="certs"{% else %} data-goto="{{ step }}"{% endif %} hidden>{{ words }}</button>{% endfor %}<button class="btn btn-sm" formnovalidate data-inplace data-run name="step" value="check">{{ t('set.check_again') }}</button></div>{% endmacro %}
+{% macro check_acts(steps) %}<div class="check-acts">{% for step, words in steps %}<button type="button" class="btn btn-sm" data-put="{{ step }}"{% if step == 'certs' %} data-add="certs"{% else %} data-goto="{{ 'where' if step == 'return' else step }}"{% endif %} hidden>{{ words }}</button>{% endfor %}<button class="btn btn-sm" formnovalidate data-inplace data-run name="step" value="check">{{ t('set.check_again') }}</button></div>{% endmacro %}
 
 {# What was found of the person who was looked up, under the field that asked for them. #}
 {% macro person_found(region) %}{% set mine = check if check and check.region == region else None %}<div class="person-found" id="{{ region }}-person" data-region>{% if mine and mine.person %}<ul class="checks">{% for it in mine.person %}<li class="c-{{ it.state }}"><span class="mark" aria-hidden="true"></span><span class="what">{{ it.label }}</span>{% if it.note %}<span class="note">{{ it.note }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}</div>{% endmacro %}
@@ -122,7 +122,7 @@
       <fieldset class="step sign-in-check" data-page="check" data-path="{{ path }}" data-check{% if not one %} data-when="preset={{ oidc_keys }}" data-when-unset{% endif %}>
         <legend class="step-title">{{ t('db.check_title') }}</legend>
         {{ checklist(p ~ '-check', checks.oidc, puts=True) }}
-        {{ check_acts([('certs', t('set.give_certs')), ('where', t('sso.put_where')), ('client', t('sso.put_client'))]) }}
+        {{ check_acts([('certs', t('set.give_certs')), ('where', t('sso.put_where')), ('return', t('sso.put_return')), ('client', t('sso.put_client'))]) }}
       </fieldset>
       {% endif %}
       {% if ldap %}

@@ -8,7 +8,7 @@ database and nobody at the other end of them. The moment is a path of its own:
     /opendmtq/sso/check    what a directory says of an ID, for the site beside it (tests/signin/stand.php)
 
 What is asked of a service is answered as a real one would for what was typed (tried(), find()): an address or a client with
-"down", "tls" or "wrong" in it stops where its name says. The site's stylesheet, faces and icon come from server/portal.
+"down", "tls", "wrong" or "elsewhere" in it stops where its name says. The site's stylesheet, faces and icon come from server/portal.
 
     python3 tests/signin/stand.py [port]      (in the tools image, with the repository's tools/ and server/ beside it)
 """
@@ -214,7 +214,10 @@ def tried(db, kind, fields, old=None, return_url="", login="", password=""):
         passed.update(document={"fact": "issuer", "issuer": s["issuer"]}, keys={"fact": "keys", "n": 2})
         if "wrong" in typed:
             return trial.answer(kind, passed, SignInError("client_wrong", client=s["client_id"]))
-        passed.update(client={"fact": "client", "client": s["client_id"]}, **{"return": {"fact": "return", "return_url": return_url}})
+        passed["client"] = {"fact": "client", "client": s["client_id"]}
+        if "elsewhere" in host:
+            return trial.answer(kind, passed, SignInError("return_refused", return_url=return_url))
+        passed["return"] = {"fact": "return", "return_url": return_url}
         return trial.answer(kind, passed)
     if "wrong" in typed:
         return trial.answer(kind, passed, SignInError("bind_wrong", account=s["bind_dn"]))

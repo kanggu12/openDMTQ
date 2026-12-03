@@ -391,7 +391,7 @@ class Directories(SignedIn):
                 (53, "Account inactivated. Contact system administrator.", b"0\x84\0\0\0\x03\x81\x01\x01", "person_off"),
                 (19, "Exceed password retry limit. Please try later.", b"0\x84\0\0\0\x03\x81\x01\x01", "person_locked"),
                 (53, "Too many failed logins.\n", None, "person_locked"), (53, "Entry permanently locked.\n", None, "person_locked"),
-                (53, "Account (Kerberos principal) is expired", None, "person_off"),
+                (53, "Account (Kerberos principal) is expired", None, "person_expired"),
                 (49, "password expired!", b"0\x84\0\0\0\x03\x81\x01\0", "password_expired"),
                 (0, "", b"0\x84\0\0\0\x0e\xa0\x84\0\0\0\x05\x80\x03\x01Q\x80\x81\x01\x02", "password_expired"),
                 # One of the sign-ins it gives after the end, and one whose password ends soon: they are in.

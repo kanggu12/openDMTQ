@@ -126,7 +126,7 @@ STRINGS = {
         "sso.bad_links": "Choose one.",
         "sso.bad_url": "An address starts with https:// or http://.",
         # Where it is, and the address it sends people back to.
-        "sso.where_title": "Where it is",
+        "sso.where_title": "Its address",
         "sso.where_realm": "Its address and realm",
         "sso.where_application": "Its address and application",
         "sso.where_tenant": "Your tenant of {name}",
@@ -187,6 +187,7 @@ STRINGS = {
         # One person tried, under the check.
         "sso.try_title": "Look up one person",
         "sso.put_where": "Change the address",
+        "sso.put_return": "See the redirect address",
         "sso.put_client": "Change the ID and secret",
         "sso.put_account": "Change the service account",
         "sso.try_go": "Look up",
@@ -460,6 +461,7 @@ STRINGS = {
         "sso.key_kept": "함께 저장한 키",
         "sso.try_title": "사용자 한 명 찾아보기",
         "sso.put_where": "주소 바꾸기",
+        "sso.put_return": "리디렉션 주소 보기",
         "sso.put_client": "ID와 시크릿 바꾸기",
         "sso.put_account": "서비스 계정 바꾸기",
         "sso.try_go": "찾기",
