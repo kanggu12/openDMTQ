@@ -19,7 +19,7 @@ cmd() { timeout 120 wine Z:\\p\\OpenDMTQ-cmd.exe "$@" < /dev/null 2>&1 | sed -u 
 # The addresses that listen here, in the kernel's hex ("0100007F:1F90"), the site's own left out; IPv6's as they are.
 SITE_PORT=$(printf '%04X' "${SITE##*:}")
 listening() { awk '$4 == "0A" { print $2 }' /proc/net/tcp /proc/net/tcp6 | grep -v ":$SITE_PORT\$" | sort; }
-wait_for() { local i; for i in $(seq $(($1 * 10))); do eval "$2" && return 0; sleep 0.1; done; return 1; }
+wait_for() { for _ in $(seq $(($1 * 10))); do eval "$2" && return 0; sleep 0.1; done; return 1; }
 nothing_listens() { wait_for 5 '[ "$(listening)" = "$BEFORE" ]'; }
 hold() { rm -f /out/opened.txt /out/page.html; touch /out/hold; }
 BEFORE=$(listening)

@@ -210,7 +210,8 @@ switch ($phase) {
         [$status, $f, $text] = scrape($base);
         check('MON-028 one PC: the admin service\'s figures in the same answer (its part, its Python)', (bool)preg_grep(
             '/^opendmtq_build_info\{version="0\.12\.0-test",part="admin",database="sqlite",php="",python="3\.[0-9.]+"\}$/', array_keys($f)));
-        check_same('MON-028 and the database\'s gauges it gives', [1.0, 1.0], [$f['opendmtq_db_up'] ?? null,
+        $schema = (float)json_decode((string)file_get_contents(ODQ_REPO . '/server/schema/schema.json'), true)['version'];
+        check_same('MON-028 and the database\'s gauges it gives', [1.0, $schema], [$f['opendmtq_db_up'] ?? null,
             $f['opendmtq_db_schema_version'] ?? null]);
         check('MON-028 the admin\'s sign-in counted where it happened', ($f['opendmtq_signins_total{door="admin",outcome="ok"}'] ?? 0) === 1.0);
         $types = array_filter(explode("\n", $text), fn($l) => str_starts_with($l, '# TYPE '));
