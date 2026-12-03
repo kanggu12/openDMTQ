@@ -519,6 +519,27 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(body.count("git push"), 2)
         self.assertIn("--verify-tag", body)
 
+    def test_a_changed_patcher_has_a_new_number(self):
+        # DEP-382: an updated server builds its app again when the patcher's number is another one, so a release whose patcher
+        # changed under its old number would never reach the phones: the release's gates stop there.
+        spec = importlib.util.spec_from_file_location("patcher_number", os.path.join(ROOT, ".github", "patcher_number.py"))
+        check = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check)
+        before = {path: "same" for path in check.PATCHER}
+        before[check.NUMBERED] = 'VERSION = "1.13.0"\nEDITS = 1\n'
+        self.assertEqual(check.problem(before, dict(before)), "")
+        # An edit more under the old number, in the numbered file or in one beside it: said, with the file's name.
+        for path, text in ((check.NUMBERED, 'VERSION = "1.13.0"\nEDITS = 2\n'), (check.PATCHER[1], "other")):
+            self.assertIn(path, check.problem(before, {**before, path: text}))
+        # The same two with the number raised.
+        raised = {**before, check.NUMBERED: 'VERSION = "1.14.0"\nEDITS = 2\n', check.PATCHER[1]: "other"}
+        self.assertEqual(check.problem(before, raised), "")
+        # The tree's own number is read, every file of the list is there, and the release's gates ask.
+        self.assertRegex(check.number(read(*check.NUMBERED.split("/"))), r"^\d+\.\d+\.\d+$")
+        for path in check.PATCHER:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, path)), path)
+        self.assertIn("python3 .github/patcher_number.py || problems=1", read(".github", "release.sh"))
+
     def test_the_rehearsal_names_the_same_steps(self):
         # The update proof under Wine (tests/release/update.sh) reads both sides as release_assets.py lays them out.
         script = read("tests", "release", "update.sh")

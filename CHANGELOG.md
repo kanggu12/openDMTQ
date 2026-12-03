@@ -40,8 +40,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   song for the menus.
 - Partners and add-ons work in a song. Anti Gameover and Anti Effector did nothing though they were worn, Anti Gameover
   bought at GAME OVER was paid for and not put on, and partners for a longer life gauge or a faster refill did nothing.
-  Partners for experience and MAX POINT now add to what a play earns. The app has to be built again for the purchase at
-  GAME OVER and the life gauge's partners.
+  Partners for experience and MAX POINT now add to what a play earns. An updated server builds the app again, and the
+  purchase at GAME OVER and the life gauge's partners work in phones once they have it.
 - The first app of a new server could stay away for good: one made signing password in 64 could not be used.
 - On the Windows zip, macOS, Debian 13 and Ubuntu 26.04 the **PLAYERS' SITE** button and the players' links of the admin
   pages, opened from another computer, led to 127.0.0.1, and **Play on this PC** was offered to a visit that a tunnel on the

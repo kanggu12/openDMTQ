@@ -244,7 +244,8 @@ the steps' order, is in `_work/qa/<commit>`; the newest five are kept.
 
 **A release** (`.github/workflows/release.yml`, a tag `v*`) first checks that the tag, the chart and CHANGELOG.md name
 one version (`.github/release_notes.py`), runs CI again on the tag's commit, whose repository checks find the README's
-and the guides' download lines naming that version too (`.github/doc_versions.py`), and asks for `qa/local`. Its files
+and the guides' download lines naming that version too (`.github/doc_versions.py`), and asks for `qa/local`. The release
+script also stops when the patcher changed under its old number (`.github/patcher_number.py`). Its files
 are then made, laid out, signed, checked and published on the machine that holds the project's signing key by
 `.github/release.sh`, with the steps of the workflow's own publishing job, which stops on GitHub as it has no key
 ([CONTRIBUTING.md](../CONTRIBUTING.md#releases)): the runtime for newer phones, the player for Windows, the PC client's

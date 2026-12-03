@@ -10,7 +10,7 @@
 # (the runtime for newer phones, the PC client's installer and its update files, all git-ignored) are taken away again
 # at the end. Its steps, each with its log in OUT/logs and one line on the screen:
 #   1. gates: the tag is HEAD's, the chart and CHANGELOG.md name VERSION and have its notes, the README's and the guides'
-#      download lines name it, CI and qa/local passed on it
+#      download lines name it, the patcher's number rose if it changed, CI and qa/local passed on it
 #   2. the runtime for newer phones and the player for Windows (arm32/), then the PC client's installer and its update
 #      packages, the delta from the last release's full package
 #   3. the Windows bundle, with the runtime and the installer beside the tools' code as a release has them
@@ -119,6 +119,8 @@ gates() {
   # .github/doc_versions.py --write), so that a line copied from them fetches what it says; its release badge names this
   # release too (.github/badges.sh).
   python3 .github/doc_versions.py || problems=1
+  # An updated server builds its app again when the patcher's number is another one: it rose if the patcher changed.
+  python3 .github/patcher_number.py || problems=1
   # CI on GitHub: every check of this commit finished and passed (a skipped one counts as passed, as for a deploy).
   if ! gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | "\(.name)=\(.status)/\(.conclusion)"' \
       > "$OUT/check-runs.txt"; then

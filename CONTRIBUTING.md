@@ -227,7 +227,9 @@ A release, by a maintainer:
    `deploy/helm/opendmtq/Chart.yaml` to `1.2.3`. Then `python3 .github/doc_versions.py --write` puts `1.2.3` in the
    README's quick start and the guides' download lines, which fetch the release's files by their names, and
    `sh .github/badges.sh` draws the README's release badge (a test, and the release's gates, refuse a tree whose lines
-   or badge name another release than the chart's). Commit, run CI's jobs here (`python3 .github/ci_local.py`), push to
+   or badge name another release than the chart's). When the patcher changed since the last release, its `VERSION`
+   (`tools/opendmtq_tools/patch_apk.py`) must have risen, or updated servers keep their old app
+   (`.github/patcher_number.py`). Commit, run CI's jobs here (`python3 .github/ci_local.py`), push to
    `main`, and let CI pass on GitHub.
 2. Run `tests/qa.sh` on that commit, on a machine with the game's files: it marks the commit when everything passes.
    `CLIENTS=<folder>` checks the patcher against every APK in that folder too: the game's other version, a copy
