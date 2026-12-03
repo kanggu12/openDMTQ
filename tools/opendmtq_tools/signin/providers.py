@@ -52,6 +52,7 @@ FIELD_WHYS = (
     "too_many",         # more entries than it takes
     "bad_characters",   # characters it cannot hold
     "unknown",          # none of its choices, or no such field
+    "other_kind",       # a field that only services of the other kind have (OpenID Connect's, a directory's)
     "wrong_type",       # a list where a text belongs, and the like
     "taken",            # another provider has that name
     "not_address",      # no address

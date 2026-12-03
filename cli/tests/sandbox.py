@@ -479,7 +479,7 @@ class Sandbox:
             health_of=lambda service: self.backing,
             require_docker=lambda: None, own_data_dirs=lambda *a, **k: None, first_build_notice=lambda: False,
             powershell=self._powershell, port_busy=lambda port: port in self.busy_ports, project_folder=lambda name: None,
-            edge_holds=lambda port: port == self.edge_port, admin_holds=lambda port: port == self.admin_port,
+            edge_holds=lambda port: port == self.edge_port, edge_ports=lambda: {self.edge_port} - {None}, admin_holds=lambda port: port == self.admin_port,
             docker_desktop=lambda: self.docker_desktop,
             cannot_tell=lambda: "Docker Desktop" if self.docker_desktop else "rootless Docker" if self.rootless else None))
         s.enter_context(mock.patch.multiple(app, **paths, wait_builder=lambda since=None: self.built))

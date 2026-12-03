@@ -283,6 +283,11 @@ class LookTest(unittest.TestCase):
         finally:
             close(tty)
 
+    def test_a_korean_label_in_the_same_column(self):
+        # Each of its letters takes two columns (before: its value stood further to the right than the others).
+        lines = look.rows([("회사 로그인", "In use"), ("Keycloak", "Off")], io.StringIO())
+        self.assertEqual(lines, ["  회사 로그인  In use", "  Keycloak     Off"])
+
     def test_the_address_block(self):
         tty = terminal()
         try:

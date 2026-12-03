@@ -471,6 +471,15 @@ class PortCommandTest(unittest.TestCase):
             self.assertIn("port 8792 is taken on this computer by another program", sb.output())
             self.assertEqual(sb.env()["LISTEN_PORT"], "8791")
 
+    def test_a_move_taken_back_before_the_next_start(self):
+        # The server still holds the port it is on (before: "taken by another program", which was this server).
+        with Sandbox("PUBLIC_HOST=192.168.0.10:8793\nLISTEN_PORT=8793\nADMIN_PASSWORD=x\n") as sb:
+            sb.busy_ports, sb.edge_port, sb.state = {8791}, 8791, "running"
+            self.assertEqual(sb.call(app.cmd_port, port=8791), 0, sb.output())
+            self.assertIn("the server stays on port 8791: http://192.168.0.10:8791/", sb.output())
+            self.assertNotIn("next start", sb.output())
+            self.assertEqual((sb.env()["PUBLIC_HOST"], sb.env()["LISTEN_PORT"]), ("192.168.0.10:8791", "8791"))
+
     def test_behind_a_router_its_forward_is_said_and_a_routers_own_port_stays(self):
         # An internet address on the server's own port moves with it, and the router is told to forward the new one; one
         # that names a router's own port (8443, forwarded to 8791) stays with the app phones have, LISTEN_PORT moving

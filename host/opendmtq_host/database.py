@@ -83,6 +83,7 @@ class HostPlace(db.Place):
 
     cli = CLI
     kind = "host"
+    start_words = "close its window and start OpenDMTQ.exe again" if WINDOWS else f"{CLI} restart does that"
 
     def values(self):
         return settings()
@@ -165,7 +166,8 @@ class HostPlace(db.Place):
 
     def fetch(self, path, token=None):
         """The server's answer on its one port, from this PC's loopback (the server PC's own visit)."""
-        request = urllib.request.Request(f"http://127.0.0.1:{listen_port(self.values())}{path}")
+        from .server import running_port
+        request = urllib.request.Request(f"http://127.0.0.1:{running_port() or listen_port(self.values())}{path}")
         if token:
             request.add_header("Authorization", f"Bearer {token}")
         try:

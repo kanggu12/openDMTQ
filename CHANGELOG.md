@@ -37,6 +37,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The admin pages' cards say what they are for, and what there is for you to do, in a sentence or two.
 - A restore says how many accounts of the backup did not come, where the server has accounts of its own and keeps them, and
   how to have the backup's instead.
+- `port` back to the port the server is still on takes a move back that waits for the next start. Before, the port was refused
+  as taken by another program.
 
 ### Fixed
 
@@ -54,6 +56,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - On Windows a server whose PC was switched off while it ran could say at its next start that it already runs in another
   window, and start nothing.
 - A database that refuses the client certificate was said to have no TLS on a busy server PC.
+- A file with a password or token for the command line (`--password-file`, `--token-file`) is read as Notepad and Windows
+  PowerShell write it. Before, what they put at its start became part of the password.
+- Ctrl+C at a question of the command line ended with lines of Python, and so did a host install's output piped into `head`.
 - On Kubernetes with a database server the owner could not sign in to the players' site, only to the admin pages, and a
   player could take the owner's ID on MY PAGE. An account that has taken it signs in no more: delete it on the Accounts
   page and give its player another.

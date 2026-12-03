@@ -102,15 +102,16 @@ class SignIn:
         host = self.host()
         if not host:
             self.place.die(f"PUBLIC_HOST is not set: run {self.place.cli} setup first")
-        return self.reached(host)
+        return self.reached(host, running=True)
 
-    def reached(self, host):
-        """The same at an address."""
+    def reached(self, host, running=False):
+        """The same at an address; running: at the one it runs at, which is another than its settings' until its next start."""
         # The server says it itself while it runs; on a local network address nobody is sent to HTTPS.
         _, body = self.place.fetch("/opendmtq/health.php")
         try:
-            https = bool(json.loads(body).get("https"))
-        except (ValueError, AttributeError):
+            said = dict(json.loads(body))
+            host, https = running and said.get("host") or host, bool(said.get("https"))
+        except (ValueError, TypeError):
             https = self.has_https()
         return {"host": host, "https": https and not env.is_lan_only(host)}
 
@@ -133,11 +134,7 @@ class SignIn:
         """Stops with why a step was not done."""
         why = answer.get("why")
         if why == "bad_fields":
-            # Each under its option; nothing of the change was kept.
-            lines = []
-            for name, words in answer["fields"]:
-                lines += [f"{OPTIONS.get(name, name)}: {words}", *(f"  {place}" for place in answer.get("places", {}).get(name, ()))]
-            self.place.die("\n".join([*lines, "Nothing was changed."]))
+            self.place.die("\n".join([*self.wrong(answer), "Nothing was changed."]))
         if why == "links_asked":
             n = db.counted(answer["linked"], "account is", "accounts are")
             self.place.die(f"{n} linked to its people, and it may be another service now. --links keep: the same service at a new address, "
@@ -146,7 +143,7 @@ class SignIn:
             self.place.die(answer["says"] if answer["says"].endswith(".") else answer["says"] + ".")
         # The database's own reason.
         words = {"none": "the server has no database yet: start it once first",
-                 "old_schema": f"the database is not prepared for this release yet: {self.place.cli} db migrate does it"}.get(why)
+                 "old_schema": f"the server has not started with this release yet: {self.place.start_words}"}.get(why)
         self.place.die(words or f"The database cannot be used: {db.why_words(why, answer.get('detail', ''), db.where_of(answer))}")
 
     # -------------------------------------------------------------------------------------------- beside other commands
@@ -177,10 +174,11 @@ class SignIn:
         if path == "-":
             typed = db.ask_password(f"{prompt}: ")
             return sys.stdin.readline().rstrip("\r\n") if typed is None else typed
-        first = db.read_first_line(path)
+        first = db.read_secret(path)
         if first is None:
             self.place.die(f"cannot read {path}")
-        return first
+        # A service makes its client's secret, without a blank at either end; a password may have one.
+        return first.strip() if prompt == "Client secret" else first
 
     def pem(self, path, what):
         """A certificate's or a key's file as its text; a certificate in the binary form Windows writes by itself too."""
@@ -206,9 +204,15 @@ class SignIn:
         for name, _, _ in PEMS:
             if getattr(args, name) is not None:
                 out[name] = self.pem(getattr(args, name), name)
-        for name in ("doors", "who", "domain", "group_lookup", "tries"):
+        for name in ("who", "domain", "group_lookup", "tries"):
             if getattr(args, name) is not None:
                 out[name] = getattr(args, name)
+        if args.doors is not None:
+            # With blanks or commas between them, as each is written elsewhere.
+            out["doors"] = [door for part in args.doors for door in part.split(",") if door]
+            for door in out["doors"]:
+                if door not in DOORS:
+                    self.place.die(f"--doors: {door} is none of {', '.join(DOORS)}")
         # Each group is an option of its own, as the place of one in a directory has commas; an empty one is none.
         for name in ("groups", "admin_groups"):
             if getattr(args, name) is not None:
@@ -219,27 +223,63 @@ class SignIn:
             out["links"] = args.links
         return out
 
-    @staticmethod
-    def typed(prompt):
-        """A line typed on a terminal, "" for none."""
+    def typed(self, prompt):
+        """A line typed on a terminal, "" for none. Its end (Ctrl+D) ends the command, as Ctrl+C does."""
         try:
             return input(prompt).strip()
         except EOFError:
-            return ""
+            self.place.say("")
+            self.place.die("Nothing was changed.")
 
-    def complete(self, given, preset):
-        """What the options left out of a new service's first steps, asked on a terminal one after the other."""
+    @staticmethod
+    def questions(given, preset):
+        """What the options left out of a new service's first steps, for a terminal that can be asked: [(name, label, example)], an
+        example of None for what is typed unseen."""
         if not (sys.stdin and sys.stdin.isatty()):
-            return given
-        for one in preset["asks"]:
-            # A preset's own questions, or its issuer whole in their place.
-            if one["name"] not in given and "issuer" not in given:
-                given[one["name"]] = self.typed(f"{one['label']} (such as {one['example']}): ")
-        for name, label in ASKED[preset["kind"]]:
-            if name in given or (name == "bind_password" and not given.get("bind_dn")):
+            return []
+        # A preset's own questions, or its issuer whole in their place.
+        first = [(one["name"], one["label"], one["example"]) for one in preset["asks"] if one["name"] not in given and "issuer" not in given]
+        return first + [(name, label, None if name in ("client_secret", "bind_password") else "") for name, label in ASKED[preset["kind"]] if name not in given]
+
+    def answered(self, questions, given):
+        """given with an answer to each question; asked a second time, Enter keeps the one before."""
+        for name, label, example in questions:
+            if name == "bind_password" and not given.get("bind_dn"):
                 continue
-            given[name] = db.ask_password(f"{label}: ") if name in ("client_secret", "bind_password") else self.typed(f"{label}: ")
+            before = given.get(name)
+            if example is None:
+                given[name] = db.ask_password(f"{label} (Enter: as before): " if before else f"{label}: ") or before or ""
+            else:
+                shown = f" [{before}]" if before else f" (such as {example})" if example else ""
+                given[name] = self.typed(f"{label}{shown}: ") or before or ""
         return given
+
+    def passed(self, given, questions, login):
+        """A new service's test, until it passes: what was asked on the terminal is asked again after one that stops, anything else
+        ends here."""
+        while True:
+            answer = self.step("try-new", given=given, login=login)
+            if answer.get("ok"):
+                self.steps(answer)
+                if answer["passed"]:
+                    return
+                if not questions:
+                    self.place.die("Nothing was added.")
+            elif questions and answer.get("why") == "bad_fields" and {name for name, _ in answer["fields"]} & {name for name, _, _ in questions}:
+                for line in self.wrong(answer):
+                    self.place.warn(line)
+            else:
+                self.refused(answer)
+            self.place.say("\nEnter keeps an answer as it is, and Ctrl+C ends this with nothing added.")
+            self.answered(questions, given)
+
+    @staticmethod
+    def wrong(answer):
+        """The fields that cannot be kept, each under its option."""
+        lines = []
+        for name, words in answer["fields"]:
+            lines += [f"{OPTIONS.get(name, name)}: {words}", *(f"  {place}" for place in answer.get("places", {}).get(name, ()))]
+        return lines
 
     # -------------------------------------------------------------------------------------------- what is shown
 
@@ -338,12 +378,11 @@ class SignIn:
         items = self.ask("presets")["items"]
         preset = next(one for one in items if one["preset"] == args.preset)
         self.register(preset)
-        given = self.complete({"preset": args.preset, **self.given(args)}, preset)
+        given = {"preset": args.preset, **self.given(args)}
+        questions = self.questions(given, preset)
+        self.answered(questions, given)
         if not args.no_test:
-            answer = self.ask("try-new", given=given, login=args.login or "")
-            self.steps(answer)
-            if not answer["passed"]:
-                self.place.die("Nothing was added.")
+            self.passed(given, questions, args.login or "")
         if args.only_test:
             return 0
         done = self.ask("add", given={**given, "on": not args.off})
@@ -439,7 +478,8 @@ def add_settings(p):
     p.add_argument("--tries", type=int, metavar="N", help="a directory: after how many wrong passwords of one person in 30 minutes it is not asked "
                    "for them (1 to 20; 4 unless set, 2 for 389 Directory Server)")
     p.add_argument("--sign-out-there", choices=["yes", "no"], help="whether signing out here signs out there too")
-    p.add_argument("--doors", nargs="+", choices=DOORS, help="where it signs people in: the players' site, the PC client, the admin pages")
+    p.add_argument("--doors", nargs="+", metavar="DOOR", help="where it signs people in: site (the players' site), launcher (the PC client), admin "
+                   "(the admin pages)")
     p.add_argument("--who", choices=WHO, help="who may sign in: everyone there, some groups, one Google Workspace domain, linked accounts")
     p.add_argument("--group", dest="groups", action="append", metavar="GROUP", help="with groups: one of them (again for another)")
     p.add_argument("--domain", metavar="DOMAIN", help="with domain: which one")

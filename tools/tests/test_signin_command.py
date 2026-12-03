@@ -194,6 +194,15 @@ class Commands(unittest.TestCase):
         self.assertIn("error --address: An address on the internet starts with https://.\nNothing was changed.", said)
         self.assertIn("error cannot read ", self.run_it("add", "keycloak", "--client-secret-file", os.path.join(self.place.root, "none"))[1])
         self.assertIn("There is no sign-in service named Okta.", self.run_it("test", "Okta")[1])
+        # A directory's option for another kind of service (before: "That is not one of the choices.").
+        self.assertIn("error --bind-dn: This kind of service has no such setting.\n", self.run_it("add", "keycloak", "--address", "https://id.example.com", "--realm", "studio",
+                                                                                                "--client-id", "x", "--client-secret-file", self.secret, "--bind-dn", "x")[1])
+
+    def test_a_library_an_older_install_has_not_yet(self):
+        # With no test before it too, with what installs it (before: what is missing alone).
+        with mock.patch.object(providers.secrets, "_library", side_effect=SignInError("no_library", library="cryptography")):
+            status, said = self.keycloak("--no-test")
+        self.assertEqual((status, said.splitlines()[-1]), (1, "error The server PC has no cryptography. The installer, run again, installs it."))
 
     def test_a_terminal_is_asked_for_what_was_left_out(self):
         answers = iter(["https://id.example.com", "studio", "opendmtq"])
@@ -286,7 +295,11 @@ class Commands(unittest.TestCase):
         self.assertRegex(self.run_it("link", "haneul", "Keycloak")[1], r"^For haneul: http://play\.example\.com:8791/opendmtq/sso/open#[\w-]{20,}\nOpens once, until: ")
         self.assertEqual(self.run_it("unlink", "minseo", "Active Directory"), (0, "ok minseo is no longer linked to Active Directory."))
         self.assertEqual(self.run_it("unlink", "minseo", "Active Directory")[0], 1)
-        self.assertIn("nobody", self.run_it("link", "nobody", "Keycloak")[1])
+        # An account that never was, and the owner's own, which is in no table of accounts (before: "any more", for both).
+        self.assertEqual(self.run_it("link", "nobody", "Keycloak"), (1, "error There is no account named nobody."))
+        with sqlite3.connect(os.path.join(self.place.root, "dmtq.db3")) as con:
+            con.execute("INSERT INTO ServerKey (name, secret, made_at) VALUES ('owner', ?, 1)", (json.dumps({"name": "Admin", "pass": "x"}),))
+        self.assertEqual(self.run_it("link", "admin", "Keycloak"), (1, "error Admin is the owner's ID. It signs in with its own password, and is linked to no service."))
 
     def test_what_makes_a_step_pass_is_said_by_this_commands_options(self):
         self.keycloak()
@@ -378,7 +391,7 @@ class Commands(unittest.TestCase):
         con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) VALUES (1, '0.12.0', 1, 'test')")
         con.commit()
         con.close()
-        self.assertIn("./opendmtq db migrate does it", self.run_it("list")[1])
+        self.assertEqual(self.run_it("list")[1], "error the server has not started with this release yet: start it")
         os.remove(path)
         self.assertIn("the server has no database yet: start it once first", self.run_it("list")[1])
         self.place.env = {}

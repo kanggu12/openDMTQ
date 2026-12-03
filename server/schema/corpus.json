@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "d9d81f2e",
+ "commit": "876af6ac",
  "dialects": [
   "mysql",
   "mariadb",
@@ -496,7 +496,7 @@
    "mariadb": "SELECT COUNT(*) FROM LiveSwitch WHERE playing = 1 AND play_at > :since",
    "pgsql": "SELECT COUNT(*) FROM \"LiveSwitch\" WHERE playing = 1 AND play_at > :since",
    "where": [
-    "cli/opendmtq_cli/app.py:1312"
+    "cli/opendmtq_cli/app.py:1321"
    ]
   },
   {
@@ -650,7 +650,7 @@
    "mariadb": "SELECT COUNT(*) FROM SiteUser",
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\"",
    "where": [
-    "host/opendmtq_host/database.py:305",
+    "host/opendmtq_host/database.py:307",
     "server/portal/auth.php:463"
    ]
   },
@@ -2758,7 +2758,7 @@
    "pgsql": "INSERT INTO \"AuditLog\" (at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
     "tools/opendmtq_tools/admin/insights.py:411",
-    "tools/opendmtq_tools/signin/command.py:257"
+    "tools/opendmtq_tools/signin/command.py:262"
    ]
   },
   {
@@ -4246,7 +4246,7 @@
    "mariadb": "SELECT name FROM SiteUser WHERE name = ?",
    "pgsql": "SELECT name FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/signin/command.py:70"
+    "tools/opendmtq_tools/signin/command.py:72"
    ]
   },
   {
@@ -4447,7 +4447,7 @@
    "pgsql": "SELECT COUNT(*) FROM \"IdentityLink\" WHERE provider = ?",
    "where": [
     "tools/opendmtq_tools/signin/links.py:41",
-    "tools/opendmtq_tools/signin/providers.py:733"
+    "tools/opendmtq_tools/signin/providers.py:734"
    ]
   },
   {
@@ -4566,7 +4566,7 @@
    "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM IdentityProvider ORDER BY position, id",
    "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM \"IdentityProvider\" ORDER BY position NULLS FIRST, id NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:200"
+    "tools/opendmtq_tools/signin/providers.py:201"
    ]
   },
   {
@@ -4575,7 +4575,7 @@
    "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM IdentityProvider WHERE id = ?",
    "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values, callback FROM \"IdentityProvider\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:206"
+    "tools/opendmtq_tools/signin/providers.py:207"
    ]
   },
   {
@@ -4584,8 +4584,8 @@
    "mariadb": "SELECT subject FROM IdentityLink WHERE provider = ?",
    "pgsql": "SELECT subject FROM \"IdentityLink\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:621",
-    "tools/opendmtq_tools/signin/providers.py:636"
+    "tools/opendmtq_tools/signin/providers.py:622",
+    "tools/opendmtq_tools/signin/providers.py:637"
    ]
   },
   {
@@ -4594,7 +4594,7 @@
    "mariadb": "DELETE FROM IdentityLink WHERE provider = ? AND subject = ?",
    "pgsql": "DELETE FROM \"IdentityLink\" WHERE provider = ? AND subject = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:638"
+    "tools/opendmtq_tools/signin/providers.py:639"
    ]
   },
   {
@@ -4603,7 +4603,7 @@
    "mariadb": "UPDATE IdentityLink SET subject = ? WHERE provider = ? AND subject = ?",
    "pgsql": "UPDATE \"IdentityLink\" SET subject = ? WHERE provider = ? AND subject = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:643"
+    "tools/opendmtq_tools/signin/providers.py:644"
    ]
   },
   {
@@ -4612,7 +4612,7 @@
    "mariadb": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"IdentityProvider\" (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:683"
+    "tools/opendmtq_tools/signin/providers.py:684"
    ]
   },
   {
@@ -4621,8 +4621,8 @@
    "mariadb": "DELETE FROM IdentityLink WHERE provider = ?",
    "pgsql": "DELETE FROM \"IdentityLink\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:742",
-    "tools/opendmtq_tools/signin/providers.py:808"
+    "tools/opendmtq_tools/signin/providers.py:743",
+    "tools/opendmtq_tools/signin/providers.py:809"
    ]
   },
   {
@@ -4631,8 +4631,8 @@
    "mariadb": "DELETE FROM SignInFlow WHERE provider = ?",
    "pgsql": "DELETE FROM \"SignInFlow\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:748",
-    "tools/opendmtq_tools/signin/providers.py:810"
+    "tools/opendmtq_tools/signin/providers.py:749",
+    "tools/opendmtq_tools/signin/providers.py:811"
    ]
   },
   {
@@ -4641,7 +4641,7 @@
    "mariadb": "UPDATE IdentityProvider SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, rules = ?, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, rules = ?, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:750"
+    "tools/opendmtq_tools/signin/providers.py:751"
    ]
   },
   {
@@ -4650,7 +4650,7 @@
    "mariadb": "UPDATE IdentityProvider SET off = 0, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET off = 0, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:770"
+    "tools/opendmtq_tools/signin/providers.py:771"
    ]
   },
   {
@@ -4659,7 +4659,7 @@
    "mariadb": "UPDATE IdentityProvider SET off = CASE WHEN off = 2 THEN 2 ELSE 1 END, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET off = CASE WHEN off = 2 THEN 2 ELSE 1 END, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:773"
+    "tools/opendmtq_tools/signin/providers.py:774"
    ]
   },
   {
@@ -4668,7 +4668,7 @@
    "mariadb": "UPDATE IdentityProvider SET position = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET position = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:793"
+    "tools/opendmtq_tools/signin/providers.py:794"
    ]
   },
   {
@@ -4677,7 +4677,7 @@
    "mariadb": "DELETE FROM IdentityProvider WHERE id = ?",
    "pgsql": "DELETE FROM \"IdentityProvider\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:805"
+    "tools/opendmtq_tools/signin/providers.py:806"
    ]
   },
   {
@@ -4686,7 +4686,7 @@
    "mariadb": "DELETE FROM SignInEvent WHERE provider = ?",
    "pgsql": "DELETE FROM \"SignInEvent\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:811"
+    "tools/opendmtq_tools/signin/providers.py:812"
    ]
   },
   {
@@ -4695,7 +4695,7 @@
    "mariadb": "UPDATE IdentityProvider SET settings = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET settings = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:831"
+    "tools/opendmtq_tools/signin/providers.py:832"
    ]
   },
   {

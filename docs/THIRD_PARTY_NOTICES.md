@@ -82,7 +82,7 @@ to hand out. The app holds none of these parts.
 A host install takes PHP's and Python's database drivers from the system's packages, and on Debian 12 and Ubuntu 22.04
 the newer pg8000 (BSD 3-clause), scramp (MIT-0) and asn1crypto (MIT License) of `host/requirements-db.txt` into
 `.host/venv`; on Ubuntu 22.04 also redis-py (MIT License) and async-timeout (Apache License 2.0) of
-`host/requirements-cache.txt`. For signing in through a provider it takes PyJWT (MIT License), cryptography (Apache
+`host/requirements-cache.txt`. For sign-in services it takes PyJWT (MIT License), cryptography (Apache
 License 2.0 or BSD 3-clause) and ldap3 (GNU LGPL 3) with pyasn1 (BSD 2-clause) from the system's packages, on macOS from
 PyPI.
 
@@ -98,7 +98,7 @@ For the databases and the cache, the server image adds PHP's `pdo_mysql` and `pd
 PostgreSQL's client library (PostgreSQL License); the tools image adds PHP 8.3's command line with its SQLite, MySQL and
 PostgreSQL drivers (PHP License 3.01), PyMySQL (MIT License), pg8000 (BSD 3-clause) with scramp (MIT License),
 asn1crypto (MIT License) and python-dateutil (Apache License 2.0 or BSD 3-clause), and redis-py (MIT License), all as
-Ubuntu packages them. For signing in through a provider it adds, as Ubuntu packages them too, PyJWT (MIT License),
+Ubuntu packages them. For sign-in services it adds, as Ubuntu packages them too, PyJWT (MIT License),
 cryptography (Apache License 2.0 or BSD 3-clause) with cffi (MIT License), and ldap3 (GNU LGPL 3) with pyasn1 (BSD
 2-clause); ldap3 is used unchanged, its source is Ubuntu's and at github.com/cannatag/ldap3.
 

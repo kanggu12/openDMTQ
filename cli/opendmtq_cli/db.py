@@ -877,6 +877,9 @@ class Place:
         """The server's address on its one port (PUBLIC_HOST)."""
         return self.values().get("PUBLIC_HOST", "")
 
+    # How the server is started with this release, for a sentence's end.
+    start_words = "start it"
+
     # The terminal's lines: each command line gives its own (their ok(), warn(), die() and look.rows()).
     def ok(self, msg):
         print(msg)
@@ -945,6 +948,23 @@ def read_first_line(path):
         return None
 
 
+# What deleting the database's part of the data leaves, said before the question as the Server page has it.
+DELETE_KEEPS = "The API's tokens and the sign-in services stay."
+
+
+def read_secret(path):
+    """The first line of a file that its owner made for a command (--password-file and the like), or None when it cannot be read:
+    without the mark an editor puts at its start, and read as Windows PowerShell's > writes it (UTF-16). What a command keeps of it
+    goes into a file of the server's own."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    wide = data[:2] in (b"\xff\xfe", b"\xfe\xff")
+    return re.split(r"\r?\n", data.decode("utf-16" if wide else "utf-8-sig", "replace"), maxsplit=1)[0]
+
+
 def ask_password(prompt):
     """A password typed at the terminal (hidden), '' for none; None without a terminal."""
     if not (sys.stdin and sys.stdin.isatty()):
@@ -1008,7 +1028,7 @@ class Commands:
         updates = {"DATABASE_URL": url}
         typed = None
         if password_file:
-            password = read_first_line(password_file)
+            password = read_secret(password_file)
             if password is None:
                 self.place.die(f"cannot read the password's file {password_file}")
             # The steps get the password itself; at the switch it is kept in data/secrets, which .env names: a file
@@ -1479,7 +1499,7 @@ class Commands:
         env = {"CACHE_URL": self.place.url_for_steps(url)}
         updates = {"CACHE_URL": url}
         if password_file:
-            password = read_first_line(password_file)
+            password = read_secret(password_file)
             if password is None:
                 self.place.die(f"cannot read the password's file {password_file}")
             # The steps get the password itself; cache use keeps it in data/secrets, which .env names (as the
@@ -1659,7 +1679,7 @@ class Commands:
 
     def metrics(self, token_file=None):
         """./opendmtq metrics: the figures as Prometheus reads them, from this PC, and a scrape for it."""
-        token = read_first_line(token_file) if token_file else None
+        token = read_secret(token_file) if token_file else None
         if token_file and token is None:
             self.place.die(f"cannot read the token's file {token_file}")
         status, body = self.place.fetch("/opendmtq/metrics", token)

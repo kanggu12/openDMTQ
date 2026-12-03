@@ -620,10 +620,15 @@ def port_busy(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def edge_ports():
+    """The ports this copy's own edge proxy answers on, none while it does not run."""
+    r = subprocess.run(["docker", "port", container("edge"), "8790/tcp"], capture_output=True, text=True)
+    return {int(port) for line in r.stdout.splitlines() if (port := line.rsplit(":", 1)[-1].strip()).isdigit()} if r.returncode == 0 else set()
+
+
 def edge_holds(port):
     """True when this copy's own edge proxy is what answers on the port."""
-    r = subprocess.run(["docker", "port", container("edge"), "8790/tcp"], capture_output=True, text=True)
-    return r.returncode == 0 and any(line.rsplit(":", 1)[-1].strip() == str(port) for line in r.stdout.splitlines())
+    return port in edge_ports()
 
 
 def admin_holds(port):

@@ -59,6 +59,17 @@ class DeleteDataTest(unittest.TestCase):
             self.assertEqual(env["OPENDMTQ_CONTENT"], "/data/content")
             self.assertIn("deleted: logs, apps", sb.output())
 
+    def test_what_stays_is_said_before_the_database_goes(self):
+        # As the Server page says it: the services people sign in with are the server's setup, and its tokens its programs'.
+        with Sandbox() as sb:
+            sb.tools["server_data"] = self.sizes
+            self.assertEqual(sb.call(app.cmd_delete_data, parts=["database"], yes=False, no_backup=True), 1)
+            self.assertIn("The API's tokens and the sign-in services stay.", sb.output())
+            self.assertEqual(sb.tool_calls, [])
+        with Sandbox() as sb:
+            sb.call(app.cmd_delete_data, parts=["logs"], yes=False, no_backup=True)
+            self.assertNotIn("stay.", sb.output())
+
 
 class ToolsContainerTest(unittest.TestCase):
     """What the module in the tools container is given reaches it inside the container: its names on compose's command line,

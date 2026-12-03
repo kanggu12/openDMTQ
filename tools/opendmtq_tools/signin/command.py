@@ -14,6 +14,7 @@ import json
 import sys
 import time
 
+from .. import owner as server_owner
 from .. import strings
 from . import handoff, links, owner, presets, providers, trial
 from .errors import BadFields, LinksAsked, SignInError
@@ -67,9 +68,13 @@ def named(db, name):
 
 def account_of(db, name):
     """An account's ID as it is written here."""
-    row = db.execute("SELECT name FROM SiteUser WHERE name = ?", (str(name).strip(),)).fetchone()
+    name = str(name).strip()
+    row = db.execute("SELECT name FROM SiteUser WHERE name = ?", (name,)).fetchone()
     if row is None:
-        raise Stopped("account_not_found", say("acc.gone", name=name))
+        kept = server_owner.read_key(db)
+        if kept and kept[0].casefold() == name.casefold():
+            raise Stopped("owners_id", f"{kept[0]} is the owner's ID. It signs in with its own password, and is linked to no service.")
+        raise Stopped("account_not_found", f"There is no account named {name}.")
     return row[0]
 
 
@@ -273,7 +278,8 @@ def act(db, what, base, args):
     except LinksAsked as e:
         return {"ok": False, "why": "links_asked", "says": "", "linked": e.linked}
     except SignInError as e:
-        return {"ok": False, "why": e.why, "says": reason(e.why, e.values)}
+        says = reason(e.why, e.values)
+        return {"ok": False, "why": e.why, "says": f"{says}. {say('sso.fix_no_library')}" if e.why == "no_library" else says}
 
 
 if __name__ == "__main__":

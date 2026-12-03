@@ -368,6 +368,36 @@ class SetupTest(HostCase):
             self.commands.cmd_status(None)
             self.assertEqual(asked, [])
 
+    def test_a_move_waiting_for_the_next_start(self):
+        # The port changed and the server still on the one before: status, the steps of the sign-in services and the move taken back
+        # ask it where it is (before: not running, the new address to be registered already, and its own port "taken by another
+        # program").
+        from opendmtq_host import server
+        values = {"PUBLIC_HOST": "192.168.1.10:8793", "LISTEN_PORT": "8793"}
+        run, asked, said = os.path.join(self.root, "run"), [], []
+        os.makedirs(run)
+
+        def urlopen(request, timeout=None):
+            asked.append(getattr(request, "full_url", request))
+            raise OSError
+        say = lambda msg="", *rest: said.append(msg)
+        with mock.patch.multiple(server, RUN=run, running_pid=lambda: 4242), mock.patch("urllib.request.urlopen", urlopen), \
+                mock.patch.multiple(self.database, settings=lambda: values), \
+                mock.patch.multiple(self.commands, require_settings=lambda: dict(values), settings=lambda: dict(values), say=say, tell=say, warn=say, ok=say), \
+                mock.patch.object(self.commands.env, "save", lambda path, updates: values.update(updates)), mock.patch.object(self.commands.env, "drop", lambda *a: None), \
+                mock.patch("opendmtq_host.settings.bindable", lambda port, address="0.0.0.0": False):
+            self.assertIsNone(server.running_port())
+            server.note_port({"LISTEN_PORT": "8791"})
+            self.assertIsNone(server.health(values))
+            self.database.HostPlace().fetch("/opendmtq/health.php")
+            self.assertEqual(asked, ["http://127.0.0.1:8791/opendmtq/health.php"] * 2)
+            self.assertEqual(self.commands.cmd_port(argparse.Namespace(port=8791)), 0)
+            self.assertIn("the server stays on port 8791: http://192.168.1.10:8791/", said)
+            self.assertEqual((values["PUBLIC_HOST"], values["LISTEN_PORT"]), ("192.168.1.10:8791", "8791"))
+            # Once it has stopped, the port .env names.
+            with mock.patch.object(server, "running_pid", lambda: None):
+                self.assertIsNone(server.running_port())
+
     def test_a_lost_database_is_said_at_the_terminals_start_and_status(self):
         # CLI-271: after a start found data/state/dmtq.db3 gone and went on with a new, empty one (its note beside it),
         # `opendmtq start` and `opendmtq status` say so in the terminal, with the backup that holds the data from before

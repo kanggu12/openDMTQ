@@ -158,7 +158,7 @@ SHAPES = {
         Field("nearest", "string", "With 404 cannot_open from GET /setup/folder: the folder the setup's picker opens instead, "
               "the nearest one above that can be read.", optional=True),
         Field("fields", "{string}", "With 400 bad_fields: each setting of a sign-in service that cannot be kept, and why "
-              "(missing, unknown, taken, not_https, not_address, secret_again, group_unknown, group_twice...).", optional=True),
+              "(missing, unknown, other_kind, taken, not_https, not_address, secret_again, group_unknown, group_twice...).", optional=True),
         Field("choices", "[GroupPlaces]", "With group_twice: the groups of that name in the directory, to send the place of one instead.", optional=True),
         Field("linked", "integer", "With 409 links_asked: how many accounts are linked to the service's people.", optional=True)]),
     "GroupPlaces": Shape("Groups of one name in a directory.", [

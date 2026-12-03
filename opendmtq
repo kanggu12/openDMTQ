@@ -20,4 +20,9 @@ sys.path.insert(0, os.path.join(ROOT, "cli"))
 
 from opendmtq_cli.app import main  # noqa: E402
 
-sys.exit(main())
+try:
+    sys.exit(main())
+except KeyboardInterrupt:
+    # Ctrl+C at a question or in a wait: the shell's next line starts on one of its own.
+    print(file=sys.stderr)
+    sys.exit(130)

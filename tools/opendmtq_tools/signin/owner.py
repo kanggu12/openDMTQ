@@ -156,8 +156,8 @@ def fields(given, old=None):
         # An empty one is the preset's own, as a field left empty is.
         settings[key] = base[key] if value == "" else value
     # Named without being one of its kind's: said, not dropped.
-    strays = {n: "unknown" for other in SETTINGS.values() for n in other if given.get(n) not in (None, "") and n not in SETTINGS[kind]}
-    strays.update({n: "unknown" for other in providers.SECRETS.values() for n in other if given.get(n) and n not in providers.SECRETS[kind]})
+    strays = {n: "other_kind" for other in SETTINGS.values() for n in other if given.get(n) not in (None, "") and n not in SETTINGS[kind]}
+    strays.update({n: "other_kind" for other in providers.SECRETS.values() for n in other if given.get(n) and n not in providers.SECRETS[kind]})
     if strays:
         raise BadFields(strays)
     if settings:

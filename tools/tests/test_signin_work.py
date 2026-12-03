@@ -94,7 +94,7 @@ class Names(unittest.TestCase):
     def test_what_is_of_the_other_kind_is_said(self):
         with self.assertRaises(BadFields) as stopped:
             owner.fields({"preset": "keycloak", "address": "https://id.example.com", "realm": "main", "bind_dn": "cn=x", "bind_password": "y"})
-        self.assertEqual(stopped.exception.fields, {"bind_dn": "unknown", "bind_password": "unknown"})
+        self.assertEqual(stopped.exception.fields, {"bind_dn": "other_kind", "bind_password": "other_kind"})
 
     def test_a_field_is_called_what_the_owner_called_it(self):
         bad = {"settings.issuer": "not_https", "settings.groups": "unknown", "secrets.client_secret": "missing", "rules.rules.1.group": "missing", "name": "taken"}

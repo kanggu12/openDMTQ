@@ -733,7 +733,9 @@ def cmd_port(args):
         ok(f"the server is on port {now} already")
         return
     # This copy's own edge holds the port it serves now; any other program's port is refused.
-    if system.port_busy(args.port) and not system.edge_holds(args.port):
+    busy = system.port_busy(args.port)
+    serving = busy and system.edge_holds(args.port)
+    if busy and not serving:
         die(f"port {args.port} is taken on this computer by another program; choose another")
     # A router's own port in an internet address stays, with the app phones have (env.port_move).
     new, stays, router = env.port_move(current, now, args.port)
@@ -742,13 +744,18 @@ def cmd_port(args):
                         **({env.CHOSE_80: "chosen"} if args.port == 80 else {})})
     if args.port != 80:
         env.drop(ENV_FILE, (env.CHOSE_80,))
-    if stays:
+    if serving:
+        # It is still on it, as a move waits for its next start: the move taken back.
+        ok(f"the server stays on port {args.port}: http://{new}/")
+    elif stays:
         ok(f"the server moves to port {args.port} at its next start; its address stays http://{new}/")
     else:
         ok(f"the server moves to port {args.port} at its next start: http://{new}/")
     # The rule for phones on WSL follows the port now: the next start needs it.
     if env.is_wsl():
         open_firewall(args.port, internet=not env.is_lan_only(new), replaces=now)
+    if serving:
+        return
     if stays:
         lines = ["./opendmtq restart (or up) starts it there; phones keep the app they have."]
     else:
@@ -1030,6 +1037,8 @@ def cmd_delete_data(args):
             print(f"{part:<11} {sizes[part]['bytes'] / 1024 / 1024:>9.1f} MB")
         print("\n./opendmtq delete-data <part>... deletes those, a backup first.")
         return 0
+    if "database" in args.parts:
+        print(db.DELETE_KEEPS)
     if not args.yes and not typed_yes("delete", f"Delete {', '.join(args.parts)} for good?"):
         die("nothing was deleted")
     keep = []
@@ -1518,6 +1527,7 @@ class ComposePlace(db.Place):
 
     cli = "./opendmtq"
     kind = "compose"
+    start_words = "./opendmtq up does that"
 
     def values(self):
         return env.load(ENV_FILE)
@@ -1654,9 +1664,13 @@ class ComposePlace(db.Place):
         return r.returncode, (r.stdout or "") + (r.stderr or "")
 
     def fetch(self, path, token=None):
-        values = self.values()
-        status, body = checks.http(f"http://{checks.local_address(values)}:{env.listen_port(values)}{path}",
-                                   headers={"Authorization": f"Bearer {token}"} if token else None)
+        values, port = self.values(), env.listen_port(self.values())
+        ask = lambda port: checks.http(f"http://{checks.local_address(values)}:{port}{path}", headers={"Authorization": f"Bearer {token}"} if token else None)
+        status, body = ask(port)
+        if not status:
+            # The port it is still on, while a move waits for its next start.
+            for before in sorted(system.edge_ports() - {port})[:1]:
+                status, body = ask(before)
         return status, body.decode("utf-8", "replace")
 
     def ok(self, msg):

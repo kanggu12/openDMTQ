@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 import textwrap
+import unicodedata
 
 # The product's colours (server/portal/style.css): its lime, the warning yellow, the error red, the grey of quiet text.
 # A terminal without 24-bit colour (macOS Terminal) gets the nearest of the 256 every terminal has (nearest_256).
@@ -304,14 +305,19 @@ def state_line(kind, msg, stream=None):
     return hang(msg, f"{INDENT}{tag(kind, stream)}", len(INDENT) + 6, stream)
 
 
+def columns(text):
+    """How many columns a text takes: two for each Korean, Chinese or Japanese letter."""
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
 def rows(pairs, stream=None, indent=INDENT):
     """Label and value lines, the values in one column after the longest label; labels in quiet grey. A value may be a
     (text, role) pair to colour it by its state."""
     pairs = [(label, value) for label, value in pairs if value is not None]
-    column = max((len(label) for label, _ in pairs), default=0) + 2
+    column = max((columns(label) for label, _ in pairs), default=0) + 2
     out = []
     for label, value in pairs:
-        head = indent + paint(label.ljust(column), "dim", stream)
+        head = indent + paint(label + " " * (column - columns(label)), "dim", stream)
         if isinstance(value, tuple):
             # A state word: short, in its colour.
             out.append(head + paint(value[0], value[1], stream))

@@ -10,13 +10,13 @@ import time
 import urllib.request
 from xml.sax.saxutils import escape
 
-from opendmtq_cli import checks, env, look
+from opendmtq_cli import backup, checks, db, env, look
 from .paths import HERE, CLI, DATA, ENV_FILE, LOGS, MAC, ROOT, START_WAIT, WINDOWS
 from .output import die, ok, say, tell, warn
 from .programs import programs
 from .settings import admin_url, leave_port_80, listen_port, require_settings, settings, site_url
-from .folders import make_folders, tool, version
-from .server import health, running_pid, wait_admin, wait_healthy
+from .folders import make_folders, tool, tools_env, version
+from .server import health, running_pid, running_port, wait_admin, wait_healthy
 from .database import described as database_described, lost_note, lost_now, lost_words, signin_attention, signin_moved
 
 
@@ -302,7 +302,9 @@ def cmd_port(args):
     if args.port == now:
         ok(f"the server is on port {now} already")
         return 0
-    if not bindable(args.port):
+    # The port it is still on, as a move waits for its next start: the move taken back.
+    serving = running_port()
+    if args.port != serving and not bindable(args.port):
         die(f"port {args.port} is taken on this computer by another program (or this user may not use it); choose another")
     # A router's own port in an internet address stays, with the app phones have; the router's line where there is one
     # (opendmtq_cli.env.port_move, as the Server page and the compose command line move it).
@@ -313,6 +315,9 @@ def cmd_port(args):
     if args.port != 80:
         env.drop(ENV_FILE, (env.CHOSE_80,))
     restart = "Close the server's window and start OpenDMTQ.exe again" if WINDOWS else f"{CLI} restart"
+    if args.port == serving:
+        ok(f"the server stays on port {args.port}: http://{new}/")
+        return 0
     if stays:
         ok(f"the server moves to port {args.port} at its next start; its address stays http://{new}/")
         tell(f"{restart} to move it now; phones keep the app they have.")
@@ -600,6 +605,8 @@ def cmd_delete_data(args):
             say(f"{part:<11} {info['bytes'] / 1024 / 1024:>9.1f} MB")
         say(f"\n{CLI} delete-data <part>... deletes those (database recordings songs apps backups logs game), a backup first.")
         return 0
+    if "database" in args.parts:
+        say(db.DELETE_KEEPS)
     if not args.yes and not typed_yes("delete", f"Delete {', '.join(args.parts)} for good?"):
         die("nothing was deleted")
     status = tool("server_data", "delete", *args.parts, *([] if args.no_backup else ["--backup"]), values=values, found=found)

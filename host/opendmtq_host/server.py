@@ -306,7 +306,7 @@ def windows_restart_event(pid):
 def health(values, timeout=3):
     """The server's health page, as a dict, or None when nothing answers."""
     try:
-        url = f"http://127.0.0.1:{listen_port(values)}/opendmtq/health.php"
+        url = f"http://127.0.0.1:{running_port() or listen_port(values)}/opendmtq/health.php"
         with urllib.request.urlopen(url, timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
@@ -593,6 +593,7 @@ class Server:
         # The programs of this run (a move to another database takes the keeper away, or brings it).
         self.procs = {}
         self.values = settings()
+        note_port(self.values)
         self.prepare()
         self.start()
         logging.info("serving http://%s/", self.values["PUBLIC_HOST"])
@@ -631,6 +632,21 @@ def running_pid():
     if WINDOWS:
         return pid if same_folder(windows_program_of(pid), sys.executable) else None
     return pid if "opendmtq_host" in command_of(pid) else None
+
+
+def note_port(values):
+    """The port a run serves, noted beside its process."""
+    with open(os.path.join(RUN, "host.port"), "w", encoding="ascii") as f:
+        f.write(str(listen_port(values)))
+
+
+def running_port():
+    """The port this install's running server is on: another than .env's while a move waits for its next start. None while none runs."""
+    try:
+        with open(os.path.join(RUN, "host.port"), encoding="ascii") as f:
+            return int(f.read().strip()) if running_pid() else None
+    except (OSError, ValueError):
+        return None
 
 
 def windows_program_of(pid):
@@ -739,6 +755,7 @@ def cmd_run(args, values=None, found=None):
             os.remove(os.path.join(RUN, left))
         except OSError:
             pass
+    note_port(values)
     with open(pid_file(), "w", encoding="ascii") as f:
         f.write(str(os.getpid()))
     server = Server(values, found)
