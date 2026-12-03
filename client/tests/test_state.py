@@ -122,6 +122,45 @@ class State(Folder):
             st.LauncherState.load()
         self.assertFalse(caught.exception.newer)
 
+    def test_a_file_windows_refuses_for_a_moment(self):
+        # Windows refuses to open a file, and to put another in its place, while another program does so: the game's player
+        # looks at its settings file four times a second and writes it, and the command line has both files too.
+        from opendmtq_client import actions, player
+        s = st.LauncherState()
+        s.set_value("fps", "144")
+        s.save()
+        really = {"replace": os.replace, "open": open}
+
+        def refused(name, times):
+            left = [times]
+
+            def step(*given, **more):
+                if left[0]:
+                    left[0] -= 1
+                    raise PermissionError(13, "being used by another process")
+                return really[name](*given, **more)
+            return step
+        s.set_value("fps", "120")
+        with mock.patch("os.replace", refused("replace", 3)):
+            s.save()
+        with mock.patch("builtins.open", refused("open", 3)):
+            self.assertEqual(st.LauncherState.load().values["fps"], "120")
+        # What the game's own panel wrote meanwhile comes back to the launcher, and the launcher's next change reaches the game.
+        path = player.write_settings(s.values)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("gamma=0", "gamma=15"))
+        with mock.patch("builtins.open", refused("open", 3)):
+            self.assertEqual(actions.take_back(s), {"gamma": 15})
+        with mock.patch("os.replace", refused("replace", 3)):
+            player.write_settings(s.values)
+        with open(path, encoding="utf-8") as f:
+            self.assertIn("gamma=15\n", f.read())
+        # Refused for good is said as before.
+        with mock.patch("os.replace", refused("replace", 1000)), self.assertRaises(PermissionError):
+            player.write_settings(s.values)
+
     def test_an_earlier_default_not_chosen_takes_todays(self):
         # 0.10.0 kept its plain stretch in its file whether or not the player chose it: read as no choice, today's
         # default (AMD FSR 1); one the player chose stays.

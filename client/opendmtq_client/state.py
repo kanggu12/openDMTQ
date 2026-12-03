@@ -20,6 +20,20 @@ FILE_NAME = "settings.json"
 # Bumped when a field changes meaning; an older file is read and upgraded, a newer one is refused.
 VERSION = 1
 LANGUAGES = ("en", "ko")
+# How often, and how many seconds apart, a step with a settings file that Windows refuses is tried again.
+TRIES, MOMENT = 10, 0.01
+
+
+def patiently(step):
+    """step(), again for a tenth of a second while Windows refuses it: a file that another program replaces or reads in that
+    moment (the game's player and the command line have the settings files too) can be neither opened nor replaced. Then
+    the refusal itself."""
+    for _ in range(TRIES - 1):
+        try:
+            return step()
+        except PermissionError:
+            time.sleep(MOMENT)
+    return step()
 
 
 def system_language():
@@ -173,7 +187,7 @@ class LauncherState:
             return state
         try:
             # utf-8-sig: a file saved again by Notepad starts with a byte order mark, which JSON alone refuses.
-            with open(path, encoding="utf-8-sig") as f:
+            with patiently(lambda: open(path, encoding="utf-8-sig")) as f:
                 data = json.load(f)
         except (OSError, ValueError) as e:
             raise StateError("cannot read %s: %s" % (path, e), path) from None
@@ -241,7 +255,7 @@ class LauncherState:
         fd, tmp = tempfile.mkstemp(dir=folder, prefix=".settings-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, path)
+        patiently(lambda: os.replace(tmp, path))
 
     # ------------------------------------------------------------------------------------------- servers
 

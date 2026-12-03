@@ -34,6 +34,11 @@
 #include "sound_mix.h"
 #include "typed_text.h"
 
+// A settings file another program has open.
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -42,6 +47,7 @@
 // The counter's looks given one after another to its light (counter_look_checks).
 #include <initializer_list>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -2111,7 +2117,50 @@ int main() {
         read(path, "hd_textures=off\ngamma=4\n");
         check(player::settings_picture(path, now, hd) && now == player::picture::Colour{0, 0, 0, 4} && !hd, "and off where it says so");
         check(!player::settings_picture("no-such-settings-file.txt", now, hd), "no file: the colour stays");
+        // What the launcher changed while the game runs, beside what the panel changes: shown is brightness 40, which the
+        // panel has not written yet.
+        read(path, "hd_textures=on\nbrightness=10\ngamma=5\n");
+        player::picture::Colour shown{40, 0, 0, 5};
+        bool larger = true;
+        check(player::settings_picture_changed(path, shown, larger) && shown == player::picture::Colour{40, 0, 0, 5} && larger,
+              "a file as it was read changes nothing that is shown");
+        write_text(path, "hd_textures=off\nbrightness=10\ngamma=-7\n");
+        check(player::settings_picture_changed(path, shown, larger) && shown == player::picture::Colour{40, 0, 0, -7} && !larger,
+              "the launcher's gamma and its HD textures come, the panel's brightness stays");
+        check(player::save_settings_keys(path, {{"brightness", "41"}, {"hd_textures", "on"}}), "the panel writes");
+        shown.brightness = 55;
+        larger = false;
+        check(player::settings_picture_changed(path, shown, larger) && shown == player::picture::Colour{55, 0, 0, -7} && !larger,
+              "what the panel wrote itself does not come back over its newer values");
+        write_text(path, "hd_textures=on\nbrightness=10\ngamma=-7\n");
+        check(player::settings_picture_changed(path, shown, larger) && shown.brightness == 10, "and the launcher's next change does come");
+        check(!player::settings_picture_changed("no-such-settings-file.txt", shown, larger) && shown.brightness == 10, "no file: all of it stays");
     }
+#ifdef _WIN32
+    {
+        // Another program at the file for a moment, as Windows has it while the launcher puts a new one in its place.
+        write_text(path, "display=window\nvolume=12\n");
+        const auto hold = [&path](int ms) {
+            const HANDLE file = CreateFileA(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            check(file != INVALID_HANDLE_VALUE, "the file held by another program");
+            return std::thread([file, ms] {
+                Sleep(static_cast<DWORD>(ms));
+                CloseHandle(file);
+            });
+        };
+        std::thread other = hold(40);
+        check(player::save_settings_keys(path, {{"volume", "13"}}) && file_text(path) == "display=window\nvolume=13\n", "a change is written once the file is free again");
+        other.join();
+        other = hold(40);
+        player::settings() = player::Settings{};
+        check(player::load_settings(path) && player::settings().volume == 13, "and so are the settings read");
+        other.join();
+        other = hold(400);
+        check(!player::save_settings_keys(path, {{"volume", "14"}}), "a file held for longer is not written");
+        other.join();
+        check(file_text(path) == "display=window\nvolume=13\n", "and keeps what it had");
+    }
+#endif
     check_colour();
     check_etc2();
     check_picture_files();

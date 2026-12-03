@@ -22,6 +22,11 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
 
+### Fixed
+
+- On Windows a setting changed in the PC client and one changed in the running game in the same moment could lose each other,
+  and a game that started in that moment could have the settings of a new install.
+
 ## [0.13.0] - 2026-12-04
 
 OpenDMTQ 0.13.0 lets people sign in to the players' site, the PC client and the admin pages with an account they have

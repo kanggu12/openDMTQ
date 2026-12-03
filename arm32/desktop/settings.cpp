@@ -68,11 +68,14 @@
 #include "sound_mix.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -84,6 +87,10 @@ Settings& settings() {
 }
 
 namespace {
+
+// How often, and how far apart, a step with the settings file that Windows refuses is tried again.
+constexpr int kTries = 9;
+constexpr std::chrono::milliseconds kMoment{10};
 
 // The text without the spaces and tabs around it.
 std::string trim(const std::string& s) {
@@ -131,10 +138,44 @@ int* colour_key(const std::string& key, picture::Colour& c) {
     return key == "brightness" ? &c.brightness : key == "contrast" ? &c.contrast : key == "saturation" ? &c.saturation : key == "gamma" ? &c.gamma : nullptr;
 }
 
+// The settings file, open to be read; `there`: whether there is one. While the launcher puts a new one in its place,
+// Windows refuses to open it: tried again for a tenth of a second, so that the launcher's settings are never taken for none.
+std::ifstream open_settings(const std::string& path, bool& there) {
+    for (int i = 0;; ++i) {
+        std::ifstream f(utf8_path(path), std::ios::binary);
+        std::error_code error;
+        there = f || std::filesystem::exists(utf8_path(path), error) || error;
+        if (f || !there || i == kTries) return f;
+        std::this_thread::sleep_for(kMoment);
+    }
+}
+
+// What the settings file last held of the picture, as far as this player read or wrote it. A change is what differs from it:
+// what is shown may be newer than the file, a slider being moved.
+std::mutex g_file_lock;
+picture::Colour g_file_colour;
+bool g_file_hd = Settings{}.sharper_pictures;
+
 }  // namespace
 
+bool settings_picture_changed(const std::string& path, picture::Colour& colour, bool& hd_textures) {
+    std::lock_guard lock(g_file_lock);
+    picture::Colour c;
+    bool hd = true;
+    if (!settings_picture(path, c, hd)) return false;
+    if (c.brightness != g_file_colour.brightness) colour.brightness = c.brightness;
+    if (c.contrast != g_file_colour.contrast) colour.contrast = c.contrast;
+    if (c.saturation != g_file_colour.saturation) colour.saturation = c.saturation;
+    if (c.gamma != g_file_colour.gamma) colour.gamma = c.gamma;
+    if (hd != g_file_hd) hd_textures = hd;
+    g_file_colour = c;
+    g_file_hd = hd;
+    return true;
+}
+
 bool settings_picture(const std::string& path, picture::Colour& colour, bool& hd_textures) {
-    std::ifstream f(utf8_path(path));
+    bool there = false;
+    std::ifstream f = open_settings(path, there);
     if (!f) return false;
     picture::Colour c;
     bool hd = Settings{}.sharper_pictures;
@@ -154,9 +195,10 @@ bool settings_picture(const std::string& path, picture::Colour& colour, bool& hd
 }
 
 bool load_settings(const std::string& path) {
-    std::ifstream f(utf8_path(path));
+    bool there = false;
+    std::ifstream f = open_settings(path, there);
     if (!f) {
-        jvm::log("player: no settings at %s: the defaults", path.c_str());
+        jvm::log("player: %s %s: the defaults", there ? "the settings cannot be read, at" : "no settings at", path.c_str());
         return false;
     }
     Settings& s = settings();
@@ -294,6 +336,11 @@ bool load_settings(const std::string& path) {
         }
         if (!ok) jvm::log("player: settings: %s=%s cannot be read: the default stays", key.c_str(), value.c_str());
     }
+    {
+        std::lock_guard lock(g_file_lock);
+        g_file_colour = s.colour;
+        g_file_hd = s.sharper_pictures;
+    }
     // The picture's passes by the names the file uses, for the line below.
     static const char* const kUpscalers[] = {"bilinear", "fsr1", "nis"};
     static const char* const kAntiAliasing[] = {"off", "cmaa2", "smaa"};
@@ -334,14 +381,18 @@ std::string& settings_path() {
 
 bool save_settings_keys(const std::string& path, const std::vector<std::pair<std::string, std::string>>& changes) {
     if (path.empty() || changes.empty()) return false;
+    std::lock_guard lock(g_file_lock);
     // The file as it is now, read just before writing: every line kept but the keys changed, which take their new values
     // in their places, so that what the launcher wrote meanwhile (another key, or one of these the panel did not
-    // change) stays.
+    // change) stays. One that is there and cannot be read is left alone: written from here it would lose all the others.
     std::vector<std::string> lines;
     {
-        std::ifstream in(utf8_path(path), std::ios::binary);
+        bool there = false;
+        std::ifstream in = open_settings(path, there);
+        if (!in && there) return false;
         std::string line;
         while (in && std::getline(in, line)) lines.push_back(line);
+        if (in.bad()) return false;
     }
     // Windows' line ends when the file has them (the launcher writes either; the whole file keeps what it had).
     bool crlf = false;
@@ -395,12 +446,24 @@ bool save_settings_keys(const std::string& path, const std::vector<std::pair<std
         out.close();
         if (!out) return false;
     }
-    // std::filesystem::rename replaces the file there (MoveFileEx's replace on Windows, rename(2) elsewhere).
+    // std::filesystem::rename replaces the file there (MoveFileEx's replace on Windows, rename(2) elsewhere); Windows refuses
+    // it while another program has the file open: again, for a moment.
     std::error_code error;
-    std::filesystem::rename(utf8_path(temp), utf8_path(path), error);
-    if (error) {
-        std::filesystem::remove(utf8_path(temp), error);
-        return false;
+    for (int i = 0;; ++i) {
+        std::filesystem::rename(utf8_path(temp), utf8_path(path), error);
+        if (!error) break;
+        if (i == kTries) {
+            std::filesystem::remove(utf8_path(temp), error);
+            return false;
+        }
+        std::this_thread::sleep_for(kMoment);
+    }
+    // The file holds these now: no change of the launcher's.
+    for (const auto& [key, value] : changes) {
+        int n = 0;
+        int* one = colour_key(key, g_file_colour);
+        if (one && number(value, picture::kColourLeast, picture::kColourMost, n)) *one = n;
+        if (key == "hd_textures") g_file_hd = value == "on";
     }
     return true;
 }
@@ -420,7 +483,8 @@ void sound_options(const Settings& s, audio::Options& out) {
 }
 
 std::string settings_language(const std::string& path) {
-    std::ifstream f(utf8_path(path));
+    bool there = false;
+    std::ifstream f = open_settings(path, there);
     std::string line, key, raw, found;
     bool first = true;
     // The last language= line, as load_settings reads them (a later line wins), and nothing said: the log is not yet

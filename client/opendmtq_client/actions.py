@@ -471,7 +471,7 @@ def take_back(state):
     from opendmtq_client import values as choices
     try:
         # utf-8-sig: a file the player, or a person in Notepad, wrote with a byte-order mark.
-        with open(player.settings_path(), encoding="utf-8-sig", errors="replace") as f:
+        with st.patiently(lambda: open(player.settings_path(), encoding="utf-8-sig", errors="replace")) as f:
             text = f.read()
     except OSError:
         return {}

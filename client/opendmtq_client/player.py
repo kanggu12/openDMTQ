@@ -107,7 +107,8 @@ def write_settings(values, language=None):
         if language:
             # On a line of its own after the PC settings: the player reads it as one of them (settings.cpp).
             f.write("language=%s\n" % language)
-    os.replace(tmp, path)
+    # A running game looks at this file, and writes what its own panels set.
+    st.patiently(lambda: os.replace(tmp, path))
     return path
 
 

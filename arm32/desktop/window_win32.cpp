@@ -435,22 +435,23 @@ void set_picture(const overlay::PictureSet& p) {
     sharper_on(p.hd);
 }
 
-// The picture's settings as the settings file has them, whenever the launcher or its command line changes the file: the game
-// shows them at its next frames. The file is replaced whole each time, so it is there or it is not; a moment without it, or
-// one it cannot be read in, leaves them as they are, and the next look reads it.
+// The picture's settings that the launcher or its command line changes in the settings file: the game shows them at its next
+// frames. The file is replaced whole each time, so it is there or it is not; a moment without it, or one it cannot be read in,
+// leaves them as they are, and the next look reads it. Its first look is at the file as it is, which may have changed since
+// the player read its settings.
 void follow_picture() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     const std::filesystem::path path = utf8_path(settings_path());
     std::error_code error;
-    auto seen = std::filesystem::last_write_time(path, error);
+    auto seen = std::filesystem::file_time_type::min();
     for (;;) {
         Sleep(250);
         const auto time = std::filesystem::last_write_time(path, error);
         if (error || time == seen) continue;
-        overlay::PictureSet read;
-        if (!settings_picture(settings_path(), read.colour, read.hd)) continue;
-        seen = time;
         const overlay::PictureSet now = picture_now();
+        overlay::PictureSet read = now;
+        if (!settings_picture_changed(settings_path(), read.colour, read.hd)) continue;
+        seen = time;
         if (read.colour == now.colour && read.hd == now.hd) continue;
         set_picture(read);
         jvm::log("player: the picture from the settings: brightness %+d, contrast %+d, saturation %+d, gamma %+d, high-resolution textures %s", read.colour.brightness,
