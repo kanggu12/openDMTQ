@@ -2590,6 +2590,27 @@ class RestoreRefusesAndRescuesTest(unittest.TestCase):
                 self.assertTrue(f.read().startswith(b"this is no database"))
             self.assertIn(kept[0], inst.client.get("/opendmtq/admin/backups").get_data(as_text=True))
 
+    def test_a_damaged_databases_own_backup_brings_working_providers(self):
+        # DB-192: a backup leaves the server's keys out, and a damaged database tells none: the key the providers' secrets
+        # are encrypted with, which this run read, goes into the restored database, so that the backup's providers (this
+        # server's own) sign in again with nothing typed.
+        from opendmtq_tools.signin import providers, secrets
+        with Install() as inst:
+            with admin.core.db() as db:
+                made = providers.add(db, {"kind": "oidc", "name": "Our sign-in", "settings": {"preset": "oidc", "issuer": "https://id.example.com",
+                                                  "client_id": "opendmtq"}, "secrets": {"client_secret": "a-made-up-secret"}})
+                key = db.value("SELECT secret FROM ServerKey WHERE name = 'secrets'")
+            with admin.core.app.test_request_context():
+                name = admin.backups.make_backup("manual")
+            with open(admin.core.DB, "wb") as f:
+                f.write(b"this is no database" * 100)
+            csrf = page_token(inst)
+            inst.client.post(f"/opendmtq/admin/backups/{name}", data={"csrf": csrf, "action": "restore"})
+            with admin.core.db() as db:
+                self.assertEqual(db.value("SELECT secret FROM ServerKey WHERE name = 'secrets'"), key)
+                self.assertEqual(secrets.state(db, made.id, "client_secret", providers.one(db, made.id).sealed["client_secret"]), "set")
+                self.assertEqual(providers.one(db, made.id).secret(db, "client_secret"), "a-made-up-secret")
+
     def test_an_archive_with_the_wrong_columns_changes_nothing(self):
         # The right table names over the wrong columns replaced the live database, then a bare 500.
         def wrong(path):

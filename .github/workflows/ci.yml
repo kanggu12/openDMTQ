@@ -279,9 +279,11 @@ jobs:
           test -n "$url" && test -n "$tls_url"
           tools=(docker run --rm --network "$NAME_PREFIX-data-net" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/tools:/t:ro"
             -v "$PWD/server:/server:ro" -v "${TMPDIR:-/tmp}/$NAME_PREFIX-data-tls:/tls:ro" -w /t --entrypoint python3)
-          # Every data test on the server; the TLS ones leave themselves out without the authority's folder.
+          # Every data test on the server (the TLS ones leave themselves out without the authority's folder), and the
+          # sign-in providers' own.
           "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" \
             -m unittest discover -s tests -p 'test_data_*.py' -t .
+          "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" -m unittest tests.test_signin
           # The admin pages and their API on the same server, answering as they do on SQLite, and the leases and the
           # values shown once between their copies (each leaves itself out without a network database).
           "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" \

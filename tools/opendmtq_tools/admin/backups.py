@@ -31,6 +31,7 @@ from .. import metrics, server_data, shared, songs
 from ..data import db as dbm
 from ..data import move
 from ..data import settings as db_settings
+from ..signin import secrets as signin_secrets
 from . import auth, core, insights, jobs, recordings, status, tokens, webhooks
 from .core import DB_ERRORS, Refused, ago, app, BASE, changed, db, private_file, safe_name, t, tp, why
 
@@ -1022,22 +1023,26 @@ def restore_backup(name, path):
 def this_process_private():
     """What this process knows of the tables a backup leaves out, for a damaged live database that tells nothing: the key
     it signs the session cookie with and the sign-ins it holds as valid (the owner's who is restoring among them), as the
-    files apart from the database kept them before 0.12.0."""
-    return {"ServerKey": [{"name": "admin_cookie", "secret": core.this_runs_key().hex(), "made_at": int(time.time())}],
+    files apart from the database kept them before 0.12.0; and the key of the sign-in providers' secrets where this run read
+    it, so that the providers of this server's own backup go on working with nothing typed again."""
+    now = int(time.time())
+    keys = {"admin_cookie": core.this_runs_key().hex(), "secrets": signin_secrets.this_runs_key()}
+    return {"ServerKey": [{"name": name, "secret": secret, "made_at": now} for name, secret in keys.items() if secret],
             "AdminSession": auth.known_sessions()}
 
 
 def swap_restored(restored, damaged=False):
     """A SQLite restore: the restored copy (brought to this release's schema) given what the live server keeps, then put
     in the live file's place by the online backup (swap_in), the keep rules run again at the swap's lock with what the
-    live database holds by then. Who is shown live, the broadcasts' settings, the API's tokens, the site's accounts, the
-    chats' webhooks, the game's sign-ins, the highest player number, the server's own state and secrets and sign-ins
-    (move.read_kept's rules) and the record of changes stay today's: an old backup starts nobody broadcasting, brings back
-    no token or account deleted since nor an old password, sends nothing of its webhooks' queue again, and signs nobody out.
+    live database holds by then. Who is shown live, the broadcasts' settings, the API's tokens, the sign-in providers, the
+    site's accounts with who each is at a provider, the chats' webhooks, the game's sign-ins, the highest player number, the
+    server's own state and secrets and sign-ins (move.read_kept's rules) and the record of changes stay today's: an old
+    backup starts nobody broadcasting, brings back no token, provider or account deleted since nor an old password, sends
+    nothing of its webhooks' queue again, and signs nobody out.
     A damaged live database set aside, or one with nothing of its own yet (a new server: a move by backup and restore),
-    has nothing to keep (move.KEPT_NOTHING, or read_kept's empty: the backup's accounts, webhooks, API tokens, game
-    sign-ins and broadcast switches and settings then stay) but the copy's own state. Tokens and webhooks are made and changed under their locks, held from the first look to the
-    swap's end: none comes or goes in between."""
+    has nothing to keep (move.KEPT_NOTHING, or read_kept's empty: the backup's accounts, webhooks, API tokens, sign-in
+    providers, game sign-ins and broadcast switches and settings then stay) but the copy's own state. Tokens and webhooks are
+    made and changed under their locks, held from the first look to the swap's end: none comes or goes in between."""
     live_path = core.database_settings().path
     with tokens.LOCK, webhooks.LOCK:
         copy = layer_handle(restored)

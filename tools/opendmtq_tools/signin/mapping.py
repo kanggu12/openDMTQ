@@ -1,0 +1,173 @@
+"""From a provider's person to an account here: what the provider says of them (Person), the rights the owner's rules give
+(role_of), the ID a new account gets (id_base, free_id), and the account itself (settle).
+
+The rules are read in their order and the first that fits decides; the default stands for everyone none fits:
+
+    {"rules": [{"group": "opendmtq-admins", "role": "admin"},
+               {"claim": "roles", "has": "admin", "role": "admin"},
+               {"group": "players", "role": "player"}],
+     "default": "refuse"}
+
+A rule's group is a group's own name (opendmtq-admins), its whole path (/staff/opendmtq-admins) or its whole place in a
+directory (cn=opendmtq-admins,ou=groups,dc=example,dc=com). A provider whose rules name no admin leaves an account's admin
+rights as the Accounts page gives them: the owner makes someone an admin there, and their next sign-in does not undo it."""
+
+import re
+import secrets
+
+from .errors import SignInError
+
+# An account's ID as the site and the admin pages take one (admin/auth.py ACCOUNT_NAME).
+ID_LEAST, ID_MOST = 3, 20
+
+# How a provider's own account's pass column begins: no password (both checkers take only pbkdf2_sha256$...), and still what
+# the site's cookie and the admin session are made with, so that a new one ends every session of the account.
+EXTERNAL = "external:"
+
+# The claims a person's login is looked for in, where the owner named none (AD FS and Entra ID give upn, others the first).
+LOGIN_CLAIMS = ("preferred_username", "upn", "unique_name", "nickname")
+
+
+class Person:
+    """Who a provider says signed in. subject: its lasting id of theirs; login: what they sign in with there; name: what they
+    are called; email: their address ("" for any of the three it did not say); groups: their groups' names, paths or places,
+    as it gave them; claims: the ID token's and the userinfo's claims, or a directory entry's attributes, for the rules."""
+
+    def __init__(self, subject, login="", name="", email="", groups=(), claims=None):
+        self.subject = subject
+        self.login = login
+        self.name = name
+        self.email = email
+        self.groups = list(groups)
+        self.claims = dict(claims or {})
+
+    @property
+    def who(self):
+        """The person in a record or on a page: their login there, else their address, name or subject."""
+        return self.login or self.email or self.name or self.subject
+
+
+def claim(claims, name):
+    """A claim's value by its name: the claim of that whole name, else a dot goes into an object (realm_access.roles); None
+    for none. A whole name first: a claim may be named by an address, which has dots of its own."""
+    if name in claims:
+        return claims[name]
+    here = claims
+    for part in name.split("."):
+        if not isinstance(here, dict) or part not in here:
+            return None
+        here = here[part]
+    return here
+
+
+def as_list(value):
+    """A claim's value as a list of texts: a list as it is, one value alone, nothing for none. An object is no list."""
+    if value is None or isinstance(value, dict):
+        return []
+    if not isinstance(value, (list, tuple)):
+        value = [value]
+    # A yes or no as a rule names it; a number as its digits.
+    return [("true" if v is True else "false" if v is False else str(v)) for v in value if isinstance(v, (str, int, float))]
+
+
+def oidc_person(settings, claims):
+    """The Person of an ID token's claims (with the userinfo's beside them), as a provider's settings say where each is."""
+    named = settings.get("claim_login") or ""
+    email = str(claims.get("email") or "")
+    login = next((str(v) for v in (claim(claims, n) for n in ([named] if named else LOGIN_CLAIMS)) if v not in (None, "")), "")
+    groups = as_list(claim(claims, settings["claim_groups"])) if settings.get("claim_groups") else []
+    return Person(str(claims.get("sub") or ""), login or email, str(claims.get("name") or ""), email, groups, claims)
+
+
+def group_fits(wanted, group):
+    """Whether a person's group is the one a rule names: the whole of it, or its own name at a path's end (/staff/admins) or
+    in a directory's place (cn=admins,ou=groups,...). A rule that names a path or a place is compared whole: another branch's
+    group of the same name is another group. A directory's names are the same in any letter case; a path's are not."""
+    wanted, group = wanted.strip(), group.strip()
+    if wanted == group:
+        return True
+    place = re.match(r"[A-Za-z][A-Za-z0-9.-]*\s*=\s*((?:[^,\\]|\\.)+)", group)
+    if place and "=" in group:
+        if "=" in wanted:
+            tidy = lambda dn: re.sub(r"\s*([,=])\s*", r"\1", dn).casefold()
+            return tidy(wanted) == tidy(group)
+        # The first part's value is the group's own name; a comma in it is written with a backslash.
+        return re.sub(r"\\(.)", r"\1", place.group(1)).strip().casefold() == wanted.casefold()
+    return "/" not in wanted and "/" in group and group.rsplit("/", 1)[1] == wanted
+
+
+def role_of(rules, person):
+    """What the rules make of a person: "admin", "player" or "refuse"."""
+    for rule in rules.get("rules") or []:
+        if "group" in rule:
+            fits = any(group_fits(rule["group"], g) for g in person.groups)
+        else:
+            fits = rule["has"] in as_list(claim(person.claims, rule["claim"]))
+        if fits:
+            return rule["role"]
+    return rules.get("default") or "player"
+
+
+def rules_give_admin(rules):
+    """Whether the rules say who has admin rights: an account's are set from them at every sign-in then, and left as they are
+    otherwise."""
+    return any(rule.get("role") == "admin" for rule in rules.get("rules") or [])
+
+
+def id_base(person):
+    """The ID a person's account would best have here, before it is known to be free: their login without a domain
+    (sena@example.com, EXAMPLE\\sena), else their address' first part or their name, kept to the characters an ID may have;
+    "player" for someone none of whose names has any (a name in Hangul alone)."""
+    for text in (person.login, person.email, person.name):
+        text = text.rsplit("\\", 1)[-1].split("@", 1)[0]
+        # A space or another sign between two parts becomes one dash; what is at the ends goes.
+        made = re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-._")[:ID_MOST].rstrip("-._")
+        if len(made) >= ID_LEAST:
+            return made
+        if made and re.search(r"[A-Za-z0-9]", made):
+            # Too short for an ID here (jk): with what it is.
+            return f"player-{made}"
+    return "player"
+
+
+def free_id(base, taken):
+    """base, or base-2, base-3... for the first that taken(id) is not true of, kept to an ID's length. Raises SignInError
+    no_free_id when a thousand are taken."""
+    if not taken(base):
+        return base
+    for n in range(2, 1000):
+        end = f"-{n}"
+        made = base[:ID_MOST - len(end)].rstrip("-._") + end
+        if not taken(made):
+            return made
+    raise SignInError("no_free_id", login=base)
+
+
+def external_pass():
+    """A new pass column for an account that signs in through a provider alone: no password, and no two alike."""
+    return EXTERNAL + secrets.token_hex(24)
+
+
+def is_external(stored):
+    """Whether an account's pass column is no password but a provider's marker: such an ID's typed password goes to the
+    directories."""
+    return str(stored or "").startswith(EXTERNAL)
+
+
+class Settled:
+    """What a provider's person came to here. account: the account's ID as its row has it; admin: its rights now; made: True
+    where this sign-in made it."""
+
+    def __init__(self, account, admin, made=False):
+        self.account = account
+        self.admin = admin
+        self.made = made
+
+
+def settle(db, provider, person, owner=""):
+    """The account of a provider's person for a sign-in: the one linked to them, or a new one where the provider makes
+    accounts; its admin rights set from the rules where they say who has them; the sign-in noted on the link and the account
+    (signed_in_at). One transaction under the account's guard (site-user:<account>). owner: the owner's ID, which no account
+    may have in any letter case. Raises SignInError rules_refuse (an account linked to them then has its sessions ended),
+    no_account, account_off or no_free_id."""
+    raise NotImplementedError

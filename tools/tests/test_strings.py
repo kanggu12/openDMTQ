@@ -8,6 +8,7 @@ import string
 import unittest
 
 from opendmtq_tools import songs, strings
+from opendmtq_tools.signin import errors, providers, trial
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 ADMIN = os.path.join(TOOLS, "opendmtq_tools", "admin")
@@ -50,6 +51,15 @@ def used_keys():
         for key in re.findall(r"""["']((?:[a-z]+)\.[a-z_0-9]+)["']""", source):
             if key.split(".")[0] in known_groups and not key.endswith(FILE_ENDINGS):
                 found.add(key)
+    # Signing in through a provider names its lines by what happened (signin/trial.py words()): one for every reason, what
+    # makes it pass where it has a line, every outcome, step, fact and field's reason.
+    found.update(f"sso.why_{why}" for why in (*errors.WHYS, "other"))
+    found.update(f"sso.fix_{why}" for why in trial.FIXES)
+    found.update(f"sso.out_{outcome}" for outcome in errors.OUTCOMES)
+    found.update(f"sso.person_{why}" for why in errors.PERSONS)
+    found.update(f"sso.step_{key}" for steps in trial.STEPS.values() for key, _ in steps)
+    found.update(f"sso.fact_{fact}" for fact in trial.FACTS)
+    found.update(f"sso.field_{why}" for why in providers.FIELD_WHYS)
     return found
 
 
