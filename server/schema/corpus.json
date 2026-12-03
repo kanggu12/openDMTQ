@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "1c46047d",
+ "commit": "fa86a404",
  "dialects": [
   "mysql",
   "mariadb",
@@ -650,7 +650,7 @@
    "mariadb": "SELECT COUNT(*) FROM SiteUser",
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\"",
    "where": [
-    "host/opendmtq_host/database.py:277",
+    "host/opendmtq_host/database.py:286",
     "server/portal/auth.php:452"
    ]
   },
@@ -1544,12 +1544,30 @@
    ]
   },
   {
+   "sqlite": "SELECT value, expires FROM ShownOnce WHERE token_hash = :h AND kind = 'sso_launcher'",
+   "mysql": "SELECT value, expires FROM ShownOnce WHERE token_hash = :h AND kind = 'sso_launcher'",
+   "mariadb": "SELECT value, expires FROM ShownOnce WHERE token_hash = :h AND kind = 'sso_launcher'",
+   "pgsql": "SELECT value, expires FROM \"ShownOnce\" WHERE token_hash = :h AND kind = 'sso_launcher'",
+   "where": [
+    "server/portal/client_lib.php:23"
+   ]
+  },
+  {
+   "sqlite": "DELETE FROM ShownOnce WHERE token_hash = :h",
+   "mysql": "DELETE FROM ShownOnce WHERE token_hash = :h",
+   "mariadb": "DELETE FROM ShownOnce WHERE token_hash = :h",
+   "pgsql": "DELETE FROM \"ShownOnce\" WHERE token_hash = :h",
+   "where": [
+    "server/portal/client_lib.php:28"
+   ]
+  },
+  {
    "sqlite": "SELECT nickname FROM Member WHERE CAST(guid AS INTEGER) = :g ORDER BY (id = :g) DESC, id ASC LIMIT 1",
    "mysql": "SELECT nickname FROM Member WHERE (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) = :g ORDER BY (id = :g) DESC, id ASC LIMIT 1",
    "mariadb": "SELECT nickname FROM Member WHERE (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) = :g ORDER BY (id = :g) DESC, id ASC LIMIT 1",
    "pgsql": "SELECT nickname FROM \"Member\" WHERE odq_int(guid) = :g ORDER BY (id = :g) DESC NULLS LAST, id ASC NULLS FIRST LIMIT 1",
    "where": [
-    "server/portal/client_lib.php:31"
+    "server/portal/client_lib.php:66"
    ]
   },
   {
@@ -1558,8 +1576,8 @@
    "mariadb": "SELECT guid FROM SiteUser WHERE name = :name",
    "pgsql": "SELECT guid FROM \"SiteUser\" WHERE name = :name",
    "where": [
-    "server/portal/client_lib.php:35",
-    "server/portal/client_lib.php:78"
+    "server/portal/client_lib.php:70",
+    "server/portal/client_lib.php:113"
    ]
   },
   {
@@ -1568,7 +1586,7 @@
    "mariadb": "SELECT (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) AS guid FROM Member WHERE udid = :u AND NOT (udid <=> :check) AND guid IS NOT NULL ORDER BY rowid LIMIT 1",
    "pgsql": "SELECT odq_int(guid) AS guid FROM \"Member\" WHERE udid = :u AND udid IS DISTINCT FROM :check AND guid IS NOT NULL ORDER BY rowid NULLS FIRST LIMIT 1",
    "where": [
-    "server/portal/client_lib.php:47"
+    "server/portal/client_lib.php:82"
    ]
   },
   {
@@ -1577,7 +1595,7 @@
    "mariadb": "UPDATE SiteUser SET guid = :g WHERE name = :name AND guid IS NULL\n                       AND NOT EXISTS (SELECT 1 FROM (SELECT guid FROM SiteUser WHERE guid = :g) AS linked)",
    "pgsql": "UPDATE \"SiteUser\" SET guid = :g WHERE name = :name AND guid IS NULL\n                       AND NOT EXISTS (SELECT 1 FROM (SELECT guid FROM \"SiteUser\" WHERE guid = :g) AS linked)",
    "where": [
-    "server/portal/client_lib.php:64"
+    "server/portal/client_lib.php:99"
    ]
   },
   {
@@ -1586,7 +1604,7 @@
    "mariadb": "SELECT score, judgement FROM Play WHERE user_id = :me AND pattern_id = :pid",
    "pgsql": "SELECT score, judgement FROM \"Play\" WHERE user_id = :me AND pattern_id = :pid",
    "where": [
-    "server/portal/client_lib.php:103"
+    "server/portal/client_lib.php:138"
    ]
   },
   {
@@ -1595,7 +1613,7 @@
    "mariadb": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id = :pid",
    "pgsql": "SELECT COUNT(*) AS n FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id = :pid",
    "where": [
-    "server/portal/client_lib.php:104"
+    "server/portal/client_lib.php:139"
    ]
   },
   {
@@ -1604,7 +1622,7 @@
    "mariadb": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                  WHERE p.pattern_id = :pid AND (p.score > :score OR (p.score = :score AND p.judgement > :j)\n                        OR (p.score = :score AND p.judgement = :j AND p.user_id < :me))",
    "pgsql": "SELECT COUNT(*) AS n FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                  WHERE p.pattern_id = :pid AND (p.score > :score OR (p.score = :score AND p.judgement > :j)\n                        OR (p.score = :score AND p.judgement = :j AND p.user_id < :me))",
    "where": [
-    "server/portal/client_lib.php:107"
+    "server/portal/client_lib.php:142"
    ]
   },
   {
@@ -1613,7 +1631,7 @@
    "mariadb": "SELECT * FROM PlayLog WHERE user_id = :me ORDER BY played_at DESC, id DESC LIMIT {CLIENT_RECORDS}",
    "pgsql": "SELECT * FROM \"PlayLog\" WHERE user_id = :me ORDER BY played_at DESC NULLS LAST, id DESC NULLS LAST LIMIT {CLIENT_RECORDS}",
    "where": [
-    "server/portal/client_lib.php:117"
+    "server/portal/client_lib.php:152"
    ]
   },
   {
@@ -1622,7 +1640,7 @@
    "mariadb": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 GROUP BY pattern_id",
    "pgsql": "SELECT pattern_id, MAX(played_at) AS at FROM \"PlayLog\" WHERE user_id = :me AND is_record = 1 GROUP BY pattern_id",
    "where": [
-    "server/portal/client_lib.php:127"
+    "server/portal/client_lib.php:162"
    ]
   },
   {
@@ -1631,7 +1649,7 @@
    "mariadb": "SELECT {play_columns()} FROM Play WHERE user_id = :me ORDER BY score DESC, pattern_id ASC LIMIT {CLIENT_RECORDS}",
    "pgsql": "SELECT {play_columns()} FROM \"Play\" WHERE user_id = :me ORDER BY score DESC NULLS LAST, pattern_id ASC NULLS FIRST LIMIT {CLIENT_RECORDS}",
    "where": [
-    "server/portal/client_lib.php:132"
+    "server/portal/client_lib.php:167"
    ]
   },
   {
@@ -1659,7 +1677,7 @@
    "pgsql": "SELECT live FROM \"LiveSwitch\" WHERE guid = :g",
    "where": [
     "server/portal/live-media.php:49",
-    "server/portal/me_lib.php:440"
+    "server/portal/me_lib.php:446"
    ]
   },
   {
@@ -1760,7 +1778,7 @@
    "mariadb": "SELECT * FROM SiteUser WHERE name = :name",
    "pgsql": "SELECT * FROM \"SiteUser\" WHERE name = :name",
    "where": [
-    "server/portal/me_lib.php:50"
+    "server/portal/me_lib.php:52"
    ]
   },
   {
@@ -1769,7 +1787,7 @@
    "mariadb": "INSERT INTO AuditLog (at, what, target, named, who) VALUES (:at, :what, :target, 1, :who)",
    "pgsql": "INSERT INTO \"AuditLog\" (at, what, target, named, who) VALUES (:at, :what, :target, 1, :who)",
    "where": [
-    "server/portal/me_lib.php:104"
+    "server/portal/me_lib.php:108"
    ]
   },
   {
@@ -1778,7 +1796,7 @@
    "mariadb": "UPDATE SiteUser SET pass = :pass WHERE name = :name AND pass = :checked",
    "pgsql": "UPDATE \"SiteUser\" SET pass = :pass WHERE name = :name AND pass = :checked",
    "where": [
-    "server/portal/me_lib.php:200"
+    "server/portal/me_lib.php:206"
    ]
   },
   {
@@ -1787,7 +1805,7 @@
    "mariadb": "SELECT COUNT(*) FROM SiteUser WHERE name = :new AND name <> :old",
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\" WHERE name = :new AND name <> :old",
    "where": [
-    "server/portal/me_lib.php:276"
+    "server/portal/me_lib.php:282"
    ]
   },
   {
@@ -1796,7 +1814,7 @@
    "mariadb": "UPDATE SiteUser SET name = :new, signed_out_at = :cut WHERE name = :old AND pass = :checked",
    "pgsql": "UPDATE \"SiteUser\" SET name = :new, signed_out_at = :cut WHERE name = :old AND pass = :checked",
    "where": [
-    "server/portal/me_lib.php:279"
+    "server/portal/me_lib.php:285"
    ]
   },
   {
@@ -1805,7 +1823,7 @@
    "mariadb": "UPDATE ApiToken SET admin = :new WHERE admin = :old AND owner = 0",
    "pgsql": "UPDATE \"ApiToken\" SET admin = :new WHERE admin = :old AND owner = 0",
    "where": [
-    "server/portal/me_lib.php:287"
+    "server/portal/me_lib.php:293"
    ]
   },
   {
@@ -1814,7 +1832,7 @@
    "mariadb": "UPDATE IdentityLink SET account = :new WHERE account = :old",
    "pgsql": "UPDATE \"IdentityLink\" SET account = :new WHERE account = :old",
    "where": [
-    "server/portal/me_lib.php:290"
+    "server/portal/me_lib.php:296"
    ]
   },
   {
@@ -1823,7 +1841,7 @@
    "mariadb": "UPDATE SiteUser SET signed_out_at = :at WHERE name = :name",
    "pgsql": "UPDATE \"SiteUser\" SET signed_out_at = :at WHERE name = :name",
    "where": [
-    "server/portal/me_lib.php:315"
+    "server/portal/me_lib.php:321"
    ]
   },
   {
@@ -1832,7 +1850,7 @@
    "mariadb": "SELECT COUNT(*) AS n FROM PlayLog WHERE user_id = :id",
    "pgsql": "SELECT COUNT(*) AS n FROM \"PlayLog\" WHERE user_id = :id",
    "where": [
-    "server/portal/me_lib.php:467"
+    "server/portal/me_lib.php:473"
    ]
   },
   {
@@ -1841,7 +1859,7 @@
    "mariadb": "SELECT * FROM PlayLog WHERE user_id = :id ORDER BY played_at DESC, id DESC LIMIT :n OFFSET :o",
    "pgsql": "SELECT * FROM \"PlayLog\" WHERE user_id = :id ORDER BY played_at DESC NULLS LAST, id DESC NULLS LAST LIMIT :n OFFSET :o",
    "where": [
-    "server/portal/me_lib.php:471"
+    "server/portal/me_lib.php:477"
    ]
   },
   {
@@ -1850,7 +1868,7 @@
    "mariadb": "SELECT COUNT(*) AS n FROM Play WHERE user_id = :id",
    "pgsql": "SELECT COUNT(*) AS n FROM \"Play\" WHERE user_id = :id",
    "where": [
-    "server/portal/me_lib.php:480"
+    "server/portal/me_lib.php:486"
    ]
   },
   {
@@ -1859,7 +1877,7 @@
    "mariadb": "SELECT {play_columns()} FROM Play WHERE user_id = :id ORDER BY score DESC, pattern_id LIMIT :n OFFSET :o",
    "pgsql": "SELECT {play_columns()} FROM \"Play\" WHERE user_id = :id ORDER BY score DESC NULLS LAST, pattern_id NULLS FIRST LIMIT :n OFFSET :o",
    "where": [
-    "server/portal/me_lib.php:483"
+    "server/portal/me_lib.php:489"
    ]
   },
   {
@@ -1868,7 +1886,7 @@
    "mariadb": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1\n                             AND pattern_id IN ({$charts}) GROUP BY pattern_id",
    "pgsql": "SELECT pattern_id, MAX(played_at) AS at FROM \"PlayLog\" WHERE user_id = :id AND is_record = 1\n                             AND pattern_id IN ({$charts}) GROUP BY pattern_id",
    "where": [
-    "server/portal/me_lib.php:489"
+    "server/portal/me_lib.php:495"
    ]
   },
   {
@@ -2008,6 +2026,42 @@
    ]
   },
   {
+   "sqlite": "SELECT id, kind, name, doors, settings FROM IdentityProvider WHERE off = 0 ORDER BY position, id",
+   "mysql": "SELECT id, kind, name, doors, settings FROM IdentityProvider WHERE off = 0 ORDER BY position, id",
+   "mariadb": "SELECT id, kind, name, doors, settings FROM IdentityProvider WHERE off = 0 ORDER BY position, id",
+   "pgsql": "SELECT id, kind, name, doors, settings FROM \"IdentityProvider\" WHERE off = 0 ORDER BY position NULLS FIRST, id NULLS FIRST",
+   "where": [
+    "server/portal/signin_lib.php:34"
+   ]
+  },
+  {
+   "sqlite": "SELECT name FROM IdentityProvider WHERE id = :id",
+   "mysql": "SELECT name FROM IdentityProvider WHERE id = :id",
+   "mariadb": "SELECT name FROM IdentityProvider WHERE id = :id",
+   "pgsql": "SELECT name FROM \"IdentityProvider\" WHERE id = :id",
+   "where": [
+    "server/portal/signin_lib.php:55"
+   ]
+  },
+  {
+   "sqlite": "SELECT p.name, p.kind, l.name AS person FROM IdentityLink l JOIN IdentityProvider p ON p.id = l.provider WHERE l.account = :a AND p.off = 0 ORDER BY p.position, p.id",
+   "mysql": "SELECT p.name, p.kind, l.name AS person FROM IdentityLink l JOIN IdentityProvider p ON p.id = l.provider WHERE l.account = :a AND p.off = 0 ORDER BY p.position, p.id",
+   "mariadb": "SELECT p.name, p.kind, l.name AS person FROM IdentityLink l JOIN IdentityProvider p ON p.id = l.provider WHERE l.account = :a AND p.off = 0 ORDER BY p.position, p.id",
+   "pgsql": "SELECT p.name, p.kind, l.name AS person FROM \"IdentityLink\" l JOIN \"IdentityProvider\" p ON p.id = l.provider WHERE l.account = :a AND p.off = 0 ORDER BY p.position NULLS FIRST, p.id NULLS FIRST",
+   "where": [
+    "server/portal/signin_lib.php:88"
+   ]
+  },
+  {
+   "sqlite": "SELECT settings FROM IdentityProvider WHERE off = 0 AND kind = 'oidc'",
+   "mysql": "SELECT settings FROM IdentityProvider WHERE off = 0 AND kind = 'oidc'",
+   "mariadb": "SELECT settings FROM IdentityProvider WHERE off = 0 AND kind = 'oidc'",
+   "pgsql": "SELECT settings FROM \"IdentityProvider\" WHERE off = 0 AND kind = 'oidc'",
+   "where": [
+    "server/portal/signin_lib.php:188"
+   ]
+  },
+  {
    "sqlite": "SELECT secret FROM ServerKey WHERE name = :n",
    "mysql": "SELECT secret FROM ServerKey WHERE name = :n",
    "mariadb": "SELECT secret FROM ServerKey WHERE name = :n",
@@ -2081,12 +2135,12 @@
    ]
   },
   {
-   "sqlite": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY u.name COLLATE NOCASE",
-   "mysql": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY LOWER(u.name) COLLATE utf8mb4_0900_bin",
-   "mariadb": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY LOWER(u.name) COLLATE utf8mb4_nopad_bin",
-   "pgsql": "SELECT u.name, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM \"IdentityProvider\" p WHERE p.id = u.admin_by), '') AS admin_service FROM \"SiteUser\" u ORDER BY lower(u.name) COLLATE \"C\" NULLS FIRST",
+   "sqlite": "SELECT u.name, u.pass, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY u.name COLLATE NOCASE",
+   "mysql": "SELECT u.name, u.pass, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY LOWER(u.name) COLLATE utf8mb4_0900_bin",
+   "mariadb": "SELECT u.name, u.pass, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service FROM SiteUser u ORDER BY LOWER(u.name) COLLATE utf8mb4_nopad_bin",
+   "pgsql": "SELECT u.name, u.pass, u.note, {auth.ADMIN_NOW}, u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, COALESCE((SELECT p.name FROM \"IdentityProvider\" p WHERE p.id = u.admin_by), '') AS admin_service FROM \"SiteUser\" u ORDER BY lower(u.name) COLLATE \"C\" NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:161"
+    "tools/opendmtq_tools/admin/accounts.py:164"
    ]
   },
   {
@@ -2095,7 +2149,7 @@
    "mariadb": "UPDATE SiteUser SET pass = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET pass = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:276",
+    "tools/opendmtq_tools/admin/accounts.py:318",
     "tools/opendmtq_tools/signin/mapping.py:279"
    ]
   },
@@ -2105,7 +2159,7 @@
    "mariadb": "DELETE FROM SiteUser WHERE name = ?",
    "pgsql": "DELETE FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:278"
+    "tools/opendmtq_tools/admin/accounts.py:320"
    ]
   },
   {
@@ -2114,7 +2168,7 @@
    "mariadb": "DELETE FROM IdentityLink WHERE account = ?",
    "pgsql": "DELETE FROM \"IdentityLink\" WHERE account = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:282"
+    "tools/opendmtq_tools/admin/accounts.py:324"
    ]
   },
   {
@@ -2123,7 +2177,7 @@
    "mariadb": "UPDATE SiteUser SET admin = ?, admin_by = '', admin_until = NULL WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET admin = ?, admin_by = '', admin_until = NULL WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:284"
+    "tools/opendmtq_tools/admin/accounts.py:326"
    ]
   },
   {
@@ -2132,7 +2186,7 @@
    "mariadb": "UPDATE SiteUser SET off = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET off = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:286"
+    "tools/opendmtq_tools/admin/accounts.py:328"
    ]
   },
   {
@@ -2141,7 +2195,7 @@
    "mariadb": "UPDATE SiteUser SET guid = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET guid = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:329"
+    "tools/opendmtq_tools/admin/accounts.py:371"
    ]
   },
   {
@@ -2150,7 +2204,7 @@
    "mariadb": "SELECT live FROM LiveSwitch WHERE guid = ?",
    "pgsql": "SELECT live FROM \"LiveSwitch\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/api.py:1670"
+    "tools/opendmtq_tools/admin/api.py:1673"
    ]
   },
   {
@@ -2234,6 +2288,16 @@
    "where": [
     "tools/opendmtq_tools/admin/auth.py:519",
     "tools/opendmtq_tools/signin/mapping.py:285"
+   ]
+  },
+  {
+   "sqlite": "SELECT name, pass FROM SiteUser WHERE name = ?",
+   "mysql": "SELECT name, pass FROM SiteUser WHERE name = ?",
+   "mariadb": "SELECT name, pass FROM SiteUser WHERE name = ?",
+   "pgsql": "SELECT name, pass FROM \"SiteUser\" WHERE name = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/auth.py:629",
+    "tools/opendmtq_tools/signin/handoff.py:341"
    ]
   },
   {
@@ -2693,7 +2757,8 @@
    "mariadb": "INSERT INTO AuditLog (at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"AuditLog\" (at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:411"
+    "tools/opendmtq_tools/admin/insights.py:411",
+    "tools/opendmtq_tools/signin/command.py:212"
    ]
   },
   {
@@ -2793,7 +2858,7 @@
    "mariadb": "SELECT DISTINCT m.guid, m.nickname FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id",
    "pgsql": "SELECT DISTINCT m.guid, m.nickname FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:255"
+    "tools/opendmtq_tools/admin/logs.py:259"
    ]
   },
   {
@@ -2802,7 +2867,7 @@
    "mariadb": "WHERE {' AND '.join(where)}",
    "pgsql": "WHERE {' AND '.join(where)}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:274"
+    "tools/opendmtq_tools/admin/logs.py:278"
    ]
   },
   {
@@ -2811,7 +2876,7 @@
    "mariadb": "SELECT COUNT(*) FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "pgsql": "SELECT COUNT(*) FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:280"
+    "tools/opendmtq_tools/admin/logs.py:284"
    ]
   },
   {
@@ -2820,7 +2885,7 @@
    "mariadb": "FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "pgsql": "FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:321"
+    "tools/opendmtq_tools/admin/logs.py:325"
    ]
   },
   {
@@ -2829,7 +2894,7 @@
    "mariadb": "SELECT COUNT(*), COALESCE(SUM(l.is_record), 0), COALESCE(SUM(l.judgement), 0) {rows}",
    "pgsql": "SELECT COUNT(*), COALESCE(SUM(l.is_record), 0), COALESCE(SUM(l.judgement), 0) {rows}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:323"
+    "tools/opendmtq_tools/admin/logs.py:327"
    ]
   },
   {
@@ -2838,7 +2903,7 @@
    "mariadb": "SELECT DISTINCT l.user_id {rows}",
    "pgsql": "SELECT DISTINCT l.user_id {rows}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:325"
+    "tools/opendmtq_tools/admin/logs.py:329"
    ]
   },
   {
@@ -2847,7 +2912,7 @@
    "mariadb": "SELECT l.grade, COUNT(*) {rows} GROUP BY l.grade",
    "pgsql": "SELECT l.grade, COUNT(*) {rows} GROUP BY l.grade",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:326"
+    "tools/opendmtq_tools/admin/logs.py:330"
    ]
   },
   {
@@ -2856,7 +2921,7 @@
    "mariadb": "SELECT {insights.local_day(con, 'l.played_at')} AS d, COUNT(*) {rows} GROUP BY d",
    "pgsql": "SELECT {insights.local_day(con, 'l.played_at')} AS d, COUNT(*) {rows} GROUP BY d",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:329"
+    "tools/opendmtq_tools/admin/logs.py:333"
    ]
   },
   {
@@ -2865,7 +2930,7 @@
    "mariadb": "SELECT l.*, m.nickname\n                             FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id\n                            {where}\n                            ORDER BY l.played_at DESC, l.id DESC LIMIT ? OFFSET ?",
    "pgsql": "SELECT l.*, m.nickname\n                             FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id\n                            {where}\n                            ORDER BY l.played_at DESC NULLS LAST, l.id DESC NULLS LAST LIMIT ? OFFSET ?",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:362"
+    "tools/opendmtq_tools/admin/logs.py:366"
    ]
   },
   {
@@ -3092,7 +3157,7 @@
    "mariadb": "SELECT guid, CASE WHEN {ON_AIR} THEN 1 ELSE 0 END FROM LiveSwitch WHERE live = 1",
    "pgsql": "SELECT guid, CASE WHEN {ON_AIR} THEN 1 ELSE 0 END FROM \"LiveSwitch\" WHERE live = 1",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:504"
+    "tools/opendmtq_tools/admin/recordings.py:506"
    ]
   },
   {
@@ -3101,7 +3166,7 @@
    "mariadb": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END), 0) FROM SiteUser",
    "pgsql": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END), 0) FROM \"SiteUser\"",
    "where": [
-    "tools/opendmtq_tools/admin/signin_page.py:347"
+    "tools/opendmtq_tools/admin/signin_page.py:301"
    ]
   },
   {
@@ -3282,7 +3347,7 @@
    "pgsql": "DELETE FROM \"OneTimeLink\" WHERE expires < ?",
    "where": [
     "tools/opendmtq_tools/admin/site_links.py:39",
-    "tools/opendmtq_tools/signin/handoff.py:408",
+    "tools/opendmtq_tools/signin/handoff.py:413",
     "tools/opendmtq_tools/worker.py:101"
    ]
   },
@@ -3293,7 +3358,7 @@
    "pgsql": "INSERT INTO \"OneTimeLink\" (hash, account, next, expires) VALUES (?, ?, ?, ?)",
    "where": [
     "tools/opendmtq_tools/admin/site_links.py:41",
-    "tools/opendmtq_tools/signin/handoff.py:409"
+    "tools/opendmtq_tools/signin/handoff.py:414"
    ]
   },
   {
@@ -4172,6 +4237,15 @@
    ]
   },
   {
+   "sqlite": "SELECT name FROM SiteUser WHERE name = ?",
+   "mysql": "SELECT name FROM SiteUser WHERE name = ?",
+   "mariadb": "SELECT name FROM SiteUser WHERE name = ?",
+   "pgsql": "SELECT name FROM \"SiteUser\" WHERE name = ?",
+   "where": [
+    "tools/opendmtq_tools/signin/command.py:54"
+   ]
+  },
+  {
    "sqlite": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "mysql": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "mariadb": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -4195,7 +4269,8 @@
    "mariadb": "UPDATE IdentityProvider SET fail_at = ?, fail_why = ?, fail_values = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET fail_at = ?, fail_why = ?, fail_values = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/events.py:55"
+    "tools/opendmtq_tools/signin/events.py:55",
+    "tools/opendmtq_tools/signin/owner.py:387"
    ]
   },
   {
@@ -4242,15 +4317,6 @@
    "pgsql": "DELETE FROM \"SignInFlow\" WHERE state_hash = ?",
    "where": [
     "tools/opendmtq_tools/signin/flows.py:98"
-   ]
-  },
-  {
-   "sqlite": "SELECT name, pass FROM SiteUser WHERE name = ?",
-   "mysql": "SELECT name, pass FROM SiteUser WHERE name = ?",
-   "mariadb": "SELECT name, pass FROM SiteUser WHERE name = ?",
-   "pgsql": "SELECT name, pass FROM \"SiteUser\" WHERE name = ?",
-   "where": [
-    "tools/opendmtq_tools/signin/handoff.py:336"
    ]
   },
   {
@@ -4443,6 +4509,15 @@
    "pgsql": "INSERT INTO \"SiteUser\" (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
     "tools/opendmtq_tools/signin/mapping.py:299"
+   ]
+  },
+  {
+   "sqlite": "UPDATE IdentityProvider SET fail_at = NULL, fail_why = NULL, fail_values = NULL WHERE id = ?",
+   "mysql": "UPDATE IdentityProvider SET fail_at = NULL, fail_why = NULL, fail_values = NULL WHERE id = ?",
+   "mariadb": "UPDATE IdentityProvider SET fail_at = NULL, fail_why = NULL, fail_values = NULL WHERE id = ?",
+   "pgsql": "UPDATE \"IdentityProvider\" SET fail_at = NULL, fail_why = NULL, fail_values = NULL WHERE id = ?",
+   "where": [
+    "tools/opendmtq_tools/signin/owner.py:384"
    ]
   },
   {
