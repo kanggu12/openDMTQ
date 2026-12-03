@@ -55,17 +55,18 @@ a `PlayLog` table (score, grade and accuracy of that play, whether it beat the p
 with the keyboard), for "recent plays" and "new records". A year is kept.
 
 The whole site is behind a sign-in with an account: an ID and a password made on the Accounts page of the admin pages,
-and nowhere else (nobody makes their own). Whatever page a visitor asks for, the sign-in page comes first, then the page
-asked for. Before sign-in, no page content shows: no menu, no count of who is on air, no notice. These pages stay open
-without sign-in: the sign-in page with its language switch, the licenses, the health check, and the game's own paths. A
-browser stays signed in for 30 days; a new password, a new ID, or the account disabled, deleted or its player banned,
-ends its sign-ins at the next page. A player changes their own password and ID, and signs out everywhere else, on MY
-PAGE, with their current password and under the sign-in's limit on wrong ones; the account's game player, its note and
-its admin rights stay the owner's to set. Each such change is in the log of changes, by the account. The PC client makes
-one link itself: at its first PLAY, an account that has no game player is linked to the PC's game player when that
-player has no account either (never the owner's account or a banned player), in the log of changes too. For an account that
-also opens the admin pages, each of the three ends its sign-ins there too. The owner's account, whose ID and password
-are the server's, has Sign out everywhere else there, and the way to the Server page for its password.
+or an account people have at a sign-in service the owner added ([sign-in services](sign-in.md)). Whatever page a visitor
+asks for, the sign-in page comes first, then the page asked for. Before sign-in, no page content shows: no menu, no
+count of who is on air, no notice. These pages stay open without sign-in: the sign-in page with its language switch, the
+licenses, the health check, and the game's own paths. A browser stays signed in for 30 days; a new password, a new ID,
+or the account disabled, deleted or its player banned, ends its sign-ins at the next page. A player changes their own
+password and ID, and signs out everywhere else, on MY PAGE, with their current password and under the sign-in's limit on
+wrong ones; the account's game player, its note and its admin rights stay the owner's to set. Each such change is in the
+log of changes, by the account. The PC client makes one link itself: at its first PLAY, an account that has no game
+player is linked to the PC's game player when that player has no account either (never the owner's account or a banned
+player), in the log of changes too. For an account that also opens the admin pages, each of the three ends its sign-ins
+there too. The owner's account, whose ID and password are the server's, has Sign out everywhere else there, and the way
+to the Server page for its password.
 
 ## The setup
 
@@ -102,11 +103,11 @@ players and the app are the same everywhere.
 
 ## The admin pages
 
-The menu at the top: **Status, App, Songs, Players, Accounts, Broadcasts, Backups, Notices, Server, Logs**. What each
-page works on:
+The menu at the top: **Status, App, Songs, Players, Accounts, Sign-in, Broadcasts, Backups, Notices, Server, Logs**.
+What each page works on:
 
 <p align="center">
-  <img src="images/fig-admin-pages.svg" alt="What each admin page works on: the setup imports into data/content and data/apk/base and writes the address to .env; the Status page reads the server's health page; App builds, downloads and deletes in data/apk/out; Songs adds, removes and hides in data/custom; the Players page and each player's own page change the database (names, broadcasts, currencies, levels, items, bans), and Accounts its accounts and API tokens; Broadcasts works on the broadcast settings and data/state/live-rec; Backups on data/backups; Notices keeps the site's notice and the Discord and Slack webhooks in the database and the maintenance notice in data/custom/web/inspection; Server restarts and stops the server, moves its port, names the app, changes the owner's password and the server's settings (its database, cache, figures and HTTPS) in .env and the database, repairs it, deletes its data and uninstalls it; Logs reads the request log" width="100%">
+  <img src="images/fig-admin-pages.svg" alt="What each admin page works on: the setup imports into data/content and data/apk/base and writes the address to .env; the Status page reads the server's health page; App builds, downloads and deletes in data/apk/out; Songs adds, removes and hides in data/custom; the Players page and each player's own page change the database (names, broadcasts, currencies, levels, items, bans), Accounts its accounts and API tokens, and Sign-in its sign-in services; Broadcasts works on the broadcast settings and data/state/live-rec; Backups on data/backups; Notices keeps the site's notice and the Discord and Slack webhooks in the database and the maintenance notice in data/custom/web/inspection; Server restarts and stops the server, moves its port, names the app, changes the owner's password and the server's settings (its database, cache, figures and HTTPS) in .env and the database, repairs it, deletes its data and uninstalls it; Logs reads the request log" width="100%">
 </p>
 
 ### Where they are
@@ -135,13 +136,14 @@ that address leads to the same page at the new one (a permanent redirect, which 
 ### Signing in
 
 Sign in with an ID and a password: the owner's account, `ADMIN_USER` (`admin` unless set) and `ADMIN_PASSWORD` from
-`.env` (made by `setup`), which works even with the database damaged, or an account made on the Accounts page with
-admin rights. The owner's ID and password sign in to the players' site too: the admin pages keep a copy of the
-password there as the accounts' table keeps one, in the database (`ServerKey`'s `owner`), made again when `.env`
-changes. An account without admin rights is told it is for the players' site. The owner changes the
-owner's password on the [Server page](#the-server-page), or on the command line, the way in when it is lost:
-`./opendmtq password` (on Windows `OpenDMTQ.exe password`), which asks for it twice or makes one; on Kubernetes the
-chart's Secret.
+`.env` (made by `setup`), which works even with the database damaged, or an account made on the Accounts page with admin
+rights. With a [sign-in service](sign-in.md) that signs in to these pages, the form has its button or takes a
+directory's ID and password too, for accounts with admin rights; the server's own accounts and the owner's work as ever
+beside it, whether it answers or not. The owner's ID and password sign in to the players' site too: the admin pages keep
+a copy of the password there as the accounts' table keeps one, in the database (`ServerKey`'s `owner`), made again when
+`.env` changes. An account without admin rights is told it is for the players' site. The owner changes the owner's
+password on the [Server page](#the-server-page), or on the command line, the way in when it is lost: `./opendmtq
+password` (on Windows `OpenDMTQ.exe password`), which asks for it twice or makes one; on Kubernetes the chart's Secret.
 
 Wrong passwords are slowed down. After five failures in ten minutes from one address, that address must wait. Visits
 through the server also count together, and after thirty failures in ten minutes they all wait; only a visit on the
@@ -180,9 +182,10 @@ at the top of every page, for the site and the admin pages alike, and a cookie r
 | App | The app's name on phones, `TECHNIKA Q (<name>)`: the server's name, set on the Server page, or its address while it has none. Build the app (about 20 seconds, output shown live), download any build, delete one, or all the old ones at once. A build for another address is kept for download and does not replace the one the site offers. The PC client's installer for Windows, its size and its own download, set up for this server, and to which version the server updates the PC clients that play on it ([the PC client's installer](#the-pc-clients-installer)); an installer or updates the server did not take, each with why. Opened on the Windows bundle's server PC itself, [**Play on this PC**](#play-on-this-pc). |
 | Songs | Add a song package, remove added songs, hide or show any song; what takes more than a few seconds shows its progress until it ends. Each song's plays over the last 30 days, against the most played, and when it was last played. Says so when the server has no client data or no songs yet. See [songs.md](songs.md). |
 | Players | Search by name, sort by any column, when each last played, and a row of 14 small cells, one per day of the last two weeks, darker on days with more plays. A spreadsheet of them all. A name leads to [the player's own page](#a-players-page), a banned player's marked. On each row whether their broadcast is on, with its switch (while broadcasts are off for the server, the page says so and a switch that is on is held for then); under More: rename, reset scores, delete (those two ask first and make a backup first, and take the player's achievements with their scores; a deletion takes their game state, ban and game sign-ins too, and their number is never handed out again) ([live.md](live.md)). Under the list, while anyone is banned, the banned players with the reason, the end and the way to lift each ban; then the game for every player: unlimited currency for all of them, and what a new player starts with. |
-| Accounts | The site's accounts, the only way into it: make one (an ID, a password typed or made, whom it is for, the game player it is, admin rights to these pages too), and its password shows once with the message to send; under each account's More: a new password, disable or enable, admin rights, delete. Each with when it was made and last signed in. The lists of game players name each with the kind of device they last signed in from (Android or the PC client) and their last play. Under them the API's tokens: make one (a name and a scope: read, read and write, or figures only, which reads [the figures](monitoring.md) and no route of the API), shown once; each with whose it is, when it was last used and whether it works; revoke ([api.md](api.md)). |
+| Accounts | The site's accounts, the only way into it: make one (an ID, a password typed or made, whom it is for, the game player it is, admin rights to these pages too), and its password shows once with the message to send; under each account's More: a new password, disable or enable, admin rights, delete, and, with a [sign-in service](sign-in.md), its person there linked or unlinked. Each with when it was made and last signed in, who it is at the sign-in services, and, where one of their groups gave it admin rights, which service and until when. The lists of game players name each with the kind of device they last signed in from (Android or the PC client) and their last play. Under them the API's tokens: make one (a name and a scope: read, read and write, or figures only, which reads [the figures](monitoring.md) and no route of the API), shown once; each with whose it is, when it was last used and whether it works; revoke ([api.md](api.md)). |
+| Sign-in | What people sign in with: the server's own accounts, always on, and each [sign-in service](sign-in.md) with its state, where it signs people in and its last sign-in. Add one, change how it is reached or who signs in with it, test it, try it, turn it off or on, put it earlier or later, remove it; its details have its last sign-ins, and why one did not go through. |
 | Broadcasts | At the top, broadcasts for the whole server: on or off (off until turned on; turning them off while someone is on air asks first), how many players are switched on and on air, what new players start with (off, or on from their first play), and the stream's quality, one of four with what an hour of it takes and what each viewer's connection needs. Under it every broadcast, kept (players see them as past broadcasts): watch, download as one file, hide from players, delete one, selected or all of a player's. Disk used against the two limits (20 GB and 30 days by default), which are set here, and about how many hours of broadcast still fit at the quality chosen. See [live.md](live.md). |
-| Backups | Back up now, download, upload, restore (the server keeps running; the current state is saved first; who is broadcasting, the accounts, the API's tokens, the game's sign-ins and the Discord and Slack webhooks stay as they are now, a server with no account yet takes the backup's accounts, and one with nothing of its own yet (no webhook, account, player or play: a new PC, the new database of a move) the backup's webhooks, API tokens, game sign-ins and broadcast switches and settings too), delete, each with its date and kind (another server's data, kept before a move replaced it with this server's, is a kind of its own: never this server's newest backup, and kept until it is deleted). A backup or a restore that takes more than a few seconds shows its progress until it ends. A daily backup, on unless turned off: one a day while something has changed, the latest seven kept. The page shows the ones kept, each with its day and size, the newest on the right, and when the next one comes. Backups hold neither live video nor recordings, so they stay small. |
+| Backups | Back up now, download, upload, restore (the server keeps running; the current state is saved first; who is broadcasting, the accounts, the sign-in services, the API's tokens, the game's sign-ins and the Discord and Slack webhooks stay as they are now, a server with no account yet takes the backup's accounts, and one with nothing of its own yet (no webhook, account, player or play: a new PC, the new database of a move) the backup's webhooks, API tokens, sign-in services, game sign-ins and broadcast switches and settings too), delete, each with its date and kind (another server's data, kept before a move replaced it with this server's, is a kind of its own: never this server's newest backup, and kept until it is deleted). A backup or a restore that takes more than a few seconds shows its progress until it ends. A daily backup, on unless turned off: one a day while something has changed, the latest seven kept. The page shows the ones kept, each with its day and size, the newest on the right, and when the next one comes. Backups hold neither live video nor recordings, so they stay small. |
 | Notices | The owner's notice on the site, the game's maintenance notice, and messages to Discord and Slack ([the Notices page](#the-notices-page)). |
 | Server | The server's state and its one address; restart, stop, repair, the port, the app's name, the owner's password, the data part by part, uninstall ([the Server page](#the-server-page)). |
 | Logs | Three tabs. **Requests:** the last 24 hours as a chart, what was asked for most, by which devices and addresses, then the newest requests with filters by text, result and kind, a click on an address to filter by it, keep updating, and the log as a file (on a phone 50 at a time). **Plays:** every play, a page at a time, narrowed by a word, a player and days, with what the filter leaves added up over it (plays, new records, average accuracy, plays per day or week, grades), a play made with the keyboard marked as on the site; it also comes as a CSV file, whose last column, `keys`, is 1 for such a play. **Changes:** what was done on these pages and through the API, sign-ins and failed sign-ins too, and what players changed of their own accounts on MY PAGE (a password, an ID, a sign-out everywhere else), when, by whom and on what, in words (at most a few hundred kilobytes are kept). |

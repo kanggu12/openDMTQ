@@ -76,6 +76,11 @@ processor cores serve hundreds of requests a second ([measured](../README.md#fas
 Each needs an account: make them in the setup or on the **Accounts** page, which gives the message to send. The rest is
 theirs: [playing on a server](play.md).
 
+**Can they sign in with an account they have already?**
+With Keycloak, Microsoft Entra ID, Google, Authentik, AD FS, Okta or another OpenID Connect service, and with the
+directory of an office or a school (Active Directory, OpenLDAP, FreeIPA and others), once you add it on the admin pages'
+**Sign-in** page ([sign-in services](sign-in.md)).
+
 **Which port does it use?**
 One, for everything: the game, the players' site, the admin pages and the API, 8791 unless another program has it.
 `port <port>`, or the admin pages' **Server** page, moves it; phones then install the app built for the new port

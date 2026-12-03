@@ -16,12 +16,14 @@ owner gave it, in Chrome or Samsung Internet. When it still does not open, the s
 
 ### The sign-in is refused
 
-The ID and the password are the ones the server's owner made for you, or the ones you set on
-[MY PAGE](play.md#my-page): nobody makes their own account, and the owner can give an account a new password. After too
-many wrong passwords the site says **Too many failed sign-ins. Try again in ten minutes.** The PC client signs in with
-the same account, under the same limit. A player the owner has banned is refused with the owner's reason, and the ban's
-end when it has one (**This account cannot sign in until ...**); the game then stops at its own **Network connection
-error.**, with OpenDMTQ's notice **You cannot play on this server** and the same reason over it.
+The ID and the password are the ones the server's owner made for you, or the ones you set on [MY PAGE](play.md#my-page),
+and the owner can give an account a new password. Where the page has buttons of other services, or says that a
+directory's ID and password work too, the account is the one you have there, and its password is changed there; a
+sentence on the sign-in page says why such a sign-in did not go through, and the owner sees the reason in full. After
+too many wrong passwords the site says **Too many failed sign-ins**, and for how many minutes. The PC client signs in
+with the same account, under the same limit. A player the owner has banned is refused with the owner's reason, and the
+ban's end when it has one (**This account cannot sign in until ...**); the game then stops at its own **Network
+connection error.**, with OpenDMTQ's notice **You cannot play on this server** and the same reason over it.
 
 ### The app does not download or install
 
@@ -290,6 +292,13 @@ asks it again, in the database's words where they are the same (nothing answers,
 the certificates), and else: the user may not do what the cache needs (its ACL: [the commands it
 needs](cache.md#cache_url)), it is loading its data, it is full (`maxmemory`), or the encrypted connection could not be
 made.
+
+### A sign-in service signs nobody in
+
+Its tile on the **Sign-in** page says what is wrong, with the button that puts it right, and **Details** has why each of
+the last sign-ins did not go through ([what it says, and what it is](sign-in.md#when-something-does-not-work)).
+`./opendmtq signin` says the same on the server PC, and `./opendmtq signin test` goes through it step by step. The
+server's own accounts sign in all the while.
 
 ### Restoring
 

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 956 616" width="956" height="616" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="What each admin page works on: the setup imports into data/content and data/apk/base and writes the address to .env; the status page reads the server's health page; the App page builds, downloads and deletes in data/apk/out; the Songs page adds, removes and hides in data/custom; the Players page and each player's own page change the database (names, broadcasts, currencies, levels, items, bans), and the Accounts page its accounts; the Broadcasts page works on the database's broadcast settings and data/state/live-rec; Backups on data/backups; Notices keeps the site's notice and the Discord and Slack webhooks in the database and turns the maintenance notice in data/custom/web/inspection on or off; Server restarts and stops the server, moves its port, names the app, changes the owner's password and the server's settings (its database, cache, figures and HTTPS) in .env and the database, repairs it, deletes its data part by part and uninstalls it; Logs reads the request log">
-<rect x="-28" y="-28" width="956" height="616" rx="16" fill="#11151a"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 956 668" width="956" height="668" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="What each admin page works on: the setup imports into data/content and data/apk/base and writes the address to .env; the status page reads the server's health page; the App page builds, downloads and deletes in data/apk/out; the Songs page adds, removes and hides in data/custom; the Players page and each player's own page change the database (names, broadcasts, currencies, levels, items, bans), the Accounts page its accounts and the Sign-in page its sign-in services; the Broadcasts page works on the database's broadcast settings and data/state/live-rec; Backups on data/backups; Notices keeps the site's notice and the Discord and Slack webhooks in the database and turns the maintenance notice in data/custom/web/inspection on or off; Server restarts and stops the server, moves its port, names the app, changes the owner's password and the server's settings (its database, cache, figures and HTTPS) in .env and the database, repairs it, deletes its data part by part and uninstalls it; Logs reads the request log">
+<rect x="-28" y="-28" width="956" height="668" rx="16" fill="#11151a"/>
 <path d="M0,0 H158 L170,12 V40 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="14" y="24.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Setup</text>
 <path d="M560,0 H888 L900,12 V40 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
@@ -33,48 +33,53 @@
 <path d="M0,260 H158 L170,272 V300 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="14" y="284.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Accounts</text>
 <path d="M0,312 H158 L170,324 V352 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="14" y="336.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Broadcasts</text>
-<path d="M560,312 H888 L900,324 V352 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="574" y="336.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">the database, data/state/live-rec</text>
-<path d="M170.5,332 L552,332" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
-<path d="M559,332 L550.0,336.5 L550.0,327.5 Z" fill="#7b8794" data-tip="559,332"/>
-<text x="365" y="325" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">on or off, recordings</text>
+<text x="14" y="336.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Sign-in</text>
 <path d="M0,364 H158 L170,376 V404 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="14" y="388.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Backups</text>
+<text x="14" y="388.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Broadcasts</text>
 <path d="M560,364 H888 L900,376 V404 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="574" y="388.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">data/backups</text>
+<text x="574" y="388.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">the database, data/state/live-rec</text>
 <path d="M170.5,384 L552,384" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M559,384 L550.0,388.5 L550.0,379.5 Z" fill="#7b8794" data-tip="559,384"/>
-<text x="365" y="377" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">back up, restore</text>
+<text x="365" y="377" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">on or off, recordings</text>
 <path d="M0,416 H158 L170,428 V456 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="14" y="440.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Notices</text>
+<text x="14" y="440.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Backups</text>
 <path d="M560,416 H888 L900,428 V456 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="574" y="440.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">the database, data/custom</text>
+<text x="574" y="440.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">data/backups</text>
 <path d="M170.5,436 L552,436" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M559,436 L550.0,440.5 L550.0,431.5 Z" fill="#7b8794" data-tip="559,436"/>
-<text x="365" y="429" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">the site's notice, maintenance, Discord, Slack</text>
+<text x="365" y="429" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">back up, restore</text>
 <path d="M0,468 H158 L170,480 V508 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="14" y="492.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Server</text>
+<text x="14" y="492.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Notices</text>
 <path d="M560,468 H888 L900,480 V508 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="574" y="492.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">.env, the database, data/, its files</text>
+<text x="574" y="492.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">the database, data/custom</text>
 <path d="M170.5,488 L552,488" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M559,488 L550.0,492.5 L550.0,483.5 Z" fill="#7b8794" data-tip="559,488"/>
-<text x="365" y="481" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">restart, port, name, password, settings, repair, uninstall</text>
+<text x="365" y="481" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">the site's notice, maintenance, Discord, Slack</text>
 <path d="M0,520 H158 L170,532 V560 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="14" y="544.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Logs</text>
+<text x="14" y="544.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Server</text>
 <path d="M560,520 H888 L900,532 V560 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="574" y="544.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">data/state/logs/access.log</text>
+<text x="574" y="544.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">.env, the database, data/, its files</text>
 <path d="M170.5,540 L552,540" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M559,540 L550.0,544.5 L550.0,535.5 Z" fill="#7b8794" data-tip="559,540"/>
-<text x="365" y="533" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">reads</text>
-<path d="M560,208 H888 L900,220 V300 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="574" y="240.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">the database</text>
-<text x="574" y="259.5" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="574,886">players and their game state,</text>
-<text x="574" y="277" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="574,886">scores, accounts</text>
+<text x="365" y="533" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">restart, port, name, password, settings, repair, uninstall</text>
+<path d="M0,572 H158 L170,584 V612 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
+<text x="14" y="596.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,156">Logs</text>
+<path d="M560,572 H888 L900,584 V612 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
+<text x="574" y="596.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">data/state/logs/access.log</text>
+<path d="M170.5,592 L552,592" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M559,592 L550.0,596.5 L550.0,587.5 Z" fill="#7b8794" data-tip="559,592"/>
+<text x="365" y="585" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">reads</text>
+<path d="M560,208 H888 L900,220 V352 H560 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
+<text x="574" y="264.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="574,886">the database</text>
+<text x="574" y="283.5" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="574,886">players and their game state,</text>
+<text x="574" y="301" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="574,886">scores, accounts, sign-in services</text>
 <path d="M170.5,228 L552,228" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M559,228 L550.0,232.5 L550.0,223.5 Z" fill="#7b8794" data-tip="559,228"/>
 <text x="365" y="221" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">names, broadcasts; currency, level, items, a ban</text>
 <path d="M170.5,280 L552,280" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M559,280 L550.0,284.5 L550.0,275.5 Z" fill="#7b8794" data-tip="559,280"/>
 <text x="365" y="273" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">make, link, switch off, delete, API tokens</text>
+<path d="M170.5,332 L552,332" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M559,332 L550.0,336.5 L550.0,327.5 Z" fill="#7b8794" data-tip="559,332"/>
+<text x="365" y="325" font-size="12" fill="#aeb8c3" text-anchor="middle" data-box="180,550">add, change, test, order, on or off, remove</text>
 </svg>

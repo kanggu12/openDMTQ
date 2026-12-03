@@ -1,13 +1,14 @@
 # Playing on a server
 
 For players: the game on an Android phone or tablet, or on a Windows PC, from the site of the OpenDMTQ server you play
-on. The server's owner runs it and makes your account.
+on. The server's owner runs it, and says how you sign in.
 
 ## What you need
 
-- **An account:** an ID and a password from the server's owner. Nobody makes their own: the owner makes each one on
-  the admin pages, with a message to send that has the server's address, the ID and the password. You can change both
-  later on [MY PAGE](#my-page).
+- **An account:** an ID and a password from the server's owner, who makes each one on the admin pages, with a message to
+  send that has the server's address, the ID and the password. You can change both later on [MY PAGE](#my-page). On some
+  servers it is an account you have already: the sign-in page then has a button, **Sign in with** its name, or says
+  whose ID and password it takes too.
 - **A phone, a tablet or a PC** the game runs on ([which devices](#which-devices)).
 - **The server's network:** the same Wi-Fi as the server, or any internet connection when the server is reachable from
   outside. The server's download page says which.
@@ -38,7 +39,8 @@ on. The server's owner runs it and makes your account.
 1. Open the server's address (the one in the owner's message, such as `http://192.168.1.10:8791/`) in Chrome or
    Samsung Internet, or scan the server's QR code. Inside a messenger app (KakaoTalk, LINE and others) the page offers
    **Open in browser**: a download may fail there.
-2. Sign in with your ID and password. The browser stays signed in for 30 days.
+2. Sign in with your ID and password, or with a button under the form: it opens that service's own page, which brings
+   you back signed in. The browser stays signed in for 30 days.
 3. Tap **Download app (.apk)**. If the browser warns, download anyway.
 4. Open the file. If Android blocks it, turn on **Allow from this source** under **Install unknown apps**; if Play
    Protect warns, choose **Install anyway**.
@@ -126,6 +128,9 @@ Your name or badge at the top of every page of the site opens **MY PAGE**. Only 
   - **the ID:** the new one and your current password. Your plays, records and broadcasts stay yours: they go with your
     game player, not the ID. An account's API tokens go with it;
   - **Sign out everywhere else.**
+
+  An account you sign in to with another service's or a directory's has no password here: the page says where it is
+  changed.
 
   After any of the three, every other browser and the PC client sign in again; this browser stays signed in. An account
   that opens the admin pages signs in to them again too, in this browser as well. Wrong

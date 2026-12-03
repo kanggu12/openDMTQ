@@ -98,6 +98,9 @@ the server's one port.
 - **Admin pages and an HTTP API.** The setup, the app, songs, players, accounts, broadcasts, backups and the server
   itself (restart, repair, its port, its database, cache and figures, uninstall) in the browser, all also as JSON
   ([the API](docs/api.md)).
+- **The accounts people have already.** Sign-in with Keycloak, Microsoft Entra ID, Google, Active Directory and others
+  beside the server's own accounts, on the site, the PC client and the admin pages ([sign-in
+  services](docs/sign-in.md)).
 - **No internet needed** once the files are in ([without internet](docs/closed-network.md)).
 - **Tested before every release** on the real game files, on Windows, Debian, Ubuntu and Docker, and the PC client
   under Wine and on Windows itself ([testing](docs/testing.md)).
@@ -168,11 +171,11 @@ database server of yours ([privacy](docs/faq.md#privacy)).
 - **For players:** [playing on a server](docs/play.md) · [the PC client](docs/windows-player.md) ·
   [troubleshooting](docs/troubleshooting.md#for-players)
 - **For server owners:** [installing](docs/install.md) · [the game's files](docs/game-files.md) · [the site and the
-  admin pages](docs/admin.md) · [songs](docs/songs.md) · [playing from outside your home](docs/internet.md) · [live
-  broadcasts](docs/live.md) · [the database](docs/database.md) · [the cache](docs/cache.md) ·
-  [monitoring](docs/monitoring.md) · [Kubernetes](docs/kubernetes.md) · [without internet](docs/closed-network.md) ·
-  [the API](docs/api.md) · [troubleshooting](docs/troubleshooting.md#for-server-owners) · [questions and
-  answers](docs/faq.md)
+  admin pages](docs/admin.md) · [sign-in services](docs/sign-in.md) · [songs](docs/songs.md) · [playing from outside
+  your home](docs/internet.md) · [live broadcasts](docs/live.md) · [the database](docs/database.md) · [the
+  cache](docs/cache.md) · [monitoring](docs/monitoring.md) · [Kubernetes](docs/kubernetes.md) · [without
+  internet](docs/closed-network.md) · [the API](docs/api.md) ·
+  [troubleshooting](docs/troubleshooting.md#for-server-owners) · [questions and answers](docs/faq.md)
 
 ## Contributing
 

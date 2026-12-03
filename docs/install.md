@@ -177,6 +177,7 @@ Android phone or tablet, or the PC client on a Windows PC: [playing on a server]
 | Remove it | admin pages, **Server**, **Uninstall** (or `OpenDMTQ.exe uninstall`) | `./opendmtq uninstall`, or the same page | `./opendmtq uninstall` |
 | Move it to another port | admin pages, **Server**, **Move to this port** (or `OpenDMTQ.exe port <port>`) | `./opendmtq port <port>`, or the same page | `./opendmtq port <port>` |
 | Change the owner's password | admin pages, **Server**, **The owner's password** (or `OpenDMTQ.exe password`) | `./opendmtq password`, or the same page | `./opendmtq password` |
+| Let people sign in with accounts they have ([sign-in services](sign-in.md)) | admin pages, **Sign-in** (or `OpenDMTQ.exe signin add <service>`) | `./opendmtq signin add <service>`, or the same page | `./opendmtq signin add <service>`, or the same page |
 | Move the data to another database ([the database](database.md)) | admin pages, **Server**, the Settings card (or `OpenDMTQ.exe db move <url>`) | `./opendmtq db move <url>`, or the same page | `./opendmtq db move <url>`, or `./opendmtq db use mariadb` for one on this PC |
 | Use a cache ([the cache](cache.md)) | admin pages, **Server**, the Settings card (or `OpenDMTQ.exe cache use <url>`) | `./opendmtq cache use <url>`, or the same page | `./opendmtq cache use <url>`, or `./opendmtq cache use valkey` |
 | See the server's figures ([monitoring](monitoring.md)) | `OpenDMTQ.exe metrics` | `./opendmtq metrics` | `./opendmtq metrics` |

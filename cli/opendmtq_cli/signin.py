@@ -1,4 +1,4 @@
-"""The sign-in services from a terminal, as the admin pages' Sign-in page has them, on every install kind:
+"""The sign-in services from a terminal, as the admin pages' Sign-in page has them, on every install kind (docs/sign-in.md):
 
     signin [list [NAME]]                    the services people sign in with beside the server's own accounts: each one's state,
                                             where it signs people in and who may; one of them with its settings and sign-ins
