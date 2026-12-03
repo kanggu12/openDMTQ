@@ -136,6 +136,18 @@ function odq_level_exp(int $level): int
 }
 
 /*
+ * True when the server has an account for the player id, false when it has none, null when the database could not say.
+ * Only a player with an account is ever ranked: a save for anyone else would be kept for nobody.
+ */
+function odq_account_known(int $guid): ?bool
+{
+    // As text, as the column holds the id (and as every database compares it).
+    $rows = odq_try_rows(odq_db(), 'SELECT 1 FROM Member WHERE guid = :guid LIMIT 1', [':guid' => (string)$guid]);
+    // A failed read is no answer: the caller must not take it for "no account".
+    return $rows === null ? null : $rows !== [];
+}
+
+/*
  * A player's game state: ['mpoint', 'qpoint', 'exp', 'level', 'own_unlimited' (their own switch), 'unlimited' (theirs or the
  * server's), 'kept' (a row of theirs exists)]. Without a row, the server's start values. $db: a handle in a transaction,
  * which then reads what it has written.

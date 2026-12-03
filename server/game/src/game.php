@@ -401,18 +401,6 @@ function odq_save_valid($guid, $pattern, $stat): bool
 }
 
 /*
- * True when the server has an account for the player id, false when it has none, null when the database could not say.
- * Only a player with an account is ever ranked: a save for anyone else would be kept for nobody.
- */
-function odq_account_known(int $guid): ?bool
-{
-    // As text, as the column holds the id (and as every database compares it).
-    $rows = odq_try_rows(odq_db(), 'SELECT 1 FROM Member WHERE guid = :guid LIMIT 1', [':guid' => (string)$guid]);
-    // A failed read is no answer: the caller must not take it for "no account".
-    return $rows === null ? null : $rows !== [];
-}
-
-/*
  * True when the request that brings a save says the play was made with the keyboard: the PC client's player sends
  * X-OpenDMTQ-Keys: 1 with the save when any lane key was pressed during that song, and no such header otherwise; a phone
  * never sends it. Only the value 1 marks a play. The mark is kept with the play and its best (game.savePlayResult) for

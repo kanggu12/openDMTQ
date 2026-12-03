@@ -189,7 +189,8 @@ function odq_quest_list(int $guid): array
 {
     $replies = [];
     // An app of before shows the words of its own table in place of these: it gets none, and they wait for the new app.
-    foreach (odq_app() === 0 ? [] : odq_quests_now($guid) as $place => $now) {
+    // Nor does a number nobody has.
+    foreach (odq_app() === 0 || !odq_quest_lines() || odq_account_known($guid) === false ? [] : odq_quests_now($guid) as $place => $now) {
         $replies[$place] = odq_quest_reply($place, $now);
     }
     return odq_quest_places($replies);

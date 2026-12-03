@@ -80,10 +80,16 @@ function odq_mail_left(?int $until): int
 
 /*
  * A mail opened by its player, in the game or on the site ($how: game, site): noted, and its gift given, once, behind the player's
- * guard. False when it is not there for them (opened already, taken back, over, another's), null when the database did not take it.
+ * guard. False when it is not there for them (opened already, taken back, over, another's) or nobody has that number, null when the
+ * database did not take it.
  */
 function odq_mail_open(int $guid, int $id, string $how): ?bool
 {
+    // A request without a signature can name a number below 1: nobody's, so nothing is kept for it.
+    $known = $guid > 0 ? odq_account_known($guid) : false;
+    if ($known !== true) {
+        return $known;
+    }
     try {
         $given = odq_db()->write("player:$guid", static function (OdqDb $db) use ($guid, $id, $how): bool {
             foreach (odq_mails_for($guid, $db) as $mail) {

@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "ffea9368",
+ "commit": "22f3df28",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1049,21 +1049,12 @@
    ]
   },
   {
-   "sqlite": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
-   "mysql": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
-   "mariadb": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
-   "pgsql": "SELECT 1 FROM \"Member\" WHERE guid = :guid LIMIT 1",
-   "where": [
-    "server/game/src/game.php:410"
-   ]
-  },
-  {
    "sqlite": "SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g",
    "mysql": "SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g",
    "mariadb": "SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "SELECT score FROM \"Play\" WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:526"
+    "server/game/src/game.php:514"
    ]
   },
   {
@@ -1072,7 +1063,7 @@
    "mariadb": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`, plays)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)",
    "pgsql": "INSERT INTO \"Play\" (pattern_id, user_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement, keys, plays)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)",
    "where": [
-    "server/game/src/game.php:535"
+    "server/game/src/game.php:523"
    ]
   },
   {
@@ -1081,7 +1072,7 @@
    "mariadb": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio), plays = plays + 1\n                          WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "UPDATE \"Play\" SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          \"isAllCombo\" = CASE WHEN \"isAllCombo\" = 'N' THEN :combo ELSE \"isAllCombo\" END,\n                          \"isPerfectPlay\" = CASE WHEN \"isPerfectPlay\" = 'N' THEN :perfect ELSE \"isPerfectPlay\" END,\n                          score = odq_greatest(score, :score), judgement = odq_greatest(judgement, :ratio), plays = plays + 1\n                          WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:544"
+    "server/game/src/game.php:532"
    ]
   },
   {
@@ -1090,7 +1081,7 @@
    "mariadb": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "pgsql": "INSERT INTO \"PlayLog\" (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "where": [
-    "server/game/src/game.php:555"
+    "server/game/src/game.php:543"
    ]
   },
   {
@@ -1099,7 +1090,7 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:653"
+    "server/game/src/game.php:641"
    ]
   },
   {
@@ -1289,7 +1280,7 @@
    "mariadb": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "pgsql": "INSERT INTO \"PlayerMail\" (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "where": [
-    "server/game/src/mails.php:91"
+    "server/game/src/mails.php:97"
    ]
   },
   {
@@ -1322,12 +1313,21 @@
    ]
   },
   {
+   "sqlite": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
+   "mysql": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
+   "mariadb": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
+   "pgsql": "SELECT 1 FROM \"Member\" WHERE guid = :guid LIMIT 1",
+   "where": [
+    "server/game/src/player.php:145"
+   ]
+  },
+  {
    "sqlite": "SELECT mpoint, qpoint, exp, unlimited FROM PlayerState WHERE guid = :g",
    "mysql": "SELECT mpoint, qpoint, exp, unlimited FROM PlayerState WHERE guid = :g",
    "mariadb": "SELECT mpoint, qpoint, exp, unlimited FROM PlayerState WHERE guid = :g",
    "pgsql": "SELECT mpoint, qpoint, exp, unlimited FROM \"PlayerState\" WHERE guid = :g",
    "where": [
-    "server/game/src/player.php:148"
+    "server/game/src/player.php:160"
    ]
   },
   {
@@ -1336,7 +1336,7 @@
    "mariadb": "INSERT INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES (:g, :m, :q, :e, 0, :now)\n              ON DUPLICATE KEY UPDATE mpoint = VALUES(mpoint), qpoint = VALUES(qpoint), exp = VALUES(exp),\n              changed_at = VALUES(changed_at)",
    "pgsql": "INSERT INTO \"PlayerState\" (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES (:g, :m, :q, :e, 0, :now)\n              ON CONFLICT (guid) DO UPDATE SET mpoint = excluded.mpoint, qpoint = excluded.qpoint, exp = excluded.exp,\n              changed_at = excluded.changed_at",
    "where": [
-    "server/game/src/player.php:186"
+    "server/game/src/player.php:198"
    ]
   },
   {
@@ -1345,7 +1345,7 @@
    "mariadb": "SELECT item_id, owned FROM PlayerItem WHERE guid = :g ORDER BY item_id",
    "pgsql": "SELECT item_id, owned FROM \"PlayerItem\" WHERE guid = :g ORDER BY item_id NULLS FIRST",
    "where": [
-    "server/game/src/player.php:204"
+    "server/game/src/player.php:216"
    ]
   },
   {
@@ -1354,7 +1354,7 @@
    "mariadb": "INSERT INTO PlayerItem (guid, item_id, owned, how, at) VALUES (:g, :i, 1, :how, :now)\n              ON DUPLICATE KEY UPDATE owned = 1, how = VALUES(how), at = VALUES(at)",
    "pgsql": "INSERT INTO \"PlayerItem\" (guid, item_id, owned, how, at) VALUES (:g, :i, 1, :how, :now)\n              ON CONFLICT (guid, item_id) DO UPDATE SET owned = 1, how = excluded.how, at = excluded.at",
    "where": [
-    "server/game/src/player.php:227"
+    "server/game/src/player.php:239"
    ]
   },
   {
@@ -1363,7 +1363,7 @@
    "mariadb": "SELECT reason, since, until, `by` FROM PlayerBan WHERE guid = :g",
    "pgsql": "SELECT reason, since, until, by FROM \"PlayerBan\" WHERE guid = :g",
    "where": [
-    "server/game/src/player.php:249"
+    "server/game/src/player.php:261"
    ]
   },
   {
@@ -1372,7 +1372,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                         ON DUPLICATE KEY UPDATE toast_id = IF(toast <=> 'ban', toast_id, toast_id + 1),\n                         toast = IF(toast <=> 'ban', toast, 'ban')",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                         ON DUPLICATE KEY UPDATE toast_id = IF(toast <=> 'ban', toast_id, toast_id + 1),\n                         toast = IF(toast <=> 'ban', toast, 'ban')",
    "where": [
-    "server/game/src/player.php:321"
+    "server/game/src/player.php:333"
    ],
    "only": [
     "mariadb",
@@ -1386,7 +1386,7 @@
    "mariadb": " WHERE NOT (LiveSwitch.toast <=> 'ban')",
    "pgsql": " WHERE \"LiveSwitch\".toast IS DISTINCT FROM 'ban'",
    "where": [
-    "server/game/src/player.php:326"
+    "server/game/src/player.php:338"
    ]
   },
   {
@@ -1395,7 +1395,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                      ON DUPLICATE KEY UPDATE toast = 'ban', toast_id = LiveSwitch.toast_id + 1{$only}",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, 'ban', 1)\n                      ON CONFLICT (guid) DO UPDATE SET toast = 'ban', toast_id = \"LiveSwitch\".toast_id + 1{$only}",
    "where": [
-    "server/game/src/player.php:327"
+    "server/game/src/player.php:339"
    ]
   },
   {
@@ -1431,7 +1431,7 @@
    "mariadb": "SELECT COUNT(*) FROM Quest WHERE id = :q",
    "pgsql": "SELECT COUNT(*) FROM \"Quest\" WHERE id = :q",
    "where": [
-    "server/game/src/quests.php:217"
+    "server/game/src/quests.php:218"
    ]
   },
   {
@@ -1440,7 +1440,7 @@
    "mariadb": "INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)\n                  ON DUPLICATE KEY UPDATE counts = VALUES(counts), done_at = VALUES(done_at), changed_at = VALUES(changed_at)",
    "pgsql": "INSERT INTO \"PlayerQuest\" (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)\n                  ON CONFLICT (guid, quest_id, round) DO UPDATE SET counts = excluded.counts, done_at = excluded.done_at, changed_at = excluded.changed_at",
    "where": [
-    "server/game/src/quests.php:220"
+    "server/game/src/quests.php:221"
    ]
   },
   {

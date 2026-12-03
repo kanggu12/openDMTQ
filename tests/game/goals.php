@@ -507,5 +507,47 @@ foreach (['Quest', 'PlayerQuest'] as $table) {
     $db->run("DELETE FROM $table");
 }
 
+// ------------------------------------------------------------------ GAME-342: a number nobody has
+
+/* A fingerprint of every table's rows. */
+function tables(): array
+{
+    global $db, $app;
+    $out = [];
+    foreach (array_column(json_decode((string)file_get_contents("$app/schema/schema.json"), true)['tables'], 'name') as $table) {
+        $out[$table] = md5(json_encode(odq_try_rows($db, "SELECT * FROM $table")));
+    }
+    return $out;
+}
+
+require_once "$app/game/src/rpc.php";
+$open = mail_to(['line' => ['en' => 'For everybody']], ['type' => 'song', 'value' => 3]);
+quest('game', 0, [['what' => 'play']], [['type' => 'max', 'value' => 5]]);
+lock('song', 2, [['type' => 'max', 'value' => 10]]);
+$db->run("INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (7, 120, 1, 'test')");
+call('game.getOwnQuestList', [9571]);
+$stat = array_fill(0, 12, 0) + [12 => 100];
+$wrote = [];
+$before = tables();
+foreach (array_keys(odq_methods()) as $method) {
+    foreach ([0, -7, '-8', null, 'x', 987654321] as $nobody) {
+        // What a mail, a song's price, a product, an item, a chart's start and a save are asked with.
+        foreach ([[$open, 1], ['1000002', '1000002'], [90001, 1], [30001, 0, 0, 100001], [7], [7, $stat, 100, 0, [0, 0, 0], [0, 0, 0], 'made-up']] as $rest) {
+            call($method, [$nobody, ...$rest], 1, '');
+        }
+    }
+    $after = tables();
+    if ($after !== $before) {
+        $wrote[$method] = array_keys(array_diff_assoc($after, $before));
+        $before = $after;
+    }
+}
+check('GAME-342 no call of the game\'s keeps anything for a number nobody has', $wrote === [], $wrote);
+check('GAME-342 and it has no quest, no mail, and opens none', call('game.getOwnQuestList', [987654321]) === call('game.getOwnQuestList', [-7]) && call('game.getOwnQuestList', [-7])['repeat_quest'] === null
+    && call('memo.getMemoList', [-7, 0, 20], 1, '') === [] && call('shop.receiveItem', [-7, $open], 1, '') === 'SVC.05008', [call('game.getOwnQuestList', [987654321]), call('shop.receiveItem', [-7, $open], 1, '')]);
+foreach (['Quest', 'PlayerQuest', 'Mail', 'PlayerMail', 'PlayLock', 'PlayerOpen', 'ChartPrice'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
 echo $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);
