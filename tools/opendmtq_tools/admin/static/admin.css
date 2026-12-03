@@ -1791,6 +1791,8 @@ dialog.sheet[open] .go-inline { display: none; }
 .small-mark { display: grid; place-items: center; flex: none; width: 24px; height: 18px; margin-right: 8px; font: 800 11px/1 var(--display); color: #dfe5ea; background: #0f1418; box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.6); }
 /* A wide one across the panel's two columns, as a form's button too (the form itself is no box there). */
 .row-more-in .btns > .across, .row-more-in .btns > form.across .btn { grid-column: 1 / -1; }
+/* So row by row on a phone too (where a table's buttons go side by side in columns of their own: style.css). */
+.row-more-in .btns:has(> .across) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
 /* The link just made, under its words; in the sheet that makes it, the two it connects, where the step begins. */
 .account-made .copy-box { margin-top: 14px; }
 .step .land-pair { justify-content: start; margin: 4px 0 18px; }

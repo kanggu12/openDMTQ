@@ -1491,7 +1491,8 @@ a.way-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3p
 .land-pair.bad { --land: #ff5f72; }
 .land-pair.ok i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238cf23d' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E"); }
 .land-pair.bad i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff5f72' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M7 7l10 10M17 7L7 17'/%3E%3C/svg%3E"); }
-.land-pair.link i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffb23d' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M12 6v12M6 12h12'/%3E%3C/svg%3E"); }
+/* Drawn in the page's own colour: the site's green, the admin pages' amber. */
+.land-pair.link i { background: linear-gradient(var(--accent), var(--accent)) center / 10px 2px no-repeat, linear-gradient(var(--accent), var(--accent)) center / 2px 10px no-repeat, #1b2026; }
 .land .signin-lead, .land-why, .land-after { margin: 8px 0 0; text-align: center; text-wrap: balance; line-height: 1.55; overflow-wrap: anywhere; }
 .land-why { color: #ffc4cb; font-size: var(--t-md); }
 .land-after { margin-top: 16px; color: var(--ash); font-size: var(--t-sm); }
@@ -1501,6 +1502,9 @@ a.way-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3p
 .land-rows > div:last-child { border-bottom: 1px solid var(--seam); }
 .land-rows dt { color: var(--ash); overflow-wrap: anywhere; }
 .land-rows dd { margin: 0; color: #fff; overflow-wrap: anywhere; }
+/* Who it is there, the name and the mail address: side by side where they fit, else each on a line. */
+.land-rows .part { display: inline-block; margin-right: 10px; }
+.land-rows .part + .part { color: var(--ash); }
 @media (max-width: 420px) { .land-rows > div { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; } }
 /* A phone held sideways, as the game's own web view shows this page (its score viewer is behind the sign-in): the wordmark
    beside the form, smaller, so that the form is on the screen without scrolling. What else the page says (a notice) goes

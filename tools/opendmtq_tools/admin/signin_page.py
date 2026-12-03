@@ -389,7 +389,7 @@ def landing(state, name="", mark=None, outcome="", why="", who="", account="", t
             out.update(line=sentence(why_words(result["why"], values), values.values()), fix=filled(fix, values) if fix in strings.STRINGS["en"] else "")
         if result.get("who"):
             rights = {"admin": "sso.land_admin", "player": "sso.land_player"}.get(result.get("role"), "sso.land_nowhere")
-            out["rows"] = [(name, " · ".join(x for x in (result["who"], result.get("email")) if x))]
+            out["rows"] = [(name, Markup(" ").join(Markup('<span class="part">{}</span>').format(x) for x in (result["who"], result.get("email")) if x))]
             if result.get("account"):
                 out["rows"].append((t("sso.land_id"), t("sso.land_id_new", id=result["account"]) if result.get("new") else result["account"]))
             out["rows"] += [(t("sso.land_groups"), ", ".join(result.get("groups") or []) or t("sso.land_groups_none")), (t("sso.land_rights"), t(rights))]

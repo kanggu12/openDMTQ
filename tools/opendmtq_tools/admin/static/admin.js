@@ -1387,13 +1387,11 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       if (!list || list.hidden) return;
       list.classList.remove('tight', 'tighter');
       const shown = [...list.children].filter(li => !li.hidden);
-      // A name past its step's own box (the steps squeezed together), or the last step past the line's room.
+      // A number or a name past its step's own box (the steps squeezed together), or the last step past the line's room.
       const room = list.getBoundingClientRect().right - parseFloat(getComputedStyle(list).paddingRight);
       const past = el => el && el.getBoundingClientRect().right > room + 1;
-      const squeezed = () => past(shown[shown.length - 1]) || shown.some(li => {
-        const name = li.querySelector('.name');
-        return name && name.getBoundingClientRect().right > li.getBoundingClientRect().right + 1;
-      });
+      const squeezed = () => past(shown[shown.length - 1])
+        || shown.some(li => [...li.children].some(part => part.getBoundingClientRect().right > li.getBoundingClientRect().right + 1));
       if (squeezed()) list.classList.add('tight');
       if (squeezed()) list.classList.add('tighter');
     };
