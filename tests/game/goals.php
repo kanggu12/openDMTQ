@@ -253,7 +253,11 @@ $p1 = $prices(1);
 ksort($p1);
 check('GAME-318 a closed chart has the price that names its words, in place of its own; one of no song is not listed',
     $p1 === [4 => 0x70000000 + 40, 61 => 0x70000000 + 610], $p1);
-check('GAME-318 an app of before shows a price nobody has', array_unique(array_values($prices(0))) === [99999999]);
+// The game starts a play with as much as its price: the figure of a player without an end to it, and the most of any other, are less.
+$db->run('UPDATE PlayerState SET unlimited = 1 WHERE guid = 9571');
+[$shown] = asset(9571);
+check('GAME-318 an app of before shows a price nobody has, also not with currency without an end', min($prices(0)) > $shown && $shown === 99999999 && max($prices(0)) < 0x70000000, [$prices(0), $shown]);
+$db->run('UPDATE PlayerState SET unlimited = 0 WHERE guid = 9571');
 $w = words(9571);
 check('GAME-318 its words: the price\'s place, then the popup\'s', ($w[(string)(0x70000000 + 40)] ?? 'x') === '' && ($w[(string)(0x70000000 + 42)] ?? '') !== ''
     && ($w[(string)(0x70000000 + 44)] ?? '') !== '' && ($w[(string)(0x70000000 + 45)] ?? '') !== '', $w);

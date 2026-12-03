@@ -178,10 +178,11 @@ function odq_game_point_charts(array $p)
     $prices = odq_chart_prices();
     foreach (odq_closed_of(odq_batch_player(), 'chart') as $pattern => $_) {
         // A closed chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own. One whose
-        // song is gone is in no list to have a price; an app that cannot say the words shows the price itself.
+        // song is gone is in no list to have a price. An app that cannot say the words shows the price itself, and starts a play with as
+        // much as that: one more than the most anybody is shown, also with no end to it.
         $song = odq_song_index()['charts'][$pattern][0] ?? 0;
         if ($song > 0) {
-            $prices[$pattern] = ['song_id' => $song, 'point_type' => 1, 'point_value' => odq_app() > 0 ? OPENDMTQ_CHART_WORDS + 10 * $pattern : 99999999];
+            $prices[$pattern] = ['song_id' => $song, 'point_type' => 1, 'point_value' => odq_app() > 0 ? OPENDMTQ_CHART_WORDS + 10 * $pattern : 1 + max(OPENDMTQ_POINTS_MAX, OPENDMTQ_POINTS_UNLIMITED)];
         }
     }
     $charts = [];
