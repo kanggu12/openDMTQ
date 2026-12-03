@@ -733,8 +733,8 @@ class InProcess:
 
 class Container:
     """The steps in Docker Compose's tools container: call(the step as JSON) runs main() there and gives back what it
-    printed (the command line's system.db_step). The step's inputs go in one variable of the container's environment, so
-    that a password never stands on a command line."""
+    printed (the command line's system.db_step). The step's inputs go in on its standard input, so that a password never
+    stands on a command line and a long certificate is no longer than what is taken."""
 
     def __init__(self, call):
         self.call = call
@@ -755,9 +755,9 @@ class Container:
 
 
 def main(argv=None):
-    """The tools container's entry (Docker Compose's command line runs it there): the step OPENDMTQ_DB_STEP names, its
+    """The tools container's entry (Docker Compose's command line runs it there): the step its standard input names, its
     answer as one JSON line. 0 when the step ran (its answer says how it went), 1 when it could not run at all."""
-    asked = json.loads(os.environ.get("OPENDMTQ_DB_STEP") or "{}")
+    asked = json.loads(sys.stdin.read() or "{}")
     try:
         answer = STEPS[asked["step"]](*asked.get("args", []))
     except Exception as e:  # noqa: BLE001 - whatever stopped the step, the command line says it in words

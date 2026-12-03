@@ -968,6 +968,7 @@ class ComposeTest(unittest.TestCase):
         os.makedirs(os.path.join(self.data, "state"))
         self.env_file = os.path.join(self.root, ".env")
         self.calls = []
+        self.real_compose = app.system.compose
         patches = [mock.patch.multiple(app, ROOT=self.root, ENV_FILE=self.env_file, DATA=self.data),
                    mock.patch.multiple("opendmtq_cli.system", ROOT=self.root, ENV_FILE=self.env_file, DATA=self.data,
                                        compose=self.compose, make_data_dirs=lambda: None, build=lambda *a, **k: None),
@@ -979,17 +980,16 @@ class ComposeTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def compose(self, *args, extra_env=None, check=True, capture=False):
-        """docker compose, standing in: a step of db.py runs here with the container's environment and its /data."""
-        self.calls.append((args, dict(extra_env or {})))
+    def compose(self, *args, extra_env=None, check=True, capture=False, send=None):
+        """docker compose, standing in: a step of db.py runs here with the container's standard input and its /data."""
+        self.calls.append((args, dict(extra_env or {}), send))
         if "python3" in args and "-c" in args:
             # The step's inputs, the container's /data named as this test's data folder once.
-            step = json.loads((extra_env or {})["OPENDMTQ_DB_STEP"])
+            step = json.loads(send)
             step["args"] = [self.here(a) for a in step["args"]]
-            with mock.patch.dict(os.environ, {"OPENDMTQ_DB_STEP": json.dumps(step)}):
-                out = io.StringIO()
-                with mock.patch("sys.stdout", out):
-                    db.main()
+            out = io.StringIO()
+            with mock.patch("sys.stdin", io.StringIO(json.dumps(step))), mock.patch("sys.stdout", out):
+                db.main()
             return subprocess.CompletedProcess(args, 0, "compose's own line\n" + out.getvalue(), "")
         return subprocess.CompletedProcess(args, 0, "", "")
 
@@ -1001,24 +1001,42 @@ class ComposeTest(unittest.TestCase):
             return value.replace("/data/", self.data + "/")
         return value
 
-    def test_each_step_runs_in_the_tools_container_with_its_inputs_in_the_environment(self):
+    def test_each_step_runs_in_the_tools_container_with_its_inputs_on_standard_input(self):
         # CLI-213: the command line's own modules and the schema mounted read-only, the step's inputs (a password among
-        # them) in the container's environment by name only, isolated Python; the answer read from its last line.
+        # them) on its standard input alone, isolated Python; the answer read from its last line.
         env.save(self.env_file, {"DATABASE_URL": "postgres://x@h/n", "DATABASE_PASSWORD": "pw-in-env"})
         place = app.ComposePlace()
         answer = db.Container(app.system.db_step).run("registry")
         self.assertTrue(answer["ok"])
-        args, extra = self.calls[-1]
+        args, extra, _ = self.calls[-1]
+        self.assertIn("-T", args[:args.index("--entrypoint")])
         self.assertIn(f"{self.root}/cli:/opt/opendmtq-cli:ro", args)
         self.assertIn(f"{self.root}/server/schema:/opt/opendmtq-schema:ro", args)
         self.assertEqual(args[args.index("--entrypoint") + 1:args.index("--entrypoint") + 5], ("python3", "tools", "-I", "-c"))
         self.assertEqual(extra["OPENDMTQ_SCHEMA"], "/opt/opendmtq-schema/schema.json")
         self.assertEqual(place.environ()["DATABASE_PASSWORD"], "pw-in-env")
         db.Container(app.system.db_step).run("look", place.environ())
-        args, extra = self.calls[-1]
-        self.assertIn("pw-in-env", extra["OPENDMTQ_DB_STEP"])
-        self.assertFalse(any("pw-in-env" in str(a) for a in args))
-        self.assertIn("OPENDMTQ_DB_STEP", args)
+        args, extra, sent = self.calls[-1]
+        self.assertIn("pw-in-env", sent)
+        self.assertFalse(any("pw-in-env" in str(a) for a in [*args, *extra.values()]))
+
+    def test_a_step_longer_than_a_variable_can_be(self):
+        # CLI-213: a certificate authority's file of 256 KB, the most one may be, reaches the step whole: Linux takes 128 KB in
+        # one variable or argument of a program.
+        given = "-----BEGIN CERTIFICATE-----\n" + "A" * (256 * 1024)
+        with mock.patch.dict(db.STEPS, {"registry": lambda text: {"ok": True, "length": len(text), "same": text == given}}):
+            self.assertEqual(db.Container(app.system.db_step).run("registry", given), {"ok": True, "length": len(given), "same": True})
+        self.assertLess(max(len(str(a)) for a in [*self.calls[-1][0], *self.calls[-1][1].values()]), 4096)
+
+    def test_what_is_sent_reaches_the_command(self):
+        # CLI-213: the real way to Docker Compose: its standard input is the step, whole.
+        came = []
+        with mock.patch.object(app.system, "compose", self.real_compose), mock.patch.object(app.system, "require_docker"), \
+                mock.patch.object(app.system, "require_compose"), mock.patch.object(app.system, "ensure_own_project"), \
+                mock.patch.object(app.system, "tidy_env"), mock.patch.object(app.system, "compose_env", lambda extra: dict(os.environ)), \
+                mock.patch("subprocess.run", lambda cmd, **how: came.append((cmd, how)) or subprocess.CompletedProcess(cmd, 0, "", "")):
+            app.system.compose("run", "tools", send="x" * 300000, capture=True)
+        self.assertEqual((came[0][0], len(came[0][1]["input"])), (["docker", "compose", "run", "tools"], 300000))
 
     def test_password_files_are_read_here_and_data_named_as_the_container_sees_it(self):
         # CLI-214: the tools container sees no file of this PC's outside data/: a password's file is read here and the
@@ -1071,8 +1089,8 @@ class ComposeTest(unittest.TestCase):
                                  "DATABASE_URL": app.BUNDLED["mariadb"]})
         states = {"server": None, "mariadb": None}
 
-        def compose(*args, extra_env=None, check=True, capture=False):
-            self.calls.append((args, dict(extra_env or {})))
+        def compose(*args, extra_env=None, check=True, capture=False, send=None):
+            self.calls.append((args, dict(extra_env or {}), send))
             if "--wait" in args:
                 states["mariadb"] = "running"
             elif "stop" in args:
@@ -1226,7 +1244,7 @@ class ComposeTest(unittest.TestCase):
         os.makedirs(os.path.dirname(target))
         with mock.patch("sys.stdout", io.StringIO()):
             self.assertEqual(db.Commands(app.ComposePlace(), db.Container(app.system.db_step)).dump(target), 0)
-        step = json.loads(self.calls[-1][1]["OPENDMTQ_DB_STEP"])
+        step = json.loads(self.calls[-1][2])
         self.assertEqual(step["step"], "dump")
         self.assertTrue(step["args"][1].startswith("/data/backups/.dump-"), step["args"][1])
         self.assertTrue(read(target).startswith('{"opendmtq-dump": 2'))
@@ -1238,7 +1256,7 @@ class ComposeTest(unittest.TestCase):
         place = app.ComposePlace()
         place.migrate({"OPENDMTQ_DB": "/data/state/dmtq.db3", "OPENDMTQ_STATE": "/data/state", "OPENDMTQ_ROOT": "/x"},
                       ["--migrate-only"])
-        args, extra = self.calls[-1]
+        args, extra, _ = self.calls[-1]
         self.assertEqual(args[:3], ("run", "--rm", "--no-deps"))
         self.assertEqual(args[args.index("--entrypoint"):], ("--entrypoint", "php", "server",
                                                              "/opt/opendmtq/game/bin/setup-db.php", "--migrate-only"))
@@ -1265,14 +1283,14 @@ class ComposeTest(unittest.TestCase):
         place = app.ComposePlace()
         target, _, _ = db.Commands(place, db.Container(app.system.db_step)).target("sqlite:")
         place.migrate(target, ["--migrate-only"])
-        args, extra = self.calls[-1]
+        args, extra, _ = self.calls[-1]
         seen = self.container_env(service, args, extra)
         self.assertEqual({k: seen.get(k) for k in db.DATABASE_KEYS}, {k: "" for k in db.DATABASE_KEYS})
         self.assertEqual(seen["OPENDMTQ_DB"], "/data/dmtq.db3")
         # Written out, no password among them; the one a network database's move has goes by its name alone.
         place.migrate({"DATABASE_URL": "mariadb://opendmtq@mariadb:3306/opendmtq", "DATABASE_PASSWORD": "pw-of-the-new"},
                       ["--migrate-only"])
-        args, extra = self.calls[-1]
+        args, extra, _ = self.calls[-1]
         seen = self.container_env(service, args, extra)
         self.assertEqual(seen["DATABASE_URL"], "mariadb://opendmtq@mariadb:3306/opendmtq")
         self.assertEqual(seen["DATABASE_PASSWORD"], "pw-of-the-new")

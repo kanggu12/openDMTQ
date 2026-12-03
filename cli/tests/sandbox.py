@@ -183,7 +183,7 @@ class Sandbox:
 
     # ------------------------------------------------------------------ recorders
 
-    def _compose(self, *args, extra_env=None, check=True, capture=False):
+    def _compose(self, *args, extra_env=None, check=True, capture=False, send=None):
         self.compose_calls.append(args)
         words = " ".join(args)
         if "cp /in/dmtq.db3 " in words or "/in/keep_tokens.py" in words or "rm -f /data/state/.restoring.db3" in words:
@@ -192,9 +192,9 @@ class Sandbox:
         elif "--snapshot" in args:
             # The migrations' runner on the restored copy, in the server's image (data/state is /data there).
             return self._prepare_snapshot(args[args.index("--snapshot") + 1])
-        elif "python3" in args and "-c" in args and "OPENDMTQ_DB_STEP" in (extra_env or {}):
+        elif "python3" in args and "-c" in args and send:
             # One step of the database's commands in the tools container (system.db_step).
-            return self._db_step(json.loads(extra_env["OPENDMTQ_DB_STEP"]))
+            return self._db_step(json.loads(send))
         elif any(a.endswith("/check.php") for a in args):
             # The owner's certificate checked in the server's image (https.py's place).
             return self._check_php(args)

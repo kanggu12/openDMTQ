@@ -389,8 +389,8 @@ def ensure_own_project():
         print(f"  If {other} was this copy before it moved, stop what it left running: docker compose -p {current} down")
 
 
-def compose(*args, extra_env=None, check=True, capture=False):
-    """Run `docker compose <args>` in the repository."""
+def compose(*args, extra_env=None, check=True, capture=False, send=None):
+    """Run `docker compose <args>` in the repository. send: the text its standard input has; None leaves this command's own."""
     require_docker()
     # A Compose too old for compose.yaml refuses it in its own words, which say nothing of the version needed.
     require_compose()
@@ -400,7 +400,7 @@ def compose(*args, extra_env=None, check=True, capture=False):
     tidy_env(ENV_FILE)
     cmd = ["docker", "compose", *args]
     r = subprocess.run(cmd, cwd=ROOT, env=compose_env(extra_env), text=True,
-                       capture_output=capture)
+                       capture_output=capture, input=send)
     if check and r.returncode != 0:
         if capture:
             sys.stderr.write(r.stdout + r.stderr)
@@ -504,7 +504,7 @@ CLI_IN_TOOLS = "/opt/opendmtq-cli"
 SCHEMA_IN_TOOLS = "/opt/opendmtq-schema"
 
 # The tools container's Python, isolated (-I: nothing of the mounted folders' own is imported by accident), running one
-# step of cli/opendmtq_cli/db.py: the step's inputs in OPENDMTQ_DB_STEP, its answer one JSON line.
+# step of cli/opendmtq_cli/db.py: the step's inputs on its standard input, its answer one JSON line.
 DB_STEP_BOOT = (f"import sys; sys.path.insert(0, {CLI_IN_TOOLS!r}); from opendmtq_cli.db import main; "
                 "sys.exit(main())")
 
@@ -579,9 +579,10 @@ def backing_left():
 
 def db_step(step):
     """One step of the database's commands (cli/opendmtq_cli/db.py main()) in the tools container, whose Python has the
-    data layer and the drivers: step is its JSON, which goes in through compose's environment (a password in it never
-    stands on a command line). Its output captured: the step's answer is its last line. This server's own database or
-    cache service answers first (backing_up)."""
+    data layer and the drivers: step is its JSON, which goes in on standard input (a password in it never stands on a
+    command line or among the container's variables, and a certificate in it may be longer than a variable can be). Its
+    output captured: the step's answer is its last line. This server's own database or cache service answers first
+    (backing_up)."""
     global _tools_built
     # The image built (or confirmed up to date) once per command, as tool() does.
     if not _tools_built:
@@ -589,13 +590,13 @@ def db_step(step):
         build("tools", profile="tools")
         _tools_built = True
     backing_up()
-    mounts, variables = tools_mounts()
-    env = dict(variables, OPENDMTQ_DB_STEP=step)
+    mounts, env = tools_mounts()
     passed = []
     for key in env:
         passed += ["-e", key]
-    return compose("--profile", "tools", "run", "--rm", "--no-deps", *mounts, *passed, "--entrypoint", "python3", "tools",
-                   "-I", "-c", DB_STEP_BOOT, extra_env=env, check=False, capture=True)
+    # -T: no terminal, whose standard input would not be the step.
+    return compose("--profile", "tools", "run", "--rm", "--no-deps", "-T", *mounts, *passed, "--entrypoint", "python3", "tools",
+                   "-I", "-c", DB_STEP_BOOT, extra_env=env, check=False, capture=True, send=step)
 
 
 def run_bundle():
