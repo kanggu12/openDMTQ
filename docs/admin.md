@@ -159,9 +159,9 @@ same. Until a visitor has signed in, the pages read at most 16 KB of any request
 password travels without TLS, but only within this PC; on a host install the address on the local network has no TLS
 either.
 
-While the game server is not answering, every page says so: OFFLINE at the end of the bar and a sentence above the page.
-A page left open looks again every half minute, and the two come and go with the server by themselves; so do the status
-page's things to look at first.
+The bar has the server's version by the name once you are signed in. While the game server is not answering, every page
+says so: OFFLINE at the end of the bar and a sentence above the page. A page left open looks again every half minute, and
+the two come and go with the server by themselves; so do the status page's things to look at first.
 
 The pages are in English until the visitor picks another language, whatever the browser prefers: the KOR / ENG buttons
 at the top of every page, for the site and the admin pages alike, and a cookie remembers it. The texts are in
