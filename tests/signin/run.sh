@@ -104,7 +104,7 @@ server_up() {
     -v "$DATA/custom:/srv/custom:ro" -v "$DATA/https/public:/srv/https:ro" "opendmtq-server:$TAG" >/dev/null
   # The admin pages with the threads compose.yaml gives them: what a service that hangs could take of them is what is measured.
   docker run -d --name "$(name_of admin)" --network "$NET" --network-alias admin -u 33:33 --read-only --tmpfs /tmp:mode=1777 \
-    -e HOME=/tmp -e PUBLIC_HOST="$HOST" -e ADMIN_PASSWORD="$OWNER_PASSWORD" -e SERVER_URL=http://server:8080 \
+    -e HOME=/tmp -e PUBLIC_HOST="$HOST" -e LISTEN_PORT="${HOST##*:}" -e ADMIN_PASSWORD="$OWNER_PASSWORD" -e SERVER_URL=http://server:8080 \
     -v "$DATA/state:/data" -v "$DATA/apk:/apk" -v "$DATA/custom:/custom" -v "$DATA/backups:/backups" \
     -v "$DATA/content:/srv/content:ro" -v "$DATA/https/public:/srv/https:ro" --entrypoint gunicorn "opendmtq-tools:$TAG" \
     -w 1 --threads 8 -b 0.0.0.0:8000 --timeout 120 --access-logfile - opendmtq_tools.admin:app >/dev/null

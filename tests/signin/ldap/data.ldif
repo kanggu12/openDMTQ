@@ -26,14 +26,14 @@ dn: ou=empty,dc=example,dc=test
 objectClass: organizationalUnit
 ou: empty
 
-# Three wrong passwords lock an account.
+# Five wrong passwords lock an account.
 dn: cn=usual,ou=policies,dc=example,dc=test
 objectClass: organizationalRole
 objectClass: pwdPolicy
 cn: usual
 pwdAttribute: userPassword
 pwdLockout: TRUE
-pwdMaxFailure: 3
+pwdMaxFailure: 5
 
 # A password that runs out a second after it was set.
 dn: cn=short,ou=policies,dc=example,dc=test

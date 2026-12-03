@@ -31,7 +31,7 @@ import urllib.request
 from opendmtq_tools import metrics, owner, shared
 from opendmtq_tools.data import db as data_db
 from opendmtq_tools.data import settings as data_settings
-from opendmtq_tools.signin import events, flows, handoff, links, presets, providers, trial
+from opendmtq_tools.signin import errors, events, flows, handoff, links, presets, providers, trial
 
 # The server as its players reach it, and as a browser on the server PC may.
 HOST = os.environ["PUBLIC_HOST"]
@@ -189,6 +189,12 @@ NOT_FINISHED = "The sign-in at Office could not be finished. The server's owner 
 NOT_ANSWERING = "Office is not answering. Sign in with this server's ID and password, or try again in a moment."
 
 
+def opens(browser, key, home=HOME, **more):
+    """A one-time address opened in a browser, as its page does: the page first, then its own form with what came behind the #."""
+    sent = browser.go(home + "/opendmtq/sso/open").form()[1]
+    return browser.go(home + "/opendmtq/sso/open", {**sent, "key": key, **more})
+
+
 def at_site(browser, hand):
     """The page that brings a browser on to the players' site, its form's one-time sign-in used there: whom the site knows it
     as, "" for nobody."""
@@ -302,23 +308,35 @@ class KeycloakAdmin:
         self.call("PUT" if there_now else "DELETE", f"/users/{self.user(name)['id']}/groups/{at}")
 
 
-def directory(url, user):
-    """A directory's own administrator on a connection."""
+def directory(url, user, password=PASSWORD):
+    """A directory's own administrator on a connection, or somebody else."""
     import ldap3
     server = ldap3.Server(url, tls=ldap3.Tls(ca_certs_file="/tls/ca.pem", validate=ssl.CERT_REQUIRED), get_info=ldap3.NONE)
-    return ldap3.Connection(server, user, PASSWORD, auto_bind=True, raise_exceptions=True)
+    return ldap3.Connection(server, user, password, auto_bind=True, raise_exceptions=True)
+
+
+def direct(url, user, password=PASSWORD):
+    """Whether a directory takes a person's password from another program than this server."""
+    from ldap3.core.exceptions import LDAPException
+    try:
+        directory(url, user, password).unbind()
+        return True
+    except LDAPException:
+        return False
 
 
 # ------------------------------------------------------------------------------------------------ Keycloak
 
-RULES = {"rules": [{"group": "opendmtq-admins", "role": "admin"}, {"group": "players", "role": "player"},
-                   {"group": "regulars", "role": "player"}], "default": "refuse"}
+def rules(regulars):
+    """The rules of all three, with what each calls the group within the players' one."""
+    return {"rules": [{"group": "opendmtq-admins", "role": "admin"}, {"group": "players", "role": "player"},
+                      {"group": regulars, "role": "player"}], "default": "refuse"}
 
 
 def add_keycloak(name="Office", client="opendmtq", secret="opendmtq-client-secret", on=True, **more):
     """Keycloak's realm as a service here."""
     return add("keycloak", name, {"address": KEYCLOAK, "realm": "main", "client_id": client, **more.pop("answers", {})},
-               {"client_secret": secret} if secret else {}, on, rules=RULES, **more)
+               {"client_secret": secret} if secret else {}, on, rules=rules("/players/regulars"), **more)
 
 
 def keycloak_ways_in(office):
@@ -361,10 +379,10 @@ def keycloak_ways_in(office):
     key = back.to.partition("#")[2]
     check("Keycloak, admin pages: begun at localhost, the browser comes back there", back.to.startswith(LOCAL + "/opendmtq/sso/open#")
           and len(key) > 20, repr(back))
-    stranger = Browser().go(LOCAL + "/opendmtq/sso/open", {"key": key})
+    stranger = opens(Browser(), key, LOCAL)
     check("Keycloak, admin pages: its key signs in no other browser", stranger.status == 400, repr(stranger))
     _, back = through(office, "admin", "sena", browser, LOCAL)
-    opened = browser.go(LOCAL + "/opendmtq/sso/open", {"key": back.to.partition("#")[2]})
+    opened = opens(browser, back.to.partition("#")[2], LOCAL)
     check("Keycloak, admin pages: it signs in the browser it was begun in, at localhost", (opened.status, opened.to) == (302, "/opendmtq/admin/")
           and any(c.name == "session" and c.domain.startswith("localhost") for c in browser.jar), repr(opened))
     # The PC client, which listens on its own PC.
@@ -386,7 +404,7 @@ def keycloak_one_time(office):
     with database() as con:
         once = handoff.open_once(con, HOME, "trial", off.id)
     browser, before = Browser(), (accounts(), linked(office))
-    away = browser.go("/opendmtq/sso/open", {"key": once["url"].partition("#")[2]})
+    away = opens(browser, once["url"].partition("#")[2])
     back = at_keycloak(browser, away.to, "mina")
     keep("codes", back.query.get("code"))
     browser.go(back.to)
@@ -399,17 +417,26 @@ def keycloak_one_time(office):
     with database() as con:
         once = handoff.open_once(con, HOME, "link", office.id, FRIEND)
     browser, key = Browser(), once["url"].partition("#")[2]
-    asks = browser.go("/opendmtq/sso/open", {"key": key})
-    away = browser.go("/opendmtq/sso/open", {"key": key, "go": "1"})
+    asks = opens(browser, key)
+    away = opens(browser, key, go="1")
     back = at_keycloak(browser, away.to, "hara")
     keep("codes", back.query.get("code"))
     done = browser.go(back.to)
     check("Keycloak: an account's address links it to whoever signs in there", FRIEND in asks.text and done.status == 200
           and linked(office).get("hara") == FRIEND, f"{asks!r}, {away!r}, {done!r}, {linked(office)}")
-    used = Browser().go("/opendmtq/sso/open", {"key": key, "go": "1"})
+    used = opens(Browser(), key, go="1")
     check("Keycloak: the address works once", used.status == 400, repr(used))
     browser, hand = through(office, "site", "hara")
     check("Keycloak: they sign in to that account from then on", at_site(browser, hand) == FRIEND, repr(hand))
+    # Another account's address, opened by someone who has one.
+    with database() as con:
+        once = handoff.open_once(con, HOME, "link", office.id, "juno")
+    browser = Browser()
+    back = at_keycloak(browser, opens(browser, once["url"].partition("#")[2], go="1").to, "hara")
+    keep("codes", back.query.get("code"))
+    done = browser.go(back.to)
+    check("Keycloak: another account's address takes nobody from the account they have", FRIEND in told(browser, done)
+          and linked(office).get("hara") == FRIEND and linked(office).get("juno") == "juno", f"{done!r}, {linked(office)}")
     # Signed out there too: the next one at that browser types their own ID.
     change(office, settings={"sign_out_there": True})
     browser, _ = through(office, "site", "juno")
@@ -472,8 +499,9 @@ def keycloak_refusals(office):
     _, theirs = there(another, "site", "sena")
     browser, back = there(office, "site", "juno")
     answer = browser.go("/opendmtq/sso/callback/keycloak?" + urllib.parse.urlencode({**back.query, "code": theirs.query["code"]}))
+    # (Keycloak looks first at the address it was made for, which is the other program's.)
     check("Keycloak: a code made for another program is refused there", told(browser, answer) == NOT_FINISHED
-          and last(office)[2] == "code_refused", f"{answer!r}, {last(office)}")
+          and last(office)[2] in ("code_refused", "return_refused"), f"{answer!r}, {last(office)}")
     # An answer of Keycloak's that came to another service's address, as one set up beside it could send a browser on.
     browser, back = there(office, "site", "juno")
     answer = browser.go(back.to.replace("/callback/keycloak?", "/callback/keycloak-2?"))
@@ -568,9 +596,21 @@ def ldap_people(library):
         check(f"OpenLDAP: what is no ID is not asked and not kept ({text[:12]!r}...)", got == ("wrong", "nobody", "") and now == before, (got, now))
     said(WRONG + "!", WRONG)
     check("OpenLDAP: a typed ID that is nobody's and has no login's form is not in the record", last(library) == ("site", "wrong", "nobody", ""), last(library))
-    # Three wrong passwords lock hara there; the right one is refused then, and said to be locked.
-    got = [said("hara", WRONG)[1] for _ in range(3)]
-    check("OpenLDAP: locked there after three wrong passwords", said("hara") == ("off", "person_locked", ""), (got, said("hara")))
+    # Somebody who guesses at sena's password, in every way her login can be written: one less than lock her there.
+    before_they_guess = said("sena")
+    got = [said(login, f"{WRONG}-{n}")[1] for n, login in enumerate(["sena", "SENA", "anywhere\\sena", "sena@anywhere.example"] * 3)]
+    asked = ask("sena", PASSWORD)
+    check("OpenLDAP: twelve guesses at one person's password, of which four are sent on", before_they_guess[0] == "ok" and "person_tries" in got
+          and got[-6:] == ["person_tries"] * 6 and (asked["why"], asked["counts"]) == ("person_tries", True) and 28 <= asked["minutes"] <= 30, (got, asked))
+    check("OpenLDAP: nobody is locked there by it: the right password is taken at the directory itself", direct(LDAP, "uid=sena,ou=people,dc=example,dc=test"))
+    with database() as con:
+        con.execute("UPDATE SignInTry SET at = at - 1800 WHERE door = 'directory'")
+    check("OpenLDAP: half an hour after the first of them the person signs in here too", said("sena") == ("ok", "", "sena-3"), said("sena"))
+    # Locked by what happened elsewhere: the right password is refused then, and said to be locked.
+    for _ in range(5):
+        direct(LDAP, "uid=hara,ou=people,dc=example,dc=test", WRONG)
+    got = said("hara")
+    check("OpenLDAP: locked there by wrong passwords elsewhere", got == ("off", "person_locked", ""), got)
     check("OpenLDAP: the owner's ID is never asked of a directory", said(OWNER) == ("wrong", "nobody", ""), said(OWNER))
 
 
@@ -584,18 +624,42 @@ def ldap_changes(library):
     finally:
         con.modify_dn("uid=juno.moved,ou=people,dc=example,dc=test", "uid=juno")
     check("OpenLDAP: named as before, as before", said("juno") == ("ok", "", "juno-2"), said("juno"))
+    # The groups are kept by their places: one of the same name that someone makes somewhere else makes nobody an admin.
+    named = [r["group"] for r in library.rules["rules"]]
+    check("OpenLDAP: a group named by its name alone is kept by its place", named == [f"cn={n},ou=groups,dc=example,dc=test" for n in (
+        "opendmtq-admins", "players", "regulars")], named)
+    club = "cn=opendmtq-admins,ou=services,dc=example,dc=test"
+    con.add(club, "groupOfNames", {"member": "uid=juno,ou=people,dc=example,dc=test"})
+    try:
+        check("OpenLDAP: in another group of the admins' name, no admin here", said("juno") == ("ok", "", "juno-2") and accounts()["juno-2"] is False, accounts())
+        try:
+            change(library, rules=rules("regulars"))
+            got = None
+        except errors.BadFields as e:
+            got = e.fields, {k: sorted(v) for k, v in e.choices.items()}
+        check("OpenLDAP: two groups of one name: the owner is given both to choose from",
+              got == ({"rules.rules.0.group": "group_twice"}, {"rules.rules.0.group": [named[0], club]}), got)
+    finally:
+        con.delete(club)
+    typed = {"bind_password": PASSWORD}
+    try:
+        change(library, settings={"urls": [AD]})
+        got = None
+    except errors.BadFields as e:
+        got = e.fields
+    check("OpenLDAP: another directory's address: its reader's password is asked for again", got == {"secrets.bind_password": "secret_again"}, got)
     for what, fields, outcome, why in (
             ("over StartTLS", {"settings": {"urls": ["ldap://ldap.example.test"]}}, "ok", ""),
-            ("its second address, the first stopped", {"settings": {"urls": ["ldaps://ldap.example.test:637", LDAP]}}, "ok", ""),
+            ("its second address, the first stopped", {"settings": {"urls": ["ldaps://ldap.example.test:637", LDAP]}, "secrets": typed}, "ok", ""),
             ("found by the e-mail address", {"settings": {"filter": "(mail={login})"}}, "wrong", "nobody"),
             ("an authority this server does not trust", {"settings": {"ca": OTHER_CA}}, "down", "tls_authority"),
             ("the reader's password wrong", {"secrets": {"bind_password": "another-" + WRONG}}, "down", "bind_wrong"),
             ("a place that is not there", {"settings": {"base": "ou=none,dc=example,dc=test"}}, "down", "base_unknown"),
-            ("another directory's address, which does not know the reader", {"settings": {"urls": [AD]}}, "down", "bind_wrong")):
+            ("another directory's address, which does not know the reader", {"settings": {"urls": [AD]}, "secrets": typed}, "down", "bind_wrong")):
         old = change(library, **fields)
         got = said("sena")
         check(f"OpenLDAP, {what}: {outcome} {why}".rstrip(), got[:2] == (outcome, why), got)
-        change(old, settings=library.settings, secrets={"bind_password": PASSWORD})
+        change(old, settings=library.settings, secrets=typed)
     old = change(library, settings={"filter": "(|(uid={login})(mail={login}))"})
     got = said("sena@example.test"), said("twins@example.test")
     check("OpenLDAP: by the e-mail address too, and an address of two people is nobody's", got == (("ok", "", "sena-3"), ("wrong", "several", "")), got)
@@ -604,13 +668,13 @@ def ldap_changes(library):
     check("OpenLDAP: its test passes", all(state == "ok" for state, _ in got.values()), got)
     # An address that takes the connection and waits (a web server, for the rest of a question): given up after three seconds at
     # most, and the next ones are told at once, until it is asked again. (Changed on the admin pages, it would be at once too.)
-    old, took = change(library, settings={"urls": ["ldaps://id.example.test:443"]}), []
+    old, took = change(library, settings={"urls": ["ldaps://id.example.test:443"]}, secrets=typed), []
     for _ in range(2):
         began = time.monotonic()
         took.append((said("sena"), time.monotonic() - began))
     check("OpenLDAP, an address that never answers: given up in time, the next one told at once", [t[0][:2] for t in took] == [("down", "timeout")] * 2
           and took[0][1] < 4 and took[1][1] < 0.5, took)
-    change(old, settings=library.settings)
+    change(old, settings=library.settings, secrets=typed)
     time.sleep(10)
     check("OpenLDAP: asked again ten seconds later", said("sena") == ("ok", "", "sena-3"), said("sena"))
 
@@ -663,12 +727,12 @@ def ad_people(domain):
 def add_library(on=True):
     """OpenLDAP as a service here."""
     return add("openldap", "Library", {"address": "ldap.example.test", "base": "ou=people,dc=example,dc=test", "bind_dn": "cn=reader,ou=services,dc=example,dc=test"},
-               {"bind_password": PASSWORD}, on, rules=RULES)
+               {"bind_password": PASSWORD}, on, rules=rules("regulars"))
 
 
 def add_domain(on=True):
     """The Active Directory domain as a service here."""
-    return add("ad", "Domain", {"address": "dc1.ad.example.test", "bind_dn": "reader@ad.example.test"}, {"bind_password": PASSWORD}, on, rules=RULES)
+    return add("ad", "Domain", {"address": "dc1.ad.example.test", "bind_dn": "reader@ad.example.test"}, {"bind_password": PASSWORD}, on, rules=rules("regulars"))
 
 
 def sign_in():
@@ -696,9 +760,19 @@ def sign_in():
     # Both know a sena: each ID here is one directory's person.
     got = said("sena-3"), said("sena-4")
     check("two directories: an account of one is asked of that one, by the login it has there", got == (("ok", "", "sena-3"), ("ok", "", "sena-4")), got)
+    # A login that both have: first whoever signed in by it last, whose password it most likely is.
+    for mine, theirs in (("sena-3", "sena-4"), ("sena-4", "sena-3")):
+        with database() as con:
+            con.execute("UPDATE IdentityLink SET last_at = last_at - 5")
+        said(mine)
+        got = [said("sena") for _ in range(5)]
+        check(f"two directories: a login of both is the one's who signed in by it last ({mine})", got == [("ok", "", mine)] * 5, got)
+        got = said(theirs)
+        check(f"two directories: the other one is locked by none of it ({theirs})", got == ("ok", "", theirs), got)
     with database() as con:
+        con.execute("UPDATE IdentityLink SET last_at = NULL")
         providers.order(con, [domain.id, library.id])
-    check("two directories: the owner's order says which is asked first", said("sena") == ("ok", "", "sena-4"), said("sena"))
+    check("two directories: else the owner's order says which is asked first", said("sena") == ("ok", "", "sena-4"), said("sena"))
     check("two directories: an account with its own password is none of theirs", not asks(FRIEND) and asks("sena-4") and asks("new-here"),
           [asks(n) for n in (FRIEND, "sena-4", "new-here")])
     print(f"{failures} failed")
@@ -742,10 +816,13 @@ def speed(name, times=40, visitors=8):
     def tries(n):
         """A visitor who tries again and again: most of them with an ID and a password, two with a browser."""
         browser = Browser()
-        while not ends.is_set():
+        for turn_ in range(10 ** 6):
+            if ends.is_set():
+                break
             began = time.perf_counter()
             if n < visitors - 2:
-                outcomes.add(ask(f"nobody-{n}", WRONG)["outcome"])
+                # (Another login each time: one that had its wrong passwords is sent to no directory.)
+                outcomes.add(ask(f"nobody-{name}-{n}-{turn_}", WRONG)["outcome"])
                 waits["directory"].append((time.perf_counter() - began) * 1000)
             elif "Office" in services:
                 outcomes.add({302: "away", 503: "down"}.get(leave(services["Office"], "site", browser).status, "refused"))
