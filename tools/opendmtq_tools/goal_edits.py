@@ -21,7 +21,7 @@ class Was:
     __hash__ = None
 
 
-GOAL_EDITS = [
+PARTS = [
     # The client asks for a list of settings at the sign-in, text to text. Two helpers read one by its number: the first the
     # number itself, the second the number in Korean and the next one in every other language. Both answer 0 without any.
     ("the words a server sends beside the sign-in", {
@@ -294,8 +294,8 @@ GOAL_EDITS = [
              bytes.fromhex("79e2f5eb")),
         ],
     }),
-    # An item's numbers are its own times ten: 0 and 1 in place of its price, 2 and 3 the popup of its Purchase, 4 set while it is
-    # not for sale.
+    # An item's numbers are its own times ten: 0 and 1 in place of its price, in the list and in the chosen item's panel, 2 and 3
+    # the popup of its Purchase, 4 set while it is not for sale.
     ("the item shop says what opens an item", {
         "1.3.4": [
             (0x8CCBD8, Was(44, "aa5372215ad5123e2e21a2415aad7c98"),
@@ -309,6 +309,10 @@ GOAL_EDITS = [
                 "e080bde8")),
             (0xD307D4, bytes.fromhex("510000eb"),
              bytes.fromhex("0a71eeeb")),
+            (0x8CCC78, Was(44, "fe4aaaf1c2b645975e1850dec891faa8"),
+             bytes.fromhex("07402de90c0098e50010a0e3925e10eb0a10a0e3900100e069feffeb000050e304008d150740bde83b9df7ea")),
+            (0xCE56BC, bytes.fromhex("b43ae7eb"),
+             bytes.fromhex("6d9defeb")),
         ],
         "1.3.5": [
             (0x9945C4, Was(44, "a682d4bb8014c6f5108629093dd4b360"),
@@ -322,48 +326,57 @@ GOAL_EDITS = [
                 "e080bde8")),
             (0xC2E014, bytes.fromhex("510000eb"),
              bytes.fromhex("7599f5eb")),
+            (0x994664, Was(44, "63505950e8d676c77f2bac150f642918"),
+             bytes.fromhex("07402de90c0098e50010a0e3f2c30ceb0a10a0e3900100e069feffeb000050e304008d150740bde86ab7f4ea")),
+            (0xCC6670, bytes.fromhex("71efe7eb"),
+             bytes.fromhex("fb37f3eb")),
         ],
     }),
     # The lobby's two buttons and the menu's one are hidden on the screens and shown while the settings' numbers -1, -3 and -2
     # are set; the menu then has its four buttons where the game had them.
     ("QUEST, MUSIC SHOP and MESSAGE show while the server has any", {
         "1.3.4": [
-            (0x8CCC78, Was(60, "a5611869978e4b462e638df6d3f473e9"),
+            (0x8CCCA4, Was(60, "525795ce492ab9a3cbab083525aa2a15"),
              bytes.fromhex(
-                "70402de90040a0e10100a0e154feffeb000050e30150a0130050a0030400a0e10010a0e33d7f0feb0510a0e10020a0e35f530aeb0500a0e1"
+                "70402de90040a0e10100a0e149feffeb000050e30150a0130050a0030400a0e10010a0e3327f0feb0510a0e10020a0e354530aeb0500a0e1"
                 "7080bde8")),
-            (0x8CCCB4, Was(80, "46a4034cc616fde24fd9025bd53126ff"),
+            (0x8CCCE0, Was(80, "26ae755806125a17515e5a0c7de5eb7e"),
              bytes.fromhex(
-                "70402de90040a0e1ac6611eb140094e50010a0e3e3520aeb0010a0e3556d1beb0040a0e10010e0e3e5ffffeb0400a0e10010a0e34f6d1beb"
-                "0410a0e30020a0e321711beb0210e0e3ddffffeb7080bde8")),
-            (0x8CCD04, Was(168, "2734ab96a9f5af0bfca5c3f8dcba2bba"),
+                "70402de90040a0e1a16611eb140094e50010a0e3d8520aeb0010a0e34a6d1beb0040a0e10010e0e3e5ffffeb0400a0e10010a0e3446d1beb"
+                "0410a0e30020a0e316711beb0210e0e3ddffffeb7080bde8")),
+            (0x8CCD30, Was(168, "f9b84cf06180f7e1f4c757bdfadcc973"),
              bytes.fromhex(
-                "f0412de908d04de20040a0e160ad18eb080094e5080090e50010a0e3cd520aeb0010a0e33f6d1beb0010a0e33d6d1beb0040a0e10110e0e3"
-                "cdffffeb000050e31200000a0400a0e10010a0e3356d1beb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e303711beb041096e4"
-                "002000e3a82244e30030a0e300308de59e6b1beb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
+                "f0412de908d04de20040a0e155ad18eb080094e5080090e50010a0e3c2520aeb0010a0e3346d1beb0010a0e3326d1beb0040a0e10110e0e3"
+                "cdffffeb000050e31200000a0400a0e10010a0e32a6d1beb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e3f8701beb041096e4"
+                "002000e3a82244e30030a0e300308de5936b1beb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
             (0xD2667C, bytes.fromhex("3c0000eb"),
-             bytes.fromhex("8c99eeeb")),
+             bytes.fromhex("9799eeeb")),
             (0xEF7B6C, bytes.fromhex("c90100eb"),
-             bytes.fromhex("6454e7eb")),
+             bytes.fromhex("6f54e7eb")),
         ],
         "1.3.5": [
-            (0x994664, Was(60, "e104e15ddd5d04a7a47bee30f48c311e"),
+            (0x994690, Was(60, "ed1612f1ea79e15eeec8fb3f8c3e01ad"),
              bytes.fromhex(
-                "70402de90040a0e10100a0e154feffeb000050e30150a0130050a0030400a0e10010a0e327740eeb0510a0e10020a0e3ee2e08eb0500a0e1"
+                "70402de90040a0e10100a0e149feffeb000050e30150a0130050a0030400a0e10010a0e31c740eeb0510a0e10020a0e3e32e08eb0500a0e1"
                 "7080bde8")),
-            (0x9946A0, Was(80, "b667bd0ae68a1ee58f90fb18f29fbd66"),
+            (0x9946CC, Was(80, "d95889cd89172991dbe6f2c661bb71db"),
              bytes.fromhex(
-                "70402de90040a0e1553c0aeb140094e50010a0e3722e08eb0010a0e3cd5d19eb0040a0e10010e0e3e5ffffeb0400a0e10010a0e3c75d19eb"
-                "0510a0e30020a0e3996119eb0210e0e3ddffffeb7080bde8")),
-            (0x9946F0, Was(168, "87eee3afc1c2a2e7e46f3aaf3756f40d"),
+                "70402de90040a0e14a3c0aeb140094e50010a0e3672e08eb0010a0e3c25d19eb0040a0e10010e0e3e5ffffeb0400a0e10010a0e3bc5d19eb"
+                "0510a0e30020a0e38e6119eb0210e0e3ddffffeb7080bde8")),
+            (0x99471C, Was(168, "0d420323be3fa053e6463a17ec55f66d"),
              bytes.fromhex(
-                "f0412de908d04de20040a0e133a816eb080094e5080090e50010a0e35c2e08eb0010a0e3b75d19eb0010a0e3b55d19eb0040a0e10110e0e3"
-                "cdffffeb000050e31200000a0400a0e10010a0e3ad5d19eb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e37b6119eb041096e4"
-                "002000e3a82244e30030a0e300308de5165c19eb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
+                "f0412de908d04de20040a0e128a816eb080094e5080090e50010a0e3512e08eb0010a0e3ac5d19eb0010a0e3aa5d19eb0040a0e10110e0e3"
+                "cdffffeb000050e31200000a0400a0e10010a0e3a25d19eb0040a0e10150a0e338608fe20400a0e10510a0e10020a0e3706119eb041096e4"
+                "002000e3a82244e30030a0e300308de50b5c19eb015085e2050055e3f2ffff1a08d08de2f081bde800c005c400002cc300003e4300400a44")),
             (0xC2370C, bytes.fromhex("3c0000eb"),
-             bytes.fromhex("e3c3f5eb")),
+             bytes.fromhex("eec3f5eb")),
             (0xF3E0A4, bytes.fromhex("c90100eb"),
-             bytes.fromhex("9159e9eb")),
+             bytes.fromhex("9c59e9eb")),
         ],
     }),
 ]
+
+# What the edit is called, in the build's log and by what goes with it.
+GOALS = "locks, quests and mails from the server"
+# The parts call one another, so they are one edit, taken whole or not at all.
+GOAL_EDITS = [(GOALS, {version: [part for _, versions in PARTS for part in versions[version]] for version in ("1.3.4", "1.3.5")})]

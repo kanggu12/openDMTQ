@@ -299,12 +299,12 @@ The rules and every sentence about them, in both languages, are in one file (`se
 Both work out the same from what they are handed alone, and are tested with the same cases (`tests/game/conditions.json`,
 `tests/game/quests.json`).
 
-The client has no words of its own for any of this, and its screens for it were the official server's: its patch makes it read them from
-the server (`tools/opendmtq_tools/goal_edits.py`). They come as settings with a number for a name, beside the game's own ones: for
-each lock what its jacket, its popup and its price say to this player, and which buttons the menu has. Such an app asks with
-`?app=1`; one of before gets no quests and no mails, as it would show them without their words, has the locks all the same, and
-its player hears at each sign-in that there is a new app. What a play opened, a new app and a mail whose owner wants it told are
-notices over the game ([Live](live.md)).
+The client has no words of its own for any of this, and its screens for it were the official server's: its patch makes it read them
+from the server (`tools/opendmtq_tools/goal_edits.py`). They come as settings with a number for a name, beside the game's own ones:
+for each lock what its jacket, its popup and its price say to this player, and which buttons the menu has. Such an app asks with
+`?app=1`; one of before gets no quests and no mails, as it would show them without their words, has the locks all the same, and its
+player hears at each sign-in that there is a new app. The edits are one: a client they do not fit has none of them and no mark. What
+a play opened, a new app and a mail whose owner wants it told are notices over the game ([Live](live.md)).
 
 The client ends at a reply it does not expect: a quest of more than five goals, an error or an empty list for the quests. So a quest
 the client could not show, or no song of the server could finish, stands aside in its line, and the three places are always answered.

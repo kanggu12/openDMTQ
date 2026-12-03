@@ -56,7 +56,8 @@ METADATA = "assets/bin/Data/Managed/Metadata/global-metadata.dat"
 # found, the original's and that of a client changed for another server alike, whatever host it was given there.
 RPC_LITERAL = re.compile(r"(https?://)([^/\s]+)/DMQ/rpc(?:\?app=\d+)?")
 # What an app built here adds to that address: which of the server's words its screens can say, so that the server sends
-# quests and mails to the apps that show them. Raised with edits that show more; an app without it is one of before.
+# quests and mails to the apps that show them. Raised with edits that show more; an app without it is one of before, or one
+# whose client the edits did not fit.
 APP_MARK = "?app=1"
 # The original client's own hosts for it (client_marks), the live one first: those are no other server.
 OFFICIAL_RPC_HOSTS = client_marks.RPC_HOSTS
@@ -253,10 +254,10 @@ def is_patchable(path):
     return inspect(path)["kind"] in ("original", "other server")
 
 
-def metadata_edits(host):
+def metadata_edits(host, mark=APP_MARK):
     """The original client's IL2CPP literals: original -> replacement. Its two RPC addresses (the live one and a second of
     the same form), whose HTTPS becomes HTTP, and its platform API base and web base (client_marks)."""
-    edits = {f"https://{name}/DMQ/rpc": f"http://{host}/DMQ/rpc{APP_MARK}" for name in OFFICIAL_RPC_HOSTS}
+    edits = {f"https://{name}/DMQ/rpc": f"http://{host}/DMQ/rpc{mark}" for name in OFFICIAL_RPC_HOSTS}
     edits.update({old: new.replace("{host}", host) for old, new in client_marks.ADDRESSES.items()})
     return edits
 
@@ -266,7 +267,7 @@ def host_pattern(name):
     return re.compile(rf"(https?://)?{re.escape(name.split(':')[0])}(?::\d+)?(/.*)?")
 
 
-def address_edits(meta, host):
+def address_edits(meta, host, mark=APP_MARK):
     """The literals to rewrite in this client: every RPC address it has, found by its pattern (a scheme, a host, then
     /DMQ/rpc), the official platform addresses it has, and every address on the hosts of the other server it was changed
     for (its game RPC, its API and its web base, as the official ones are)."""
@@ -275,8 +276,8 @@ def address_edits(meta, host):
         text = meta.literal(i).decode("utf-8", "replace")
         # The game's requests go to this server over plain HTTP, whatever server the client was made or changed for.
         if RPC_LITERAL.fullmatch(text):
-            edits[text] = f"http://{host}/DMQ/rpc{APP_MARK}"
-    edits.update({old: new for old, new in metadata_edits(host).items() if meta.find(old)})
+            edits[text] = f"http://{host}/DMQ/rpc{mark}"
+    edits.update({old: new for old, new in metadata_edits(host, mark).items() if meta.find(old)})
     for name in other_hosts(meta):
         pattern = host_pattern(name)
         for i in range(len(meta.entries)):
@@ -767,8 +768,36 @@ def english_words(text):
     return eol.join(lines), changed
 
 
+# What the mail screen says, where a mail is the owner's and may have no gift: its button opens it, and the line over the list says how
+# long one is there. (The screen's own words were for gifts alone, and spoke of deleted ones.) In each language of the game.
+MAIL_WORDS = {
+    "open": {"text_KR": "열기", "text_US": "OPEN", "text_JP": "開く", "text_CN": "打开", "text_TW": "打開"},
+    "heading": {"text_KR": "기간이 지난 우편은 사라집니다.", "text_US": "A mail goes away when its days are over.",
+                "text_JP": "期限の過ぎたメールは消えます。", "text_CN": "过期的邮件会消失", "text_TW": "過期的郵件會消失"},
+}
+
+
+def mail_words(text):
+    """A table of the game's words with the mail screen's rows as MAIL_WORDS has them: (the table, how many rows changed). The same
+    text and 0 for a table of another form, or without those rows."""
+    eol = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(eol)
+    # Of this form: a row a line (see quest_free_words), and a column for each language that is written here.
+    header = next(csv.reader([lines[0]])) if lines[0] else []
+    if any(line.count('"') % 2 for line in lines) or not set(MAIL_WORDS["open"]) <= set(header):
+        return text, 0
+    wanted, changed = {client_marks.MAIL_ROWS[role]: words for role, words in MAIL_WORDS.items()}, 0
+    for n, line in enumerate(lines):
+        row = next(csv.reader([line])) if line else []
+        if n and len(row) == len(header) and row[0] in wanted:
+            # Its key and its note stay.
+            lines[n] = _csv_line([wanted[row[0]].get(name, value) for name, value in zip(header, row)])
+            changed += 1
+    return eol.join(lines), changed
+
+
 def patch_words(root):
-    """Make the edits to the game's words (quest_free_words, english_words) in each of its tables among the app's files; a
+    """Make the edits to the game's words (quest_free_words, english_words, mail_words) in each of its tables among the app's files; a
     table that differs stays as it is."""
     # Every table among the app's files: those of other kinds come back unchanged.
     for path in sorted(glob.glob(os.path.join(root, "assets", "**", "*.csv"), recursive=True)):
@@ -782,7 +811,8 @@ def patch_words(root):
             continue
         new, changed = quest_free_words(text)
         new, said = english_words(new)
-        if not changed and not said:
+        new, mails = mail_words(new)
+        if not changed and not said and not mails:
             continue
         # Written as it was: its byte order mark, its line ends, every other line as it stood.
         with open(path, "wb") as f:
@@ -792,6 +822,8 @@ def patch_words(root):
                 f"say where MAX Point comes from")
         if said:
             log(f"  words     {said} {'sentence' if said == 1 else 'sentences'} in English that the English game had in Korean")
+        if mails:
+            log(f"  words     {mails} {'line' if mails == 1 else 'lines'} of the mail screen")
 
 
 def address_said(old):
@@ -805,13 +837,13 @@ def address_said(old):
     return roles.get(old, old)
 
 
-def patch_metadata(path, host):
+def patch_metadata(path, host, mark=APP_MARK):
     """Rewrite the IL2CPP literals (in place when they fit, appended when longer). Returns the hosts of the other server
     the client was changed for, if it was: the SDK's addresses name them too (redirect_smali)."""
     with open(path, "rb") as f:
         meta = il2cpp.Metadata(f.read())
     hosts = other_hosts(meta)
-    for old, new in address_edits(meta, host).items():
+    for old, new in address_edits(meta, host, mark).items():
         n = meta.replace_all(old, new)
         log(f"  metadata  {address_said(old)}  ->  {new}" + (f"  ({n}x)" if n > 1 else ""))
     with open(path, "wb") as f:
@@ -1227,11 +1259,12 @@ def build(args, host, out_dir):
         subprocess.run([JAVA, "-jar", APKTOOL, "d", "-q", "-f", "-r", "-o", src, base], check=True)
 
         log("patching")
-        hosts = patch_metadata(os.path.join(src, METADATA), host)
+        # The code first: the address says what the app's screens can show (APP_MARK), which is nothing where the code edit for it did not fit.
+        code = patch_il2cpp(os.path.join(src, "lib", "armeabi-v7a", "libil2cpp.so"))
+        hosts = patch_metadata(os.path.join(src, METADATA), host, APP_MARK if goal_edits.GOALS in code else "")
         # A client changed for another server: its SDK names that server's hosts where the original names the official.
         redirect_smali(src, hosts, host)
         patch_smali(src, host)
-        code = patch_il2cpp(os.path.join(src, "lib", "armeabi-v7a", "libil2cpp.so"))
         patch_assets(src, code)
         patch_settings(src)
         patch_words(src)

@@ -687,6 +687,45 @@ class CodeEditTest(unittest.TestCase):
         for what, versions in patch_apk.IL2CPP_EDITS:
             self.assertEqual(sorted(versions), ["1.3.4", "1.3.5"], what)
 
+    def test_the_servers_locks_quests_and_mails_are_one_edit(self):
+        # Pieces of added code, and single instructions of the game's own code that become a branch to one of them. The pieces
+        # call one another, so a client has all of it or none.
+        (name, versions), = patch_apk.goal_edits.GOAL_EDITS
+        self.assertIn(name, dict(patch_apk.IL2CPP_EDITS))
+        counts = set()
+        for version, parts in versions.items():
+            pieces = {offset for offset, old, _ in parts if len(old) > 4}
+            hooks = [(offset, new) for offset, old, new in parts if len(old) == 4]
+            # Each piece is gone to from somewhere, from the game's code or from another piece; but for two, which the game calls back by
+            # their addresses: the popup's button that buys a song, and the purchase's end.
+            gone_to = set()
+            for offset, _, new in parts:
+                for at in range(0, len(new), 4):
+                    word = int.from_bytes(new[at:at + 4], "little")
+                    if word >> 25 & 7 == 5:
+                        # A branch: 24 bits of words, signed, from two instructions on.
+                        gone_to.add(offset + at + 8 + 4 * ((word & 0xFFFFFF) - ((word & 0x800000) << 1)))
+            self.assertEqual(len(pieces - gone_to), 2, version)
+            for offset, new in hooks:
+                word = int.from_bytes(new, "little")
+                self.assertEqual(word >> 25 & 7, 5, f"{version} {offset:#x} is a branch")
+                self.assertIn(offset + 8 + 4 * ((word & 0xFFFFFF) - ((word & 0x800000) << 1)), pieces, f"{version} {offset:#x}")
+            # None lies over another.
+            spans = sorted((offset, offset + len(new)) for offset, _, new in parts)
+            self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), version)
+            counts.add((len(pieces), len(hooks)))
+        # The same pieces and places in both versions.
+        self.assertEqual(len(counts), 1)
+
+    def test_only_an_app_with_that_edit_says_that_it_shows_the_words(self):
+        # A client the edit does not fit asks the server as an app of before: it gets no quests and no mails it cannot show.
+        for code, mark in (({patch_apk.goal_edits.GOALS, "another edit"}, patch_apk.APP_MARK), ({"another edit"}, "")):
+            with Workshop() as w, mock.patch.object(patch_apk, "patch_il2cpp", return_value=code), mock.patch.object(patch_apk, "patch_metadata") as metadata:
+                w.build()
+            self.assertEqual(metadata.call_args.args[1:], (HOST, mark))
+        for mark in (patch_apk.APP_MARK, ""):
+            self.assertIn(f"http://{HOST}/DMQ/rpc{mark}", patch_apk.metadata_edits(HOST, mark).values())
+
     def test_the_menu_rate_code_is_the_one_written_by_hand_for_1_3_4(self):
         # Its branch back and its literal (the distance to the class's slot in the GOT), as the first version had them.
         code = patch_apk._menu_rate(0x9D736C, 0x9AFE64, 0x1452058)
@@ -1045,6 +1084,21 @@ class WordsEditTest(unittest.TestCase):
         # A table that has its own English, and one without the columns, stay as they are.
         for text in (new, "song_id,name\r\n1,아이템을 장착 했습니다."):
             self.assertEqual(patch_apk.english_words(text), (text, 0))
+
+    def test_the_mail_screen_opens_a_mail(self):
+        # The screen's own words were for gifts alone; a mail here may be words alone.
+        rows = [f"{patch_apk.client_marks.MAIL_ROWS[role]},하나,one,一,一,一,note" for role in ("open", "heading")]
+        table = "\r\n".join([WORDS_HEADER, rows[0], *WORDS_ROWS, rows[1]])
+        new, changed = patch_apk.mail_words(table)
+        self.assertEqual(changed, 2)
+        lines = new.split("\r\n")
+        self.assertEqual(lines[1], f"{patch_apk.client_marks.MAIL_ROWS['open']},열기,OPEN,開く,打开,打開,note")
+        self.assertEqual(lines[2:-1], WORDS_ROWS)
+        self.assertIn(",기간이 지난 우편은 사라집니다.,A mail goes away when its days are over.,", lines[-1])
+        # Once more, and a table of another kind or form: as it was.
+        self.assertEqual(patch_apk.mail_words(new)[0], new)
+        for other in ("song_id,name\r\n1,quest", WORDS_TABLE[1:], table.replace("one", '"o\r\nne"'), ""):
+            self.assertEqual(patch_apk.mail_words(other), (other, 0))
 
     def test_the_build_writes_the_table_back_as_it_was_but_the_tips(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(patch_apk, "log") as log:

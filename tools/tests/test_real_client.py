@@ -128,6 +128,13 @@ class RealClientTest(unittest.TestCase):
                     found += changed
                 self.assertGreater(found, 0)
 
+    def test_the_mail_screens_two_lines_are_found(self):
+        for path, apk in self.apks.items():
+            with self.subTest(client=os.path.basename(path)):
+                tables = [apk.read(name) for name in apk.namelist() if name.endswith(".csv")]
+                changed = [patch_apk.mail_words(raw.decode("utf-8-sig"))[1] for raw in tables if raw.startswith(b"\xef\xbb\xbf") or raw.isascii()]
+                self.assertEqual(sum(changed), len(patch_apk.MAIL_WORDS))
+
     def test_what_is_hidden_is_not_already_hidden(self):
         for path, apk in self.apks.items():
             with self.subTest(client=os.path.basename(path)):
