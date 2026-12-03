@@ -1199,6 +1199,7 @@ def CASES():
         C("quests_done", "GET", "/game/quests/5/done", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual([(i["id"], i["name"], i["round"]) for i in r.get_json()["items"]], [(7, "Sena", 20261201)])),
         C("quests_done", "GET", "/game/quests/6/done", 404, "quest_not_found", setup=with_goals),
         C("quests_place", "PUT", "/game/quests/places/game", 200, json={"each": "week", "day": 3}, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"each": "week", "day": 3, "hour": 5})),
+        C("quests_place", "PUT", "/game/quests/places/game", 200, json={"on": False}, check=lambda t, inst, r: t.assertEqual(admin_db.rows(inst.db, "SELECT COUNT(*) FROM Quest WHERE place = 'game' AND is_on = 1"), [(0,)])),
         C("quests_place", "PUT", "/game/quests/places/daily", 404, "place_not_found", json={"each": "week"}),
         C("quests_place", "PUT", "/game/quests/places/game", 400, "bad_hour", json={"hour": 24}),
         C("quests_order", "PUT", "/game/quests/places/game/order", 200, setup=with_goals, json={"quests": [5]}),

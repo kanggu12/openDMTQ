@@ -368,6 +368,38 @@ def switch_set(key, on):
         changed("quests:set-on" if on else "quests:set-off", ready["name"]["en"])
 
 
+def switch_place(place, on):
+    """A place of the QUEST screen off, or on again with the quests it had on; with none yet, its first ready-made line. What players
+    did stays."""
+    place_or_refuse(place)
+
+    def work(tx):
+        every = [q for q in read(tx) if q["place"] == place]
+        was = [q["id"] for q in every if q["on"]]
+        # As it is already.
+        if on and was:
+            return None
+        if not on:
+            # Which ones were on, for when it is switched on again.
+            if was:
+                tx.execute("INSERT INTO GameSetting (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", (f"quest_was_{place}", json.dumps(was)))
+                tx.execute("UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND is_on = 1", (int(time.time()), place))
+            return bool(was) or None
+        kept = tx.execute("SELECT value FROM GameSetting WHERE name = ?", (f"quest_was_{place}",)).fetchone()
+        was = set(goals.load(kept[0] if kept else "", []))
+        again = [q for q in every if q["id"] in was] or [q for q in every if not q["set"]]
+        for q in again:
+            tx.execute("UPDATE Quest SET is_on = 1, changed_at = ? WHERE id = ?", (int(time.time()), q["id"]))
+        return bool(again)
+
+    with db() as con:
+        there = con.write("quests", work)
+    if there:
+        changed("quests:place-on" if on else "quests:place-off", conditions.book()["places"][place]["name"]["en"])
+    elif there is False:
+        switch_set(next(key for key, ready in conditions.book()["sets"].items() if ready["place"] == place), True)
+
+
 # ------------------------------------------------------------------------------------------------------- who did what
 
 def player_quests(pid):

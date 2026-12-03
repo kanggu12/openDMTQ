@@ -387,10 +387,13 @@ class Game:
         self.table([[one["id"], one["name"], self.when(one["at"])] for one in found])
         return 0
 
-    def quest_place(self, place, each, day, hour):
+    def quest_place(self, place, on, each, day, hour):
         """game quest place."""
-        body = {name: value for name, value in (("each", each), ("day", None if day is None else [d.lower() for d in DAYS].index(day) + 1), ("hour", hour)) if value is not None}
+        body = {name: value for name, value in (("on", on), ("each", each), ("day", None if day is None else [d.lower() for d in DAYS].index(day) + 1), ("hour", hour)) if value is not None}
         rule = self.ask(("quests_place", {"place": place}, body))[0]
+        if on is False:
+            self.place.ok(f"{place}: off")
+            return 0
         self.place.ok(f"{place}: " + {"day": f"a new quest each day at {rule['hour']}:00", "week": f"a new quest each {DAYS[rule['day'] - 1]} at {rule['hour']}:00",
                                       "done": "the next quest as one is done"}[rule["each"]])
         return 0
@@ -575,8 +578,11 @@ def add_commands(sub, run):
     for name, words in (("remove", "delete a quest; what it gave stays"), ("done", "who did it")):
         one = command(qsub, name, words, "quest-" + name)
         one.add_argument("quest", type=int, metavar="NUMBER")
-    one = command(qsub, "place", "when a place's next quest comes", "quest-place")
+    one = command(qsub, "place", "a whole place on or off, and when its next quest comes", "quest-place")
     one.add_argument("place", choices=PLACES)
+    turned = one.add_mutually_exclusive_group()
+    turned.add_argument("--on", action="store_true", default=None, help="on, with the quests it had on")
+    turned.add_argument("--off", dest="on", action="store_false", help="off: none of its quests; what players did stays")
     one.add_argument("--each", choices=("day", "week", "done"), help="each day, each week, or as the one before is done")
     one.add_argument("--day", choices=[d.lower() for d in DAYS], help="each week: from this day")
     one.add_argument("--hour", type=int, metavar="N", help="from this hour, 0 to 23")
@@ -631,7 +637,7 @@ def dispatch(game, name, args):
         "quest-change": lambda: game.quest_change(args),
         "quest-remove": lambda: game.quest_remove(args.quest),
         "quest-done": lambda: game.quest_done(args.quest),
-        "quest-place": lambda: game.quest_place(args.place, args.each, args.day, args.hour),
+        "quest-place": lambda: game.quest_place(args.place, args.on, args.each, args.day, args.hour),
         "quest-order": lambda: game.quest_order(args.place, args.quests),
         "mails": game.mails,
         "mail-send": lambda: game.mail_send(args),

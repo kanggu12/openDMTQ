@@ -128,6 +128,7 @@ a lock shows three charts there, without EASY; the new ones show all four.
 ./opendmtq game quest on weekly                     # daily, steps, licences; a quest's number
 ./opendmtq game quest add --place game --goal clear,count=3,different --goal all-combo --gift max=2000 --name "Warm up"
 ./opendmtq game quest place weekly --day friday --hour 20
+./opendmtq game quest place weekly --off            # --on: with the quests it had on
 ./opendmtq game quests
 
 ./opendmtq game mail send "Thanks for playing" --text "See you on Friday." --gift q=50 --days 14

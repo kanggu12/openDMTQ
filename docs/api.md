@@ -1851,7 +1851,7 @@ The quests of the game's QUEST screen: three places, each with a line of quests.
 | [`PUT /game/quests/{quest}`](#put-gamequestsquest) | write | Changes a quest, or turns it on or off. |
 | [`DELETE /game/quests/{quest}`](#delete-gamequestsquest) | write | Deletes a quest, with how far players were with it. |
 | [`GET /game/quests/{quest}/done`](#get-gamequestsquestdone) | read | Who did a quest. |
-| [`PUT /game/quests/places/{place}`](#put-gamequestsplacesplace) | write | Changes when a place's next quest comes. |
+| [`PUT /game/quests/places/{place}`](#put-gamequestsplacesplace) | write | Turns a place on or off, or changes when its next quest comes. |
 | [`PUT /game/quests/places/{place}/order`](#put-gamequestsplacesplaceorder) | write | Puts a place's quests in another order. |
 | [`PUT /game/quests/sets/{set}`](#put-gamequestssetsset) | write | Turns a ready-made line of quests on or off. |
 | [`GET /players/{player}/quests`](#get-playersplayerquests) | read | The quests a player has now, with how far they are, and those they did. |
@@ -1976,7 +1976,7 @@ Refusals:
 
 #### `PUT /game/quests/places/{place}`
 
-Changes when a place's next quest comes. What is left out stays. With another rule the line begins anew.
+Turns a place on or off, or changes when its next quest comes. What is left out stays. Off: none of its quests is on, what players did stays. On: the quests it had on, or its first ready-made line where it has none yet. With another rule the line begins anew.
 
 Parameters:
 
@@ -1984,6 +1984,7 @@ Parameters:
 
 Body (JSON):
 
+- `on` (boolean, optional): The whole place on or off.
 - `each` (string, optional): Each day, each week, or as the one before is done. One of `day`, `week`, `done`.
 - `day` (integer, optional): week: 1 (Monday) to 7 (Sunday).
 - `hour` (integer, optional): day, week: 0 to 23.
@@ -1993,9 +1994,10 @@ Answer: `200` with [QuestRule](#questrule).
 Refusals:
 
 - `404 place_not_found`: No such place.
-- `400 bad_body`: None of the three was sent.
+- `400 bad_body`: None of the four was sent.
 - `400 bad_day`: A day outside 1 to 7.
 - `400 bad_hour`: An hour outside 0 to 23.
+- `409 set_not_for_here`: Its ready-made line has no quest for this server's players.
 
 #### `PUT /game/quests/places/{place}/order`
 

@@ -1132,9 +1132,11 @@ def quests_done(args):
 
 @handler
 def quests_place(args):
-    """PUT /game/quests/places/{place}: when its next quest comes."""
-    if not any(name in args for name in ("each", "day", "hour")):
-        raise bad("bad_body", "Send each, day or hour.")
+    """PUT /game/quests/places/{place}: the place on or off, and when its next quest comes."""
+    if not any(name in args for name in ("on", "each", "day", "hour")):
+        raise bad("bad_body", "Send on, each, day or hour.")
+    if "on" in args:
+        quests.switch_place(args["place"], args["on"])
     return quests.set_place(args["place"], args.get("each"), args.get("day"), args.get("hour"))
 
 
