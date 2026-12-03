@@ -78,6 +78,25 @@ It can have a picture as well, which the mailbox on the site shows: the game's o
 A mail is not changed once it is written: it is taken back, and another is written. What was opened stays with whoever
 opened it.
 
+## On the players' site
+
+<img src="images/site-songs.jpg" width="900" alt="The song list of the site: closed songs with a dark jacket, what opens each on it and how far the player is along its foot; three keys for all, the open and the locked ones">
+
+- **SONGS** has the closed songs with a dark jacket and the game's word on it, and how far the player is along its foot.
+  Three keys show all of them, the open ones or the locked ones.
+- **A song's page** says what opens the song and each of its charts, with the player's own figures, and what a play of a chart costs.
+- **MY PAGE, Quests**: the quests of the QUEST screen with every goal, what they give and until when, and the finished ones.
+- **MY PAGE, Mail**: every mail of the player's, opened or not, with its picture and its links, and the gift taken there. The number
+  of unopened ones is at the player's badge in the menu.
+- **MY PAGE, Profile**: the items that have a lock, those still closed with what opens them.
+
+<img src="images/site-quests.jpg" width="900" alt="MY PAGE's quests: a weekly one, a daily one and the next licence, each with its goals, how far each is and its gifts">
+
+<img src="images/site-mail.jpg" width="900" alt="MY PAGE's mailbox: the mails at the left, the one that is read beside them with its picture and its links">
+
+An account that is linked to no game player reads what opens a song and has neither quests nor mails. A part the server does not
+use is not on the site at all.
+
 ## Both languages
 
 Every sentence the server makes is in Korean and in English, and a player's game shows its own language's. An owner's own

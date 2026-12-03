@@ -8,6 +8,12 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ### Added
 
+- Locks, quests and mails ([Locks, quests and mails](docs/goals.md)): which songs, charts and items are closed and what opens them, the quests
+  of the QUEST screen with four ready-made lines, the mails of MESSAGE with a gift and a picture, and what a play of a chart
+  costs. All of it is the owner's to set, for everybody or for one player, on the admin pages, with `./opendmtq game` and over the API. A server
+  whose owner sets nothing has every song open, as before.
+- On the players' site, the song list and a song's page say what is closed, what opens it and how far the player is; MY PAGE has
+  their quests, their mailbox, where a mail's gift can be taken, and the items that have a lock.
 - The PC client's HD textures, on by default: the game's pictures (notes, jackets, backgrounds, menus) twice as wide and
   high with their edges redrawn, and a song's video four times, in a window of 800 lines or more. Each is made once on
   the PC's own graphics card, between songs, and kept. The player goes by the memory and the time the card has: where they

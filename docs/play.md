@@ -118,6 +118,8 @@ Your name or badge at the top of every page of the site opens **MY PAGE**. Only 
   many items you own. These change in the game, not on the site. Then your achievements, each with the day you earned
   it, your place overall and this month, and your broadcasts while the server has them on. **My public page** shows what
   other players see of you.
+- **Quests** and **Mail**, on a server that has them: your quests with how far each goal is and what they give, and every mail of
+  yours, where you take a gift as in the game's MESSAGE. The number at your badge is the mails you have not opened.
 - **Plays** and **Records:** every play you made and every best record, fifty to a page, a play with the PC's keys
   marked as everywhere on the site.
 - **Account:** everything the site keeps about your account: its ID, when it was made, when it last signed in and when

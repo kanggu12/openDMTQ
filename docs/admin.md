@@ -32,7 +32,8 @@ server's window show the address):
 - **MY PAGE:** the signed-in player's own page, from their name and badge at the top of every page: their profile as the
   game shows it (shown only), their achievements and places, every play and best record a page at a time, their
   broadcasts, and their account, where they change their password and ID and sign out everywhere else
-  ([playing](play.md#my-page)). Nobody else sees it.
+  ([playing](play.md#my-page)); their quests, their mailbox and the items with a lock on a server that has them
+  ([locks, quests and mails](goals.md#on-the-players-site)). Nobody else sees it.
 
 <p align="center">
   <img src="images/site-mypage.jpg" alt="MY PAGE on the players' site, signed in as Sena: the owner's notice at the top of the page, the Profile tab with their places and total score, what the game keeps of them (level, EXP, MAX POINT, Q POINT, the items they own, their item levels and the four slots), and their achievements with the day each was earned" width="100%">
