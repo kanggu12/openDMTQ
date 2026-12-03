@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "ffc0dfc6",
+ "commit": "14ccaabd",
  "dialects": [
   "mysql",
   "mariadb",
@@ -674,7 +674,7 @@
    "mariadb": "@$db->querySingle(`SELECT 1 FROM sqlite_master LIMIT 1`);",
    "pgsql": "@$db->\"querySingle\"(\"SELECT 1 FROM sqlite_master LIMIT 1\");",
    "where": [
-    "server/entrypoint.sh:365"
+    "server/entrypoint.sh:381"
    ],
    "hand": [
     "MIXED_NOT_SCHEMA",
@@ -2161,7 +2161,7 @@
    "mariadb": "DELETE FROM AdminSession WHERE until < ?",
    "pgsql": "DELETE FROM \"AdminSession\" WHERE until < ?",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:126",
+    "tools/opendmtq_tools/admin/auth.py:127",
     "tools/opendmtq_tools/worker.py:100"
    ]
   },
@@ -2171,7 +2171,7 @@
    "mariadb": "INSERT INTO AdminSession (id_hash, who, made_at, until) VALUES (?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"AdminSession\" (id_hash, who, made_at, until) VALUES (?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:127"
+    "tools/opendmtq_tools/admin/auth.py:128"
    ]
   },
   {
@@ -2180,7 +2180,7 @@
    "mariadb": "DELETE FROM AdminSession WHERE id_hash = ?",
    "pgsql": "DELETE FROM \"AdminSession\" WHERE id_hash = ?",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:148"
+    "tools/opendmtq_tools/admin/auth.py:149"
    ]
   },
   {
@@ -2189,7 +2189,7 @@
    "mariadb": "SELECT until FROM AdminSession WHERE id_hash = ?",
    "pgsql": "SELECT until FROM \"AdminSession\" WHERE id_hash = ?",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:164"
+    "tools/opendmtq_tools/admin/auth.py:165"
    ]
   },
   {
@@ -2198,7 +2198,7 @@
    "mariadb": "SELECT {', '.join(ACCOUNT_COLUMNS)} FROM SiteUser WHERE name = ?",
    "pgsql": "SELECT {', '.join(ACCOUNT_COLUMNS)} FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:407"
+    "tools/opendmtq_tools/admin/auth.py:412"
    ]
   },
   {
@@ -2207,7 +2207,7 @@
    "mariadb": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:419"
+    "tools/opendmtq_tools/admin/auth.py:424"
    ]
   },
   {
@@ -2216,7 +2216,7 @@
    "mariadb": "INSERT INTO SiteUser (name, pass, note, admin, created_at, guid) VALUES (?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"SiteUser\" (name, pass, note, admin, created_at, guid) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:441"
+    "tools/opendmtq_tools/admin/auth.py:446"
    ]
   },
   {
@@ -2225,7 +2225,7 @@
    "mariadb": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN off = 0 THEN 1 ELSE 0 END), 0) FROM SiteUser",
    "pgsql": "SELECT COUNT(*), COALESCE(SUM(CASE WHEN off = 0 THEN 1 ELSE 0 END), 0) FROM \"SiteUser\"",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:457"
+    "tools/opendmtq_tools/admin/auth.py:462"
    ]
   },
   {
@@ -2234,7 +2234,7 @@
    "mariadb": "UPDATE SiteUser SET signed_in_at = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET signed_in_at = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/auth.py:566",
+    "tools/opendmtq_tools/admin/auth.py:516",
     "tools/opendmtq_tools/signin/mapping.py:233"
    ]
   },
@@ -3284,7 +3284,7 @@
    "pgsql": "DELETE FROM \"OneTimeLink\" WHERE expires < ?",
    "where": [
     "tools/opendmtq_tools/admin/site_links.py:39",
-    "tools/opendmtq_tools/signin/handoff.py:357",
+    "tools/opendmtq_tools/signin/handoff.py:391",
     "tools/opendmtq_tools/worker.py:101"
    ]
   },
@@ -3295,7 +3295,7 @@
    "pgsql": "INSERT INTO \"OneTimeLink\" (hash, account, next, expires) VALUES (?, ?, ?, ?)",
    "where": [
     "tools/opendmtq_tools/admin/site_links.py:41",
-    "tools/opendmtq_tools/signin/handoff.py:358"
+    "tools/opendmtq_tools/signin/handoff.py:392"
    ]
   },
   {
@@ -4110,12 +4110,21 @@
    ]
   },
   {
+   "sqlite": "SELECT value FROM ShownOnce WHERE token_hash = ? AND kind = ? AND expires >= ?",
+   "mysql": "SELECT value FROM ShownOnce WHERE token_hash = ? AND kind = ? AND expires >= ?",
+   "mariadb": "SELECT value FROM ShownOnce WHERE token_hash = ? AND kind = ? AND expires >= ?",
+   "pgsql": "SELECT value FROM \"ShownOnce\" WHERE token_hash = ? AND kind = ? AND expires >= ?",
+   "where": [
+    "tools/opendmtq_tools/shared.py:184"
+   ]
+  },
+  {
    "sqlite": "SELECT value, expires FROM ShownOnce WHERE token_hash = ? AND kind = ?",
    "mysql": "SELECT value, expires FROM ShownOnce WHERE token_hash = ? AND kind = ?",
    "mariadb": "SELECT value, expires FROM ShownOnce WHERE token_hash = ? AND kind = ?",
    "pgsql": "SELECT value, expires FROM \"ShownOnce\" WHERE token_hash = ? AND kind = ?",
    "where": [
-    "tools/opendmtq_tools/shared.py:189"
+    "tools/opendmtq_tools/shared.py:199"
    ]
   },
   {
@@ -4124,7 +4133,7 @@
    "mariadb": "DELETE FROM ShownOnce WHERE token_hash = ?",
    "pgsql": "DELETE FROM \"ShownOnce\" WHERE token_hash = ?",
    "where": [
-    "tools/opendmtq_tools/shared.py:192"
+    "tools/opendmtq_tools/shared.py:202"
    ]
   },
   {
@@ -4133,7 +4142,7 @@
    "mariadb": "SELECT COUNT(*) FROM SignInTry WHERE door = ? AND at > ?",
    "pgsql": "SELECT COUNT(*) FROM \"SignInTry\" WHERE door = ? AND at > ?",
    "where": [
-    "tools/opendmtq_tools/shared.py:208"
+    "tools/opendmtq_tools/shared.py:218"
    ]
   },
   {
@@ -4142,7 +4151,7 @@
    "mariadb": "SELECT COUNT(*) FROM SignInTry WHERE door = ? AND address = ? AND at > ?",
    "pgsql": "SELECT COUNT(*) FROM \"SignInTry\" WHERE door = ? AND address = ? AND at > ?",
    "where": [
-    "tools/opendmtq_tools/shared.py:209"
+    "tools/opendmtq_tools/shared.py:219"
    ]
   },
   {
@@ -4151,7 +4160,7 @@
    "mariadb": "DELETE FROM SignInTry WHERE door = ? AND at <= ?",
    "pgsql": "DELETE FROM \"SignInTry\" WHERE door = ? AND at <= ?",
    "where": [
-    "tools/opendmtq_tools/shared.py:222"
+    "tools/opendmtq_tools/shared.py:232"
    ]
   },
   {
@@ -4160,16 +4169,16 @@
    "mariadb": "INSERT INTO SignInTry (door, address, attempt, at_admin, at) VALUES (?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"SignInTry\" (door, address, attempt, at_admin, at) VALUES (?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/shared.py:223"
+    "tools/opendmtq_tools/shared.py:233"
    ]
   },
   {
-   "sqlite": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-   "mysql": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-   "mariadb": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-   "pgsql": "INSERT INTO \"SignInEvent\" (at, provider, door, who, account, outcome, why, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+   "sqlite": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "mysql": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "mariadb": "INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+   "pgsql": "INSERT INTO \"SignInEvent\" (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/signin/events.py:28"
+    "tools/opendmtq_tools/signin/events.py:48"
    ]
   },
   {
@@ -4178,25 +4187,25 @@
    "mariadb": "UPDATE IdentityProvider SET ok_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET ok_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/events.py:31"
+    "tools/opendmtq_tools/signin/events.py:52"
    ]
   },
   {
-   "sqlite": "UPDATE IdentityProvider SET fail_at = ?, fail_why = ? WHERE id = ?",
-   "mysql": "UPDATE IdentityProvider SET fail_at = ?, fail_why = ? WHERE id = ?",
-   "mariadb": "UPDATE IdentityProvider SET fail_at = ?, fail_why = ? WHERE id = ?",
-   "pgsql": "UPDATE \"IdentityProvider\" SET fail_at = ?, fail_why = ? WHERE id = ?",
+   "sqlite": "UPDATE IdentityProvider SET fail_at = ?, fail_why = ?, fail_values = ? WHERE id = ?",
+   "mysql": "UPDATE IdentityProvider SET fail_at = ?, fail_why = ?, fail_values = ? WHERE id = ?",
+   "mariadb": "UPDATE IdentityProvider SET fail_at = ?, fail_why = ?, fail_values = ? WHERE id = ?",
+   "pgsql": "UPDATE \"IdentityProvider\" SET fail_at = ?, fail_why = ?, fail_values = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/events.py:34"
+    "tools/opendmtq_tools/signin/events.py:55"
    ]
   },
   {
-   "sqlite": "SELECT at, door, who, account, outcome, why, address FROM SignInEvent WHERE provider = ? ORDER BY id DESC LIMIT ?",
-   "mysql": "SELECT at, door, who, account, outcome, why, address FROM SignInEvent WHERE provider = ? ORDER BY id DESC LIMIT ?",
-   "mariadb": "SELECT at, door, who, account, outcome, why, address FROM SignInEvent WHERE provider = ? ORDER BY id DESC LIMIT ?",
-   "pgsql": "SELECT at, door, who, account, outcome, why, address FROM \"SignInEvent\" WHERE provider = ? ORDER BY id DESC NULLS LAST LIMIT ?",
+   "sqlite": "SELECT at, door, who, account, outcome, why, why_values, address FROM SignInEvent WHERE provider = ? ORDER BY id DESC LIMIT ?",
+   "mysql": "SELECT at, door, who, account, outcome, why, why_values, address FROM SignInEvent WHERE provider = ? ORDER BY id DESC LIMIT ?",
+   "mariadb": "SELECT at, door, who, account, outcome, why, why_values, address FROM SignInEvent WHERE provider = ? ORDER BY id DESC LIMIT ?",
+   "pgsql": "SELECT at, door, who, account, outcome, why, why_values, address FROM \"SignInEvent\" WHERE provider = ? ORDER BY id DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/signin/events.py:43"
+    "tools/opendmtq_tools/signin/events.py:66"
    ]
   },
   {
@@ -4205,7 +4214,7 @@
    "mariadb": "DELETE FROM SignInFlow WHERE expires < ?",
    "pgsql": "DELETE FROM \"SignInFlow\" WHERE expires < ?",
    "where": [
-    "tools/opendmtq_tools/signin/flows.py:70",
+    "tools/opendmtq_tools/signin/flows.py:78",
     "tools/opendmtq_tools/worker.py:107"
    ]
   },
@@ -4215,7 +4224,7 @@
    "mariadb": "INSERT INTO SignInFlow (state_hash, provider, door, nonce, verifier, return_url, carry, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"SignInFlow\" (state_hash, provider, door, nonce, verifier, return_url, carry, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/signin/flows.py:71"
+    "tools/opendmtq_tools/signin/flows.py:79"
    ]
   },
   {
@@ -4224,7 +4233,7 @@
    "mariadb": "SELECT provider, door, nonce, verifier, return_url, carry, expires FROM SignInFlow WHERE state_hash = ?",
    "pgsql": "SELECT provider, door, nonce, verifier, return_url, carry, expires FROM \"SignInFlow\" WHERE state_hash = ?",
    "where": [
-    "tools/opendmtq_tools/signin/flows.py:87"
+    "tools/opendmtq_tools/signin/flows.py:95"
    ]
   },
   {
@@ -4233,7 +4242,7 @@
    "mariadb": "DELETE FROM SignInFlow WHERE state_hash = ?",
    "pgsql": "DELETE FROM \"SignInFlow\" WHERE state_hash = ?",
    "where": [
-    "tools/opendmtq_tools/signin/flows.py:90"
+    "tools/opendmtq_tools/signin/flows.py:98"
    ]
   },
   {
@@ -4242,7 +4251,7 @@
    "mariadb": "SELECT name, pass FROM SiteUser WHERE name = ?",
    "pgsql": "SELECT name, pass FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/signin/handoff.py:288"
+    "tools/opendmtq_tools/signin/handoff.py:322"
    ]
   },
   {
@@ -4365,21 +4374,21 @@
    ]
   },
   {
-   "sqlite": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM IdentityProvider ORDER BY position, id",
-   "mysql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM IdentityProvider ORDER BY position, id",
-   "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM IdentityProvider ORDER BY position, id",
-   "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM \"IdentityProvider\" ORDER BY position NULLS FIRST, id NULLS FIRST",
+   "sqlite": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM IdentityProvider ORDER BY position, id",
+   "mysql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM IdentityProvider ORDER BY position, id",
+   "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM IdentityProvider ORDER BY position, id",
+   "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM \"IdentityProvider\" ORDER BY position NULLS FIRST, id NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:171"
+    "tools/opendmtq_tools/signin/providers.py:173"
    ]
   },
   {
-   "sqlite": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM IdentityProvider WHERE id = ?",
-   "mysql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM IdentityProvider WHERE id = ?",
-   "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM IdentityProvider WHERE id = ?",
-   "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why FROM \"IdentityProvider\" WHERE id = ?",
+   "sqlite": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM IdentityProvider WHERE id = ?",
+   "mysql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM IdentityProvider WHERE id = ?",
+   "mariadb": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM IdentityProvider WHERE id = ?",
+   "pgsql": "SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, ok_at, fail_at, fail_why, fail_values FROM \"IdentityProvider\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:177"
+    "tools/opendmtq_tools/signin/providers.py:179"
    ]
   },
   {
@@ -4388,7 +4397,7 @@
    "mariadb": "INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"IdentityProvider\" (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:474"
+    "tools/opendmtq_tools/signin/providers.py:476"
    ]
   },
   {
@@ -4397,7 +4406,7 @@
    "mariadb": "UPDATE IdentityProvider SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, rules = ?, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, rules = ?, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:515"
+    "tools/opendmtq_tools/signin/providers.py:517"
    ]
   },
   {
@@ -4406,7 +4415,7 @@
    "mariadb": "UPDATE IdentityProvider SET off = 0, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET off = 0, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:531"
+    "tools/opendmtq_tools/signin/providers.py:533"
    ]
   },
   {
@@ -4415,7 +4424,7 @@
    "mariadb": "UPDATE IdentityProvider SET off = CASE WHEN off = 2 THEN 2 ELSE 1 END, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET off = CASE WHEN off = 2 THEN 2 ELSE 1 END, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:534"
+    "tools/opendmtq_tools/signin/providers.py:536"
    ]
   },
   {
@@ -4424,7 +4433,7 @@
    "mariadb": "UPDATE IdentityProvider SET position = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET position = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:554"
+    "tools/opendmtq_tools/signin/providers.py:556"
    ]
   },
   {
@@ -4433,7 +4442,7 @@
    "mariadb": "DELETE FROM IdentityProvider WHERE id = ?",
    "pgsql": "DELETE FROM \"IdentityProvider\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:566"
+    "tools/opendmtq_tools/signin/providers.py:568"
    ]
   },
   {
@@ -4442,7 +4451,7 @@
    "mariadb": "DELETE FROM IdentityLink WHERE provider = ?",
    "pgsql": "DELETE FROM \"IdentityLink\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:569"
+    "tools/opendmtq_tools/signin/providers.py:571"
    ]
   },
   {
@@ -4451,7 +4460,7 @@
    "mariadb": "DELETE FROM SignInFlow WHERE provider = ?",
    "pgsql": "DELETE FROM \"SignInFlow\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:571"
+    "tools/opendmtq_tools/signin/providers.py:573"
    ]
   },
   {
@@ -4460,7 +4469,7 @@
    "mariadb": "DELETE FROM SignInEvent WHERE provider = ?",
    "pgsql": "DELETE FROM \"SignInEvent\" WHERE provider = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:572"
+    "tools/opendmtq_tools/signin/providers.py:574"
    ]
   },
   {
@@ -4469,7 +4478,7 @@
    "mariadb": "UPDATE IdentityProvider SET settings = ? WHERE id = ?",
    "pgsql": "UPDATE \"IdentityProvider\" SET settings = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/signin/providers.py:592"
+    "tools/opendmtq_tools/signin/providers.py:594"
    ]
   },
   {
