@@ -194,13 +194,15 @@ class Doors(unittest.TestCase):
         came = self.there_and_back(self.start("launcher", port=49152, challenge=challenge))
         self.assertTrue(came.location.startswith("http://127.0.0.1:49152/done?code="), came.location)
         code = query(came.location)["code"]
+        # With the challenge, by which the listener knows its own.
+        self.assertEqual(query(came.location)["state"], challenge)
         with admin.core.db() as con:
             row = con.row("SELECT kind, value, expires FROM ShownOnce WHERE token_hash = ?", (hashlib.sha256(code.encode()).hexdigest(),))
         self.assertEqual((row[0], json.loads(row[1])), ("sso_launcher", {"account": "sena", "provider": self.p.id, "challenge": challenge}))
         self.assertTrue(0 < row[2] - time.time() <= 60)
         # Someone who says no there.
         no = self.there_and_back(self.start("launcher", port=49152, challenge=challenge), error="access_denied", iss=self.there.issuer)
-        self.assertEqual(no.location, f"http://127.0.0.1:49152/done?error=cancelled&provider={self.p.id}")
+        self.assertEqual(no.location, f"http://127.0.0.1:49152/done?error=cancelled&provider={self.p.id}&state={challenge}")
         # A port or a challenge that is none goes nowhere.
         for more in ({"port": 80}, {"port": "49152@elsewhere.example.com"}, {"port": 70000}, {"port": ""}, {"challenge": "short"}, {"challenge": ""}):
             answer = self.start("launcher", **{"port": 49152, "challenge": challenge, **more})
@@ -461,7 +463,7 @@ class Doors(unittest.TestCase):
             for door, more in (("site", {}), ("admin", {}), ("launcher", {"port": 49152, "challenge": flows.challenge_of("v" * 43)})):
                 said = self.there_and_back(self.start(door, **more))
                 if door == "launcher":
-                    self.assertEqual(said.location, f"http://127.0.0.1:49152/done?error=owners_id&provider={self.p.id}")
+                    self.assertEqual(said.location, f"http://127.0.0.1:49152/done?error=owners_id&provider={self.p.id}&state={more['challenge']}")
                 else:
                     self.assertEqual(self.told(said), "sena of Office is linked to an account with the same ID as the server's owner, and cannot "
                                                       "sign in to it.", door)

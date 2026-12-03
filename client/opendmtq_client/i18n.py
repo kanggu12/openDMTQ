@@ -459,6 +459,7 @@ TEXT = {
                                 "서버 소유자가 만들어 준 아이디와 비밀번호나 {names} 아이디와 비밀번호로 로그인합니다."),
     # The providers that sign in on their own page in the browser (browser_signin.py): each one's button under the form,
     # then the wait while the browser has it.
+    "online.signin.others": ("Other accounts", "다른 계정"),
     "online.signin.with": ("Sign in with {name}", "{name} 로그인"),
     "online.signin.waiting": ("Sign in with {name} in the browser that opened.", "열린 브라우저에서 {name} 로그인을 마치세요."),
     "online.signin.no_browser": ("No browser opened. Copy the address and open it in a browser on this PC.",
@@ -898,6 +899,8 @@ TEXT = {
     "error.signin.banned_until": ("This account cannot sign in until {when}: {reason}",
                                   "이 계정은 {when}까지 로그인할 수 없습니다: {reason}"),
     "error.signin.off": ("This account is disabled and cannot sign in.", "이 계정은 비활성화되어 로그인할 수 없습니다."),
+    "error.signin.throttled_for": ("Too many failed sign-ins. Try again in {m} minutes.",
+                                   "로그인에 너무 여러 번 실패했습니다. {m}분 뒤에 다시 시도하세요."),
     "error.signin.throttled": ("Too many tries: wait a minute and try again.", "시도가 너무 많습니다. 1분 뒤에 다시 해 보세요."),
     "error.signin.down": ("The server cannot sign anyone in right now.", "서버가 지금 로그인을 받지 못합니다."),
     # What a sign-in through a provider ended with (sso.REFUSALS), {name} the provider's.

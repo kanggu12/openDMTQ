@@ -81,12 +81,12 @@ The pages are in a column down the window's left, under the wordmark and the lau
 ID and the password over their fields, shows the password on **Show** (by the keyboard too), says what is wrong under
 the field it is about, keeps the ID for the next time, and signs in on Enter.
 
-On a server with sign-in services (Google, Microsoft, Keycloak and others) the form has a button for each under it,
-**Sign in with** its name: the service's own page opens in the PC's browser, and once the player has signed in there the
-launcher is signed in. Until then it offers the browser again, the page's address to copy, and **Cancel**; ten minutes
-after the button was pressed the sign-in runs out. The next time, that service's button is the one lit. The ID and
-password of a directory (LDAP, Active Directory) that the server asks go into the form itself, and the line under **Sign
-in** names it.
+On a server with sign-in services (Google, Microsoft, Keycloak and others) the form has a row **Other accounts** under
+it, with a button for each, **Sign in with** its name: the service's own page opens in the PC's browser, and once the
+player has signed in there the launcher is signed in. Until then it offers the browser again, the page's address to
+copy, and **Cancel**; ten minutes after the button was pressed the sign-in runs out. The next time, that service's
+button is the one lit. The ID and password of a directory (LDAP, Active Directory) that the server asks go into the form
+itself, and the line under **Sign in** names it.
 
 ### PLAY and your records
 

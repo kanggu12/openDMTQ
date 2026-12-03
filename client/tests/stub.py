@@ -54,7 +54,7 @@ def made_up_records(now=None):
 
 # The sign-in providers client.php?about may list, with made-up names: one that signs in on its own page in the browser,
 # and a directory whose ID and password go into the form.
-CLUB, DIRECTORY = {"id": "club", "name": "Club ID", "kind": "oidc"}, {"id": "office", "name": "Office", "kind": "ldap"}
+CLUB, DIRECTORY = {"id": "club", "name": "Club ID", "kind": "oidc", "preset": "keycloak"}, {"id": "office", "name": "Office", "kind": "ldap"}
 # The account a sign-in through a provider leads to.
 LINKED_ACCOUNT = "sena"
 
@@ -158,6 +158,8 @@ class Site:
                     site.codes[back["code"]] = query
                 else:
                     back.update(error=site.provider_answer, provider=query["provider"])
+                # The mark of the sign-in it is the answer of.
+                back["state"] = query["challenge"]
                 self.send_response(302)
                 self.send_header("Location", "http://127.0.0.1:%s/done?%s" % (query["port"], urllib.parse.urlencode(back)))
                 self.send_header("Content-Length", "0")
@@ -190,7 +192,7 @@ class Site:
                     if site.providers is not None:
                         # A service's row has its mark and no kind, as the server lists it; a directory's says that it is.
                         about["providers"] = [dict({"id": p["id"], "name": p["name"]},
-                                                   **({"preset": "keycloak"} if p["kind"] == "oidc" else {"kind": p["kind"]}))
+                                                   **{k: v for k, v in p.items() if k == "preset" or (k == "kind" and v != "oidc")})
                                               for p in site.providers]
                     return self._json(200, about)
                 if self.path.startswith("/opendmtq/sso/start?"):

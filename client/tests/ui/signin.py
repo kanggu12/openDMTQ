@@ -42,10 +42,13 @@ _spec.loader.exec_module(shots)
 
 # Made-up providers, as an owner names them.
 ONE = [stub.CLUB]
-THREE = [{"id": "google", "name": "Google", "kind": "oidc"}, {"id": "entra", "name": "Microsoft", "kind": "oidc"},
+THREE = [{"id": "google", "name": "Google", "kind": "oidc", "preset": "google"},
+         {"id": "entra", "name": "Microsoft", "kind": "oidc", "preset": "entra"},
          stub.CLUB]
-SEVEN = THREE + [{"id": "a", "name": "Campus Net", "kind": "oidc"}, {"id": "b", "name": "Keycloak", "kind": "oidc"},
-                 {"id": "c", "name": "Rhythm Circle", "kind": "oidc"}, {"id": "d", "name": "GitLab", "kind": "oidc"}]
+SEVEN = THREE + [{"id": "a", "name": "Campus Net", "kind": "oidc", "preset": "adfs"},
+                 {"id": "b", "name": "Authentik", "kind": "oidc", "preset": "authentik"},
+                 {"id": "c", "name": "Rhythm Circle", "kind": "oidc", "preset": "okta"},
+                 {"id": "d", "name": "GitLab", "kind": "oidc", "preset": "oidc"}]
 LONG = [{"id": "long", "name": "The Long Afternoon Rhythm Game Club of Seogwipo, Members", "kind": "oidc"},
         {"id": "wide", "name": "서귀포시 오후의 리듬게임 동호회 정회원과 준회원 통합 로그인", "kind": "oidc"}, stub.CLUB]
 
@@ -401,7 +404,8 @@ def main():
     flow = app.browser_signin["flow"]
     app.go("play")
     shots.settle(app)
-    threading.Thread(target=lambda: stub.browse("http://127.0.0.1:%d/done?error=not_allowed&provider=club" % flow.port),
+    threading.Thread(target=lambda: stub.browse("http://127.0.0.1:%d/done?error=not_allowed&provider=club&state=%s"
+                                                          % (flow.port, flow.mark)),
                      daemon=True).start()
     wait_for(lambda: app.browser_signin is None)
     expect(app.status_text == w("error.sso.not_allowed", name="Club ID") and app.status_sticky, "elsewhere-refused",

@@ -45,6 +45,8 @@ SHARD_CLEAR = 16
 SHARD_SEEN = 4
 # The room either side of a button's words (logical pixels), the same for every button.
 BUTTON_SIDE = 18
+# The same where a sign-in service's letters stand before the words: the well with the room round it, then the words' end.
+MARKED_SIDES = (40, 16)
 # Each role's height (logical pixels): the main action, a plain one, one that removes, the window's own icons, PLAY.
 ROLE_HEIGHT = {"main": 36, "plain": 36, "danger": 36, "icon": 32, "play": 50}
 # How far a button's words may stand from its middle (pixels of the screen): half a pixel, the least the eye sees.
@@ -572,9 +574,11 @@ def buttons(root, ui, name):
                 problems.append("%s: the %s button %r is %d px tall, not %d" % (
                     name, role, widget.words, widget.winfo_height(), ui.px(ROLE_HEIGHT[role])))
             words = ui.fonts.body_bold.measure(widget.words)
-            if abs(widget.winfo_width() - (words + 2 * ui.px(BUTTON_SIDE))) > SLACK:
+            # A sign-in service's has its mark before the words: the room round the two is its own.
+            sides = sum(ui.px(side) for side in (MARKED_SIDES if widget.mark else (BUTTON_SIDE, BUTTON_SIDE)))
+            if abs(widget.winfo_width() - (words + sides)) > SLACK:
                 problems.append("%s: the button %r is %d px wide, its words and %d px either side %d" % (
-                    name, widget.words, widget.winfo_width(), ui.px(BUTTON_SIDE), words + 2 * ui.px(BUTTON_SIDE)))
+                    name, widget.words, widget.winfo_width(), sides // 2, words + sides))
         elif getattr(widget, "odq_button", False):
             size = ui.px(ROLE_HEIGHT["icon"])
             if abs(widget.winfo_height() - size) > SLACK or abs(widget.winfo_width() - size) > SLACK:

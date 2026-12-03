@@ -955,6 +955,29 @@ def _fill(size, colours):
     return _vertical(size, ((0.0, colours[0]), (0.55, colours[1]), (1.0, colours[2])))
 
 
+# A service's mark on its sign-in button: a dark well of MARK logical pixels, MARK_IN from the face's edge, its letters in the
+# wide face, smaller for two of them.
+MARK, MARK_IN = 24, 6
+MARK_LETTERS = {1: 13, 2: 10}
+
+
+def marked(face, mark, scale):
+    """A button's face with a service's letters in their well at its left, the same on quiet metal and on lime."""
+    img = face.copy()
+    size, at = int(round(MARK * scale)), int(round(MARK_IN * scale))
+    img.paste(_rgb(theme.FIELD), (at, at, at + size, at + size))
+    # Drawn several times larger and brought down, as every lettering in a picture.
+    k = SS
+    letters = Image.new("L", (size * k, size * k), 0)
+    font = ImageFont.truetype(theme.WIDE_FILE, int(round(MARK_LETTERS[len(mark)] * scale * k)))
+    ImageDraw.Draw(letters).text((size * k / 2.0, size * k / 2.0), mark, font=font, fill=255, anchor="mm")
+    # On the well's middle by the letters' own ink, whatever room the face keeps round them.
+    box = letters.getbbox()
+    letters = ImageChops.offset(letters, int(round((size * k - box[0] - box[2]) / 2.0)), int(round((size * k - box[1] - box[3]) / 2.0)))
+    img.paste(_rgb(theme.TEXT), (at, at), letters.resize((size, size), Image.LANCZOS))
+    return img
+
+
 def button_face(size, margin, look, state, focused, scale, under=None, bg=None):
     """A button's picture, cut at two corners as the site's buttons: quiet metal, or lit in a colour.
 

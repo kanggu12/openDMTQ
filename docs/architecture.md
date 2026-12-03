@@ -434,12 +434,15 @@ Four of the launcher's parts reach past its own pages:
   test in one zip, with the Windows user's name, every site ID, every server's address and name (by their forms and
   where the launcher writes them, whether the settings know them or not), its sign-in services' names, sign-ins, tokens, this PC's player id and
   the name a sound device is named after replaced by a word, and says what it left out.
-- **The sign-in in the browser** (`browser_signin.py`, the page it ends on in `done_page.py`, the names it shares with the
-  server in `sso.py`; a sign-in service's button, and `--sign-in-with`) listens on a free port of `127.0.0.1` alone, opens
-  the server's `/opendmtq/sso/start` in the PC's browser with the S256 challenge of a verifier it keeps to itself, and takes
-  one answer there: a code that works once, for that verifier alone. The code and the verifier go to `client.php?sso`, which
-  answers as `client.php?signin` does. Neither is logged or kept, no token of the service's ever
-  comes to the PC, and nothing listens once the sign-in ended, was cancelled or ran out.
+- **The sign-in in the browser** (`browser_signin.py`, the page it ends on in `done_page.py`, the names it shares with
+  the server in `sso.py`; a sign-in service's button, and `--sign-in-with`) listens on a free port of `127.0.0.1` alone,
+  opens the server's `/opendmtq/sso/start` in the PC's browser with the S256 challenge of a verifier it keeps to itself,
+  and takes its answer there: a code that works once, for that verifier alone, with the challenge as its mark (`state`).
+  Any other program on the PC can ask the same port: what has no such mark is refused, a code the server has no sign-in
+  for leaves the wait open, and a connection that says nothing is let go after three seconds, or for the next one while
+  32 are open. The code and the verifier go to `client.php?sso`, which answers as `client.php?signin` does. Neither is
+  logged or kept, no token of the service's ever comes to the PC, and nothing listens once the sign-in ended, was
+  cancelled or ran out.
 - **My records and My page on the site** (`server.py`): the PLAY page's card asks `client.php?records` with the
   launcher's sign-in, and its button opens MY PAGE in the browser through a one-time link (`client.php?link`).
 

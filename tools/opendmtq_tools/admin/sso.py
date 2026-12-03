@@ -195,14 +195,19 @@ def person_why(why):
     return "provider_off" if why == "provider_gone" else why
 
 
+def to_client(carry, **said):
+    """On to the PC client's listener on the visitor's own computer, with the challenge it began with as the mark of its own
+    sign-in: what any other program there sends to its port has none."""
+    return redirect(f"http://127.0.0.1:{int(carry['port'])}/done?" + urllib.parse.urlencode({**said, "state": carry["challenge"]}))
+
+
 def stopped(door, outcome, why, provider_id, carry, who="", account=""):
     """The way on from a sign-in that did not go through: the PC client's listener, with one word for it (the reason where it
     is the person's own to know, else the outcome); the admin pages' sign-in page, where it was begun at the server PC's
     localhost the one there, which says it above its form; for everyone else a page that says it, and the way back."""
     why = person_why(why)
     if door == "launcher" and carry.get("port"):
-        word = why if why in errors.PERSONS else outcome
-        return redirect(f"http://127.0.0.1:{int(carry['port'])}/done?" + urllib.parse.urlencode({"error": word, "provider": provider_id}))
+        return to_client(carry, error=why if why in errors.PERSONS else outcome, provider=provider_id)
     back = "?" + urllib.parse.urlencode({"next": page_of(door, carry.get("next"))}) if door in PAGES else ""
     if door == "admin":
         with db() as con:
@@ -367,7 +372,7 @@ def launcher_in(came):
     """On to the PC client, which listens on the visitor's own computer: a code that only its verifier turns into a sign-in."""
     with db() as con:
         code = handoff.launcher_code(con, came.account, came.provider, came.carry["challenge"])
-    return redirect(f"http://127.0.0.1:{int(came.carry['port'])}/done?" + urllib.parse.urlencode({"code": code}))
+    return to_client(came.carry, code=code)
 
 
 # ------------------------------------------------------------------------------------------------ one-time addresses

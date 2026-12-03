@@ -66,6 +66,10 @@ class ServerError(Worded):
     """The server could not be reached, is no OpenDMTQ server, or refused; worded for the player (i18n.TEXT)."""
 
 
+class CodeRefused(ServerError):
+    """The server has no sign-in for a code the browser brought: it ran out, was used, or is another sign-in's."""
+
+
 class SignedOut(ServerError):
     """The server no longer takes the sign-in (it ran out, or the account has a new password)."""
 
@@ -396,8 +400,12 @@ def sign_in(base, user, password, name=""):
 
 def sign_in_code(base, code, verifier, name):
     """The sign-in a browser brought back, with the code it came with and the verifier only this launcher has (sso.py):
-    {"account", "expires", "cookie"}, as sign_in gives it. `name`: the provider's, for the words of a refusal."""
+    {"account", "expires", "cookie"}, as sign_in gives it. `name`: the provider's, for the words of a refusal. CodeRefused
+    for a code that fits no sign-in of this launcher's."""
     status, answer, headers = _call(base, sso.EXCHANGE, sso.exchange_form(code, verifier))
+    if status == 400 and isinstance(answer, dict) and answer.get("error") == "code":
+        key, sentence = sso.refusal("code")
+        raise CodeRefused(sentence, key, name=name)
     return _signed_in(status, answer, headers, name)
 
 
@@ -418,6 +426,10 @@ def _signed_in(status, answer, headers, name=""):
         # What a provider's account is refused for.
         raise refusal(refused, said or name)
     if status == 429:
+        minutes = answer.get("minutes") if isinstance(answer, dict) else None
+        if isinstance(minutes, int) and not isinstance(minutes, bool) and 1 < minutes <= 24 * 60:
+            # As long as the server says.
+            raise ServerError("too many tries: try again in %d minutes" % minutes, "error.signin.throttled_for", m=minutes)
         raise ServerError("too many tries: wait a minute and try again", "error.signin.throttled")
     if status == 503:
         raise ServerError("the server cannot sign anyone in right now", "error.signin.down")

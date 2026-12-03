@@ -679,7 +679,7 @@ class LauncherApp:
 
         def work():
             try:
-                answer = actions.end_browser_sign_in(self.state, flow, coming=lambda: self.post(lambda: coming()),
+                answer = actions.end_browser_sign_in(self.state, flow, coming=lambda on: self.post(lambda: coming(on)),
                                                      change=self.post)
                 self.post(lambda: self._signed_in_with(going, answer))
             except browser_signin.Cancelled:
@@ -690,9 +690,10 @@ class LauncherApp:
                 log.info("no sign-in to %s came of the browser: %s", going["url"], e)
                 self.post(lambda error=e: self._not_signed_in_with(going, error))
 
-        def coming():
+        def coming(on):
+            # The server is asked about what the browser brought; or that was not this sign-in's, and the wait goes on.
             if self.browser_signin is going:
-                going["coming"] = True
+                going["coming"] = on
                 self.follow_page("online")
 
         threading.Thread(target=work, daemon=True, name="browser-sign-in").start()

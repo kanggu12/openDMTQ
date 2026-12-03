@@ -1294,6 +1294,7 @@ class Button(tk.Canvas):
     action when it removes for good, as the installer's Uninstall, the way a dialog's Delete all is drawn).
 
     The face is a picture (art.button_face); the words stay Tk text, so they are drawn as crisply as every other label.
+    `mark`: a service's letters in their well before the words (art.marked), for a sign-in that is its.
     """
 
     # Each kind's look in art.BUTTON_LOOKS.
@@ -1301,8 +1302,8 @@ class Button(tk.Canvas):
     # The site's control height for buttons in a page (between its 34 px and 42 px ones).
     HEIGHT = 36
 
-    def __init__(self, parent, ui, text, command, kind="secondary"):
-        self.ui, self.bg = ui, parent.cget("bg")
+    def __init__(self, parent, ui, text, command, kind="secondary", mark=""):
+        self.ui, self.bg, self.mark = ui, parent.cget("bg"), mark
         super().__init__(parent, bg=self.bg, highlightthickness=0, bd=0, cursor="hand2")
         self.command, self.enabled, self.words, self.state = command, True, None, "normal"
         self.focused = False            # the keyboard is on it: its face shows the ring
@@ -1343,8 +1344,9 @@ class Button(tk.Canvas):
             return
         self.words = text
         fonts, px = self.ui.fonts, self.ui.px
-        # The words with the site's room either side of them.
-        width = px(18) + fonts.body_bold.measure(text) + px(18)
+        # The words with the site's room either side of them, less of it where a mark stands before them.
+        left, right = self.sides(self.mark)
+        width = px(left) + fonts.body_bold.measure(text) + px(right)
         height = px(self.HEIGHT)
         self.configure(width=width, height=height)
         self.delete("all")
@@ -1355,15 +1357,22 @@ class Button(tk.Canvas):
         self.face_size, self.faces, self.images = (width, height), {}, {}
         self.face = self.create_image(0, 0, anchor="nw")
         # On the face's middle by the ink of its capitals (or its Hangul), not by Tk's line box (words_top).
-        self.parts = [self.create_text(px(18), words_top(fonts.body_bold, text, self, height / 2.0), text=text,
+        self.parts = [self.create_text(px(left), words_top(fonts.body_bold, text, self, height / 2.0), text=text,
                                        font=fonts.body_bold, anchor="nw")]
         self._paint(self.state if self.enabled else "disabled")
+
+    @staticmethod
+    def sides(mark=""):
+        """The room left and right of a button's words (logical pixels), with a mark before them or without."""
+        return (art.MARK_IN + art.MARK + 10, 16) if mark else (18, 18)
 
     def _face(self, key):
         """The face of `key` (its state, and whether the keyboard's ring shows) as a Tk image, made when first asked."""
         if key not in self.images:
             state, ring = key
             self.faces[key] = art.button_face(self.face_size, 0, self.look, state, ring, self.ui.scale, bg=self.bg)
+            if self.mark:
+                self.faces[key] = art.marked(self.faces[key], self.mark, self.ui.scale)
             self.images[key] = ImageTk.PhotoImage(self.faces[key], master=self)
         return self.images[key]
 

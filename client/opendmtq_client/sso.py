@@ -6,7 +6,7 @@ nothing else. The flow itself is browser_signin.py's, the requests server.py's.
   2. the browser opens /opendmtq/sso/start     provider, door=launcher, port and challenge: the server sends the browser on
                                                to the provider, where the player signs in
   3. the browser comes back to this PC:        http://127.0.0.1:<port>/done, with a code that works once, or with an error's
-                                               name instead
+                                               name instead, and the challenge as state: the mark of this sign-in's own answer
   4. POST /opendmtq/client.php?sso             the code and the verifier whose S256 is the challenge: what ?signin answers
                                                (the account, when it ends, the site's cookie), or an error's name
 
@@ -38,6 +38,10 @@ WAIT = 600
 
 # ------------------------------------------------------------------------------------------------- the providers
 
+# The letters on a provider's button, by the kind of service the server says it is (preset), as the site's sign-in page has
+# them; a service of another kind has the last.
+MARKS = {"keycloak": "K", "entra": "E", "google": "G", "authentik": "A", "adfs": "FS", "okta": "O", "oidc": "ID"}
+
 # What a provider's ID is (it goes into an address), how long a name may be, and how many are taken of a list.
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 NAME_CHARS, MOST = 60, 24
@@ -57,7 +61,7 @@ def shown(name):
 
 def listed(rows):
     """A list of providers as the launcher keeps it: [{"id", "name", "kind"}] in the server's order, each with an ID that
-    is one, a name to show and a kind this launcher knows. Read with care, from a server as from the launcher's own
+    is one, a name to show and a kind this launcher knows; "preset" beside them where its mark is known (MARKS). Read with care, from a server as from the launcher's own
     settings file: the names go on a page, the IDs into an address."""
     found, seen = [], set()
     for row in rows[:MOST] if isinstance(rows, list) else ():
@@ -70,8 +74,15 @@ def listed(rows):
         name = shown(name)
         if name:
             seen.add(key)
-            found.append({"id": key, "name": name, "kind": row.get("kind", IN_BROWSER)})
+            preset = row.get("preset")
+            found.append(dict({"id": key, "name": name, "kind": row.get("kind", IN_BROWSER)},
+                              **({"preset": preset} if isinstance(preset, str) and preset in MARKS else {})))
     return found
+
+
+def mark(provider):
+    """The letters on a provider's button."""
+    return MARKS[provider.get("preset", IN_BROWSER)]
 
 
 def in_browser(found):
@@ -108,9 +119,9 @@ CODE = re.compile(r"[A-Za-z0-9._~-]{16,512}\Z")
 ERROR = re.compile(r"[a-z][a-z0-9_]{0,39}\Z")
 
 
-def returned(query):
+def returned(query, mark):
     """What the browser brought back in its address: (code, error), one of the two as written once and well formed, the
-    other None; neither for an answer that is none."""
+    other None; neither for an answer that is none, or none of the sign-in with this `mark` (the challenge it began with)."""
     try:
         fields = urllib.parse.parse_qs(query, keep_blank_values=True, max_num_fields=16)
     except ValueError:
@@ -123,8 +134,8 @@ def returned(query):
     code, error = one("code"), one("error")
     code = code if code and CODE.match(code) else None
     error = error if error and ERROR.match(error) else None
-    if code and error:
-        # Both at once is no answer of the server's.
+    if (code and error) or not secrets.compare_digest((one("state") or "").encode("utf-8", "replace"), mark.encode("ascii")):
+        # Both at once is no answer of the server's; another mark is another sign-in's, or any program's on this PC.
         code = error = None
     return code, error
 

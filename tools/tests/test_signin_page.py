@@ -234,7 +234,12 @@ class SiteWords(unittest.TestCase):
 
     def test_the_same_marks(self):
         marks = dict(re.findall(r"'(\w+)' => '(\w+)'", re.search(r"const WAY_MARKS = \[(.*?)\];", self.read("signin_lib.php"), re.S).group(1)))
-        self.assertEqual(marks, {p["key"]: p["mark"] for p in signin_page.PRESETS if p["kind"] == "oidc"})
+        want = {p["key"]: p["mark"] for p in signin_page.PRESETS if p["kind"] == "oidc"}
+        self.assertEqual(marks, want)
+        # And on the PC client's buttons.
+        with open(os.path.join(self.PORTAL, "..", "..", "client", "opendmtq_client", "sso.py"), encoding="utf-8") as f:
+            client = re.search(r"^MARKS = \{(.*?)\}", f.read(), re.M | re.S).group(1)
+        self.assertEqual(dict(re.findall(r'"(\w+)": "(\w+)"', client)), want)
 
 
 if __name__ == "__main__":

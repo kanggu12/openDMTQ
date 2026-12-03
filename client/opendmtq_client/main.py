@@ -485,7 +485,8 @@ def _sign_in_with(state, wanted):
             logged = "no browser opened for the sign-in: %s" % e
         # The address goes on with this very sign-in: on the console alone, never in the log.
         _tell(said % provider["name"] + "\n  " + flow.address, logged)
-        answer = actions.end_browser_sign_in(state, flow, coming=lambda: _say(w("online.signing")))
+        answer = actions.end_browser_sign_in(state, flow, coming=lambda on: _say(
+            w("online.signing") if on else w("online.signin.waiting", name=provider["name"])))
     except KeyboardInterrupt:
         # Ctrl+C: nothing changed, and nothing listens any more.
         _say("Cancelled.", error=True)

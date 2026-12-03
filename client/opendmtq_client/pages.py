@@ -36,11 +36,11 @@ def heading(app, page):
     return TITLES[page], app.words(page + ".sub")
 
 
-def main_button(app, parent, text, command):
+def main_button(app, parent, text, command, mark=""):
     """A page's main action (Connect, Sign in, the app's download, the launcher's update) as a button: lit in lime while
     PLAY is not, and quiet beside a lit PLAY, so that a screen has one lime main action. It follows PLAY as PLAY
     changes (app._paint_play); the guide's steps, which have no PLAY, light it."""
-    button = widgets.Button(parent, app.ui, text, command, kind="secondary" if app.play_lit() else "primary")
+    button = widgets.Button(parent, app.ui, text, command, kind="secondary" if app.play_lit() else "primary", mark=mark)
     app.main_buttons.append(button)
     return button
 
@@ -233,7 +233,10 @@ class Sections:
 ROWS_THAT_COME = {
     "help": ("help.player_log", "help.repair.row", "help.uninstall.row"),
     # The server card's rows that come and go with the sign-in and the other servers.
-    "online": ("online.address", "online.account.signed", "online.id", "online.password", "online.app", "online.others"),
+    "online": ("online.address", "online.account.signed", "online.id", "online.password", "online.signin.others", "online.app",
+               "online.others"),
+    # The services a server lists, whose row comes and goes with its list.
+    "guide:login": ("online.signin.others",),
 }
 
 
@@ -2102,13 +2105,14 @@ def signin_rows(app, parent, rerender, named=True):
     def provider_buttons(parent, offered):
         lines = widgets.ButtonLines(parent, ui)
         for provider in offered:
+            mark = sso.mark(provider)
             words = widgets.fit_name(ui.fonts.body_bold, lambda name: w("online.signin.with", name=name),
-                                     provider["name"], ui.px(PROVIDER_WIDTH - 36))
+                                     provider["name"], ui.px(PROVIDER_WIDTH - sum(widgets.Button.sides(mark))))
             press = lambda provider=provider: with_provider(provider)  # noqa: E731
             if last is not None and provider["id"] == last["id"]:
-                shown["first"] = lines.add(main_button(app, lines, words, press))
+                shown["first"] = lines.add(main_button(app, lines, words, press, mark))
             else:
-                lines.add(widgets.Button(lines, ui, words, press))
+                lines.add(widgets.Button(lines, ui, words, press, mark=mark))
         return lines
 
     def show_ways():
@@ -2140,8 +2144,10 @@ def signin_rows(app, parent, rerender, named=True):
             line.set(w.error(failed["error"]), failed["tone"])
             return line
 
-        # In the control's column, as wide as it: the buttons go on on a next line where it ends.
-        row = form_row(ways, ui, "", lambda row: provider_buttons(row, offered) if offered else said(row))
+        # In the control's column, as wide as it: the buttons go on on a next line where it ends. Their name in the names'
+        # column as the ID's and the password's, on the first line of them.
+        row = form_row(ways, ui, w("online.signin.others") if offered else "",
+                       lambda row: provider_buttons(row, offered) if offered else said(row), top=True)
         row.control.grid_configure(sticky="we")
         # From the same line as the rows over it, whose names' column is fitted already when this comes later; the room
         # over it is the frame's own, which draws over whatever stood there before (the card's holders draw nothing).

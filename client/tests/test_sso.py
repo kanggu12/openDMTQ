@@ -50,7 +50,10 @@ class Protocol(Folder):
             {"id": "club", "name": "Again", "kind": "oidc"}, {"id": 7, "name": "A", "kind": "oidc"}, "club", None]})
         self.assertEqual(found, [{"id": "club", "name": "Club ID", "kind": "oidc"},
                                  {"id": "office", "name": "Office", "kind": "ldap"},
-                                 {"id": "4f1c2a9b7d3e5f60", "name": "Keycloak", "kind": "oidc"}])
+                                 {"id": "4f1c2a9b7d3e5f60", "name": "Keycloak", "kind": "oidc", "preset": "keycloak"}])
+        # The letters on its button: those of the service it is, or of any other.
+        self.assertEqual([sso.mark(p) for p in sso.in_browser(found)], ["ID", "K"])
+        self.assertEqual(sso.mark(sso.listed([{"id": "a", "name": "A", "preset": "a newer one"}])[0]), "ID")
         self.assertEqual([p["id"] for p in sso.in_browser(found)], ["club", "4f1c2a9b7d3e5f60"])
         self.assertEqual([p["id"] for p in sso.in_form(found)], ["office"])
         # A server from before them, and answers that are none.
@@ -70,14 +73,18 @@ class Protocol(Folder):
             self.assertRegex(one, r"\A[A-Za-z0-9_-]{43}\Z")
 
     def test_what_the_browser_brings_is_read_with_care(self):
-        code = "a" * 43
-        self.assertEqual(sso.returned("code=" + code), (code, None))
-        self.assertEqual(sso.returned("error=not_allowed&provider=4f1c2a9b7d3e5f60"), (None, "not_allowed"))
+        code, mark = "a" * 43, "m" * 43
+        self.assertEqual(sso.returned("code=%s&state=%s" % (code, mark), mark), (code, None))
+        self.assertEqual(sso.returned("error=not_allowed&provider=4f1c2a9b7d3e5f60&state=" + mark, mark), (None, "not_allowed"))
+        # Without the mark of this sign-in, with another, with it twice.
+        for state in ("", "&state=", "&state=" + "n" * 43, "&state=%s&state=%s" % (mark, mark), "&state=%E3%85%8B"):
+            self.assertEqual(sso.returned("code=" + code + state, mark), (None, None), state)
+            self.assertEqual(sso.returned("error=cancelled" + state, mark), (None, None), state)
         # Twice the same, both at once, none, a code that is none, an error's name that is none.
         for query in ("code=%s&code=%s" % (code, code), "code=%s&error=off" % code, "", "provider=club", "code=short",
                       "code=" + "%3Cb%3E" * 20, "error=%3Cscript%3E", "error=off&error=down",
                       "&".join("a%d=1" % i for i in range(100))):
-            self.assertEqual(sso.returned(query), (None, None), query)
+            self.assertEqual(sso.returned(query + "&state=" + mark, mark), (None, None), query)
 
     def test_every_end_has_its_words(self):
         for name, (key, sentence) in sso.REFUSALS.items():
@@ -145,7 +152,7 @@ class Flows(Folder):
         flow = self.flow()
         self.assertTrue(listening(flow.port))
         browser, said = self.browser(flow), []
-        answer = actions.end_browser_sign_in(self.state, flow, coming=lambda: said.append("coming"))
+        answer = actions.end_browser_sign_in(self.state, flow, coming=lambda on: said.append("coming"))
         self.assertEqual(answer["account"], stub.LINKED_ACCOUNT)
         self.assertEqual(said, ["coming"])
         server = self.state.server()
@@ -202,8 +209,8 @@ class Flows(Folder):
                              "error.signin.banned_until"),
                             ((403, {"error": "banned", "reason": "Made-up scores", "until": None}), "error.signin.banned"),
                             ((403, {"error": "off"}), "error.signin.off"),
-                            ((400, {"error": "code"}), "error.sso.expired"),
                             ((429, {"error": "throttled"}), "error.signin.throttled"),
+                            ((429, {"error": "throttled", "minutes": 17}), "error.signin.throttled_for"),
                             ((503, {"error": "down"}), "error.signin.down"),
                             ((500, {}), "error.server.answered")):
             self.site.exchange = answer
@@ -231,6 +238,7 @@ class Flows(Folder):
                                    "Harbour Office"),
                                   ((503, {"error": "down"}), "error.signin.down", None),
                                   ((403, {"error": "off"}), "error.signin.off", None),
+                                  ((429, {"error": "throttled", "minutes": 17}), "error.signin.throttled_for", None),
                                   ((401, {"error": "wrong"}), "error.signin.wrong", None)):
             self.site.signin = answer
             with self.assertRaises(srv.ServerError) as caught:
@@ -247,7 +255,7 @@ class Flows(Folder):
         flow = self.flow()
         self.site.stop()
         try:
-            browser = self.browser(flow, "http://127.0.0.1:%d/done?code=%s" % (flow.port, "a" * 43))
+            browser = self.browser(flow, "http://127.0.0.1:%d/done?code=%s&state=%s" % (flow.port, "a" * 43, flow.mark))
             with self.assertRaises(srv.ServerError) as caught:
                 actions.end_browser_sign_in(self.state, flow)
             self.assertEqual(caught.exception.key, "error.server.refused")
@@ -267,7 +275,7 @@ class Flows(Folder):
 
         waiting = threading.Thread(target=wait, daemon=True)
         waiting.start()
-        done = "/done?code=" + "a" * 43
+        done = "/done?code=%s&state=%s" % ("a" * 43, flow.mark)
         # Another page, another name for this address (a web page's own, pointed here), what a web page asks for in the
         # background, no answer in it, two at once, a method that is none: each refused, and the wait goes on.
         self.assertEqual(ask(flow.port, "/favicon.ico")[0], 404)
@@ -276,10 +284,13 @@ class Flows(Folder):
         self.assertEqual(ask(flow.port, done, host="localhost:%d" % flow.port)[0], 404)
         for what in ("image", "script", "empty", "iframe"):
             self.assertEqual(ask(flow.port, done, headers={"Sec-Fetch-Dest": what})[0], 404)
-            self.assertEqual(ask(flow.port, "/done?error=cancelled", headers={"Sec-Fetch-Dest": what})[0], 404)
-        self.assertEqual(ask(flow.port, "/done")[0], 400)
-        self.assertEqual(ask(flow.port, "/done?code=%s&error=cancelled" % ("a" * 43))[0], 400)
-        self.assertEqual(ask(flow.port, "/done?code=%E3%85%8B")[0], 400)
+            self.assertEqual(ask(flow.port, "/done?error=cancelled&state=" + flow.mark, headers={"Sec-Fetch-Dest": what})[0], 404)
+        for query in ("", "?state=" + flow.mark, "?code=%s&error=cancelled&state=%s" % ("a" * 43, flow.mark), "?code=%E3%85%8B&state=" + flow.mark,
+                      # And what any program on this PC can send: no mark of this sign-in.
+                      "?error=cancelled&provider=club", "?code=" + "a" * 43, "?error=cancelled&state=" + "a" * 43):
+            status, text, _headers = ask(flow.port, "/done" + query)
+            self.assertEqual(status, 400, query)
+            self.assertIn("The PC client is not waiting for this sign-in.", text)
         self.assertEqual(ask(flow.port, done, method="POST")[0], 501)
         self.assertTrue(waiting.is_alive())
         self.assertTrue(flow.listening)
@@ -300,15 +311,70 @@ class Flows(Folder):
         # A page that sends this PC's browser to the port with a code of its own: the code was given for another verifier's
         # challenge, so the server gives no sign-in for it, and the launcher is signed in to nobody's account.
         other = self.flow()
-        theirs = {}
-        self.site.codes["b" * 43] = {"challenge": sso.challenge_of(other._verifier)}
-        flow = self.flow()
-        browser = self.browser(flow, "http://127.0.0.1:%d/done?code=%s" % (flow.port, "b" * 43))
-        with self.assertRaises(srv.ServerError) as caught:
-            theirs["answer"] = actions.end_browser_sign_in(self.state, flow)
-        self.assertEqual(caught.exception.key, "error.sso.expired")
-        self.assertIn("Not signed in", self.page(browser)[1])
-        self.assertEqual((theirs, self.state.server()["cookie"]), ({}, None))
+        self.site.codes["b" * 43] = {"challenge": other.mark}
+        flow, told, came = self.flow(), [], {}
+        waiting = threading.Thread(target=lambda: came.update(answer=actions.end_browser_sign_in(self.state, flow, told.append)), daemon=True)
+        waiting.start()
+        # Even with this sign-in's own mark: its page says that it is none, and the wait goes on.
+        status, text, _headers = ask(flow.port, "/done?code=%s&state=%s" % ("b" * 43, flow.mark))
+        self.assertEqual(status, 200)
+        self.assertIn("This sign-in ran out or was used already.", text)
+        self.assertTrue(waiting.is_alive())
+        self.assertEqual((told, self.state.server()["cookie"]), ([True, False], None))
+        # The browser of this one is still let in.
+        self.assertEqual(self.page(self.browser(flow))[0], 200)
+        waiting.join(20)
+        self.assertEqual((came["answer"]["account"], told), (stub.LINKED_ACCOUNT, [True, False, True]))
+
+    def test_a_program_on_this_pc_cannot_end_the_wait(self):
+        # One that finds the port and does all it can without the sign-in's mark: errors, codes, and connections that say
+        # nothing or never finish what they say, more of them than the listener answers at one time, all the while.
+        flow, came, over = self.flow(), {}, threading.Event()
+        held, refused = [], []
+
+        def connections():
+            """Connections kept open that say nothing, or a little of a request."""
+            while not over.is_set():
+                try:
+                    one = socket.create_connection(("127.0.0.1", flow.port), timeout=2)
+                    if len(held) % 2:
+                        one.sendall(b"GET /done?error=cancelled HTTP/1.1\r\nHost: ")
+                    held.append(one)
+                except OSError:
+                    return
+                time.sleep(0.002)
+
+        def answers():
+            """Answers that are none."""
+            while not over.is_set():
+                for query in ("error=cancelled&provider=club", "code=" + "x" * 43):
+                    try:
+                        refused.append(ask(flow.port, "/done?" + query)[0])
+                    except (OSError, http.client.HTTPException):
+                        pass
+
+        programs = [threading.Thread(target=work, daemon=True) for work in (connections, answers)]
+        waiting = threading.Thread(target=lambda: came.update(answer=flow.wait()), daemon=True)
+        waiting.start()
+        for program in programs:
+            program.start()
+        try:
+            while len(held) < 3 * browser_signin.MOST_AT_ONCE and not over.wait(0.05):
+                self.assertTrue(programs[0].is_alive())
+            self.assertTrue(waiting.is_alive())
+            started = time.monotonic()
+            self.assertEqual(self.page(self.browser(flow))[0], 200)
+            waiting.join(10)
+            self.assertEqual(came["answer"]["account"], stub.LINKED_ACCOUNT)
+            self.assertLess(time.monotonic() - started, 5)
+        finally:
+            over.set()
+            for program in programs:
+                program.join(10)
+            for one in held:
+                one.close()
+        self.assertEqual(set(refused), {400})
+        self.assertEqual(len([r for r in self.site.requests if r[1] == sso.EXCHANGE]), 1)
 
     def test_connections_that_say_nothing_keep_nobody_waiting(self):
         # A browser opens connections ahead of need and sends nothing on them.
@@ -338,7 +404,7 @@ class Flows(Folder):
         flow = self.flow()
         browser = self.browser(flow)
         with self.assertRaises(browser_signin.Cancelled):
-            actions.end_browser_sign_in(self.state, flow, coming=flow.cancel)
+            actions.end_browser_sign_in(self.state, flow, coming=lambda on: flow.cancel())
         self.assertIsNone(self.state.server()["cookie"])
         self.assertIn("The sign-in was cancelled in the PC client.", self.page(browser)[1])
         self.assertNothingLeft(flow)
