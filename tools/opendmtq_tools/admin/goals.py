@@ -94,11 +94,11 @@ class Everyone:
         self.players = {r[0]: (r[1] or "").strip() or tp("player.fallback", id=r[0]) for r in rows if only is None or r[0] == only}
         self.facts = {guid: conditions.Facts({"now": self.now}, lambda part, guid=guid: self.part(part)[guid]) for guid in self.players}
 
-    def rows(self, sql, column, tail=""):
+    def rows(self, sql, column):
         """Rows of a table of the players', of all of them or of the one: sql up to its WHERE's end."""
         if self.only is None:
-            return self.con.execute(sql + tail).fetchall()
-        return self.con.execute(sql + (" AND " if " WHERE " in sql else " WHERE ") + f"{column} = ?" + tail, (self.only,)).fetchall()
+            return self.con.execute(sql).fetchall()
+        return self.con.execute(sql + (" AND " if " WHERE " in sql else " WHERE ") + f"{column} = ?", (self.only,)).fetchall()
 
     def part(self, part):
         """One part of what is known, of everyone: {player: it}, empty for a player without any."""
@@ -138,7 +138,12 @@ class Everyone:
         for guid, one in self.rows("SELECT user_id, achievement_id FROM AchievementDate", "user_id"):
             held[guid].add(one)
         clears = collections.defaultdict(collections.Counter)
-        for guid, chart, n in self.rows("SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F'", "user_id", " GROUP BY user_id, pattern_id"):
+        # Both written out whole: a statement that counts is none without its GROUP BY, which comes after the player's.
+        if self.only is None:
+            clear = self.con.execute("SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id")
+        else:
+            clear = self.con.execute("SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id", (self.only,))
+        for guid, chart, n in clear.fetchall():
             clears[guid][self.known.charts.get(chart, (0, 0, -1))[2]] += n
         for guid in self.players:
             player, rows = self.part("player")[guid], self.part("records")[guid]

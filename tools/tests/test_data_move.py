@@ -72,6 +72,19 @@ def seed(d, plays=60, start=1700000000):
               "('f1', 'idp1', 'site', 'n', 'v', 'https://dmtq.example.com/opendmtq/sso/callback', '{}', 5)")
     d.execute("INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, address) VALUES "
               "(6, 'idp1', 'site', 'ann@example.com', 'Ann', 'ok', '', '192.168.1.20')")
+    # What the owner has locked, asks for and sends, and what one player has of it: a quest whose number a later one took, its
+    # last round open and the one before done, a mail in both languages that stays until it is taken back.
+    d.execute("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES "
+              "('song', 12, 'any', '[{\"type\":\"level\",\"value\":20}]', 1, NULL, 9, 1, 'Ann'), ('chart', 120, 'all', '[]', 0, 8, NULL, 1, '가')")
+    d.execute("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (1, 'song', 12, 'open', 'max', 7), (1, 'chart', 120, 'told', 'rule', 7)")
+    for number in (3, 7):
+        d.execute("INSERT INTO Quest (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, made_at, changed_at) VALUES "
+                  "(?, 'weekly', 0, '', 1, ?, '[{\"what\":\"play\",\"count\":2}]', '[]', 'some', 0, '[1]', NULL, 1, 1)",
+                  (number, '{"line": {"ko": "이번 주", "en": "This week"}}'))
+    d.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (1, 7, 2900, '[2]', 8, 8), (1, 7, 2901, '[1]', NULL, 9)")
+    d.execute("INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by) VALUES "
+              "(5, 'welcome', ?, 'null', 'all', 0, '[]', 1, 1, NULL, 1, 'Ann')", ('{"line": {"ko": "환영해요 ", "en": "Welcome"}}',))
+    d.execute("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (1, 5, 9, 'site')")
 
 
 class Dumps(FreshDatabases):
@@ -211,6 +224,13 @@ class Moves(FreshDatabases):
                          "(1, 1, 1, 'A', 1, 0, 1)")
         self.assertGreater(self.net.insert_id(), top)
         self.assertEqual(self.net.value("SELECT MAX(id) FROM PlayLog"), self.net.insert_id())
+        # A new quest and a new mail too: a player's rows of the ones before never become theirs.
+        for table, values in (("Quest (place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, made_at, changed_at)", "('game', 0, '', 1, '{}', '[]', '[]', 'all', 0, '[]', 1, 1)"),
+                              ("Mail (set_key, words, gift, who, since_guid, players, notice, show_at, made_at, made_by)", "('', '{}', 'null', 'all', 0, '[]', 0, 1, 1, '')")):
+            name = table.split(" ", 1)[0]
+            top = self.net.value(f"SELECT MAX(id) FROM {name}")
+            self.net.execute(f"INSERT INTO {table} VALUES {values}")
+            self.assertGreater(self.net.insert_id(), top, name)
         rowid = self.net.q("rowid")
         copied = self.net.value(f"SELECT MAX({rowid}) FROM Member")
         self.assertEqual(copied, self.lite.value("SELECT MAX(rowid) FROM Member"))

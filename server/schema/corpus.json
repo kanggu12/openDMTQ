@@ -820,7 +820,7 @@
    "pgsql": "SELECT MAX(last) FROM \"MemberNumber\"",
    "where": [
     "server/game/src/account.php:82",
-    "tools/opendmtq_tools/admin/goals.py:252"
+    "tools/opendmtq_tools/admin/goals.py:257"
    ]
   },
   {
@@ -2909,10 +2909,10 @@
    ]
   },
   {
-   "sqlite": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?{tail}",
-   "mysql": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?{tail}",
-   "mariadb": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?{tail}",
-   "pgsql": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?{tail}",
+   "sqlite": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
+   "mysql": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
+   "mariadb": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
+   "pgsql": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
    "where": [
     "tools/opendmtq_tools/admin/goals.py:101"
    ]
@@ -2945,21 +2945,21 @@
    ]
   },
   {
-   "sqlite": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F'",
-   "mysql": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F'",
-   "mariadb": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F'",
-   "pgsql": "SELECT user_id, pattern_id, COUNT(*) FROM \"PlayLog\" WHERE grade <> 'F'",
+   "sqlite": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id",
+   "mysql": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id",
+   "mariadb": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' GROUP BY user_id, pattern_id",
+   "pgsql": "SELECT user_id, pattern_id, COUNT(*) FROM \"PlayLog\" WHERE grade <> 'F' GROUP BY user_id, pattern_id",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:141"
+    "tools/opendmtq_tools/admin/goals.py:143"
    ]
   },
   {
-   "sqlite": " GROUP BY user_id, pattern_id",
-   "mysql": " GROUP BY user_id, pattern_id",
-   "mariadb": " GROUP BY user_id, pattern_id",
-   "pgsql": " GROUP BY user_id, pattern_id",
+   "sqlite": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
+   "mysql": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
+   "mariadb": "SELECT user_id, pattern_id, COUNT(*) FROM PlayLog WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
+   "pgsql": "SELECT user_id, pattern_id, COUNT(*) FROM \"PlayLog\" WHERE grade <> 'F' AND user_id = ? GROUP BY user_id, pattern_id",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:141"
+    "tools/opendmtq_tools/admin/goals.py:145"
    ]
   },
   {
@@ -2968,7 +2968,7 @@
    "mariadb": "SELECT DISTINCT guid, quest_id FROM PlayerQuest WHERE done_at IS NOT NULL",
    "pgsql": "SELECT DISTINCT guid, quest_id FROM \"PlayerQuest\" WHERE done_at IS NOT NULL",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:157"
+    "tools/opendmtq_tools/admin/goals.py:162"
    ]
   },
   {
@@ -2977,7 +2977,7 @@
    "mariadb": "SELECT guid, item_id, how FROM PlayerItem WHERE owned = 1",
    "pgsql": "SELECT guid, item_id, how FROM \"PlayerItem\" WHERE owned = 1",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:164"
+    "tools/opendmtq_tools/admin/goals.py:169"
    ]
   },
   {
@@ -2986,7 +2986,7 @@
    "mariadb": "SELECT guid, kind, target, state, how FROM PlayerOpen WHERE state <> 'told'",
    "pgsql": "SELECT guid, kind, target, state, how FROM \"PlayerOpen\" WHERE state <> 'told'",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:166"
+    "tools/opendmtq_tools/admin/goals.py:171"
    ]
   },
   {
@@ -2995,7 +2995,7 @@
    "mariadb": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:251"
+    "tools/opendmtq_tools/admin/goals.py:256"
    ]
   },
   {
@@ -3004,7 +3004,7 @@
    "mariadb": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:258"
+    "tools/opendmtq_tools/admin/goals.py:263"
    ]
   },
   {
@@ -3013,7 +3013,7 @@
    "mariadb": "SELECT app > 0, COUNT(*) FROM PlayerDevice WHERE at > ? GROUP BY app > 0",
    "pgsql": "SELECT app > 0, COUNT(*) FROM \"PlayerDevice\" WHERE at > ? GROUP BY app > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:299"
+    "tools/opendmtq_tools/admin/goals.py:304"
    ]
   },
   {

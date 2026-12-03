@@ -55,7 +55,8 @@ READS = ["/status/activity", "/players", "/players/7", "/players/8/game", "/play
          "/logs/changes", "/songs", "/site/home", "/site/songs", "/site/songs/1", "/site/charts/11/ranking",
          "/site/rankings", "/site/rankings?sort=s_count", "/site/rankings?sort=perfect", "/site/rankings/month",
          "/site/players/7", "/site/players/7/records", "/site/plays/recent", "/site/plays/recent?records=1",
-         "/site/live"]
+         "/site/live", "/game/locks", "/game/prices", "/game/choices", "/game/quests", "/game/mails", "/players/7/locks",
+         "/players/7/quests", "/players/7/mails"]
 # The pages asked on both, whose words are compared.
 PAGES = ["/opendmtq/admin/players", "/opendmtq/admin/players/7", "/opendmtq/admin/accounts",
          "/opendmtq/admin/logs?tab=plays", "/opendmtq/admin/logs?tab=changes", "/opendmtq/admin/recordings"]
@@ -213,6 +214,7 @@ class BackendsTest(unittest.TestCase):
         self.ask(inst, "GET", "/bans", out)
         self.ask(inst, "DELETE", "/players/8/ban", out)
         self.ask(inst, "POST", "/players/9/rename", out, json={"name": "Nine"})
+        self.goals(inst, out)
         # Broadcasts and the recordings' limits.
         self.ask(inst, "PUT", "/broadcasts", out, json={"on": True, "quality": "sharp", "new_players": True})
         self.ask(inst, "POST", "/players/7/live", out)
@@ -266,6 +268,41 @@ class BackendsTest(unittest.TestCase):
         for path in READS:
             self.ask(inst, "GET", path, out)
         self.ask(inst, "POST", "/site/link", out, json={"next": "/opendmtq/player.php?id=7"})
+
+    def goals(self, inst, out):
+        """What is locked, asked for and sent, with a condition of every kind and what the players did; some of it taken off
+        again, the rest left for the backup, the reset, the deletion and the restore."""
+        ask = lambda method, path, **kw: self.ask(inst, method, path, out, **({"json": kw} if kw else {}))
+        record = {"type": "record", "what": "grade", "value": "B", "count": 2}
+        for rules, mode in (([{"type": "level", "value": 7}, {"type": "max", "value": 900}], "any"), ([record, {"type": "plays", "value": 2}], "all"),
+                            ([{"type": "achievement", "value": 10}, {"type": "date", "value": T0 + 900}], "any"), ([{"type": "given"}], "any"), ([{"type": "nobody"}], "any")):
+            ask("POST", "/game/locks/preview", targets=[{"kind": "song", "id": 1}], open=rules, mode=mode)
+        ask("PUT", "/game/locks", targets=[{"kind": "song", "id": 1}, {"kind": "song", "id": 2}], open=[{"type": "level", "value": 7}, {"type": "q", "value": 20}])
+        ask("PUT", "/game/locks", targets=[{"kind": "song", "id": 2}, {"kind": "chart", "id": 12}, {"kind": "item", "id": 100002}], open=[record], keep_played=False, **{"from": T0, "until": T0 + 10**8})
+        ask("POST", "/game/locks/remove", targets=[{"kind": "chart", "id": 12}])
+        ask("PUT", "/players/8/locks", targets=[{"kind": "song", "id": 1}, {"kind": "chart", "id": 21}], state="closed")
+        ask("PUT", "/players/8/locks", targets=[{"kind": "song", "id": 1}], state="rule")
+        ask("PUT", "/game/prices", charts=[11, 21], price=150)
+        ask("PUT", "/game/prices", charts=[21], price=None)
+        goal = {"what": "grade", "value": "A", "count": 2}
+        quest = ask("POST", "/game/quests", place="game", goals=[goal, {"what": "play", "count": 5, "song": 1}], gifts=[{"type": "max", "value": 300}, {"type": "song", "value": 1}],
+                    words={"name": {"ko": "두 가지", "en": "Two things"}})["quest"]["id"]
+        more = ask("POST", "/game/quests", place="game", goals=[goal], who="some", players=[7, 9])["quest"]["id"]
+        ask("PUT", "/game/quests/places/game/order", quests=[more, quest])
+        ask("PUT", "/game/quests/places/weekly", each="week", day=5, hour=20)
+        ask("PUT", f"/game/quests/{more}", on=False)
+        ask("PUT", "/game/quests/sets/steps", on=True)
+        mail = ask("POST", "/game/mails", line={"en": "Thanks"}, text={"ko": "고마워요"}, gift={"type": "q", "value": 5}, days=3)["mail"]["id"]
+        ask("PUT", "/game/mails/sets/welcome", on=True)
+        # As the game writes what players did of it.
+        with admin.core.db() as con:
+            con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (7, ?, 0, '[2,5]', ?, ?), (9, ?, 0, '[1,0]', NULL, ?)",
+                        (quest, T0 + 70, T0 + 70, quest, T0 + 80))
+            con.execute("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (9, ?, ?, 'game')", (mail, T0 + 90))
+            con.execute("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (7, 'song', 1, 'open', 'quest', ?)", (T0 + 70,))
+        for path in (f"/game/quests/{quest}/done", f"/game/mails/{mail}/opened", "/game/locks", "/game/prices", "/game/quests", "/game/mails", *(f"/players/{p}/{of}" for p in (7, 8, 9) for of in ("locks", "quests", "mails"))):
+            ask("GET", path)
+        ask("DELETE", f"/game/quests/{more}")
 
     def test_the_same_script_answers_alike(self):
         now = time.time()
