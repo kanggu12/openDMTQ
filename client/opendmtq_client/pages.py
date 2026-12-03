@@ -14,6 +14,7 @@ import tkinter as tk
 from PIL import ImageTk
 
 from opendmtq_client import actions, apps, art, dialogs, displays, i18n, keys, maintenance, player, sso, theme, updates
+from opendmtq_client import picture as picture_colour
 from opendmtq_client import widgets
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
@@ -881,6 +882,13 @@ def screen_rows(app, parent):
                         w("screen.counter.position.hint")).pack(fill="x")
     picture = widgets.RowList(quality.body, ui)
     picture.pack(fill="x")
+    # The game's pictures made finer, or as they are: the hint says which. First, as it changes the picture most, and so
+    # that the upscaler's row, when it comes in, moves only the one under it.
+    rows["hd"] = widgets.setting_row(
+        picture.add().body, ui, w("screen.hd"),
+        lambda p: widgets.Toggle(p, ui, v["hd_textures"] == "on", lambda on: setter("hd_textures", "on" if on else "off")), " ",
+        hints=[w("screen.hd.hint." + state) for state in ("on", "off")])
+    rows["hd"].pack(fill="x")
     options = [(scale, w("screen.scale.full") if scale == "100" else "%s%%" % scale) for scale in choices.RENDER_SCALE]
     widgets.setting_row(picture.add().body, ui, w("screen.scale"),
                         lambda p: widgets.Select(p, ui, options, v["render_scale"],
@@ -901,6 +909,8 @@ def screen_rows(app, parent):
         lambda p: widgets.Select(p, ui, options, v["anti_aliasing"], lambda kind: setter("anti_aliasing", kind),
                                  width=22), " ")
     rows["aa"].pack(fill="x")
+    # The finished picture's colour, across the page at its foot.
+    follow_colour = colour_card(app, parent)
 
     def follow():
         """The hints and the rows that follow from the settings as they are now, in place."""
@@ -920,9 +930,113 @@ def screen_rows(app, parent):
         picture.show(rows["upscaler_slot"], values["render_scale"] != "100")
         rows["upscaler"].say(w("screen.upscaler.hint." + values["upscaler"]))
         rows["aa"].say(w("screen.aa.hint." + values["anti_aliasing"]))
+        rows["hd"].say(w("screen.hd.hint." + values["hd_textures"]))
+        follow_colour()
 
     follow()
     return follow
+
+
+def signed(n):
+    """One of the picture's colour as the Screen page says it: "+20", "0", "-20"."""
+    return "%+d" % n if n else "0"
+
+
+def colour_card(app, parent):
+    """The picture's brightness, contrast, saturation and gamma: four sliders, each marked at its middle, the game's own
+    colours, and beside them a still that changes as a slider moves (picture.Still: its left half the game's own, its
+    right half as set). Reset colour stands at the card's title while any of them is not in the middle. Returns follow(),
+    which shows the settings as they are now."""
+    ui, w = app.ui, app.words
+    card = widgets.Card(parent, ui, w("screen.colour"))
+    card.pack(fill="x", pady=(ui.px(CARD_GAP), 0))
+    # A little more for the sliders than for the still: each of their 201 values a pixel of the track or near it.
+    left, right = _columns(card.body, ui, weights=(5, 4), bg=theme.PANEL)
+    sliders = {}
+    # The values the still shows: a slider's as it moves, the settings' otherwise.
+    shown = {name: app.state.values[name] for name in choices.COLOUR}
+    reset = widgets.Button(card.head, ui, w("screen.colour.reset"), lambda: put_back())
+    rows = widgets.RowList(left, ui)
+    rows.pack(fill="x")
+    # The still and, under each half, what it is. Its picture is drawn at the width the column has.
+    still = {"of": None, "image": None}
+    view = tk.Label(right, bd=0, highlightthickness=0, bg=theme.PANEL, anchor="w")
+    view.pack(fill="x", anchor="n")
+    under = tk.Frame(right, bg=theme.PANEL)
+    under.pack(fill="x", pady=(ui.px(6), 0))
+    for place, key in enumerate(("own", "set")):
+        under.columnconfigure(place, weight=1, uniform="half")
+        tk.Label(under, text=w("screen.colour." + key), font=ui.fonts.small, fg=theme.MUTED, bg=theme.PANEL, anchor="w",
+                 width=1).grid(row=0, column=place, sticky="we", padx=(ui.px(4) if place else 0, 0))
+
+    def paint():
+        """The still with the values it shows now."""
+        if still["of"] is None or not view.winfo_exists():
+            return
+        drawn = still["of"].shown(shown)
+        still["image"] = ImageTk.PhotoImage(drawn, master=view)
+        view.configure(image=still["image"])
+        # For a dialog over the page (snapshot.py).
+        view.odq_picture = drawn
+
+    def fit(event):
+        """The still as wide as its column, drawn again when that changed."""
+        width = min(event.width, ui.px(STILL_MOST))
+        if width > 1 and (still["of"] is None or still["of"].width != width):
+            still["of"] = picture_colour.Still(width)
+            paint()
+
+    right.bind("<Configure>", fit, add="+")
+
+    def moving(name, value):
+        shown[name] = value
+        paint()
+
+    def chosen(name, value):
+        moving(name, value)
+        app.changed(name, value)
+        follow()
+
+    def put_back():
+        """Reset colour: the four back to the middle, saved."""
+        for name in choices.COLOUR:
+            if app.state.values[name]:
+                app.changed(name, 0)
+        # The button goes with what it put back: the keyboard on the first slider.
+        sliders[choices.COLOUR[0]].canvas.focus_set()
+        follow()
+
+    least, most = choices.COLOUR_RANGE
+    for name in choices.COLOUR:
+        row = widgets.setting_row(
+            rows.add().body, ui, w("screen.colour." + name),
+            lambda p, name=name: widgets.Slider(p, ui, app.state.values[name], lambda value: chosen(name, value), least=least,
+                                                most=most, step=5, say=signed, fill=True, shortest=BAND_LEAST,
+                                                moving=lambda value: moving(name, value), hold=3))
+        row.pack(fill="x")
+        sliders[name] = row.control
+
+    def follow():
+        """The sliders, the still and the button as the settings are now, in place."""
+        values = app.state.values
+        if not view.winfo_exists():
+            return
+        for name, slider in sliders.items():
+            slider.set(values[name])
+        if any(shown[name] != values[name] for name in choices.COLOUR):
+            shown.update({name: values[name] for name in choices.COLOUR})
+            paint()
+        if picture_colour.own(values) and reset.winfo_manager():
+            reset.pack_forget()
+        elif not picture_colour.own(values) and not reset.winfo_manager():
+            reset.pack(side="right")
+
+    follow()
+    return follow
+
+
+# The still's widest (logical pixels): as wide as its half of the page in a wide window, not wider.
+STILL_MOST = 640
 
 
 def game_rate(display):

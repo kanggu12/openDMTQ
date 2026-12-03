@@ -1058,6 +1058,79 @@ def opened_list_check(app, out, tag, problems):
         app.root.update()
 
 
+def card_of(app, title):
+    """The page's card of this title."""
+    import tkinter as tk
+    card = [c for c in widgets_of(app.body.inner) if isinstance(c, tk.Label) and c.cget("text") == title][0]
+    while not hasattr(card, "body"):
+        card = card.master
+    return card
+
+
+def to_card(app, title):
+    """The page scrolled until the card of this title is in view whole, or from its top where it is taller than the page's
+    area, and no further than that; a line the area's top edge would cut is whole."""
+    area = app.body
+    settle(app)
+    card = card_of(app, title)
+    top = card.winfo_rooty() - area.inner.winfo_rooty()
+    high, view = card.winfo_height(), area.canvas.winfo_height()
+    region = float(str(area.canvas.cget("scrollregion")).split()[3])
+    area.canvas.yview_moveto(max(0, min(top, top + high + app.ui.px(16) - view)) / region)
+    settle(app)
+    whole_rows_at_top(app, area)
+    settle(app)
+
+
+def colour_check(app, out, tag, problems):
+    """The Screen page's Colour card: the keyboard's arrows on each slider change its value and the still's right half,
+    never its left; Reset colour comes with the first change, and puts all four back and goes."""
+    import tkinter as tk
+
+    from opendmtq_client import values as choices
+    from opendmtq_client import widgets as wd
+    w = app.words
+    to_card(app, w("screen.colour"))
+
+    def in_card(kind):
+        return [c for c in widgets_of(card_of(app, w("screen.colour"))) if isinstance(c, kind)]
+
+    def still():
+        # The picture it shows, whose width is even: its two halves.
+        image = [c.odq_picture for c in in_card(tk.Label) if getattr(c, "odq_picture", None) is not None][0]
+        half = image.width // 2
+        return image.crop((0, 0, half, image.height)).tobytes(), image.crop((half, 0, image.width, image.height)).tobytes()
+
+    def button():
+        return [b for b in in_card(wd.Button) if b.words == w("screen.colour.reset") and b.winfo_manager()]
+
+    sliders = in_card(wd.Slider)
+    if button():
+        problems.append("%s: Reset colour is there with the game's own colours" % tag)
+    own, before = still()
+    for slider, name, key, times in zip(sliders, choices.COLOUR, ("Right", "Right", "Right", "Left"), (7, 5, 8, 4)):
+        slider.canvas.focus_set()
+        for _ in range(times):
+            slider.canvas.event_generate("<%s>" % key)
+        settle(app)
+        left, right = still()
+        if left != own or right == before:
+            problems.append("%s: %s from the keyboard: the still's own half %s, its other half %s" % (
+                tag, name, "stayed" if left == own else "changed", "stayed" if right == before else "changed"))
+        before = right
+        if not app.state.values[name] or not button():
+            problems.append("%s: %s from the keyboard: %r kept, Reset colour %s" % (
+                tag, name, app.state.values[name], "there" if button() else "missing"))
+    to_card(app, w("screen.colour"))
+    shot(app.root, out, tag + "_screen-colour")
+    measure(app, tag + "_screen-colour", problems)
+    for b in button():
+        b.press()
+    settle(app)
+    if any(app.state.values[name] for name in choices.COLOUR) or button() or still()[1] == before:
+        problems.append("%s: Reset colour left %s" % (tag, {name: app.state.values[name] for name in choices.COLOUR}))
+
+
 def counter_check(app, problems, tag):
     """The FPS counter switched from the keyboard on the Screen page: Space on its toggle turns it on, its Position row
     comes under it; Space again turns it off, the row goes; the keyboard stays on the toggle each time, and the corner
@@ -1343,19 +1416,15 @@ def variants_check(app, site, out, tag, problems):
     app.changed("fps_position", "bottom_right")
     app.go("screen")
     settle(app)
-    # Scrolled to its end, where the Quality card is, then back to the top of the row the window's top edge would cut:
-    # no line of text half out of sight under the header (docs/images/client-screen.png is this screen in English at
-    # 1180x760).
-    from opendmtq_client import widgets as wd
-    for area in [w for w in widgets_of(app.root) if isinstance(w, wd.ScrollArea) and w.winfo_ismapped()]:
-        area.canvas.yview_moveto(1)
-        settle(app)
-        whole_rows_at_top(app, area)
-    settle(app)
+    # Scrolled as far as the Quality card needs (the Display card beside it or, in a narrow window, over it), then back to
+    # the top of the row the window's top edge would cut: no line of text half out of sight under the header
+    # (docs/images/client-screen.png is this screen in English at 1180x760).
+    to_card(app, w("screen.picture"))
     shot(app.root, out, tag + "_screen-upscaler")
     measure(app, tag + "_screen-upscaler", problems)
     redraw_check(app, problems, tag)
     counter_check(app, problems, tag)
+    colour_check(app, out, tag, problems)
     opened_list_check(app, out, tag, problems)
     # A download under way, drawn from its numbers (the real one is in the guide).
     import threading

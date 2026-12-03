@@ -818,6 +818,24 @@ class Twins(Folder):
         self.assertEqual(code, 2, said)
         self.assertIn("window is open", said)
 
+    def test_reset_colour(self):
+        # The picture's four back to the game's own, the other settings as they were, in the player's settings file at once.
+        from opendmtq_client import player
+        code, said = self.run_main(["--set", "brightness=+25", "--set", "gamma=-40", "--set", "volume=30"])
+        self.assertEqual(code, 0, said)
+        with open(player.settings_path(), encoding="utf-8") as f:
+            self.assertIn("brightness=25\ncontrast=0\nsaturation=0\ngamma=-40\n", f.read())
+        # Past the range: refused, nothing changed.
+        code, said = self.run_main(["--set", "contrast=101"])
+        self.assertEqual(code, 2, said)
+        code, said = self.run_main(["--reset-colour"])
+        self.assertEqual(code, 0, said)
+        self.assertIn("brightness=0, contrast=0, saturation=0, gamma=0", said)
+        with open(player.settings_path(), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("brightness=0\ncontrast=0\nsaturation=0\ngamma=0\n", text)
+        self.assertIn("\nvolume=30\n", text)
+
     def test_use_found_needs_what_the_last_test_found(self):
         # No test yet, or the last one found the server where it is: nothing to use, said with the step before.
         self.run_main(["--server", self.site.url])

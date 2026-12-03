@@ -1678,14 +1678,16 @@ class Slider(tk.Frame):
     drag ends and at each step of the keyboard. Its track is let into the card and runs from the slider's own left edge,
     so it starts on the same line as the controls above and under it; the knob stands on the track, inside its ends. A
     range that goes below zero (an equaliser's band) is lit from its zero, marked on the track. `say(value)` is the
-    number's words ("+3 dB"); `step` what an arrow key moves it by."""
+    number's words ("+3 dB"); `step` what an arrow key moves it by; `moving(value)`, when given, runs at every value a drag
+    passes (a picture that follows it); `hold`: a drag that comes as near to zero as this stands on it."""
 
     def __init__(self, parent, ui, value, command, bg=None, width=320, least=0, most=100, step=5, say=str, fill=False,
-                 shortest=None):
+                 shortest=None, moving=None, hold=0):
         bg = bg or parent.cget("bg")
         super().__init__(parent, bg=bg)
         self.ui, self.command, self.value, self.bg = ui, command, int(value), bg
         self.least, self.most, self.step, self.say = least, most, step, say
+        self.moving, self.hold = moving, hold
         # `fill`: as long as the room its place gives it (setting_row grids it across its control column), between
         # SLIDER_LEAST (or `shortest`, for a range of few steps: an equaliser's band) and SLIDER_MOST; it starts at the
         # least, so that it never asks a card for more than it has.
@@ -1765,8 +1767,15 @@ class Slider(tk.Frame):
         half = self.knob_size / 2.0
         frac = (event.x - getattr(self, "inset", 0) - half) / float(max(1, self.w - 2 * half))
         frac = min(1.0, max(0.0, frac))
-        self.value = int(round(self.least + frac * (self.most - self.least)))
+        value = int(round(self.least + frac * (self.most - self.least)))
+        if abs(value) <= self.hold:
+            value = 0
+        if value == self.value:
+            return
+        self.value = value
         self._draw()
+        if self.moving is not None:
+            self.moving(value)
 
     def _draw(self):
         c, mid = self.canvas, getattr(self, "inset", 0) + self.h // 2

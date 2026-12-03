@@ -20,6 +20,8 @@
   OpenDMTQ.exe --set name=value ...     change a PC setting (values.py names them; keyboard play's keys as
                                         keys_3line="D F J")
   OpenDMTQ.exe --reset-keys             each LINE mode's keys back to their defaults (the Controls page's Reset keys)
+  OpenDMTQ.exe --reset-colour           the picture's brightness, contrast, saturation and gamma back to the game's own
+                                        (the Screen page's Reset colour)
   OpenDMTQ.exe --audio-devices          list the sound devices the player can play on
   OpenDMTQ.exe --language en|ko|system  the launcher's language (system: Windows' display language)
   OpenDMTQ.exe --guide                  open the first-start guide again at the next start of the window
@@ -40,7 +42,7 @@
 The console copy OpenDMTQ-cmd.exe takes the same arguments and prints to the terminal. Several jobs in one command run
 in the order above (--server, then a sign-in, then --app, then --play; --test-server before --use-found); --repair,
 --clear-game-data and --uninstall run on their own. While the launcher's window is open, the jobs that change what it
-keeps (--set, --reset-keys, --reset, --forget, --language, --guide, --server, --use-found, --sign-in, --sign-in-with,
+keeps (--set, --reset-keys, --reset-colour, --reset, --forget, --language, --guide, --server, --use-found, --sign-in, --sign-in-with,
 --sign-out, --uninstall) are refused: the window would write its own copy over them. --repair, --clear-game-data and --uninstall are
 refused while a game runs: it uses the files they change; so are --reset, --forget and --use-found of the server whose
 app it plays.
@@ -708,7 +710,8 @@ def parse(argv):
     settings.add_argument("--set", metavar="NAME=VALUE", action="append", default=[],
                           help="change a PC setting: " + ", ".join(choices.NAMES) + " (show_fps=on|off; "
                                "fps_position=top_left|top_right|bottom_left|bottom_right, the counter's corner, "
-                               "bottom_right unless chosen; fps=auto|unlimited|30 to 1000; volume, music_volume, "
+                               "bottom_right unless chosen; fps=auto|unlimited|30 to 1000; brightness, contrast, "
+                               "saturation, gamma=-100 to 100, 0 the game's own; volume, music_volume, "
                                "effects_volume=0 to 100; eq=flat|bass|vocal|treble|custom, eq_low, eq_mid, "
                                "eq_high=-12 to 12 dB, a band set alone making the equaliser custom; keyboard=on|off, "
                                "keyboard play; keys_2line=\"F J\", keys_3line=\"D F J\", keys_4line=\"D F J K\": the lanes "
@@ -716,6 +719,9 @@ def parse(argv):
                                "the US layout's key at its place)")
     settings.add_argument("--reset-keys", action="store_true",
                           help="each LINE mode's keys back to their defaults (the Controls page's Reset keys)")
+    settings.add_argument("--reset-colour", action="store_true",
+                          help="the picture's brightness, contrast, saturation and gamma back to the game's own (the Screen "
+                               "page's Reset colour)")
     settings.add_argument("--audio-devices", action="store_true", help="list the sound devices the player can play on")
     settings.add_argument("--language", choices=st.LANGUAGES + ("system",),
                           help="the launcher's language (system: Windows' display language)")
@@ -771,7 +777,8 @@ def parse(argv):
 def _writes(args):
     """Whether the command line changes what the launcher keeps (refused while its window is open)."""
     return any((args.set, args.reset, args.forget, args.language, args.guide, args.server, args.sign_in,
-                args.sign_in_with is not None, args.sign_out, args.uninstall, args.skip_guide, args.use_found, args.reset_keys))
+                args.sign_in_with is not None, args.sign_out, args.uninstall, args.skip_guide, args.use_found, args.reset_keys,
+                args.reset_colour))
 
 
 def window_open():
@@ -786,7 +793,7 @@ def _jobs(args, maintenance=True):
     return any((args.status, args.server, args.sign_in, args.sign_out, args.app, args.set, args.audio_devices,
                 args.language, args.guide, args.open_log, args.play, args.forget, args.reset, args.update,
                 args.skip_guide, args.servers, args.report, args.test_server is not None, args.use_found,
-                args.records, args.my_page, args.reset_keys, args.sign_in_with is not None)) or (
+                args.records, args.my_page, args.reset_keys, args.reset_colour, args.sign_in_with is not None)) or (
         maintenance and any((args.repair, args.clear_game_data, args.uninstall)))
 
 
@@ -1112,7 +1119,12 @@ def _run(state, args, jobs):
         for name in choices.LANES:
             state.set_value(name, choices.DEFAULTS[name])
         _say(", ".join("%s=%s" % (name, state.values[name]) for name in choices.LANES))
-    if args.set or args.reset_keys:
+    if args.reset_colour:
+        # The Screen page's Reset colour: the four back to the game's own.
+        for name in choices.COLOUR:
+            state.set_value(name, choices.DEFAULTS[name])
+        _say(", ".join("%s=%s" % (name, state.values[name]) for name in choices.COLOUR))
+    if args.set or args.reset_keys or args.reset_colour:
         # The player's settings file as they are now, as the window writes it at each change: the player's in-game
         # menu writes its sound back into it, and the window takes from it only what is newer than its own settings.
         player.write_settings(state.values, state.picked_language)

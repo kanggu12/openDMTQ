@@ -8,6 +8,8 @@ A phone's app sets these for itself; on a PC they are the player's to apply, cho
 import math
 import re
 
+from opendmtq_client import picture
+
 # The game's area: the whole display it is on, or a window.
 DISPLAY = ("fullscreen", "window")
 # The game's area in a window: fitted to the display, or one of these sizes (the launcher leaves out the ones larger
@@ -26,11 +28,18 @@ RENDER_SCALE = ("100", "85", "75", "67", "50")
 # Below 100 %, how the picture reaches the area's size: the plain stretch, AMD FidelityFX Super Resolution 1, or NVIDIA
 # Image Scaling (arm32/desktop/post_pass.cpp).
 UPSCALER = ("bilinear", "fsr1", "nis")
+# The game's pictures (notes, jackets, menus) made twice as wide and high for a window of more lines than they were drawn
+# for, or as the game has them (arm32/desktop/sharper_win32.cpp).
+HD_TEXTURES = ("on", "off")
 # How the edges of the game's shapes are smoothed: not at all, or by Intel's CMAA 2 or SMAA over the finished picture.
 ANTI_ALIASING = ("off", "cmaa2", "smaa")
 # MSAA, which earlier launchers offered, left the game's picture as it was: what they kept reads as CMAA 2, the smoothing
 # it was chosen for, as the player reads it.
 OLD_ANTI_ALIASING = {"msaa2": "cmaa2", "msaa4": "cmaa2", "msaa8": "cmaa2"}
+# The finished picture's colour on this PC's display, each a whole number from -100 to 100, 0 the game's own
+# (arm32/desktop/picture_colour.h; picture.py for the Screen page's still).
+COLOUR = picture.NAMES
+COLOUR_RANGE = picture.RANGE
 # A counter of the frames a second over the game, off or on.
 SHOW_FPS = ("off", "on")
 # The counter's corner while it is on: the bottom right unless another is chosen (measured on the game's screens, it
@@ -103,6 +112,11 @@ DEFAULTS = {
     # 50 %, the scales a slow graphics card needs most; each under 0.1 ms a frame.
     "upscaler": "fsr1",
     "anti_aliasing": "off",
+    "hd_textures": "on",
+    "brightness": 0,
+    "contrast": 0,
+    "saturation": 0,
+    "gamma": 0,
     "show_fps": "off",
     "fps_position": "bottom_right",
     "audio_device": "default",
@@ -128,16 +142,17 @@ DEFAULTS = {
 }
 # The order the settings file lists them in, the player's own order: the picture's, the sound's, then keyboard play's.
 # The counter's corner is no key of the player's: show_fps carries it there (off, or the corner it is on in).
-ORDER = ("display", "window", "vsync", "fps", "render_scale", "upscaler", "anti_aliasing", "show_fps", "audio_device",
-         "audio_mode", "audio_buffer", "volume", "music_volume", "effects_volume", "eq", "eq_low", "eq_mid", "eq_high",
-         "keyboard") + tuple(LANES)
+ORDER = ("display", "window", "vsync", "fps", "render_scale", "upscaler", "anti_aliasing", "hd_textures",
+         "brightness", "contrast", "saturation", "gamma", "show_fps", "audio_device", "audio_mode", "audio_buffer",
+         "volume", "music_volume", "effects_volume", "eq", "eq_low", "eq_mid", "eq_high", "keyboard") + tuple(LANES)
 # Every setting the launcher keeps, in the order it lists them (--set, --status): the player's, the counter's corner
 # after the counter.
 NAMES = ORDER[:ORDER.index("show_fps") + 1] + ("fps_position",) + ORDER[ORDER.index("show_fps") + 1:]
 # The choices of each setting that has a fixed list.
 CHOICES = {"display": DISPLAY, "vsync": VSYNC, "render_scale": RENDER_SCALE, "upscaler": UPSCALER,
-           "anti_aliasing": ANTI_ALIASING, "show_fps": SHOW_FPS, "fps_position": FPS_POSITION, "audio_mode": AUDIO_MODE,
-           "audio_buffer": AUDIO_BUFFER, "eq": EQ, "keyboard": KEYBOARD}
+           "anti_aliasing": ANTI_ALIASING, "hd_textures": HD_TEXTURES, "show_fps": SHOW_FPS,
+           "fps_position": FPS_POSITION, "audio_mode": AUDIO_MODE, "audio_buffer": AUDIO_BUFFER, "eq": EQ,
+           "keyboard": KEYBOARD}
 # A window size the player takes (its own bounds: 480x270 to 16384 a side). 480x270 is also the smallest area its window
 # holds at 100 %; at Windows' scale it is that many of Windows' own pixels (smallest_on).
 SIZE = re.compile(r"^(\d{3,5})x(\d{3,5})$")
@@ -182,9 +197,10 @@ def _one(name, value):
             raise ChoiceError("window cannot be %r: it is auto or WIDTHxHEIGHT (%dx%d or more)" % ((value,) + SMALLEST), "error.choice",
                               name=name, value=value)
         return "%dx%d" % (int(found.group(1)), int(found.group(2)))
-    if name in VOLUMES or name in EQ_BANDS:
-        # A volume from 0 to 100, or a band from -12 to 12 dB: a whole number, a + before it taken ("+3").
-        least, most = (0, 100) if name in VOLUMES else EQ_RANGE
+    if name in VOLUMES or name in EQ_BANDS or name in COLOUR:
+        # A volume from 0 to 100, a band from -12 to 12 dB, or one of the picture's colour from -100 to 100: a whole
+        # number, a + before it taken ("+3").
+        least, most = (0, 100) if name in VOLUMES else EQ_RANGE if name in EQ_BANDS else COLOUR_RANGE
         try:
             number = int(str(value).strip())
         except ValueError:

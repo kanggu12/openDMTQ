@@ -342,7 +342,8 @@ class Values(unittest.TestCase):
                                       "audio_mode": "exclusive", "audio_buffer": "low", "volume": 35})
         lines = [line for line in text.splitlines() if not line.startswith("#")]
         self.assertEqual(lines, ["display=window", "window=1600x900", "vsync=off", "fps=unlimited", "render_scale=75",
-                                 "upscaler=nis", "anti_aliasing=smaa", "show_fps=bottom_right", "audio_device={0.0.0.00000000}.{x}",
+                                 "upscaler=nis", "anti_aliasing=smaa", "hd_textures=on", "brightness=0", "contrast=0",
+                                 "saturation=0", "gamma=0", "show_fps=bottom_right", "audio_device={0.0.0.00000000}.{x}",
                                  "audio_mode=exclusive", "audio_buffer=low", "volume=35", "music_volume=100",
                                  "effects_volume=100", "eq=flat", "eq_low=0", "eq_mid=0", "eq_high=0", "keyboard=on", "keys_2line=F J",
                                  "keys_3line=D F J", "keys_4line=D F J K"])

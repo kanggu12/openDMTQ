@@ -16,6 +16,7 @@ import tkinter as tk
 from opendmtq_client import actions, art, i18n, player, safety, sso, theme, widgets
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
+from opendmtq_client import values as choices
 
 log = logging.getLogger("opendmtq_client")
 
@@ -1322,7 +1323,8 @@ class LauncherApp:
         self.state.save()
         self.write_settings()
         self.user_acted()
-        self.set_status(i18n.Said("status.saved"), "normal")
+        # The colours reach a running game too (the player looks at the file); the rest is read as it starts.
+        self.set_status(i18n.Said("status.saved_now" if name in choices.COLOUR else "status.saved"), "normal")
 
     def write_settings(self):
         """The player's settings file as the launcher's settings are now; a failure is logged, the next PLAY writes it
