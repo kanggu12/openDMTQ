@@ -415,7 +415,7 @@ fi
 # in place here and looked at in the browser; nothing of them again for the stages after it.
 if wanted goals; then
   stand_in_catalog
-  for moment in nothing some done plenty gone; do
+  for moment in nothing some "done" plenty gone; do
     if docker exec -i "$SITE" php -- "$moment" < "$UI/goals.php" > "$REPORT/goals.txt" 2>&1; then
       GOALS=$moment stage goals
     else
