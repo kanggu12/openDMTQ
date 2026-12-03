@@ -21,8 +21,8 @@ import time
 from flask import g, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from .. import metrics, server_data, songs
-from . import accounts, api_routes, apps, auth, backups, core, game, insights, jobs, lifecycle, logs, players, recordings, setup, signin_page, signin_work, site, site_links, song_pages, this_pc, tokens
+from .. import conditions, metrics, server_data, songs
+from . import accounts, api_routes, apps, auth, backups, core, game, goals, insights, jobs, lifecycle, locks, logs, mails, players, quests, recordings, setup, signin_page, signin_work, site, site_links, song_pages, this_pc, tokens
 # The site's notice by another name: notice() here is the maintenance notice's answer.
 from . import notice as site_notice
 from . import webhooks
@@ -161,29 +161,65 @@ def bad(code, message):
     return Refused(400, code, message=message)
 
 
-def check_value(field, value, where):
-    """value as field asks for it, or Refused (400): its type, null, its values."""
+# What each basic type of a body or a query is, in JSON.
+IS_TYPE = {"string": lambda v: isinstance(v, str),
+           "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+           "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v),
+           "boolean": lambda v: isinstance(v, bool),
+           "value": lambda v: isinstance(v, (int, str)) and not isinstance(v, bool)}
+# The words for a type in a refusal.
+TYPE_WORDS = {"integer": "an integer", "value": "an integer or a string"}
+
+
+def check_type(kind, value, name, where):
+    """value as a type of the route table asks for it, or Refused (400): a basic one, a list ([kind]), or a shape, field by field.
+    name: what the refusal calls it."""
+    if kind.startswith("["):
+        if not isinstance(value, list):
+            raise bad(where, f"{name} must be a list{' of strings' if kind == '[string]' else ''}.")
+        return [check_type(kind[1:-1], one, "Each of " + name if kind[1:-1] in IS_TYPE else f"{name}[{i}]", where) for i, one in enumerate(value)]
+    if kind in api_routes.SHAPES:
+        if not isinstance(value, dict):
+            raise bad(where, f"{name} must be an object.")
+        return check_fields(api_routes.SHAPES[kind].fields, value, where, name + ".", f"{name} takes")
+    if not IS_TYPE[kind](value):
+        raise bad(where, f"{name} must be {TYPE_WORDS.get(kind, 'a ' + kind)}.")
+    # A whole number the database can keep: a larger one would make the lookup there fail with no answer.
+    if isinstance(value, int) and not isinstance(value, bool) and kind != "number" and not -INT_MAX - 1 <= value <= INT_MAX:
+        raise bad(where, f"{name} is out of range.")
+    return value
+
+
+def check_value(field, value, where, within=""):
+    """value as field asks for it, or Refused (400): its type, null, its values. within: the object it is in, for the refusal."""
+    name = within + field.name
     if value is None:
         if field.nullable:
             return None
-        raise bad(where, f"{field.name} cannot be null.")
-    kind = field.type
-    ok = {"string": lambda v: isinstance(v, str),
-          "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-          "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v),
-          "boolean": lambda v: isinstance(v, bool),
-          "[string]": lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)}[kind](value)
-    if not ok:
-        raise bad(where, f"{field.name} must be {'a list of strings' if kind == '[string]' else 'an ' + kind if kind == 'integer' else 'a ' + kind}.")
-    # A whole number the database can keep: a larger one would make the lookup there fail with no answer.
-    if kind == "integer" and not -INT_MAX - 1 <= value <= INT_MAX:
-        raise bad(where, f"{field.name} is out of range.")
+        raise bad(where, f"{name} cannot be null.")
+    value = check_type(field.type, value, name, where)
     if field.enum and value not in field.enum:
-        raise bad(where, f"{field.name} must be one of: {', '.join(field.enum)}.")
+        raise bad(where, f"{name} must be one of: {', '.join(field.enum)}.")
     # Text the page would cut to its field's length is refused here instead: a program is told, a person sees the field.
     if field.max_length is not None and len(value) > field.max_length:
-        raise bad(where, f"{field.name} is longer than {field.max_length} characters.")
+        raise bad(where, f"{name} is longer than {field.max_length} characters.")
     return value
+
+
+def check_fields(fields, data, where, within="", takes="This route takes"):
+    """A body's or a shape's fields out of data: unknown ones and missing ones are refused."""
+    known = {f.name: f for f in fields}
+    unknown = sorted(set(data) - set(known))
+    if unknown:
+        raise bad(where, f"Unknown field: {', '.join(within + name for name in unknown)}. {takes} {', '.join(known)}.")
+    out = {}
+    for name, field in known.items():
+        if name not in data:
+            if not field.optional:
+                raise bad(where, f"{within}{name} is missing.")
+            continue
+        out[name] = check_value(field, data[name], where, within)
+    return out
 
 
 def read_body(route):
@@ -203,18 +239,7 @@ def read_body(route):
             raise bad("bad_json", "The body is not JSON.")
     if not isinstance(data, dict):
         raise bad("bad_json", "The body must be a JSON object.")
-    fields = {f.name: f for f in route.body}
-    unknown = sorted(set(data) - set(fields))
-    if unknown:
-        raise bad("bad_field", f"Unknown field: {', '.join(unknown)}. This route takes {', '.join(fields)}.")
-    out = {}
-    for name, field in fields.items():
-        if name not in data:
-            if not field.optional:
-                raise bad("bad_field", f"{name} is missing.")
-            continue
-        out[name] = check_value(field, data[name], "bad_field")
-    return out
+    return check_fields(route.body, data, "bad_field")
 
 
 def read_query(route):
@@ -990,6 +1015,180 @@ def game_set(args):
         raise bad("bad_body", "Send unlimited, start_mpoint, start_qpoint or start_level.")
     return game.save_settings(unlimited=args.get("unlimited"), start_mpoint=args.get("start_mpoint"),
                               start_qpoint=args.get("start_qpoint"), start_level=args.get("start_level"))
+
+
+# ------------------------------------------------------------------------------ locks, quests and mails
+
+@handler
+def locks_list(args):
+    """GET /game/locks: what is locked."""
+    return locks.listed()
+
+
+@handler
+def locks_save(args):
+    """PUT /game/locks: the same lock on each target."""
+    return {"changed": locks.save(args["targets"], args)}
+
+
+@handler
+def locks_preview(args):
+    """POST /game/locks/preview: the lock's sentence and for how many it would be open."""
+    return locks.preview(args, args["targets"])
+
+
+@handler
+def locks_remove(args):
+    """POST /game/locks/remove: some locks off, or all."""
+    if bool(args.get("all")) == ("targets" in args):
+        raise bad("bad_target", "Send targets, or all: true.")
+    return {"changed": locks.remove(None if args.get("all") else args["targets"])}
+
+
+@handler
+def game_choices(args):
+    """GET /game/choices: the songs with their charts, the items and the achievements by name, and how many players' apps show the words."""
+    known, seen = goals.Known(), goals.apps()
+    unnamed = conditions.book()["unnamed"]["achievement"]
+    charts = {}
+    for i, (song, line, signature, stars) in sorted(known.charts.items()):
+        charts.setdefault(song, []).append({"id": i, "line": line, "signature": signature, "stars": stars})
+    return {"songs": [{"id": i, "title": title, "hidden": i in known.hidden, "charts": charts.get(i, [])} for i, title in sorted(known.songs.items(), key=lambda one: (one[1].casefold(), one[0]))],
+            "items": [{"id": i, "name": name} for i, name in sorted(known.items.items())],
+            "achievements": [{"id": i, "name": {lang: known.achievements[lang].get(i) or known.achievements["en"].get(i) or unnamed[lang].replace("{n}", str(i)) for lang in ("ko", "en")}}
+                             for i in sorted(known.achievement_ids)],
+            "seen_players": seen["players"], "new_app_players": seen["new"]}
+
+
+@handler
+def prices_list(args):
+    """GET /game/prices: what a play of each chart costs."""
+    return {"items": locks.prices()}
+
+
+@handler
+def prices_set(args):
+    """PUT /game/prices: the price of some charts."""
+    return {"changed": locks.set_price(args["charts"], args["price"])}
+
+
+def player_goals(player, of):
+    """What locks.py, quests.py or mails.py says of one player, as the API has it: their number and name beside it."""
+    said = of(player)
+    return {"player": player, "name": said.pop("who"), **said}
+
+
+@handler
+def player_locks_get(args):
+    """GET /players/{player}/locks: the locks as they stand for them."""
+    return player_goals(args["player"], locks.player_locks)
+
+
+@handler
+def player_locks_set(args):
+    """PUT /players/{player}/locks: opened, closed or left to the locks by hand."""
+    locks.settle(args["player"], args["targets"], args["state"], args.get("seen"))
+    return player_goals(args["player"], locks.player_locks)
+
+
+@handler
+def quests_list(args):
+    """GET /game/quests: the places, their quests and the ready-made lines."""
+    return quests.listed()
+
+
+@handler
+def quests_add(args):
+    """POST /game/quests: a quest of one's own."""
+    return {"quest": quests.save(None, args)}, 201
+
+
+@handler
+def quests_change(args):
+    """PUT /game/quests/{quest}: what was sent of it."""
+    sent = {name: value for name, value in args.items() if name != "quest"}
+    if not sent:
+        raise bad("bad_body", "Send what to change.")
+    return {"quest": quests.save(args["quest"], sent)}
+
+
+@handler
+def quests_delete(args):
+    """DELETE /game/quests/{quest}."""
+    quests.delete(args["quest"])
+    return {"changed": 1}
+
+
+@handler
+def quests_done(args):
+    """GET /game/quests/{quest}/done: who did it."""
+    return {"items": quests.who_did(args["quest"])}
+
+
+@handler
+def quests_place(args):
+    """PUT /game/quests/places/{place}: when its next quest comes."""
+    if not any(name in args for name in ("each", "day", "hour")):
+        raise bad("bad_body", "Send each, day or hour.")
+    return quests.set_place(args["place"], args.get("each"), args.get("day"), args.get("hour"))
+
+
+@handler
+def quests_order(args):
+    """PUT /game/quests/places/{place}/order."""
+    quests.order(args["place"], args["quests"])
+    return quests.listed()
+
+
+@handler
+def quests_set(args):
+    """PUT /game/quests/sets/{set}: a ready-made line on or off."""
+    quests.switch_set(args["set"], args["on"])
+    return quests.listed()
+
+
+@handler
+def player_quests_get(args):
+    """GET /players/{player}/quests."""
+    return player_goals(args["player"], quests.player_quests)
+
+
+@handler
+def mails_list(args):
+    """GET /game/mails: every mail and the ready-made ones."""
+    return mails.listed()
+
+
+@handler
+def mails_send(args):
+    """POST /game/mails: a mail written."""
+    return {"mail": mails.send(args)}, 201
+
+
+@handler
+def mails_withdraw(args):
+    """DELETE /game/mails/{mail}: taken back."""
+    mails.withdraw(args["mail"])
+    return {"mail": next(m for m in mails.listed()["items"] if m["id"] == args["mail"])}
+
+
+@handler
+def mails_opened(args):
+    """GET /game/mails/{mail}/opened: who opened it."""
+    return {"items": mails.opened(args["mail"])}
+
+
+@handler
+def mails_set(args):
+    """PUT /game/mails/sets/{set}: a ready-made mail on or off."""
+    mails.switch_set(args["set"], args["on"])
+    return mails.listed()
+
+
+@handler
+def player_mails_get(args):
+    """GET /players/{player}/mails."""
+    return player_goals(args["player"], mails.player_mails)
 
 
 # ------------------------------------------------------------------------------ accounts

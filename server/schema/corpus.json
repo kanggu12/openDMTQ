@@ -2414,7 +2414,7 @@
    "mariadb": "SELECT live FROM LiveSwitch WHERE guid = ?",
    "pgsql": "SELECT live FROM \"LiveSwitch\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/api.py:1673"
+    "tools/opendmtq_tools/admin/api.py:1872"
    ]
   },
   {

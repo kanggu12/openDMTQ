@@ -1326,7 +1326,7 @@ The Players page.
 | [`DELETE /players/{player}/game/items/{item}`](#delete-playersplayergameitemsitem) | write | Takes an item from a player. |
 | [`POST /players/{player}/ban`](#post-playersplayerban) | write | Bans a player, with a reason and an end. |
 | [`DELETE /players/{player}/ban`](#delete-playersplayerban) | write | Lifts a player's ban. |
-| [`POST /players/{player}/game/reset`](#post-playersplayergamereset) | write | Resets a player's game state to what a new player starts with: currencies, level, items, purchases. |
+| [`POST /players/{player}/game/reset`](#post-playersplayergamereset) | write | Resets a player's game state to what a new player starts with: currencies, level, items, purchases, quests, mails and what they opened. |
 | [`GET /bans`](#get-bans) | read | Every banned player, with the reason and the end. |
 | [`GET /game`](#get-game) | read | The server's game settings: unlimited currency for every player, what a new player starts with. |
 | [`PUT /game`](#put-game) | write | Changes the server's game settings. |
@@ -1619,7 +1619,7 @@ Refusals:
 
 #### `POST /players/{player}/game/reset`
 
-Resets a player's game state to what a new player starts with: currencies, level, items, purchases. Their scores, achievements, name and ban stay. A backup is made first; without it nothing changes.
+Resets a player's game state to what a new player starts with: currencies, level, items, purchases, quests, mails and what they opened. Their scores, achievements, name and ban stay. A backup is made first; without it nothing changes.
 
 Parameters:
 
@@ -1665,6 +1665,481 @@ Refusals:
 - `400 bad_start_mpoint`: A start value outside its range.
 - `400 bad_start_qpoint`: A start value outside its range.
 - `400 bad_start_level`: A start level outside 1 to 99.
+
+### Locks
+
+What is closed until a condition holds: songs, charts and items, for everybody or for one player, and what a play of a chart costs.
+
+| Route | Scope | What it does |
+|:---|:---:|:---|
+| [`GET /game/locks`](#get-gamelocks) | read | What is locked, with what the game says of it and for how many players it is open. |
+| [`PUT /game/locks`](#put-gamelocks) | write | Locks songs, charts or items, or changes what opens them. |
+| [`POST /game/locks/preview`](#post-gamelockspreview) | read | What a lock would say and for how many players it would be open, with nothing kept. |
+| [`POST /game/locks/remove`](#post-gamelocksremove) | write | Takes locks off. |
+| [`GET /game/choices`](#get-gamechoices) | read | What can be locked, asked for and given, with its names: songs and their charts, items, achievements; and how many players' apps show the words. |
+| [`GET /game/prices`](#get-gameprices) | read | What a play of each chart costs, where it costs something. |
+| [`PUT /game/prices`](#put-gameprices) | write | Sets what a play of charts costs in MAX POINT, or leaves it to the client's own table again. |
+| [`GET /players/{player}/locks`](#get-playersplayerlocks) | read | The locks as they stand for one player: open or closed, why, and how far they are. |
+| [`PUT /players/{player}/locks`](#put-playersplayerlocks) | write | Opens or closes songs, charts or items for one player by hand, or leaves them to their locks again. |
+
+#### `GET /game/locks`
+
+What is locked, with what the game says of it and for how many players it is open.
+
+Answer: `200` with [LockList](#locklist).
+
+#### `PUT /game/locks`
+
+Locks songs, charts or items, or changes what opens them. The same for every target; a lock there already is replaced. The game has it at its next look at the song list: as it starts, and as a player comes back to the list. A play of a closed chart is not kept.
+
+Body (JSON):
+
+- `targets` (list of [Target](#target)): What to lock, 1 to 5,000 of them.
+- `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. nobody and given count alone: beside another rule they are left out.
+- `mode` (string, optional): Whether any one of the rules opens it or all of them together. any when left out. One of `any`, `all`.
+- `keep_played` (boolean, optional): Whether it stays open for those who have a record on it. True when left out.
+- `from` (integer or string, or null, optional): The lock begins then (Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)); null or left out: now.
+- `until` (integer or string, or null, optional): The lock ends then, likewise; null or left out: it stays.
+
+Answer: `200` with [Changed](#changed).
+
+Refusals:
+
+- `400 bad_target`: No target, more than 5,000, or one that is no song, chart or item.
+- `404 target_not_found`: The server has no such song, chart or item.
+- `400 bad_rules`: No rule, or no list of them.
+- `400 bad_many`: More than 5 rules.
+- `400 bad_type`: No such rule.
+- `400 bad_not_for`: A price (max, q) on a chart or an item: the game asks it for a song alone.
+- `400 bad_level`: A value outside the rule's range; the code is bad_ and the rule's type (bad_max, bad_plays, bad_score, bad_stars and so on).
+- `400 bad_no_chart`: The server has fewer songs of that kind than the rule asks for.
+- `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
+- `400 bad_time`: A time that is none.
+- `400 bad_time_order`: until is not after from.
+
+#### `POST /game/locks/preview`
+
+What a lock would say and for how many players it would be open, with nothing kept.
+
+Body (JSON):
+
+- `targets` (list of [Target](#target)): What it would lock.
+- `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. nobody and given count alone: beside another rule they are left out.
+- `mode` (string, optional): Whether any one of the rules opens it or all of them together. any when left out. One of `any`, `all`.
+- `keep_played` (boolean, optional): Whether it stays open for those who have a record on it. True when left out.
+- `from` (integer or string, or null, optional): The lock begins then (Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)); null or left out: now.
+- `until` (integer or string, or null, optional): The lock ends then, likewise; null or left out: it stays.
+
+Answer: `200` with [LockPreview](#lockpreview).
+
+Refusals:
+
+- `400 bad_target`: No target, more than 5,000, or one that is no song, chart or item.
+- `404 target_not_found`: The server has no such song, chart or item.
+- `400 bad_rules`: No rule, or no list of them.
+- `400 bad_many`: More than 5 rules.
+- `400 bad_type`: No such rule.
+- `400 bad_not_for`: A price (max, q) on a chart or an item: the game asks it for a song alone.
+- `400 bad_level`: A value outside the rule's range; the code is bad_ and the rule's type (bad_max, bad_plays, bad_score, bad_stars and so on).
+- `400 bad_no_chart`: The server has fewer songs of that kind than the rule asks for.
+- `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
+- `400 bad_time`: A time that is none.
+- `400 bad_time_order`: until is not after from.
+
+#### `POST /game/locks/remove`
+
+Takes locks off.
+
+Body (JSON):
+
+- `targets` (list of [Target](#target), optional): What to unlock. Either this or all.
+- `all` (boolean, optional): True: everything.
+
+Answer: `200` with [Changed](#changed).
+
+Refusals:
+
+- `400 bad_target`: Neither targets nor all, both, or a target that is none.
+
+#### `GET /game/choices`
+
+What can be locked, asked for and given, with its names: songs and their charts, items, achievements; and how many players' apps show the words. The quests are in `GET /game/quests`.
+
+Answer: `200` with [GameChoices](#gamechoices).
+
+#### `GET /game/prices`
+
+What a play of each chart costs, where it costs something.
+
+Answer: `200` with [ChartPriceList](#chartpricelist).
+
+#### `PUT /game/prices`
+
+Sets what a play of charts costs in MAX POINT, or leaves it to the client's own table again.
+
+Body (JSON):
+
+- `charts` (list of integer): The charts, 1 to 5,000 of them.
+- `price` (integer, or null): 0 (nothing) to 99,999,999 MAX POINT; null: what the client's own table has.
+
+Answer: `200` with [Changed](#changed).
+
+Refusals:
+
+- `400 bad_target`: No chart, or more than 5,000.
+- `404 target_not_found`: No such chart.
+- `400 bad_amount`: A price outside 0 to 99,999,999.
+
+#### `GET /players/{player}/locks`
+
+The locks as they stand for one player: open or closed, why, and how far they are.
+
+Parameters:
+
+- `player` (path, integer): A player's number (the game's player id, which the site's player.php?id= takes too).
+
+Answer: `200` with [PlayerLockList](#playerlocklist).
+
+Refusals:
+
+- `404 player_not_found`: No such player.
+
+#### `PUT /players/{player}/locks`
+
+Opens or closes songs, charts or items for one player by hand, or leaves them to their locks again. By hand goes before every lock. closed needs no lock on it: it is then closed for them alone.
+
+Parameters:
+
+- `player` (path, integer): A player's number (the game's player id, which the site's player.php?id= takes too).
+- `seen` (query, string, optional): The player's seen value from the list. When given, the change happens only while the number still belongs to the same player (409 stale otherwise). A number is never handed out again, but a restore brings back the backup's players.
+
+Body (JSON):
+
+- `targets` (list of [Target](#target)): What to settle, 1 to 5,000 of them.
+- `state` (string): rule: as the lock on it has it. One of `open`, `closed`, `rule`.
+
+Answer: `200` with [PlayerLockList](#playerlocklist).
+
+Refusals:
+
+- `400 bad_target`: No target, more than 5,000, or one that is no song, chart or item.
+- `404 target_not_found`: The server has no such song, chart or item.
+- `404 player_not_found`: No such player.
+- `409 stale`: The number belongs to someone else now.
+
+### Quests
+
+The quests of the game's QUEST screen: three places, each with a line of quests.
+
+| Route | Scope | What it does |
+|:---|:---:|:---|
+| [`GET /game/quests`](#get-gamequests) | read | The three places with their quests, the one that is on and how many players did it, and the ready-made lines. |
+| [`POST /game/quests`](#post-gamequests) | write | Makes a quest, at the end of its place's line. |
+| [`PUT /game/quests/{quest}`](#put-gamequestsquest) | write | Changes a quest, or turns it on or off. |
+| [`DELETE /game/quests/{quest}`](#delete-gamequestsquest) | write | Deletes a quest, with how far players were with it. |
+| [`GET /game/quests/{quest}/done`](#get-gamequestsquestdone) | read | Who did a quest. |
+| [`PUT /game/quests/places/{place}`](#put-gamequestsplacesplace) | write | Changes when a place's next quest comes. |
+| [`PUT /game/quests/places/{place}/order`](#put-gamequestsplacesplaceorder) | write | Puts a place's quests in another order. |
+| [`PUT /game/quests/sets/{set}`](#put-gamequestssetsset) | write | Turns a ready-made line of quests on or off. |
+| [`GET /players/{player}/quests`](#get-playersplayerquests) | read | The quests a player has now, with how far they are, and those they did. |
+
+#### `GET /game/quests`
+
+The three places with their quests, the one that is on and how many players did it, and the ready-made lines.
+
+Answer: `200` with [QuestList](#questlist).
+
+#### `POST /game/quests`
+
+Makes a quest, at the end of its place's line.
+
+Body (JSON):
+
+- `place` (string, optional): Where the QUEST screen has it. game when left out. One of `weekly`, `game`, `level`.
+- `goals` (list of [QuestGoal](#questgoal)): What is to be done: 1 to 5 goals, all of them.
+- `gifts` (list of [Gift](#gift), optional): What it gives, 3 at most.
+- `words` ([QuestWords](#questwords), optional): Its name and text; what is not written is made of its goals.
+- `who` (string, optional): Whose it is. all when left out. One of `all`, `new`, `some`.
+- `players` (list of integer, optional): some: the players' numbers, 500 at most.
+- `level` (integer, or null, optional): level: the level it is the licence of (1 when left out).
+- `from` (integer or string, or null, optional): There from then (Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)).
+- `until` (integer or string, or null, optional): There until then, likewise.
+- `on` (boolean, optional): False: made but off.
+
+Answer: `201` with [QuestAnswer](#questanswer).
+
+Refusals:
+
+- `400 bad_goals`: No goal, or more than 5.
+- `400 bad_what`: No such result of a play; a value outside its range is bad_ and what was asked (bad_score, bad_count).
+- `400 bad_no_chart`: The server has fewer songs of that kind than the goal asks for.
+- `400 bad_gifts`: More than 3 gifts.
+- `400 bad_gift`: No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range.
+- `400 bad_gift_gone`: The server has no such song, chart or item.
+- `400 bad_gift_twice`: The same gift twice.
+- `400 bad_name`: A name past 40 letters.
+- `400 bad_text`: A text past 300 letters.
+- `400 bad_players`: some without players, or more than 500.
+- `404 player_not_found`: No such player.
+- `400 bad_level`: A level outside 1 to 99.
+- `400 bad_time`: A time that is none.
+- `400 bad_time_order`: until is not after from.
+- `400 line_full`: The place has 200 quests.
+
+#### `PUT /game/quests/{quest}`
+
+Changes a quest, or turns it on or off. What is left out stays. What players did of it stays too. A quest of a ready-made line whose words, goals, gifts, level or place change is one's own from then on.
+
+Parameters:
+
+- `quest` (path, integer): A quest's id, as the list of quests gives it.
+
+Body (JSON):
+
+- `place` (string, optional): Another place: it goes to the end of that line. One of `weekly`, `game`, `level`.
+- `goals` (list of [QuestGoal](#questgoal), optional): 1 to 5 goals.
+- `gifts` (list of [Gift](#gift), optional): What it gives, 3 at most.
+- `words` ([QuestWords](#questwords), optional): Its name and text; {} for those made of its goals.
+- `who` (string, optional): Whose it is. One of `all`, `new`, `some`.
+- `players` (list of integer, optional): some: the players' numbers.
+- `level` (integer, or null, optional): level: the level it is the licence of.
+- `from` (integer or string, or null, optional): There from then; null: from the start.
+- `until` (integer or string, or null, optional): There until then; null: it stays.
+- `on` (boolean, optional): On or off.
+
+Answer: `200` with [QuestAnswer](#questanswer).
+
+Refusals:
+
+- `404 quest_not_found`: No such quest.
+- `400 bad_body`: Nothing was sent.
+- `400 bad_goals`: No goal, or more than 5.
+- `400 bad_what`: No such result of a play; a value outside its range is bad_ and what was asked (bad_score, bad_count).
+- `400 bad_no_chart`: The server has fewer songs of that kind than the goal asks for.
+- `400 bad_gifts`: More than 3 gifts.
+- `400 bad_gift`: No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range.
+- `400 bad_gift_gone`: The server has no such song, chart or item.
+- `400 bad_gift_twice`: The same gift twice.
+- `400 bad_name`: A name past 40 letters.
+- `400 bad_text`: A text past 300 letters.
+- `400 bad_players`: some without players, or more than 500.
+- `404 player_not_found`: No such player.
+- `400 bad_level`: A level outside 1 to 99.
+- `400 bad_time`: A time that is none.
+- `400 bad_time_order`: until is not after from.
+- `400 line_full`: The other place has 200 quests.
+
+#### `DELETE /game/quests/{quest}`
+
+Deletes a quest, with how far players were with it. What it gave stays theirs. A lock that asks for it stays closed for those it was not open for.
+
+Parameters:
+
+- `quest` (path, integer): A quest's id, as the list of quests gives it.
+
+Answer: `200` with [Changed](#changed).
+
+Refusals:
+
+- `404 quest_not_found`: No such quest.
+
+#### `GET /game/quests/{quest}/done`
+
+Who did a quest.
+
+Parameters:
+
+- `quest` (path, integer): A quest's id, as the list of quests gives it.
+
+Answer: `200` with [QuestDoneList](#questdonelist).
+
+Refusals:
+
+- `404 quest_not_found`: No such quest.
+
+#### `PUT /game/quests/places/{place}`
+
+Changes when a place's next quest comes. What is left out stays. With another rule the line begins anew.
+
+Parameters:
+
+- `place` (path, string): One of the QUEST screen's places: weekly, game or level.
+
+Body (JSON):
+
+- `each` (string, optional): Each day, each week, or as the one before is done. One of `day`, `week`, `done`.
+- `day` (integer, optional): week: 1 (Monday) to 7 (Sunday).
+- `hour` (integer, optional): day, week: 0 to 23.
+
+Answer: `200` with [QuestRule](#questrule).
+
+Refusals:
+
+- `404 place_not_found`: No such place.
+- `400 bad_body`: None of the three was sent.
+- `400 bad_day`: A day outside 1 to 7.
+- `400 bad_hour`: An hour outside 0 to 23.
+
+#### `PUT /game/quests/places/{place}/order`
+
+Puts a place's quests in another order.
+
+Parameters:
+
+- `place` (path, string): One of the QUEST screen's places: weekly, game or level.
+
+Body (JSON):
+
+- `quests` (list of integer): The ids of all of the place's quests, in their new order.
+
+Answer: `200` with [QuestList](#questlist).
+
+Refusals:
+
+- `404 place_not_found`: No such place.
+- `409 stale`: Not the quests the place has now.
+
+#### `PUT /game/quests/sets/{set}`
+
+Turns a ready-made line of quests on or off. On: its quests go into its place, whose other ready-made lines go off; one's own quests there stay as they are. Off: what players did stays.
+
+Parameters:
+
+- `set` (path, string): A ready-made one's key, as the list gives it (sets).
+
+Body (JSON):
+
+- `on` (boolean): On or off.
+
+Answer: `200` with [QuestList](#questlist).
+
+Refusals:
+
+- `404 set_not_found`: No such line.
+- `409 set_not_for_here`: The line has no quest for this server's players (why, in the list).
+
+#### `GET /players/{player}/quests`
+
+The quests a player has now, with how far they are, and those they did.
+
+Parameters:
+
+- `player` (path, integer): A player's number (the game's player id, which the site's player.php?id= takes too).
+
+Answer: `200` with [PlayerQuests](#playerquests).
+
+Refusals:
+
+- `404 player_not_found`: No such player.
+
+### Mails
+
+The mails of the game's MESSAGE, with a gift or without.
+
+| Route | Scope | What it does |
+|:---|:---:|:---|
+| [`GET /game/mails`](#get-gamemails) | read | Every mail, with to how many players it is and how many opened it, and the ready-made ones. |
+| [`POST /game/mails`](#post-gamemails) | write | Writes a mail. |
+| [`DELETE /game/mails/{mail}`](#delete-gamemailsmail) | write | Takes a mail back from those who have not opened it. |
+| [`GET /game/mails/{mail}/opened`](#get-gamemailsmailopened) | read | Who opened a mail. |
+| [`PUT /game/mails/sets/{set}`](#put-gamemailssetsset) | write | Turns a ready-made mail on or off. |
+| [`GET /players/{player}/mails`](#get-playersplayermails) | read | A player's mails, those waiting and those opened. |
+
+#### `GET /game/mails`
+
+Every mail, with to how many players it is and how many opened it, and the ready-made ones.
+
+Answer: `200` with [MailList](#maillist).
+
+#### `POST /game/mails`
+
+Writes a mail. The game lists it at its next look (as it starts, after a song, and as MESSAGE is opened). A mail is not changed: it is taken back, and another written.
+
+Body (JSON):
+
+- `line` ([Words](#words)): Its line in the game's list, 40 letters at most.
+- `text` ([Words](#words), optional): What is in it: 600 letters and 12 lines at most.
+- `gift` ([Gift](#gift), or null, optional): What it gives.
+- `who` (string, optional): Whose it is. all when left out. One of `all`, `new`, `some`.
+- `players` (list of integer, optional): some: the players' numbers, 500 at most.
+- `days` (integer, or null, optional): How many days it waits, 1 to 365; 7 when left out; null: it stays.
+- `from` (integer or string, or null, optional): There from then (Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)); now when left out.
+- `notice` (boolean, optional): True: a line over the game tells of it.
+
+Answer: `201` with [MailAnswer](#mailanswer).
+
+Refusals:
+
+- `400 bad_line`: No line, or one past 40 letters.
+- `400 bad_text`: A text past 600 letters or 12 lines.
+- `400 bad_days`: days outside 1 to 365.
+- `400 bad_gift`: No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range.
+- `400 bad_gift_gone`: The server has no such song, chart or item.
+- `400 bad_players`: some without players, or more than 500.
+- `404 player_not_found`: No such player.
+- `400 bad_time`: A time that is none.
+- `400 too_many_mails`: 100 mails wait.
+
+#### `DELETE /game/mails/{mail}`
+
+Takes a mail back from those who have not opened it. What others were given stays theirs.
+
+Parameters:
+
+- `mail` (path, integer): A mail's id, as the list of mails gives it.
+
+Answer: `200` with [MailAnswer](#mailanswer).
+
+Refusals:
+
+- `404 mail_not_found`: No such mail.
+
+#### `GET /game/mails/{mail}/opened`
+
+Who opened a mail.
+
+Parameters:
+
+- `mail` (path, integer): A mail's id, as the list of mails gives it.
+
+Answer: `200` with [MailOpenedList](#mailopenedlist).
+
+Refusals:
+
+- `404 mail_not_found`: No such mail.
+
+#### `PUT /game/mails/sets/{set}`
+
+Turns a ready-made mail on or off. On it stays until it is off: each new player gets it.
+
+Parameters:
+
+- `set` (path, string): A ready-made one's key, as the list gives it (sets).
+
+Body (JSON):
+
+- `on` (boolean): On or off.
+
+Answer: `200` with [MailList](#maillist).
+
+Refusals:
+
+- `404 set_not_found`: No such mail.
+- `400 too_many_mails`: 100 mails wait.
+
+#### `GET /players/{player}/mails`
+
+A player's mails, those waiting and those opened.
+
+Parameters:
+
+- `player` (path, integer): A player's number (the game's player id, which the site's player.php?id= takes too).
+
+Answer: `200` with [PlayerMailList](#playermaillist).
+
+Refusals:
+
+- `404 player_not_found`: No such player.
 
 ### Accounts
 
@@ -2931,7 +3406,7 @@ Refusals:
 
 ### Shapes
 
-The objects the routes answer with. A field marked optional comes only with some answers.
+The objects the routes answer with, and the parts of some bodies. A field marked optional comes only with some answers, and may be left out of a body.
 
 #### Error
 
@@ -3358,7 +3833,7 @@ A chat the server sends messages to, through its webhook.
 - `address` (string): Its address masked: the host and the path, the secret at the path's end as dots and its last four characters. The whole address never leaves the server but for the chat.
 - `kind` (string): The format its messages take, by its host: Discord's for Discord's hosts, Slack's for every other. One of `discord`, `slack`.
 - `language` (string): The language of its messages. One of `en`, `ko`.
-- `events` (list of string): What it hears of, in the card's order: live_on (a player starts broadcasting), live_off (their broadcast ends), chart_top (a new #1 on a song's chart, taken from another player), month_top (a new #1 of the month), maint_on and maint_off (maintenance begins, ends).
+- `events` (list of string): What it hears of, in the card's order: live_on (a player starts broadcasting), live_off (their broadcast ends), chart_top (a new #1 on a song's chart, taken from another player), month_top (a new #1 of the month), quest_done (a player finishes a quest), song_opened (a closed song opens for a player), maint_on and maint_off (maintenance begins, ends).
 - `made_by` (string): Who added it.
 - `made_at` (integer): When it was added (Unix time).
 - `last_sent` (integer, or null): When its last message went through (Unix time).
@@ -3817,6 +4292,419 @@ The server's game settings.
 - `start_mpoint` (integer): The MAX POINT a new player starts with.
 - `start_qpoint` (integer): The Q POINT a new player starts with.
 - `start_level` (integer): The level a new player starts at.
+
+#### Words
+
+A text in both languages. In a body one of the two may be left out: the other is then shown in both.
+
+- `ko` (string, optional): In Korean.
+- `en` (string, optional): In English.
+
+#### Target
+
+Something that can be locked.
+
+- `kind` (string): What it is. One of `song`, `chart`, `item`.
+- `id` (integer): Its id: a song's, a chart's (the song list's pattern id), an item's.
+
+#### LockRule
+
+One thing that opens a lock.
+
+- `type` (string): level: the player's level is value; max, q: value is paid, once, in MAX POINT or Q POINT (a song alone); quest: the quest value is done; record: a best play is what the fields below ask; achievement: the achievement value is held; plays: value plays (of song, when given); date: the time is value; given: the player has it given, by a quest, a mail or by hand; nobody: closed. One of `level`, `max`, `q`, `quest`, `record`, `achievement`, `plays`, `date`, `given`, `nobody`.
+- `value` (integer or string, optional): The number the type asks for; of a record the grade (E to S), the score or the accuracy in percent.
+- `what` (string, optional): record: what the best play is. clear when left out. One of `clear`, `grade`, `all_combo`, `perfect`, `score`, `accuracy`.
+- `song` (integer, optional): record, plays: on this song alone.
+- `line` (integer, optional): record: on charts of this LINE: 3 (2 LINE), 4 (3 LINE), 5 (4 LINE).
+- `signature` (integer, optional): record: on charts of this difficulty: 0 (EASY), 1 (NORMAL), 2 (HARD), 3 (EXPERT).
+- `stars` (integer, optional): record: on charts of at least so many stars, 1 to 10.
+- `count` (integer, optional): record: on so many different songs, 1 to 500 (1 when left out).
+
+#### LockRules
+
+What opens a lock, and when it holds.
+
+- `mode` (string): Whether any one of the rules opens it or all of them together. One of `any`, `all`.
+- `rules` (list of [LockRule](#lockrule)): The rules.
+- `keep_played` (boolean): True when it stays open for those who have a record on it.
+- `from` (integer, or null): When the lock begins (Unix time); null: it has.
+- `until` (integer, or null): When it ends (Unix time); null: it stays.
+
+#### Lock
+
+A lock on a song, a chart or an item.
+
+- `kind` (string): What is locked. One of `song`, `chart`, `item`.
+- `id` (integer): Its id.
+- `name` ([Words](#words), or null): Its name; null for one the server no longer has.
+- `gone` (boolean): True for one the server no longer has.
+- `song` (integer, or null): The song it is of; null for an item, and for a chart that is gone.
+- `mode` (string): Whether any one of the rules opens it or all of them together. One of `any`, `all`.
+- `rules` (list of [LockRule](#lockrule)): The rules.
+- `keep_played` (boolean): True when it stays open for those who have a record on it.
+- `from` (integer, or null): When the lock begins (Unix time); null: it has.
+- `until` (integer, or null): When it ends (Unix time); null: it stays.
+- `on` (boolean): True while it holds, by from and until.
+- `short` ([Words](#words)): The word or two the game shows on a closed jacket.
+- `line` ([Words](#words)): What opens it, in a few words for a list.
+- `says` ([Words](#words)): What the game says of it as a player taps it.
+- `open` (integer): For how many players it is open now.
+- `changed` (integer): When it was last changed (Unix time).
+- `by` (string): Who changed it: the admin, or the admin and their token's name.
+
+#### LockList
+
+What is locked.
+
+- `items` (list of [Lock](#lock)): Every lock.
+- `players` (integer): How many players the server has.
+- `counts` (object of integer): How many songs, charts and items are locked (song, chart, item).
+
+#### LockOpen
+
+For how many players something would be open.
+
+- `kind` (string): What it is. One of `song`, `chart`, `item`.
+- `id` (integer): Its id.
+- `open` (integer): For how many players it would be open now.
+
+#### LockPreview
+
+A lock as it would be, with nothing kept.
+
+- `line` ([Words](#words)): What opens it, in a few words for a list.
+- `says` ([Words](#words)): What the game would say of it.
+- `short` ([Words](#words)): What a closed jacket would show.
+- `open` (list of [LockOpen](#lockopen)): For how many players each target would be open now.
+- `players` (integer): How many players the server has.
+- `lock` ([LockRules](#lockrules)): The lock as it would be kept.
+
+#### Changed
+
+How many things were changed.
+
+- `changed` (integer): How many.
+
+#### ChartPrice
+
+What a play of a chart costs.
+
+- `chart` (integer): The chart's id.
+- `song` (integer): The song's id.
+- `name` ([Words](#words)): The song's title, the LINE and the difficulty.
+- `price` (integer): What a play costs; 0: nothing.
+- `currency` (string): In what. One of `max`, `q`.
+- `own` (boolean): True when it was set here; false for the price the client's own table has.
+
+#### ChartPriceList
+
+What plays cost.
+
+- `items` (list of [ChartPrice](#chartprice)): Every chart with a price, or with one set to nothing here.
+
+#### Choice
+
+Something that can be picked.
+
+- `id` (integer): Its id.
+- `name` ([Words](#words)): Its name in the game.
+
+#### ChoiceChart
+
+A chart that can be picked.
+
+- `id` (integer): Its id.
+- `line` (integer): Its LINE as a rule has it: 3 (2 LINE), 4 (3 LINE), 5 (4 LINE).
+- `signature` (integer): Its difficulty as a rule has it: 0 (EASY), 1 (NORMAL), 2 (HARD), 3 (EXPERT).
+- `stars` (integer): Its stars.
+
+#### ChoiceSong
+
+A song that can be picked.
+
+- `id` (integer): Its id.
+- `title` (string): Its title.
+- `hidden` (boolean): True when it is hidden from the game's song list: it can be locked, not asked for or given.
+- `charts` (list of [ChoiceChart](#choicechart)): Its charts.
+
+#### GameChoices
+
+What can be locked, asked for and given.
+
+- `songs` (list of [ChoiceSong](#choicesong)): The songs, by title.
+- `items` (list of [Choice](#choice)): The items a player equips.
+- `achievements` (list of [Choice](#choice)): The achievements this server gives.
+- `seen_players` (integer): How many players were in the game in the last 30 days.
+- `new_app_players` (integer): How many of them with an app that shows locks' words, quests and mails.
+
+#### RuleLeft
+
+A rule that does not hold for a player yet.
+
+- `says` ([Words](#words)): The rule, and how far they are.
+- `have` (integer): How far they are.
+- `need` (integer): What it asks for.
+
+#### PlayerLock
+
+A lock as it stands for one player.
+
+- `kind` (string): What is locked. One of `song`, `chart`, `item`.
+- `id` (integer): Its id.
+- `name` ([Words](#words), or null): Its name; null for one the server no longer has.
+- `state` (string): Whether it is open for them. One of `open`, `closed`.
+- `how` (string, or null): How it was settled: rule (its own rules hold), paid, quest, mail, hand (an admin), bought, given; null while its rules close it.
+- `hand` (boolean): True when an admin settled it for them.
+- `locked` (boolean): True while there is a lock on it; false for something closed for them alone.
+- `says` ([Words](#words), or null): What the game says to them; null when it is open.
+- `left` (list of [RuleLeft](#ruleleft)): The rules that do not hold yet.
+
+#### PlayerLockList
+
+The locks as they stand for one player.
+
+- `player` (integer): Their number.
+- `name` (string): Their name as the pages show it.
+- `items` (list of [PlayerLock](#playerlock)): Every lock, and what is closed for them alone.
+
+#### QuestGoal
+
+One goal of a quest.
+
+- `what` (string, optional): What each play must be: play (to its end or not), clear, grade (value: E to S), all_combo, perfect, score, accuracy (percent), combo. clear when left out. One of `play`, `clear`, `grade`, `all_combo`, `perfect`, `score`, `accuracy`, `combo`.
+- `value` (integer or string, optional): The grade, the score, the accuracy or the combo.
+- `count` (integer, optional): How many plays, 1 to 1,000 (1 when left out).
+- `different` (boolean, optional): True: each song counts once.
+- `song` (integer, optional): On this song alone.
+- `line` (integer, optional): On charts of this LINE: 3 (2 LINE), 4 (3 LINE), 5 (4 LINE).
+- `signature` (integer, optional): On charts of this difficulty: 0 (EASY), 1 (NORMAL), 2 (HARD), 3 (EXPERT).
+- `stars` (integer, optional): On charts of at least so many stars, 1 to 10.
+- `says` ([Words](#words), optional): The goal as the game words it (an answer's; taken in a body and left aside).
+
+#### Gift
+
+What a quest or a mail gives.
+
+- `type` (string): MAX POINT, Q POINT, EXP, a song, a chart or an item. One of `max`, `q`, `exp`, `song`, `chart`, `item`.
+- `value` (integer): The amount, or the song's, chart's or item's id.
+- `name` ([Words](#words), optional): The gift in words (an answer's; taken in a body and left aside).
+
+#### QuestWords
+
+A quest's own words, where its owner wrote any.
+
+- `name` ([Words](#words), optional): Its name, 40 letters at most.
+- `text` ([Words](#words), optional): Its text, 300 letters at most.
+
+#### PlayerName
+
+A player.
+
+- `id` (integer): Their number.
+- `name` (string): Their name as the pages show it.
+
+#### Quest
+
+A quest.
+
+- `id` (integer): Its id.
+- `place` (string): Where the QUEST screen has it. One of `weekly`, `game`, `level`.
+- `pos` (integer): Where it stands in its place's line.
+- `set` (string, or null): The ready-made line it is of; null for one's own.
+- `on` (boolean): Whether it is on.
+- `name` ([Words](#words)): Its name as the game shows it.
+- `text` ([Words](#words)): Its text; empty for the goals alone.
+- `words` ([QuestWords](#questwords)): What of these was written; the rest is made of its goals.
+- `goals` (list of [QuestGoal](#questgoal)): Its goals: all of them are to be reached.
+- `gifts` (list of [Gift](#gift)): What it gives.
+- `who` (string): Whose it is: everybody's, of players who came after it was made, or of some by name. One of `all`, `new`, `some`.
+- `players` (list of [PlayerName](#playername)): The players of some.
+- `level` (integer, or null): level: the level it is the licence of.
+- `from` (integer, or null): It is there from then (Unix time).
+- `until` (integer, or null): It is there until then (Unix time).
+- `can` (boolean): False while this server's songs cannot finish it: it stands aside and the next one is shown.
+- `done` (integer, or null): How many players have done it: in the round that is on, or once, where it is for good.
+
+#### QuestRound
+
+A round: the time one quest stays.
+
+- `from` (integer): Its beginning (Unix time).
+- `until` (integer): Its end (Unix time).
+
+#### QuestPlace
+
+A place of the QUEST screen and its line.
+
+- `place` (string): Which. One of `weekly`, `game`, `level`.
+- `name` ([Words](#words)): Its name.
+- `each` (string): When the next quest comes: each day, each week, or as the one before is done. One of `day`, `week`, `done`.
+- `day` (integer): week: from this day, 1 (Monday) to 7 (Sunday).
+- `hour` (integer): day, week: from this hour.
+- `round` ([QuestRound](#questround), or null): The round that is on; null with done.
+- `now` (integer, or null): The id of the quest everybody has in it; null with none, and with done, where each player has their own.
+- `quests` (list of [Quest](#quest)): Its quests, in their order.
+
+#### QuestSet
+
+A ready-made line of quests.
+
+- `key` (string): Its key.
+- `place` (string): Where it goes. One of `weekly`, `game`, `level`.
+- `name` ([Words](#words)): Its name.
+- `each` (string): When its next quest comes. One of `day`, `week`, `done`.
+- `n` (integer): How many quests it has here.
+- `on` (boolean): Whether it is on.
+- `first` ([Words](#words), or null): Its first quest's name; null with none.
+- `why` (string, or null): Why it cannot be on: level (no licence is above the level new players start at); null when it can.
+- `start_level` (integer): The level new players start at.
+
+#### QuestList
+
+The quests.
+
+- `places` (list of [QuestPlace](#questplace)): The three places of the QUEST screen.
+- `sets` (list of [QuestSet](#questset)): The ready-made lines.
+- `players` (integer): How many players the server has.
+
+#### QuestAnswer
+
+A quest.
+
+- `quest` ([Quest](#quest)): The quest.
+
+#### QuestRule
+
+When a place's next quest comes.
+
+- `each` (string): Each day, each week, or as the one before is done. One of `day`, `week`, `done`.
+- `day` (integer): week: from this day, 1 (Monday) to 7 (Sunday).
+- `hour` (integer): day, week: from this hour.
+
+#### QuestDone
+
+A player who did a quest.
+
+- `id` (integer): Their number.
+- `name` (string): Their name.
+- `round` (integer, or null): The round, as the day it began (20261201); null where it is for good.
+- `at` (integer): When (Unix time).
+
+#### QuestDoneList
+
+Who did a quest.
+
+- `items` (list of [QuestDone](#questdone)): The newest first, 500 at most.
+
+#### PlayerQuestNow
+
+A quest a player has now.
+
+- `place` (string): Where. One of `weekly`, `game`, `level`.
+- `quest` (integer): Its id.
+- `name` ([Words](#words)): Its name.
+- `round` (integer, or null): The round; null where it is for good.
+- `counts` (list of [RuleLeft](#ruleleft)): Each goal, and how far they are.
+- `done` (integer, or null): When they did it (Unix time).
+
+#### PlayerQuestDone
+
+A quest a player did.
+
+- `quest` (integer): Its id.
+- `name` ([Words](#words), or null): Its name; null for a deleted one.
+- `round` (integer, or null): The round; null where it is for good.
+- `at` (integer): When (Unix time).
+
+#### PlayerQuests
+
+A player's quests.
+
+- `player` (integer): Their number.
+- `name` (string): Their name as the pages show it.
+- `now` (list of [PlayerQuestNow](#playerquestnow)): What each place has for them.
+- `finished` (list of [PlayerQuestDone](#playerquestdone)): What they did, the newest first, 200 at most.
+
+#### Mail
+
+A mail of the game's MESSAGE.
+
+- `id` (integer): Its id.
+- `set` (string, or null): The ready-made mail it is; null for one's own.
+- `state` (string): Whether it can be opened, is not there yet, has passed, or was taken back. One of `on`, `later`, `over`, `back`.
+- `line` ([Words](#words)): Its line in the game's list.
+- `text` ([Words](#words)): What is in it.
+- `gift` ([Gift](#gift), or null): What it gives; null for none.
+- `who` (string): Whose it is: everybody's, of players who came after it was written, or of some by name. One of `all`, `new`, `some`.
+- `players` (list of [PlayerName](#playername)): The players of some.
+- `to` (integer): To how many players it is now.
+- `opened` (integer): How many opened it.
+- `notice` (boolean): Whether a line over the game tells of it.
+- `from` (integer): It is there from then (Unix time).
+- `until` (integer, or null): It is there until then (Unix time); null: it stays.
+- `made` (integer): When it was written (Unix time).
+- `by` (string): Who wrote it.
+- `withdrawn` (integer, or null): When it was taken back (Unix time).
+
+#### MailSet
+
+A ready-made mail.
+
+- `key` (string): Its key.
+- `line` ([Words](#words)): Its line in the game's list.
+- `text` ([Words](#words)): What is in it ({server}: the server's name).
+- `gift` ([Gift](#gift)): What it gives.
+- `who` (string): Whose it is. One of `all`, `new`, `some`.
+- `on` (boolean): Whether it is on.
+
+#### MailList
+
+The mails.
+
+- `items` (list of [Mail](#mail)): The newest first.
+- `sets` (list of [MailSet](#mailset)): The ready-made ones.
+
+#### MailAnswer
+
+A mail.
+
+- `mail` ([Mail](#mail)): The mail.
+
+#### MailOpened
+
+A player who opened a mail.
+
+- `id` (integer): Their number.
+- `name` (string): Their name.
+- `at` (integer): When (Unix time).
+- `how` (string): In the game or on the players' site. One of `game`, `site`.
+
+#### MailOpenedList
+
+Who opened a mail.
+
+- `items` (list of [MailOpened](#mailopened)): The newest first, 500 at most.
+
+#### PlayerMail
+
+A player's mail.
+
+- `id` (integer): Its id.
+- `line` ([Words](#words)): Its line in the game's list.
+- `text` ([Words](#words)): What is in it.
+- `gift` ([Gift](#gift), or null): What it gives; null for none.
+- `from` (integer): It is there from then (Unix time).
+- `until` (integer, or null): It is there until then (Unix time); null: it stays.
+- `opened` (integer, or null): When they opened it (Unix time); null while it waits.
+- `how` (string, or null): In the game or on the players' site.
+
+#### PlayerMailList
+
+A player's mails.
+
+- `player` (integer): Their number.
+- `name` (string): Their name as the pages show it.
+- `items` (list of [PlayerMail](#playermail)): Those waiting and those opened, the newest first.
 
 #### Account
 

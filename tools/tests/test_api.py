@@ -218,7 +218,7 @@ def shape_problems(value, kind, where="answer"):
         return out
     basic = {"string": lambda v: isinstance(v, str), "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
              "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool), "boolean": lambda v: isinstance(v, bool),
-             "object": lambda v: isinstance(v, dict)}
+             "object": lambda v: isinstance(v, dict), "value": lambda v: isinstance(v, (int, str)) and not isinstance(v, bool)}
     if kind in basic:
         return [] if basic[kind](value) else [f"{where}: {value!r} is not {kind}"]
     shape = api_routes.SHAPES[kind]
@@ -624,6 +624,25 @@ def item_taken_and_unequipped(t, inst, r):
     t.assertEqual([(i["id"], i["owned"]) for i in r.get_json()["game"]["items"] if i["id"] == 30001], [(30001, False)])
     with sqlite3.connect(admin.core.DB) as con:
         t.assertEqual({row[0] for row in con.execute("SELECT slot_item1 FROM Member WHERE CAST(guid AS INTEGER) = 7")}, {None})
+
+
+def with_goals(inst):
+    """The catalog, a locked song and a locked chart, a quest of one's own that Sena did, a mail Yuna opened."""
+    t = now()
+    with sqlite3.connect(admin.core.DB) as con:
+        con.execute("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES ('song', 2, 'any', ?, 1, NULL, NULL, ?, 'admin')",
+                    (json.dumps([{"type": "level", "value": 99}, {"type": "max", "value": 5000}]), t))
+        con.execute("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES ('chart', 12, 'any', ?, 0, NULL, NULL, ?, 'admin')",
+                    (json.dumps([{"type": "nobody"}]), t))
+        con.execute("""INSERT INTO Quest (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)
+                       VALUES (5, 'game', 0, '', 1, ?, ?, ?, 'all', 0, '[]', NULL, NULL, NULL, ?, ?)""",
+                    (json.dumps({"name": {"en": "Warm up"}}), json.dumps([{"what": "clear", "count": 2}]), json.dumps([{"type": "max", "value": 1000}]), t, t))
+        con.execute("INSERT INTO PlayerQuest (guid, quest_id, round, counts, changed_at, done_at) VALUES (7, 5, 20261201, '[2]', ?, ?)", (t, t))
+        con.execute("""INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)
+                       VALUES (3, '', ?, ?, 'some', 0, '[7, 8]', 0, ?, NULL, ?, 'admin', NULL)""",
+                    (json.dumps({"line": {"en": "Hello"}, "text": {"en": "A song for you"}}), json.dumps({"type": "song", "value": 2}), t - 60, t))
+        con.execute("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (8, 3, ?, 'site')", (t,))
+    return with_catalog(inst)
 
 
 def start_values_reach_new_players(t, inst, r):
@@ -1110,6 +1129,87 @@ def CASES():
           check=start_values_reach_new_players),
         C("game_set", "PUT", "/game", 400, "bad_body", json={}),
         C("game_set", "PUT", "/game", 400, "bad_start_level", json={"start_level": 0}),
+        # What is locked: the list, locks for several things at once, what one would say, some or all off.
+        C("locks_list", "GET", "/game/locks", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(
+            ([(i["kind"], i["id"], i["open"], i["says"]["en"].split("\n")[0]) for i in r.get_json()["items"]], r.get_json()["players"], r.get_json()["counts"]),
+            ([("chart", 12, 0, "This is closed."), ("song", 2, 3, "Opens with any one of these.")], 3, {"song": 1, "chart": 1, "item": 0}))),
+        C("locks_list", "GET", "/game/locks", 401, "no_token", token=None),
+        C("locks_save", "PUT", "/game/locks", 200, setup=with_catalog, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"changed": 3}),
+          json={"targets": [{"kind": "song", "id": 1}, {"kind": "chart", "id": 21}, {"kind": "item", "id": 90001}], "rules": [{"type": "record", "what": "grade", "value": "S", "line": 3}], "until": "2036-12-24 18:00"}),
+        C("locks_save", "PUT", "/game/locks", 400, "bad_not_for", setup=with_catalog, json={"targets": [{"kind": "item", "id": 90001}], "rules": [{"type": "max", "value": 10}]}),
+        C("locks_save", "PUT", "/game/locks", 404, "target_not_found", json={"targets": [{"kind": "song", "id": 77}], "rules": [{"type": "nobody"}]}),
+        # A part of a body is checked as its shape has it: a kind there is none of, a field nobody knows, a number in words.
+        C("locks_save", "PUT", "/game/locks", 400, "bad_field", json={"targets": [{"kind": "album", "id": 1}], "rules": [{"type": "nobody"}]}),
+        C("locks_save", "PUT", "/game/locks", 400, "bad_field", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "nobody", "why": "x"}]},
+          check=lambda t, inst, r: t.assertTrue(r.get_json()["error"]["message"].startswith("Unknown field: rules[0].why."))),
+        C("locks_save", "PUT", "/game/locks", 400, "bad_field", json={"targets": [{"kind": "song", "id": "one"}], "rules": [{"type": "nobody"}]}),
+        C("locks_preview", "POST", "/game/locks/preview", 200, token="reader", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "level", "value": 20}, {"type": "nobody"}], "keep_played": False},
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["says"]["en"], r.get_json()["open"], r.get_json()["lock"]["rules"]), ("Opens at level 20.", [{"kind": "song", "id": 1, "open": 3}], [{"type": "level", "value": 20}]))),
+        C("locks_preview", "POST", "/game/locks/preview", 400, "bad_level", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "level", "value": 100}]}),
+        C("locks_remove", "POST", "/game/locks/remove", 200, setup=with_goals, json={"all": True}, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"changed": 2})),
+        C("locks_remove", "POST", "/game/locks/remove", 200, setup=with_goals, json={"targets": [{"kind": "song", "id": 2}, {"kind": "song", "id": 999}]}, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"changed": 1})),
+        C("locks_remove", "POST", "/game/locks/remove", 400, "bad_target", json={}),
+        C("game_choices", "GET", "/game/choices", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual([i["id"] for i in r.get_json()["items"]], [30001, 30002, 90001, 100001])),
+        C("game_choices", "GET", "/game/choices", 401, "no_token", token=None),
+        C("prices_set", "PUT", "/game/prices", 200, json={"charts": [11, 12], "price": 250}, check=lambda t, inst, r: t.assertEqual(
+            [(p["chart"], p["price"], p["currency"], p["own"]) for p in inst.ask("GET", "/game/prices").get_json()["items"]], [(11, 250, "max", True), (12, 250, "max", True)])),
+        C("prices_set", "PUT", "/game/prices", 400, "bad_amount", json={"charts": [11], "price": -1}),
+        C("prices_set", "PUT", "/game/prices", 404, "target_not_found", json={"charts": [5], "price": 1}),
+        C("prices_list", "GET", "/game/prices", 200, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"items": []})),
+        C("prices_list", "GET", "/game/prices", 401, "no_token", token=None),
+        C("player_locks_get", "GET", "/players/7/locks", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(
+            [(i["kind"], i["id"], i["state"], i["how"]) for i in r.get_json()["items"]], [("chart", 12, "closed", None), ("song", 2, "open", "rule")])),
+        C("player_locks_get", "GET", "/players/77/locks", 404, "player_not_found"),
+        C("player_locks_set", "PUT", "/players/7/locks", 200, setup=with_goals, json={"targets": [{"kind": "chart", "id": 12}], "state": "open"}, check=lambda t, inst, r: t.assertEqual(
+            [(i["kind"], i["id"], i["state"], i["how"], i["hand"]) for i in r.get_json()["items"]], [("chart", 12, "open", "hand", True), ("song", 2, "open", "rule", False)])),
+        C("player_locks_set", "PUT", "/players/7/locks?seen=other", 409, "stale", json={"targets": [{"kind": "chart", "id": 12}], "state": "closed"}),
+        C("player_locks_set", "PUT", "/players/7/locks", 400, "bad_field", json={"targets": [{"kind": "chart", "id": 12}], "state": "ajar"}),
+        # The quests: the list, one made, changed, deleted, who did it; a place's rule and order; a ready-made line.
+        C("quests_list", "GET", "/game/quests", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(
+            [(p["place"], p["now"], [(q["id"], q["name"]["en"], q["can"]) for q in p["quests"]]) for p in r.get_json()["places"]], [("weekly", None, []), ("game", 5, [(5, "Warm up", True)]), ("level", None, [])])),
+        C("quests_list", "GET", "/game/quests", 401, "no_token", token=None),
+        C("quests_add", "POST", "/game/quests", 201, json={"place": "level", "level": 5, "goals": [{"what": "grade", "value": "A", "count": 2, "different": True}], "gifts": [{"type": "song", "value": 2}]},
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["quest"]["place"], r.get_json()["quest"]["level"], r.get_json()["quest"]["goals"][0]["different"], r.get_json()["quest"]["gifts"][0]["name"]["en"]),
+                                                 ("level", 5, True, "Neon Rain"))),
+        C("quests_add", "POST", "/game/quests", 400, "bad_goals", json={"goals": []}),
+        C("quests_add", "POST", "/game/quests", 400, "bad_no_chart", json={"goals": [{"line": 3, "signature": 3}]}),
+        C("quests_add", "POST", "/game/quests", 400, "bad_gift_twice", json={"goals": [{}], "gifts": [{"type": "max", "value": 1}, {"type": "max", "value": 2}]}),
+        C("quests_change", "PUT", "/game/quests/5", 200, setup=with_goals, json={"on": False}, check=lambda t, inst, r: t.assertEqual((r.get_json()["quest"]["on"], r.get_json()["quest"]["name"]["en"]), (False, "Warm up"))),
+        C("quests_change", "PUT", "/game/quests/5", 404, "quest_not_found", json={"on": False}),
+        C("quests_change", "PUT", "/game/quests/5", 400, "bad_body", setup=with_goals, json={}),
+        C("quests_delete", "DELETE", "/game/quests/5", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(admin_db.rows(inst.db, "SELECT COUNT(*) FROM PlayerQuest"), [(0,)])),
+        C("quests_delete", "DELETE", "/game/quests/6", 404, "quest_not_found", setup=with_goals),
+        C("quests_done", "GET", "/game/quests/5/done", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual([(i["id"], i["name"], i["round"]) for i in r.get_json()["items"]], [(7, "Sena", 20261201)])),
+        C("quests_done", "GET", "/game/quests/6/done", 404, "quest_not_found", setup=with_goals),
+        C("quests_place", "PUT", "/game/quests/places/game", 200, json={"each": "week", "day": 3}, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"each": "week", "day": 3, "hour": 5})),
+        C("quests_place", "PUT", "/game/quests/places/daily", 404, "place_not_found", json={"each": "week"}),
+        C("quests_place", "PUT", "/game/quests/places/game", 400, "bad_hour", json={"hour": 24}),
+        C("quests_order", "PUT", "/game/quests/places/game/order", 200, setup=with_goals, json={"quests": [5]}),
+        C("quests_order", "PUT", "/game/quests/places/game/order", 409, "stale", setup=with_goals, json={"quests": [5, 6]}),
+        C("quests_set", "PUT", "/game/quests/sets/daily", 200, json={"on": True}, check=lambda t, inst, r: t.assertEqual([(s["key"], s["on"]) for s in r.get_json()["sets"] if s["on"]], [("daily", True)])),
+        C("quests_set", "PUT", "/game/quests/sets/hourly", 404, "set_not_found", json={"on": True}),
+        # Every new player of this server starts at the highest level: no licence is above it.
+        C("quests_set", "PUT", "/game/quests/sets/licences", 409, "set_not_for_here", json={"on": True}),
+        C("player_quests_get", "GET", "/players/7/quests", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(
+            ([(q["place"], q["quest"], [(c["have"], c["need"]) for c in q["counts"]]) for q in r.get_json()["now"]], [(q["quest"], q["name"]["en"]) for q in r.get_json()["finished"]]), ([("game", 5, [(0, 2)])], [(5, "Warm up")]))),
+        C("player_quests_get", "GET", "/players/77/quests", 404, "player_not_found"),
+        # The mails: the list, one written, taken back, who opened it; the ready-made one.
+        C("mails_list", "GET", "/game/mails", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(
+            [(m["id"], m["state"], m["to"], m["opened"], m["gift"]["name"]["en"], [p["name"] for p in m["players"]]) for m in r.get_json()["items"]], [(3, "on", 2, 1, "Neon Rain", ["Sena", "Yuna"])])),
+        C("mails_list", "GET", "/game/mails", 401, "no_token", token=None),
+        C("mails_send", "POST", "/game/mails", 201, json={"line": {"ko": "안녕하세요"}, "gift": {"type": "q", "value": 50}, "who": "new", "days": None, "notice": True},
+          check=lambda t, inst, r: t.assertEqual((r.get_json()["mail"]["line"], r.get_json()["mail"]["to"], r.get_json()["mail"]["until"], r.get_json()["mail"]["by"]), ({"ko": "안녕하세요", "en": "안녕하세요"}, 0, None, "admin (owner)"))),
+        C("mails_send", "POST", "/game/mails", 400, "bad_line", json={"line": {"en": " "}}),
+        C("mails_send", "POST", "/game/mails", 400, "bad_days", json={"line": {"en": "Hi"}, "days": 366}),
+        C("mails_send", "POST", "/game/mails", 404, "player_not_found", json={"line": {"en": "Hi"}, "who": "some", "players": [7, 70]}),
+        C("mails_withdraw", "DELETE", "/game/mails/3", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(r.get_json()["mail"]["state"], "back")),
+        C("mails_withdraw", "DELETE", "/game/mails/4", 404, "mail_not_found", setup=with_goals),
+        C("mails_opened", "GET", "/game/mails/3/opened", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual([(i["id"], i["name"], i["how"]) for i in r.get_json()["items"]], [(8, "Yuna", "site")])),
+        C("mails_opened", "GET", "/game/mails/4/opened", 404, "mail_not_found", setup=with_goals),
+        C("mails_set", "PUT", "/game/mails/sets/welcome", 200, json={"on": True}, check=lambda t, inst, r: t.assertEqual([(m["set"], m["state"], m["who"]) for m in r.get_json()["items"]], [("welcome", "on", "new")])),
+        C("mails_set", "PUT", "/game/mails/sets/goodbye", 404, "set_not_found", json={"on": True}),
+        C("player_mails_get", "GET", "/players/8/mails", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual([(m["id"], m["how"], m["gift"]["type"]) for m in r.get_json()["items"]], [(3, "site", "song")])),
+        C("player_mails_get", "GET", "/players/77/mails", 404, "player_not_found"),
         C("accounts_list", "GET", "/accounts", 200, check=lambda t, inst, r: t.assertEqual([a["name"] for a in r.get_json()["items"]], ["friend", "helper"])),
         C("accounts_create", "POST", "/accounts", 201, json={"name": "newbie", "player": 7},
           check=lambda t, inst, r: t.assertTrue(re.fullmatch(r"[a-z2-9]{10}", r.get_json()["password"]))),
@@ -3477,7 +3577,9 @@ class ParityTest(unittest.TestCase):
         # The API's own: its document, its jobs list, and the tokens' and recordings' bulk forms of what the pages do one by one.
         own = {"openapi", "jobs_list", "build_get", "song_get", "account_get", "site_plays_recent",
                # The Settings card's: the migrations and the canonical dump (the command line's db migrate and db dump).
-               "server_database_migrate", "server_database_dump"}
+               "server_database_migrate", "server_database_dump",
+               # Locks, quests and mails, which the command line has too.
+               *(r.name for r in api_routes.ROUTES if r.tag in ("Locks", "Quests", "Mails"))}
         self.assertEqual(sorted(set(api_routes.by_name()) - named - own), [])
 
 
