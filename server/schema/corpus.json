@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "ee2770f0",
+ "commit": "f07f6f62",
  "dialects": [
   "mysql",
   "mariadb",
@@ -496,7 +496,7 @@
    "mariadb": "SELECT COUNT(*) FROM LiveSwitch WHERE playing = 1 AND play_at > :since",
    "pgsql": "SELECT COUNT(*) FROM \"LiveSwitch\" WHERE playing = 1 AND play_at > :since",
    "where": [
-    "cli/opendmtq_cli/app.py:1270"
+    "cli/opendmtq_cli/app.py:1305"
    ]
   },
   {
@@ -2086,7 +2086,7 @@
    "mariadb": "SELECT name, note, admin, created_at, signed_in_at, off, guid FROM SiteUser ORDER BY LOWER(name) COLLATE utf8mb4_nopad_bin",
    "pgsql": "SELECT name, note, admin, created_at, signed_in_at, off, guid FROM \"SiteUser\" ORDER BY lower(name) COLLATE \"C\" NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:140",
+    "tools/opendmtq_tools/admin/accounts.py:141",
     "tools/opendmtq_tools/admin/api.py:1001"
    ]
   },
@@ -2096,7 +2096,7 @@
    "mariadb": "UPDATE SiteUser SET pass = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET pass = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:261",
+    "tools/opendmtq_tools/admin/accounts.py:266",
     "tools/opendmtq_tools/signin/mapping.py:223"
    ]
   },
@@ -2106,7 +2106,7 @@
    "mariadb": "DELETE FROM SiteUser WHERE name = ?",
    "pgsql": "DELETE FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:263"
+    "tools/opendmtq_tools/admin/accounts.py:268"
    ]
   },
   {
@@ -2115,7 +2115,7 @@
    "mariadb": "DELETE FROM IdentityLink WHERE account = ?",
    "pgsql": "DELETE FROM \"IdentityLink\" WHERE account = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:267"
+    "tools/opendmtq_tools/admin/accounts.py:272"
    ]
   },
   {
@@ -2124,7 +2124,7 @@
    "mariadb": "UPDATE SiteUser SET admin = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET admin = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:269",
+    "tools/opendmtq_tools/admin/accounts.py:274",
     "tools/opendmtq_tools/signin/mapping.py:230"
    ]
   },
@@ -2134,7 +2134,7 @@
    "mariadb": "UPDATE SiteUser SET off = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET off = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:271"
+    "tools/opendmtq_tools/admin/accounts.py:276"
    ]
   },
   {
@@ -2143,7 +2143,7 @@
    "mariadb": "UPDATE SiteUser SET guid = ? WHERE name = ?",
    "pgsql": "UPDATE \"SiteUser\" SET guid = ? WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/accounts.py:314"
+    "tools/opendmtq_tools/admin/accounts.py:319"
    ]
   },
   {
@@ -3095,6 +3095,15 @@
    "pgsql": "SELECT guid, CASE WHEN {ON_AIR} THEN 1 ELSE 0 END FROM \"LiveSwitch\" WHERE live = 1",
    "where": [
     "tools/opendmtq_tools/admin/recordings.py:504"
+   ]
+  },
+  {
+   "sqlite": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser",
+   "mysql": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser",
+   "mariadb": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser",
+   "pgsql": "SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM \"SiteUser\"",
+   "where": [
+    "tools/opendmtq_tools/admin/signin_page.py:340"
    ]
   },
   {
