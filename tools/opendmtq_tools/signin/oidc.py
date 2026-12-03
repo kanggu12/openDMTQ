@@ -76,18 +76,23 @@ class _Https(_Http):
 
     default_port = http.client.HTTPS_PORT
     context = None
+    # Whether the encryption stood: what ended it after that was not the encryption's own failure.
+    stood = False
 
-    def connect(self):
-        """Connected, then TLS begun."""
-        host = self._tunnel_host or self.host
-        at = reach.at_of(host, self._tunnel_port or self.port)
-
+    def _way(self):
+        """How reach.secure() is asked for it: the connection of plain HTTP, the authorities, the name and the address."""
         def dial():
             """One connection, as plain HTTP has it."""
             super(_Https, self).connect()
             return self.sock
 
-        self.sock = reach.secure(dial, self.context, host, at)
+        host = self._tunnel_host or self.host
+        return dial, self.context, host, reach.at_of(host, self._tunnel_port or self.port)
+
+    def connect(self):
+        """Connected, then TLS begun."""
+        self.sock = reach.secure(*self._way())
+        self.stood = True
         if self.seen is not None:
             self.seen.update(version=self.sock.version(), subject=reach.subject_of(self.sock))
 
@@ -99,6 +104,8 @@ class _Asks(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
         # The common part of the two alone: the second one's own would make a TLS context that nothing here uses.
         urllib.request.AbstractHTTPHandler.__init__(self)
         self.context_of, self.until, self.seen = context, until, seen
+        # The newest connection, for what is asked of it once it was cut.
+        self.made = None
 
     def _open(self, kind, request):
         """One request on one connection of its own."""
@@ -109,6 +116,7 @@ class _Asks(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
             made.until, made.seen = self.until, self.seen
             if kind is _Https:
                 made.context = self.context_of()
+            self.made = made
             return made
 
         return self.do_open(make, request)
@@ -120,6 +128,11 @@ class _Asks(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
     def https_open(self, request):
         """Encrypted."""
         return self._open(_Https, request)
+
+    def asks_who(self):
+        """Whether the newest connection, cut before its answer, was cut for want of a client certificate: the SignInError for
+        it, or None."""
+        return reach.asks_who(*self.made._way()) if isinstance(self.made, _Https) and self.made.stood else None
 
 
 class _Follows(urllib.request.HTTPRedirectHandler):
@@ -163,7 +176,8 @@ def ask(provider, db, url, form=None, headers=None, follow=False, until=None, se
     request = urllib.request.Request(url, data=urllib.parse.urlencode(form).encode("ascii") if form is not None else None,
                                      headers={"Accept": "application/json", "User-Agent": "OpenDMTQ", **(headers or {})})
     request.follow = follow
-    opener = urllib.request.build_opener(_Asks(lambda: reach.context_of(provider, db), until, seen), _Follows())
+    asks = _Asks(lambda: reach.context_of(provider, db), until, seen)
+    opener = urllib.request.build_opener(asks, _Follows())
     began = time.monotonic()
     try:
         try:
@@ -179,7 +193,8 @@ def ask(provider, db, url, form=None, headers=None, follow=False, until=None, se
     except SignInError:
         raise
     except (OSError, http.client.HTTPException, ValueError) as e:
-        raise _stopped(e, at, began) from e
+        error = _stopped(e, at, began)
+        raise (asks.asks_who() if error.why == "no_answer" else None) or error from e
 
 
 def host_port(url):

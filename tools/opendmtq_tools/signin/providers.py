@@ -85,7 +85,8 @@ class Provider:
 
     def __init__(self, row):
         (self.id, self.kind, self.name, self.position, off, doors, settings, sealed, make, rules, self.made_at, self.changed_at,
-         self.ok_at, self.fail_at, self.fail_why) = tuple(row)
+         self.ok_at, self.fail_at, self.fail_why, failed) = tuple(row)
+        self.fail_values = _json(failed, {})
         self.on = not off
         # Added and never switched on: not finished, where one that was on and is off now was switched off by the owner.
         self.never_on = off == NEVER_ON
@@ -132,6 +133,7 @@ class Provider:
                 "secrets": {name: secrets.state(db, self.id, name, self.sealed.get(name)) for name in SECRETS[self.kind]},
                 "make_accounts": self.make_accounts, "rules": self.rules, "made_at": self.made_at,
                 "changed_at": self.changed_at, "ok_at": self.ok_at, "fail_at": self.fail_at, "fail_why": self.fail_why or "",
+                "fail_values": self.fail_values,
                 "problem": self.problem(db)}
 
 
@@ -169,13 +171,13 @@ def listed(db):
     """Every provider, in the order the owner set (the order they are tried and shown in)."""
     return [Provider(row) for row in
             db.rows("SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, "
-                    "ok_at, fail_at, fail_why FROM IdentityProvider ORDER BY position, id")]
+                    "ok_at, fail_at, fail_why, fail_values FROM IdentityProvider ORDER BY position, id")]
 
 
 def one(db, provider_id):
     """The provider of an id, or None."""
     row = db.row("SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, "
-                 "ok_at, fail_at, fail_why FROM IdentityProvider WHERE id = ?", (str(provider_id),))
+                 "ok_at, fail_at, fail_why, fail_values FROM IdentityProvider WHERE id = ?", (str(provider_id),))
     return Provider(row) if row is not None else None
 
 

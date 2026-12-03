@@ -475,11 +475,17 @@ class Records(FreshDatabases):
                 p = providers.one(d, "p1")
                 # A wrong password is no failure of the provider's.
                 self.assertEqual((p.ok_at, p.fail_at, p.fail_why), (None, None, None))
-                events.note(d, "p1", "admin", "down", "timeout")
+                events.note(d, "p1", "admin", "down", "timeout", values={"address": "id.example.com:443", "seconds": 5, "login": "typed"})
                 events.note(d, "p1", "launcher", "ok", who="sena", account="sena")
                 p = providers.one(d, "p1")
                 self.assertTrue(p.ok_at and p.fail_at)
-                self.assertEqual(p.fail_why, "timeout")
+                # What the reason's words take, without what anyone typed.
+                self.assertEqual((p.fail_why, p.fail_values), ("timeout", {"address": "id.example.com:443", "seconds": 5}))
+                self.assertEqual(p.public(d)["fail_values"], p.fail_values)
+                self.assertEqual([e["values"] for e in events.listed(d, "p1")], [{}, p.fail_values, {}])
+                events.note(d, "p1", "site", "down", "tls_name", values={"host": "h", "names": "x" * 5000})
+                self.assertEqual(len(providers.one(d, "p1").fail_values["names"]), events.VALUE_MOST)
+                d.execute("DELETE FROM SignInEvent WHERE why = 'tls_name'")
                 self.assertEqual([(e["door"], e["outcome"], e["why"], e["who"], e["account"], e["address"]) for e in events.listed(d, "p1")],
                                  [("launcher", "ok", "", "sena", "sena", ""), ("admin", "down", "timeout", "", "", ""),
                                   ("site", "wrong", "nobody", "sena", "", "192.168.1.20")])

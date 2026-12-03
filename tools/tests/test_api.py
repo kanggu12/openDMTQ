@@ -2886,6 +2886,7 @@ GET_ARGS = {
     "setup_start?key": "the one-time link that signs a browser in on the server PC: the API takes a token instead",
     "setup_start?step": "the step that one-time link opens, in a browser",
     "login?next": "the page a browser goes back to after signing in: the API has no sign-in",
+    "login?sso": "what a sign-in through a service came to, said once: the API has no sign-in",
     **{key: "a browser's way to a sign-in service and back: the API has no sign-in" for key in (
         *(f"sso_start?{name}" for name in ("provider", "door", "next", "port", "challenge", "moved", "from", "fit")),
         "sso_callback?state", "sso_out?door")},

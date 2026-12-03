@@ -7,6 +7,7 @@ connect to an address (the next of the provider's is tried then), 5 s an operati
 
 import contextlib
 import re
+import ssl
 import time
 import urllib.parse
 import uuid
@@ -84,6 +85,7 @@ class Directory:
         self.urls = list(urls) if urls else sorted(self.settings["urls"], key=lambda u: _slow.get((provider.id, u), 0) > now)
         self.con = None
         self.socket = None
+        self.way = ()
         self.at = ""
         # Told what the connection is, for the test's lines ("ms", "version", "subject"), where somebody asks.
         self.seen = {} if seen is None else seen
@@ -137,7 +139,9 @@ class Directory:
                     raise SignInError("tls_none", address=self.at)
             return self.socket
 
-        self.socket = reach.secure(dial, context, host, self.at)
+        # (Kept for a connection that is cut before its first answer, _asked().)
+        self.way = (dial, context, host, self.at)
+        self.socket = reach.secure(*self.way)
         self.seen.update(version=self.socket.version(), subject=reach.subject_of(self.socket))
         self._use(ldap3, host, port)
         # Each question its own time, and all of them the look's.
@@ -176,13 +180,22 @@ class Directory:
             if isinstance(failed, OSError):
                 error = reach.tls_error(failed, self.at, seconds=max(1, round(time.monotonic() - began)))
                 # Encrypted by now: cut off, not unencrypted.
-                raise SignInError("no_answer", address=self.at) if error.why in ("tls_none", "tls_failed") else error from e
+                raise self._cut() if error.why in ("tls_none", "tls_failed") else error from e
             if isinstance(e, exceptions.LDAPSessionTerminatedByServerError):
                 # Closed without a word, or with its notice that it is going down.
-                raise SignInError("no_answer", address=self.at) from e
+                raise self._cut() from e
             # It began like an LDAP message and is none.
             raise SignInError("not_ldap", address=self.at) from e
         return (self.con.result or {}).get("result", -1)
+
+    def _cut(self):
+        """Why the directory cut the connection: for want of a client certificate where it was its first question, else for no
+        reason it gave."""
+        cut = self.socket
+        error = reach.asks_who(*self.way) if isinstance(cut, ssl.SSLSocket) and not cut.first else None
+        # (That look made a connection of its own, which it has closed.)
+        self.socket = cut
+        return error or SignInError("no_answer", address=self.at)
 
     def _bind(self, name, password, policy=False):
         """A bind as name: the result's code. The password goes as the bytes that were typed: the library would change some
@@ -233,9 +246,9 @@ class Directory:
             at += 2 + size
         return None
 
-    def search(self, base, filter_, attributes, most=0, only_this=False):
+    def search(self, base, filter_, attributes, most=0, only_this=False, as_set=""):
         """The entries filter_ finds under base (only_this: base's own): ([{"dn", "attributes": {name in lower case: [bytes]}}],
-        whether there are more than most)."""
+        whether there are more than most). as_set: the filter as the owner set it, for the words: nothing typed is in them."""
         import ldap3
         from ldap3.core import exceptions
         self._until(OPERATION_SECONDS)
@@ -244,9 +257,9 @@ class Directory:
                 base, filter_, ldap3.BASE if only_this else ldap3.SUBTREE, attributes=attributes, size_limit=most,
                 time_limit=OPERATION_SECONDS))
         except exceptions.LDAPInvalidFilterError as e:
-            raise SignInError("filter_bad", filter=filter_) from e
+            raise SignInError("filter_bad", filter=as_set) from e
         if code not in (OK, SIZE_LIMIT):
-            raise self._search_refused(code, base, filter_)
+            raise self._search_refused(code, base, as_set)
         found = []
         for one in self.con.response or []:
             # What else comes among the entries names other servers' places (a domain's other partitions): not followed.
@@ -255,7 +268,7 @@ class Directory:
                                                               one["raw_attributes"].items()}})
         return found, code == SIZE_LIMIT
 
-    def _search_refused(self, code, base, filter_):
+    def _search_refused(self, code, base, as_set):
         """Why a search was refused."""
         if code == REFERRAL:
             named = (self.con.result or {}).get("referrals") or [""]
@@ -266,7 +279,7 @@ class Directory:
         if code in (NO_SUCH_OBJECT, BAD_DN, 50):
             return SignInError("base_unknown", base=base)
         if code in (2, 18, 21):
-            return SignInError("filter_bad", filter=filter_)
+            return SignInError("filter_bad", filter=as_set)
         if code in (3, 11):
             return SignInError("timeout", address=self.at, seconds=OPERATION_SECONDS)
         # Busy, going down, or a trouble of its own.
@@ -305,7 +318,7 @@ class Directory:
         wanted += [rule["claim"] for rule in self.provider.rules.get("rules") or [] if "claim" in rule]
         # Two are enough to know that there is more than one.
         found, more = self.search(self.base(), s["filter"].replace("{login}", escape(login)),
-                                  list(dict.fromkeys(n for n in wanted if n)), most=2)
+                                  list(dict.fromkeys(n for n in wanted if n)), most=2, as_set=s["filter"])
         if not found:
             raise SignInError("nobody", login=login)
         if len(found) > 1 or more:
@@ -375,7 +388,7 @@ class Directory:
             for place, name in level:
                 marks = {"dn": escape(place), "login": escape(name)}
                 wanted = re.sub(r"\{(dn|login)\}", lambda m: marks[m.group(1)], self.settings["groups_filter"])
-                found, _ = self.search(base, wanted, ["cn"], most=GROUPS_MOST)
+                found, _ = self.search(base, wanted, ["cn"], most=GROUPS_MOST, as_set=self.settings["groups_filter"])
                 for one in found:
                     if tidy(one["dn"]) not in seen and len(seen) < GROUPS_MOST:
                         seen[tidy(one["dn"])] = one["dn"]

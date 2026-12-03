@@ -4,6 +4,7 @@ cookie, and what it never tells. Flask and the sign-ins' libraries are in the to
 
 import hashlib
 import hmac
+import html
 import importlib.util
 import json
 import logging
@@ -94,6 +95,14 @@ class Doors(unittest.TestCase):
             self.back += "&" + urllib.parse.urlencode({"state": sent["state"]})
         return self.get(self.back, browser)
 
+    def told(self, answer, browser=None):
+        """What a person reads of a sign-in that did not go through: above the form of the admin pages' sign-in page the
+        browser was sent to, or on the page it stands on."""
+        if answer.status_code == 302:
+            answer = self.get(answer.location, browser)
+        said = re.search(r'<p class="(?:error|land-why)" role="alert">(.*?)</p>', answer.get_data(as_text=True), re.S)
+        return html.unescape(re.sub("<[^>]+>", "", said.group(1))) if said else None
+
     def one(self, sql, *params):
         """A value of the server's database."""
         with admin.core.db() as con:
@@ -142,14 +151,17 @@ class Doors(unittest.TestCase):
         self.assertIn(("login:ok", "sena, 127.0.0.1, Office", "sena"), [tuple(r) for r in self.rows("SELECT what, target, who FROM AuditLog")])
         self.assertEqual(self.count("admin", "ok"), 1)
         self.assertEqual(self.one("SELECT signed_in_at IS NOT NULL FROM SiteUser WHERE name = 'sena'"), 1)
-        # A page outside these, and a person without the rights: the sign-in page with a word for it.
+        # A page outside these, and a person without the rights: the sign-in page, which says so once.
         for page in ("/opendmtq/", "https://elsewhere.example.com/opendmtq/admin/", "//x"):
             self.assertEqual(self.there_and_back(self.start("admin", next=page)).location, "/opendmtq/admin/")
         self.there.claims = {}
         other = admin.app.test_client()
         no = self.there_and_back(self.start("admin", other, next="/opendmtq/admin/songs"), other)
         self.assertEqual(urllib.parse.urlsplit(no.location).path, "/opendmtq/admin/login")
-        self.assertEqual(query(no.location), {"sso": "not_admin", "provider": self.p.id, "next": "/opendmtq/admin/songs"})
+        self.assertEqual((sorted(query(no.location)), query(no.location)["next"]), (["next", "sso"], "/opendmtq/admin/songs"))
+        self.assertNotRegex(no.location, "sena|Office|not_admin")
+        self.assertEqual(self.told(no, other), "sena of Office has no admin rights on this server.")
+        self.assertEqual(self.told(no, other), None, "said a second time")
         self.assertEqual(self.get("/opendmtq/admin/", other).status_code, 302)
         self.assertEqual(self.count("admin", "not_allowed"), 1)
         self.assertIn(("login:failed", "sena, 127.0.0.1, Office"), [tuple(r) for r in self.rows("SELECT what, target FROM AuditLog")])
@@ -213,7 +225,8 @@ class Doors(unittest.TestCase):
         # One that does not go through is told there too.
         self.there.claims = {}
         no = self.there_and_back(self.get(self.start("admin", at=LOCAL).location))
-        self.assertTrue(no.location.startswith(LOCAL + "/opendmtq/admin/login?sso=not_admin&"), no.location)
+        self.assertTrue(no.location.startswith(LOCAL + "/opendmtq/admin/login?"), no.location)
+        self.assertEqual(self.told(no, admin.app.test_client()), "sena of Office has no admin rights on this server.")
         # No other address is gone back to.
         for other in ("https://elsewhere.example.com", "http://localhost.elsewhere.example.com", "http://localhost@elsewhere.example.com",
                       "http://127.0.0.1:8791/x", "http://192.168.0.10:8791"):
@@ -233,34 +246,48 @@ class Doors(unittest.TestCase):
             self.assertNotIn("Set-Cookie", plain.headers)
 
     def test_one_that_does_not_go_through(self):
-        # SSO-037: each door's page is given one word of a list, never a text of the service's or of whoever made the address.
+        # SSO-037: the words are this server's own, never a text of the service's or of whoever made the address.
         free = {"error": "server_error", "error_description": "<script>alert(1)</script>", "iss": self.there.issuer}
-        for door, page in (("site", "/opendmtq/login.php"), ("admin", "/opendmtq/admin/login")):
-            no = self.there_and_back(self.start(door), **free)
-            self.assertEqual((urllib.parse.urlsplit(no.location).path, query(no.location)["sso"]), (page, "refused"))
-            self.assertNotIn("script", no.location)
+        over = "This sign-in took too long, or was begun in another browser."
+        for door, back in (("site", 'href="/opendmtq/login.php?next=%2Fopendmtq%2Fsongs.php"'), ("admin", None)):
+            no = self.there_and_back(self.start(door, next="/opendmtq/songs.php"), **free)
+            # The site's is a page of its own with the way back; the admin pages' is their sign-in page.
+            self.assertEqual(no.status_code, 400 if back else 302)
+            self.assertNotIn("script>alert", no.get_data(as_text=True) + str(no.location))
+            if back:
+                self.assertIn(back, no.get_data(as_text=True))
+            self.assertEqual(self.told(no), "The sign-in at Office could not be finished. The server's owner sees why on the Sign-in page.")
             self.assertEqual(self.count(door, "refused"), 1)
-            # Back again with the same address: the sign-in was taken. Its page says so, beside its form.
-            again = self.get(self.back)
-            self.assertEqual((urllib.parse.urlsplit(again.location).path, query(again.location)["sso"]), (page, "ran_out"))
+            # Back again with the same address: the sign-in was taken.
+            self.assertEqual(self.told(self.get(self.back)), over)
         # Another browser, no state, one that is none: no door to go back to.
         for url in ("/opendmtq/sso/callback", "/opendmtq/sso/callback?code=x", "/opendmtq/sso/callback?state=x&code=x",
                     "/opendmtq/sso/callback?state=" + "x" * 43 + ".elsewhere"):
-            self.assertEqual((self.get(url).status_code, self.get(url).location), (400, None), url)
-        # A door that is none, a service that is none or is off.
+            self.assertEqual((self.get(url).status_code, self.get(url).location, self.told(self.get(url))), (400, None, over), url)
+        # A door that is none, a service that is none (removed while its button stood on a page) or is off.
         self.assertEqual(self.start("test").status_code, 400)
         self.assertEqual(self.start("").status_code, 400)
-        self.assertEqual(query(self.get("/opendmtq/sso/start?door=site&provider=none").location)["sso"], "refused")
+        gone = "This server no longer uses that sign-in service."
+        self.assertEqual(self.told(self.get("/opendmtq/sso/start?door=site&provider=none")), gone)
         with admin.core.db() as con:
             providers.turn(con, self.p.id, False)
-        self.assertEqual(query(self.start().location)["sso"], "provider_off")
-        # One that does not answer: told, kept in its record once, and the figures count every one.
+        self.assertEqual(self.told(self.start()), gone)
+        # A person whom the rules let in nowhere: by their own name there, which is in no address.
         with admin.core.db() as con:
-            providers.change(con, self.p.id, {"on": True, "settings": {"issuer": "http://127.0.0.1:9/x"}})
-        self.assertEqual([query(self.start().location)["sso"] for _ in range(2)], ["down", "down"])
+            providers.change(con, self.p.id, {"on": True, "rules": {"default": "refuse"}})
+        no = self.there_and_back(self.start())
+        self.assertEqual((no.status_code, self.told(no)), (403, "sena of Office may not sign in to this server."))
+        # One that does not answer: told, kept in its record once with what its words take, and the figures count every one.
         with admin.core.db() as con:
-            self.assertEqual(events.listed(con, self.p.id, 1)[0]["why"], "no_answer")
-            self.assertEqual(providers.one(con, self.p.id).fail_why, "no_answer")
+            providers.change(con, self.p.id, {"settings": {"issuer": "http://127.0.0.1:9/x"}})
+        for _ in range(2):
+            no = self.start()
+            self.assertEqual((no.status_code, self.told(no)),
+                             (503, "Office is not answering. Sign in with this server's ID and password, or try again in a moment."))
+        with admin.core.db() as con:
+            line, p = events.listed(con, self.p.id, 1)[0], providers.one(con, self.p.id)
+        self.assertEqual((line["why"], line["values"]), ("no_answer", {"address": "127.0.0.1:9"}))
+        self.assertEqual((p.fail_why, p.fail_values), ("no_answer", {"address": "127.0.0.1:9"}))
 
     def test_one_time_addresses(self):
         # SSO-038: a trial sign-in shows what came of it and nothing is made; an account's link says first what it links, and is
@@ -358,8 +385,9 @@ class Doors(unittest.TestCase):
         with mock.patch.object(ldap, "check", check):
             with admin.core.db() as con:
                 school = providers.listed(con)[1].id
-            self.assertEqual(ask(), (200, {"outcome": "ok", "why": "", "account": "juno", "provider": school, "name": "School"}))
-            self.assertEqual(ask(password="x")[1]["why"], "password_wrong")
+            self.assertEqual(ask(), (200, {"outcome": "ok", "why": "", "account": "juno", "provider": school, "name": "School",
+                                           "counts": False}))
+            self.assertEqual([ask(password="x")[1][k] for k in ("why", "counts")], ["password_wrong", True])
             self.assertEqual(ask(login="admin")[1]["why"], "nobody", "the owner's ID is asked for nowhere")
             self.assertEqual(ask(address="unknown")[1]["outcome"], "ok")
             self.assertEqual(ask(door="admin")[1]["why"], "not_admin")
@@ -404,7 +432,6 @@ class Doors(unittest.TestCase):
                         "/opendmtq/sso/callback?state=" + query(left.location)["state"] + "&code=c"):
                 answer = self.get(url)
                 self.assertIn(answer.status_code, (302, 503), url)
-                self.assertNotEqual(answer.status_code, 500)
             self.assertEqual(self.post("/opendmtq/sso/open", {"key": "x"}).status_code, 503)
 
 

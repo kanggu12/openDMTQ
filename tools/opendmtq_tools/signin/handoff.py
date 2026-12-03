@@ -35,6 +35,7 @@ CODE_KIND = "sso_launcher"
 OPEN_KIND = "sso_open"
 TRIAL_KIND = "sso_trial"
 ADMIN_KIND = "sso_admin"
+TOLD_KIND = "sso_told"
 # How long the address that links an account works (a message someone reads tomorrow), and a trial's.
 LINK_LIFE = 7 * 86400
 TRIAL_LIFE = 600
@@ -68,9 +69,10 @@ BOOKKEEPING = ("iss", "aud", "azp", "exp", "iat", "nbf", "nonce", "at_hash", "c_
 class Arrived:
     """What a sign-in came to. outcome, why: errors.py's names (ok and ""); door: where it was begun; provider: its id, name:
     its name; who: the person there; account, admin, made: what they are here (mapping.Settled); carry: what the door gave
-    start(); tried: what a trial sign-in shows (trial_result()'s form), None at every other door."""
+    start(); values: what the words of why take; tried: what a trial sign-in shows (trial_result()'s form), None at every other
+    door; counts: of an ID and a password typed at a door, whether they stay counted as a wrong try there."""
 
-    def __init__(self, outcome, why="", door="", provider="", name="", who="", account="", admin=False, made=False, carry=None):
+    def __init__(self, outcome, why="", door="", provider="", name="", who="", account="", admin=False, made=False, carry=None, values=None):
         self.outcome = outcome
         self.why = why
         self.door = door
@@ -81,7 +83,10 @@ class Arrived:
         self.admin = admin
         self.made = made
         self.carry = dict(carry or {})
+        self.values = dict(values or {})
         self.tried = None
+        # A locked person is told so whatever was typed.
+        self.counts = outcome == "wrong" or why == "person_locked"
 
     @property
     def ok(self):
@@ -90,7 +95,8 @@ class Arrived:
 
     def public(self):
         """The internal check's answer (POST /opendmtq/sso/check): nothing the door may not know."""
-        return {"outcome": self.outcome, "why": self.why, "account": self.account, "provider": self.provider, "name": self.name}
+        return {"outcome": self.outcome, "why": self.why, "account": self.account, "provider": self.provider, "name": self.name,
+                "counts": self.counts}
 
 
 def return_url(base):
@@ -124,10 +130,11 @@ def start(db, provider_id, door, base, carry=None, mark="", address=""):
     # The provider's document first: where it does not answer, nothing was begun.
     try:
         oidc.discover_for_sign_in(provider, db)
-    except SignInError as e:
+    except SignInError as error:
+        e = error
         if not getattr(e, "again", False):
             # Nobody gets as far as signing in there: its record and its tile say why.
-            _quietly(lambda: events.note(db, provider.id, door, e.outcome, e.why, address=address))
+            _quietly(lambda: events.note(db, provider.id, door, e.outcome, e.why, address=address, values=e.values))
         raise
     flow = flows.begin(db, provider.id, door, return_url(base), carry or {}, mark)
     return oidc.authorize_url(db, provider, flow), mark
@@ -181,7 +188,7 @@ def back(db, query, mark, owner="", address=""):
         if person is not None and not account:
             with contextlib.suppress(*DB_ERRORS):
                 account = links.account_of(db, provider.id, person.subject) or ""
-        arrived = _arrived(e.outcome, e.why, flow, provider, person, account=account)
+        arrived = _arrived(e.outcome, e.why, flow, provider, person, account=account, values=e.values)
         if flow.door == "test":
             tried = _failed_trial(person, e)
         again = getattr(e, "again", False)
@@ -191,7 +198,8 @@ def back(db, query, mark, owner="", address=""):
         arrived.tried = tried
         _quietly(lambda: _keep_result(db, flow.carry, tried))
     if provider is not None and not again:
-        _quietly(lambda: events.note(db, provider.id, flow.door, arrived.outcome, arrived.why, arrived.who, arrived.account, address))
+        _quietly(lambda: events.note(db, provider.id, flow.door, arrived.outcome, arrived.why, arrived.who, arrived.account, address,
+                                     arrived.values))
     return arrived
 
 
@@ -273,12 +281,16 @@ def check_password(db, login, password, door, owner="", address=""):
     until one of them signs it in, or knows the password and lets them in nowhere. A directory that does not answer is passed
     over, and the outcome is "down" only where none of the others knew them. Only for an ID no account here has a password of:
     the caller looks at the accounts first. The owner's ID, an ID that is none (is_login) and one that asks_directories() has
-    no directory for are "wrong", unasked. Never more than CHECK_SECONDS in all."""
+    no directory for are "wrong", unasked. Never more than CHECK_SECONDS in all.
+
+    counts says whether the door keeps the try counted as a wrong one. Where no directory answered it does not for a person
+    whose password is at a directory alone; it does for an ID with a password here, which was wrong: that one could be guessed
+    without end else, for as long as a directory is away."""
     until, best = reach.within(CHECK_SECONDS), Arrived("wrong", "nobody", door)
     if not password or not is_login(login) or login.casefold() == owner.casefold():
         return best
     try:
-        asked = _whom(db, login, door)
+        asked, own = _whom(db, login, door)
     except DB_ERRORS:
         return Arrived("down", "database", door)
     for n, (provider, name, subject) in enumerate(asked):
@@ -286,12 +298,14 @@ def check_password(db, login, password, door, owner="", address=""):
         share = reach.within(max(0.0, until - time.monotonic()) / (len(asked) - n))
         arrived, noted = _ask_one(db, provider, name, subject, password, door, owner, share)
         if noted:
-            _quietly(lambda: events.note(db, provider.id, door, arrived.outcome, arrived.why, arrived.who, arrived.account, address))
+            _quietly(lambda: events.note(db, provider.id, door, arrived.outcome, arrived.why, arrived.who, arrived.account, address,
+                                         arrived.values))
         if arrived.outcome in ("ok", "off", "not_allowed") and arrived.why != "person_locked":
             # Their password was right there: no other directory is asked for them.
             return arrived
         if _tells(arrived) > _tells(best):
             best = arrived
+    best.counts = best.counts or own
     return best
 
 
@@ -302,7 +316,8 @@ def _tells(arrived):
 
 
 def _whom(db, login, door):
-    """Who is asked for a typed ID, in order: [(the directory, the login to ask it for, the subject it must be or "")]."""
+    """Who is asked for a typed ID, in order: [(the directory, the login to ask it for, the subject it must be or "")]; and
+    whether the ID has a password of its own here."""
     here = providers.serving(db, door, "ldap")
     row = db.row("SELECT name, pass FROM SiteUser WHERE name = ?", (login,)) if here else None
     out = []
@@ -314,7 +329,7 @@ def _whom(db, login, door):
         # Nobody's ID here, or one without a password: whoever has that login there.
         seen = {(p.id, name.casefold()) for p, name, _ in out}
         out += [(p, login, "") for p in here if (p.id, login.casefold()) not in seen]
-    return out
+    return out, row is not None and not mapping.is_external(row[1])
 
 
 def _ask_one(db, provider, name, subject, password, door, owner, until):
@@ -336,7 +351,7 @@ def _ask_one(db, provider, name, subject, password, door, owner, until):
         if person is not None:
             with contextlib.suppress(*DB_ERRORS):
                 account = links.account_of(db, provider.id, person.subject) or ""
-        return (Arrived(e.outcome, e.why, door, provider.id, provider.name, _who_typed(e, person, name), account),
+        return (Arrived(e.outcome, e.why, door, provider.id, provider.name, _who_typed(e, person, name), account, values=e.values),
                 not getattr(e, "again", False))
     except DB_ERRORS:
         return Arrived("down", "database", door, provider.id, provider.name), False
@@ -425,6 +440,17 @@ def admin_opened(db, key, mark):
     kept = shared.take_once(db, ADMIN_KIND, key)
     fits = kept is not None and flows.MARK.match(mark or "") and hmac.compare_digest(str(kept["fit"]), flows.challenge_of(mark))
     return kept if fits else None
+
+
+def keep_told(db, outcome, why, name, who):
+    """What came of a sign-in that did not go through, kept for the sign-in page the browser goes back to, which says it once:
+    a token for its address, which itself has nothing of the person."""
+    return shared.keep_once(db, TOLD_KIND, [outcome, why, name, who], CODE_LIFE)
+
+
+def told(db, token):
+    """keep_told()'s [outcome, why, the service's name, who], taken, or None."""
+    return shared.take_once(db, TOLD_KIND, token)
 
 
 def trial_result(db, token):

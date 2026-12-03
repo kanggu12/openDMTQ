@@ -24,22 +24,16 @@ import time
 import urllib.parse
 
 from flask import Response, make_response, redirect, render_template, request, url_for
-from markupsafe import Markup
 
 from .. import metrics
 from ..signin import errors, events, flows, handoff, oidc, providers
 from ..signin.errors import SignInError
-from . import auth, core, this_pc
+from . import auth, core, signin_page, this_pc
 from .core import DB_ERRORS, SSO, app, changed, db
-
-try:
-    from . import signin_page
-except ImportError:
-    signin_page = None
 
 # The doors a browser begins at (a trial and a link begin at their one-time address, open).
 DOORS = ("admin", "site", "launcher")
-# Where each door's own page says what came of a sign-in that did not go through. The PC client has no page here: it listens.
+# Each door's sign-in page. The PC client has none here: it listens.
 PAGES = {"admin": core.BASE + "/login", "site": "/opendmtq/login.php"}
 # Where a person goes on to when no page was named.
 HOME = {"admin": core.BASE + "/", "site": "/opendmtq/"}
@@ -132,51 +126,42 @@ def mark_here():
 
 def landing(state, status=200, **values):
     """The page a browser stands on between a service and this server (signin_page.landing() says which states there are)."""
-    if signin_page is None:
-        return bare(state, status, **values)
     return make_response(render_template("signin_land.html", land=signin_page.landing(state, **values)), status)
 
 
-def bare(state, status, to="", form=None, why="", result=None, account="", **_):
-    """The same without the Sign-in page's module: the state's name, and its form or its way on."""
-    form = {"key": ""} if state == "open" else form
-    fields = Markup("").join(Markup('<input type="hidden" name="{}" value="{}">').format(k, v) for k, v in (form or {}).items())
-    script = Markup("<script>(function(f){if(f.key&&!f.key.value)f.key.value=location.hash.slice(1);if(f.key?f.key.value&&!f.go:1)f.submit()})"
-                    "(document.forms[0])</script>")
-    body = (Markup('<form method="post" action="{}">{}<button>OK</button></form>').format(to, fields) + script if form is not None
-            else Markup('<a href="{}">OK</a>').format(to) if to else Markup(""))
-    return make_response(Markup('<!doctype html><title>OpenDMTQ</title><p id="{}">{}</p>').format(
-        state, why or (result or {}).get("why") or account or state) + body, status)
-
-
 def named(provider_id):
-    """A service's name and its mark for the page; its name "" for one that is not there."""
+    """A service's name and its mark for the page; for one that is not there (any more) this server's name and no mark."""
     try:
         with db() as con:
             provider = providers.one(con, provider_id) if provider_id else None
     except DB_ERRORS:
         provider = None
-    if provider is None or signin_page is None:
-        return {"name": provider.name if provider else "", "mark": None}
+    if provider is None:
+        return {"name": core.server_name() or "OpenDMTQ", "mark": None}
     return {"name": provider.name, "mark": (signin_page.BY_KEY.get(provider.preset) or signin_page.BY_KEY[provider.kind])["mark"]}
 
 
-def told(outcome, why):
-    """The one word a door's page is given for a sign-in that did not go through: the reason where it is the person's own to
-    know, else the outcome. The page looks its words up by it; no text goes through an address."""
-    return why if why in errors.PERSONS else outcome
+def person_why(why):
+    """A reason as a person is told it: a service that was removed is one this server no longer uses."""
+    return "provider_off" if why == "provider_gone" else why
 
 
-def stopped(door, outcome, why, provider_id, carry, origin=""):
-    """The way on from a sign-in that did not go through: the door's own page with the word for it, or the PC client's
-    listener. origin: another address of this server's that the page is on (the server PC's localhost)."""
-    word = told(outcome, why)
+def stopped(door, outcome, why, provider_id, carry, who=""):
+    """The way on from a sign-in that did not go through: the PC client's listener, with one word for it (the reason where it
+    is the person's own to know, else the outcome); the admin pages' sign-in page, where it was begun at the server PC's
+    localhost the one there, which says it above its form; for everyone else a page that says it, and the way back."""
+    why = person_why(why)
     if door == "launcher" and carry.get("port"):
+        word = why if why in errors.PERSONS else outcome
         return redirect(f"http://127.0.0.1:{int(carry['port'])}/done?" + urllib.parse.urlencode({"error": word, "provider": provider_id}))
-    if door in PAGES:
-        return redirect(origin + PAGES[door] + "?" + urllib.parse.urlencode(
-            {"sso": word, "provider": provider_id, "next": page_of(door, carry.get("next"))}))
-    return landing("refused", 400, outcome=outcome, why=why, **named(provider_id))
+    back = "?" + urllib.parse.urlencode({"next": page_of(door, carry.get("next"))}) if door in PAGES else ""
+    if door == "admin":
+        with db() as con:
+            token = handoff.keep_told(con, outcome, why, named(provider_id)["name"], who)
+        return redirect(f"{carry.get('from', '')}{PAGES[door]}{back}&" + urllib.parse.urlencode({"sso": token}))
+    # A service that does not answer is the server's trouble; everything else is this sign-in's.
+    status = {"down": 503, "refused": 400}.get(outcome, 403)
+    return landing("refused", status, outcome=outcome, why=why, who=who, to=PAGES["site"] + back if door == "site" else "", **named(provider_id))
 
 
 def answers_always(view):
@@ -202,11 +187,11 @@ def sso_start():
     client, which listens there and keeps the challenge's verifier)."""
     door, provider_id = request.args.get("door", ""), request.args.get("provider", "")[:64]
     if door not in DOORS:
-        return landing("refused", 400, outcome="refused", why="bad_request", **named(provider_id))
+        return stopped("", "refused", "bad_request", provider_id, {})
     if door == "launcher":
         port, challenge = request.args.get("port", ""), request.args.get("challenge", "")
         if not (re.fullmatch(r"\d{4,5}", port) and 1024 <= int(port) <= 65535 and CHALLENGE.match(challenge)):
-            return landing("refused", 400, outcome="refused", why="bad_request", **named(provider_id))
+            return stopped("", "refused", "bad_request", provider_id, {})
         carry = {"port": int(port), "challenge": challenge}
     else:
         carry = {"next": page_of(door, request.args.get("next"))}
@@ -243,7 +228,7 @@ def leave(provider_id, door, carry):
         if door == "test":
             with db() as con:
                 return landing("tried", result=handoff.trial_stopped(con, carry, e), **named(provider_id))
-        return stopped(door, e.outcome, e.why, provider_id, carry, carry.get("from", ""))
+        return stopped(door, e.outcome, e.why, provider_id, carry)
     return mark_kept(redirect(to), mark)
 
 
@@ -260,7 +245,7 @@ def sso_callback():
     with db() as con:
         came = handoff.back(con, request.args, mark_here(), core.ADMIN_USER, auth.client_ip())
     if not came.door:
-        # No sign-in of this browser's: over, or begun elsewhere. The page it was begun at says so, beside its form.
+        # No sign-in of this browser's: over, or begun elsewhere. It is told so, with the way back to where it was begun.
         door = flows.door_of(state)
         if door in DOORS:
             metrics.signin(door, came.outcome)
@@ -270,12 +255,12 @@ def sso_callback():
     if came.door == "link":
         if came.ok:
             return landing("linked", account=came.account, **named(came.provider))
-        return landing("refused", 403, outcome=came.outcome, why=came.why, **named(came.provider))
+        return stopped("", came.outcome, came.why, came.provider, {}, came.who)
     if not came.ok:
         metrics.signin(came.door, came.outcome)
         if came.door == "admin":
             changed("login:failed", ", ".join(x for x in (came.who, auth.client_ip(), came.name) if x))
-        return stopped(came.door, came.outcome, came.why, came.provider, came.carry, came.carry.get("from", ""))
+        return stopped(came.door, came.outcome, came.why, came.provider, came.carry, came.who)
     return {"admin": admin_in, "site": site_in, "launcher": launcher_in}[came.door](came)
 
 
@@ -308,7 +293,7 @@ def admin_session(name, service, page, provider_id):
     who = auth.admin_account(name)
     if who is None:
         # Switched off, or its admin rights taken, in this moment.
-        return stopped("admin", "not_allowed", "not_admin", provider_id, {"next": page})
+        return stopped("admin", "not_allowed", "not_admin", provider_id, {"next": page}, name)
     auth.sign_in_as(*who)
     changed("login:ok", f"{who[0]}, {auth.client_ip()}, {service}")
     metrics.signin("admin", "ok")
@@ -378,7 +363,7 @@ def sso_out():
                 to = oidc.sign_out_url(con, provider, handoff.return_url(this_pc.site_url()), f"signed-out.{door}{origin}") or to
             except SignInError as e:
                 if not getattr(e, "again", False):
-                    events.note(con, provider.id, door, e.outcome, e.why, address=auth.client_ip())
+                    events.note(con, provider.id, door, e.outcome, e.why, address=auth.client_ip(), values=e.values)
     answer = redirect(to)
     answer.delete_cookie(OUT_COOKIE, path=SSO)
     return answer

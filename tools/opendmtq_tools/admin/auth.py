@@ -17,6 +17,7 @@ import urllib.request
 from flask import abort, flash, g, redirect, render_template, request, session, url_for
 
 from .. import metrics, owner, shared
+from ..signin import handoff
 from . import core
 from .core import DB_ERRORS, app, BASE, changed, db, same_text, t, tp
 
@@ -487,6 +488,17 @@ def admin_account(name):
     return (row["name"], account_stamp(row["pass"])) if row and row["admin"] and not row["off"] else None
 
 
+def service_told(token):
+    """What a sign-in through a service that did not go through says on this page, "" for a token that is none or was read."""
+    from . import signin_page
+    try:
+        with db() as con:
+            came = handoff.told(con, token)
+    except DB_ERRORS:
+        return ""
+    return signin_page.said(*came) if came else ""
+
+
 def sign_in_as(account, stamp):
     """This browser signed in to these pages as account (stamp: what admin_check() or admin_account() gave with it): a new
     session in place of whatever it had."""
@@ -557,6 +569,11 @@ if not owner.OWNER_ID.fullmatch(core.ADMIN_USER):
 def login():
     if not core.PASSWORD:
         return render_template("login.html", disabled=True)
+    if request.method == "GET" and request.args.get("sso"):
+        # Back from a sign-in service that let nobody in (sso.py): what came of it, said once.
+        came = service_told(request.args["sso"])
+        if came:
+            flash(came, "bad")
     # Already signed in: nothing to do here.
     if request.method == "GET" and signed_in():
         target = request.args.get("next", "")

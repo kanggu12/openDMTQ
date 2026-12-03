@@ -12,6 +12,7 @@ import os
 import shutil
 import socket
 import ssl
+import struct
 import tempfile
 import threading
 import time
@@ -607,9 +608,9 @@ class Reaching(SignedIn):
             return f.read()
 
     @contextlib.contextmanager
-    def serving(self, certificate, clients=False, version=None):
-        """A server with that certificate that ends every connection after the handshake (clients: it asks who connects):
-        its port."""
+    def serving(self, certificate, clients=False, version=None, cuts=False):
+        """A server with that certificate that ends every connection after the handshake (clients: it asks who connects; cuts:
+        and drops whoever does not say it with a reset, not an end): its port."""
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(os.path.join(self.tls, certificate + ".pem"))
         if version:
@@ -627,6 +628,9 @@ class Reaching(SignedIn):
                     with contextlib.suppress(OSError):
                         one, _ = listening.accept()
                         one.settimeout(3)
+                        if cuts:
+                            # Closed at once and for good: what the other side sends after that is refused by the system.
+                            one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
                         with contextlib.suppress(OSError), context.wrap_socket(one, server_side=True) as made:
                             made.recv(10)
                             made.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
@@ -678,6 +682,22 @@ class Reaching(SignedIn):
         with self.serving("right", clients=True, version=ssl.TLSVersion.TLSv1_2) as port:
             self.assertEqual(self.asked(port, client_cert=self.read("not-us")).why, "client_cert_refused")
             self.assertEqual(self.asked(port, client_cert=self.read("us")).why, "not_oidc")
+        # The connection dropped before the question is sent, as a fast server or a busy computer here has it: the server's word
+        # is asked for again, and the reason is the same every time, of a web server and of a directory.
+        secure = reach.secure
+
+        def late(*args):
+            """The encryption, and a moment in which the other side looks at who connected."""
+            made = secure(*args)
+            time.sleep(0.2)
+            return made
+
+        with self.serving("right", clients=True, cuts=True) as port, mock.patch.object(reach, "secure", late):
+            for client, why in (({}, "client_cert_needed"), ({"client_cert": self.read("not-us")}, "client_cert_refused")):
+                self.assertEqual(self.asked(port, **client).why, why)
+                p = trial._Tried("ldap", {"settings": {"urls": [f"ldaps://127.0.0.1:{port}"], "base": "dc=example,dc=test",
+                                                       "ca": self.read("ca"), **client}}, None)
+                self.assertEqual(self.why_of(ldap.find, None, p, "sena"), why)
 
     def test_something_else_there(self):
         # SSO-015: nothing there, plain text where encryption is asked for, a name that is nobody's.
@@ -757,6 +777,30 @@ class Directories(SignedIn):
     def directory(self, db, name, **more):
         """A directory kept, switched on."""
         return providers.add(db, {"kind": "ldap", "name": name, "on": True, "settings": {"urls": ["ldaps://dc.example.com"]}, **more})
+
+    def test_what_counts_as_a_wrong_try(self):
+        # SSO-048: whether the door keeps the try counted. While a directory is away, the password an account has here could be
+        # guessed without end if it did not; a person whose password is there alone did nothing wrong.
+        for db in self.dbs:
+            with self.subTest(db.dialect):
+                office = self.directory(db, "Office", rules={"rules": [{"group": "boss", "role": "player"}], "default": "refuse"})
+                db.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES ('both', 'pbkdf2_sha256$x', '', 1), "
+                           "('local', 'pbkdf2_sha256$x', '', 1), ('there', ?, '', 1)", (mapping.external_pass(),))
+                for name in ("both", "there"):
+                    links.link(db, office.id, name, name, name)
+                counts = lambda login, password="pw": handoff.check_password(db, login, password, "site", "owner").public()["counts"]
+                for away in ("timeout", "no_answer", "bind_wrong", "tls_expired"):
+                    self.people = {"Office": away}
+                    self.assertEqual([counts(n) for n in ("both", "local", "there", "nobody", "owner")], [True, True, False, False, True], away)
+                self.people = {"Office": {n: ("pw", Person(n, n, groups=["boss"])) for n in ("both", "there")}}
+                self.people["Office"]["no-group"] = ("pw", Person("n", "no-group"))
+                # Answered: a wrong one counts, a right one that may not sign in does not.
+                self.assertEqual([counts(n, "wrong") for n in ("both", "there", "nobody")], [True, True, True])
+                self.assertEqual([counts(n) for n in ("both", "there", "no-group")], [False, False, False])
+                # A directory says that a person is locked whatever was typed, and that one is off to the right password alone.
+                for why, counted in (("person_locked", True), ("person_off", False), ("password_expired", False)):
+                    with mock.patch.object(ldap, "check", side_effect=SignInError(why, login="there")):
+                        self.assertEqual(counts("there"), counted, why)
 
     def test_who_is_asked(self):
         # SSO-017: an ID nobody has here, one without a password, one linked to a directory; never the owner's, a local

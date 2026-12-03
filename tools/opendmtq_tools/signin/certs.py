@@ -29,6 +29,11 @@ def is_text(value):
     return "-----BEGIN " in str(value or "")
 
 
+def _named(value):
+    """A kept value as the words name it: its path, or what it is where the text itself was typed."""
+    return "PEM" if is_text(value) else str(value)
+
+
 def text_of(value, why="ca_unreadable"):
     """The PEM text a kept value stands for: itself, or the file at the path it is. Raises SignInError why (ca_unreadable,
     client_cert_unreadable) with the path for a file that cannot be read."""
@@ -114,7 +119,7 @@ def context(settings, secrets=None):
     try:
         made = ssl.create_default_context(cadata="\n".join(CERT.findall(text_of(ca)))) if ca else ssl.create_default_context()
     except (ssl.SSLError, ValueError) as e:
-        raise SignInError("ca_unreadable", path="" if is_text(ca) else str(ca)) from e
+        raise SignInError("ca_unreadable", path=_named(ca)) from e
     # One answer for a certificate on every Python: from 3.13 the default refuses an office's own authority that was made
     # without the marks newer tools add (the authority key identifier), which every older one and the server's PHP take. The
     # chain, the name and the dates are checked as before.
@@ -126,5 +131,5 @@ def context(settings, secrets=None):
         try:
             _show(made, cert, secrets.get("client_key"), secrets.get("client_key_password"))
         except (ssl.SSLError, OSError, ValueError) as e:
-            raise SignInError("client_cert_unreadable", path="" if is_text(cert) else str(cert)) from e
+            raise SignInError("client_cert_unreadable", path=_named(cert)) from e
     return made

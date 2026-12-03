@@ -4,6 +4,7 @@ does, its certificate checked, and every way it can fail as one of errors.py's n
     within(seconds)                       the moment something must be done by (time.monotonic()'s clock)
     connect(host, port, until)            a connection to the first of the host's addresses that takes one
     secure(dial, context, host, at)       the connection dial() makes, encrypted, the certificate checked for host
+    asks_who(dial, context, host, at)     whether one that was cut off after that was cut for want of a client certificate
     pass_through(provider, at, until, work)     work() done, unless the provider is known not to answer now
 
 A provider that hangs must not take the server with it. The admin service answers on eight threads, and its owner signs in on
@@ -172,6 +173,27 @@ def secure(dial, context, host, at):
         if error.why == "tls_name":
             error.values["names"] = _names(dial, context, host)
         raise error from e
+
+
+def asks_who(dial, context, host, at):
+    """Why the other side cut a connection that was encrypted already and had no answer yet: client_cert_needed or
+    client_cert_refused, or None for any other reason. With TLS 1.3 a server looks at who connects after the handshake is done
+    here, and its word for it may be lost: what was sent meanwhile finds the connection closed, and the system tells of that
+    instead. So once more, and nothing sent this time: its word is then the first thing that comes."""
+    try:
+        with contextlib.closing(secure(dial, context, host, at)) as made:
+            made.until = min(made.until, within(WORD_SECONDS))
+            made.recv(1)
+    except SignInError as e:
+        return e if e.why.startswith("client_cert") else None
+    except OSError as e:
+        error = tls_error(e, at, host)
+        return error if error.why.startswith("client_cert") else None
+    return None
+
+
+# How long a server has for that word: it says it at once, or wants nothing and waits for a question.
+WORD_SECONDS = 1.5
 
 
 def tls_error(e, at, host="", seconds=0):
