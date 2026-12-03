@@ -2,7 +2,7 @@
 made-up server's data in a SQLite database and in the run's network database (OPENDMTQ_TEST_DATABASE_URL, as
 tests/data/run.sh and CI's db job set it), the same script of requests on both (every read route of the API; every change
 the pages and the API make, in the same order: accounts, tokens, the notice, maintenance, the game's settings and a
-player's state, a ban, broadcasts, the recordings' limits, webhooks and their loop, backups, a restore, a player's reset
+player's state, locks, quests and mails, a ban, broadcasts, the recordings' limits, webhooks and their loop, backups, a restore, a player's reset
 and deletion; every read again after them), and every answer compared once what differs by nature (the moment it is
 now, ids and secrets made at random, a backup's time in its name and its bytes) is set aside. The pages draw from the
 same functions; a few are asked on both and their words compared. Skipped without a network database.

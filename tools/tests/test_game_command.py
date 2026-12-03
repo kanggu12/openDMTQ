@@ -156,6 +156,7 @@ class GameCommandTest(unittest.TestCase):
         self.assertIn("To: 2 players", sent)
         self.assertEqual(admin_db.rows(self.inst.db, "SELECT words, until_at - show_at FROM Mail"), [('{"line": {"en": "Thanks"}, "text": {"en": "For playing.\\nSee you"}}', 7 * 86400)])
         self.assertIn("To: everybody who comes from now on", self.said("mail", "send", "Hi", "--new", "--stays"))
+        self.assertIn("To: everybody, 5 players now", self.said("mail", "send", "Hello"))
         self.assertRegex(self.said("mails"), r"1 +there +Thanks +50 Q POINT +opened by 0 of 2 +P2, P4 +until ")
         self.inst.put("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, 1, 5, 'game')", [(2,)])
         self.assertIn("in the game", self.said("mail", "opened", "1"))

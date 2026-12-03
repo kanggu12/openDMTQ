@@ -307,6 +307,20 @@ else
   fail "the game server's contract on the Windows bundle"
 fi
 
+# The game's locks, quests and mails from the command line while the window runs the server (WIN-603): a song by its Korean
+# title, words in both languages, what there is of it afterwards, and all of it off again.
+game() { timeout 300 wine OpenDMTQ.exe game "$@" 2>&1 | tr -d '\r'; }
+said_of_it() { tee -a /tmp/game.log | grep -q "$1"; }
+game songs 정원 | said_of_it '새벽의 정원' && pass "WIN-603 OpenDMTQ.exe game songs lists a song by its Korean title" || fail "WIN-603 OpenDMTQ.exe game songs lists a song by its Korean title"
+game lock '새벽의 정원' --level 20 | said_of_it 'ok *1 lock kept' && pass "WIN-603 locks it" || fail "WIN-603 locks it"
+game quest add --goal clear,count=2 --gift max=500 --name 'Two songs' --name-ko '두 곡' | said_of_it 'Gives *500 MAX POINT' && pass "WIN-603 makes a quest" || fail "WIN-603 makes a quest"
+game mail send Hello --text 'See you' --gift q=5 | said_of_it 'To *everybody, ' && pass "WIN-603 writes a mail" || fail "WIN-603 writes a mail"
+game > /tmp/game-now.log
+cat /tmp/game-now.log >> /tmp/game.log
+expect "WIN-603 and all three are there" sh -c "grep -q 'Locked *1 song' /tmp/game-now.log && grep -q 'Two songs' /tmp/game-now.log && grep -q 'Mails *1 there' /tmp/game-now.log"
+game unlock --all | said_of_it 'ok *1 lock taken off' && pass "WIN-603 and the lock is off again" || fail "WIN-603 and the lock is off again"
+grep -qE "$WENT_WRONG" /tmp/game.log && cat /tmp/game.log || true
+
 # Another address, chosen in the setup: the window starts every program again for it (on Windows, Apache's worker is
 # ended with its parent, or the new Apache would find the port taken), and the page comes back signed in.
 lan=$(hostname -I | tr ' ' '\n' | grep -E '^(10|172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.' | head -n 1 || true)

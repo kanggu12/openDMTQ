@@ -385,7 +385,8 @@ class Game:
             body["days"] = None if args.stays else args.days
         mail = self.ask(("mails_send", {}, body))[0]["mail"]
         self.place.rows([("Mail", f"{mail['id']}, {mail['line']['en']}"), ("Gives", mail["gift"]["name"]["en"] if mail["gift"] else "nothing"),
-                         ("To", db.counted(mail["to"], "player", "players") if mail["who"] != "new" else "everybody who comes from now on"),
+                         ("To", {"all": f"everybody, {db.counted(mail['to'], 'player', 'players')} now", "new": "everybody who comes from now on"}.get(
+                             mail["who"], db.counted(mail["to"], "player", "players"))),
                          ("Until", self.when(mail["until"]) if mail["until"] else "it is taken back")])
         self.place.ok("sent")
         return 0
