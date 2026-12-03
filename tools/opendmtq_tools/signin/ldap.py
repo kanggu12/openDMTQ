@@ -5,6 +5,7 @@ Every connection is encrypted before anything is sent: LDAPS, or StartTLS on lda
 (certs.context). A referral is never followed: it would take the service account's password to a server nobody named. 3 s to
 connect to an address (the next of the provider's is tried then), 5 s an operation."""
 
+import calendar
 import contextlib
 import re
 import ssl
@@ -14,6 +15,7 @@ import uuid
 
 from . import mapping, presets, reach
 from .errors import SignInError
+from .limits import Lock
 from .mapping import tidy
 
 CONNECT_SECONDS = 3
@@ -37,6 +39,20 @@ GROUP = ("(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUni
 # when it is asked for them: this many times at most.
 PART = re.compile(r";range=\d+-(\d+)\Z", re.I)
 PARTS_MOST = 40
+
+# What the directories keep of a person's wrong passwords: Active Directory's count, when the last one was, whether they are locked
+# and the policy of their own; a password policy's times, lock and place (OpenLDAP); 389 Directory Server's count, when it begins
+# anew and when a lock ends.
+COUNTS = ("badPwdCount", "badPasswordTime", "msDS-User-Account-Control-Computed", "msDS-ResultantPSO",
+          "pwdFailureTime", "pwdAccountLockedTime", "pwdPolicySubentry",
+          "passwordRetryCount", "retryCountResetTime", "accountUnlockTime")
+# What a policy says of them: how many lock an account, and after how long one is forgotten; OpenLDAP's names, then 389's.
+POLICY = ("pwdLockout", "pwdMaxFailure", "pwdFailureCountInterval", "pwdLockoutDuration",
+          "passwordLockout", "passwordMaxFailure", "passwordResetFailureCount")
+# Active Directory counts time in tenths of a microsecond, from 1601 on.
+AD_SECOND, AD_BEGAN = 10 ** 7, 11644473600
+# A length of time that Active Directory means none by.
+AD_NEVER = 366 * 86400
 
 # How long an address that did not answer is tried last, in seconds: the next sign-ins go to the directory's other server.
 LAST_FOR = 60
@@ -371,13 +387,27 @@ class Directory:
             raise SignInError("several", login=login)
         return found[0]
 
+    def _subject(self, has):
+        """The lasting id among an entry's attributes, "" for none."""
+        raw = (has.get(self.settings["attr_id"].lower()) or [b""])[0]
+        # Active Directory's objectGUID is 16 bytes, shown everywhere as the text its tools make of them.
+        return str(uuid.UUID(bytes_le=bytes(raw))) if self.settings["attr_id"].lower() == "objectguid" and len(raw) == 16 else text_of(raw)
+
+    def subject_of(self, attribute, subject):
+        """The lasting id of the one whose attribute, the one it was kept by until now, is subject: "" for nobody."""
+        value = escape(subject)
+        if attribute.lower() == "objectguid":
+            with contextlib.suppress(ValueError):
+                value = "".join(f"\\{b:02x}" for b in uuid.UUID(subject).bytes_le)
+        found, more = self.search(self.base(), f"({attribute}={value})", [self.settings["attr_id"]], most=2)
+        made = self._subject(found[0]["attributes"]) if len(found) == 1 and not more else ""
+        return made if mapping.is_subject(made) else ""
+
     def person(self, entry, login):
         """The Person an entry is, with every group they are in."""
         s, has = self.settings, entry["attributes"]
         first = lambda name: text_of(has[name.lower()][0]) if name and has.get(name.lower()) else ""
-        raw = (has.get(s["attr_id"].lower()) or [b""])[0]
-        # Active Directory's objectGUID is 16 bytes, shown everywhere as the text its tools make of them.
-        subject = str(uuid.UUID(bytes_le=bytes(raw))) if s["attr_id"].lower() == "objectguid" and len(raw) == 16 else text_of(raw)
+        subject = self._subject(has)
         if not mapping.is_subject(subject):
             # None, or one that no database keeps as it is: cut or changed it could be another person's.
             raise SignInError("no_subject", attribute=s["attr_id"])
@@ -477,6 +507,73 @@ class Directory:
             level = above
         return list(seen.values()), True
 
+    # -------------------------------------------------------------------------------------------- the lock
+
+    def _if_shown(self, ask, none):
+        """ask(), or none where the directory refuses to say: nobody is kept out for what only some directories show. What ended
+        the connection is raised."""
+        try:
+            return ask()
+        except SignInError:
+            if self.socket is None or self.socket.failed is not None:
+                raise
+            return none
+
+    def _read(self, dn, names):
+        """An entry's attributes as search() gives them, {} for one that is not there or may not be read."""
+        found = self._if_shown(lambda: self.search(dn, "(objectClass=*)", list(names), only_this=True)[0], [])
+        return found[0]["attributes"] if found else {}
+
+    def lock(self, dn=""):
+        """How the directory locks the person at dn (limits.Lock), as far as the service account may see it, now. With no dn, how
+        it locks anyone who has no rules of their own."""
+        has = self._read(dn, COUNTS) if dn else {}
+        root = self._if_shown(lambda: self.root(dn or self.settings["base"]), "")
+        if self.settings["preset"] == "ad" or has.get("badpwdcount"):
+            return self._lock_ad(has, root)
+        return self._lock_policy(has, root)
+
+    def _lock_ad(self, has, root):
+        """Active Directory's: a policy of the person's own, else the domain's."""
+        own = text_of((has.get("msds-resultantpso") or [b""])[0])
+        names = ("msDS-LockoutThreshold", "msDS-LockoutObservationWindow") if own else ("lockoutThreshold", "lockOutObservationWindow")
+        said = self._read(own or root, names)
+        # (A length of time is a negative one there.)
+        window = abs(number(said, names[1]) or 0) // AD_SECOND
+        count, last = number(has, "badPwdCount"), (number(has, "badPasswordTime") or 0) / AD_SECOND - AD_BEGAN
+        return Lock(number(said, names[0]), window if window < AD_NEVER else 0, None if count is None else [last] * count, together=True,
+                    # What it works out of the lock and its length itself.
+                    locked=bool((number(has, "msDS-User-Account-Control-Computed") or 0) & 0x10))
+
+    def _lock_policy(self, has, root):
+        """A password policy's: the person's own, else the one the directory uses for everyone."""
+        own = text_of((has.get("pwdpolicysubentry") or [b""])[0])
+        # Which one OpenLDAP uses for everyone is in its configuration, which no service account sees: every one there is.
+        found = [self._read(own, POLICY)] if own else \
+            [one["attributes"] for one in self._if_shown(lambda: self.search(root, "(objectClass=pwdPolicy)", list(POLICY))[0], [])]
+        # 389 Directory Server has its own in the configuration too, and shows it to those it was told to.
+        found = [one for one in found if any(one.values())] or [self._read("cn=config", POLICY)]
+        policies = []
+        for one in found:
+            on = {text_of(v).lower() for name in ("pwdlockout", "passwordlockout") for v in one.get(name) or []}
+            if on:
+                most = number(one, "pwdMaxFailure") or number(one, "passwordMaxFailure") or 0
+                window = number(one, "pwdFailureCountInterval") or number(one, "passwordResetFailureCount") or 0
+                policies.append((most if "true" in on or "on" in on else 0, window, number(one, "pwdLockoutDuration") or 0))
+        # The strictest of them.
+        limit, window, lasts = min((one for one in policies if one[0]), default=(0 if policies else None, 0, 0))
+        now, locked_at, opens = time.time(), moment(has, "pwdAccountLockedTime"), moment(has, "accountUnlockTime")
+        # (A time that is none, or one long past by its year: someone there has to open it.)
+        locked = bool(has.get("pwdaccountlockedtime") and (not locked_at or not lasts or locked_at + lasts > now) or
+                      has.get("accountunlocktime") and (not opens or opens > now))
+        if has.get("passwordretrycount"):
+            # 389 Directory Server's count, with the moment from which it begins anew.
+            window, last = window or 1, moment(has, "retryCountResetTime") - (window or 1)
+            return Lock(limit, window, [last] * (number(has, "passwordRetryCount") or 0), together=True, locked=locked)
+        # One time for each. Without any it may be that none was wrong, or that they are not shown.
+        times = [moment({"at": [value]}, "at") for value in has.get("pwdfailuretime") or []]
+        return Lock(limit, window, times or None, locked=locked)
+
     def password_fits(self, entry, login, password):
         """Nothing when the password is the entry's own; raises why it is not, or why they may not sign in with it."""
         self._until(OPERATION_SECONDS)
@@ -511,6 +608,22 @@ def _is_text(typed):
         return False
 
 
+def number(has, name):
+    """An attribute's first value as a whole number, None for none."""
+    value = text_of((has.get(name.lower()) or [b""])[0])
+    return int(value) if re.fullmatch(r"-?[0-9]{1,20}", value) else None
+
+
+def moment(has, name):
+    """An attribute's first value, a time as LDAP writes it (20260102030405Z, with a part of a second or without), in seconds;
+    0 for none, and for one before 1970, which no password was typed at."""
+    found = re.match(r"([0-9]{14})(?:[.,][0-9]+)?Z\Z", text_of((has.get(name.lower()) or [b""])[0]))
+    try:
+        return max(0, calendar.timegm(time.strptime(found.group(1), "%Y%m%d%H%M%S"))) if found else 0
+    except (ValueError, OverflowError):
+        return 0
+
+
 def text_of(value):
     """An attribute's value as text: what it is in UTF-8, else its bytes in hexadecimal."""
     try:
@@ -540,25 +653,30 @@ def ask(directory, login, password, limit=None):
         entry = directory.entry(login)
     except SignInError as e:
         if password and e.why in ("nobody", "several"):
+            began = time.monotonic()
             if limit is not None:
-                limit.nobody()
-            time.sleep(min(_took.get(of, 0.05), max(0.0, directory.until - time.monotonic())))
+                limit.nobody(directory.lock())
+            time.sleep(max(0.0, min(_took.get(of, 0.05) - (time.monotonic() - began), directory.until - time.monotonic())))
         raise
     began = time.monotonic()
     person = directory.person(entry, login)
     if not password:
         return person
-    if limit is not None:
-        limit.before(person.subject)
+    # Counted here first, then the directory's own count is read: of two at one moment the second sees the first in one of them.
+    counted = limit.before(person.subject) if limit is not None else None
     try:
+        if counted is not None:
+            directory.lock(entry["dn"]).spare(login, *counted)
         directory.password_fits(entry, person.login, password)
     except SignInError as e:
         if limit is not None and e.why == "password_expired":
             # Theirs, and to be changed: they come back with another one.
             limit.right()
-        elif limit is not None and e.outcome == "down":
-            # Cut off before the directory said anything of it.
+        elif limit is not None and (e.outcome == "down" or e.why in ("person_tries", "person_stopped")):
+            # Cut off before the directory said anything of it, or not sent.
             limit.unasked()
+        elif limit is not None:
+            limit.wrong()
         raise
     finally:
         _took[of] = min(1.0, time.monotonic() - began)
@@ -571,8 +689,8 @@ def check(db, provider, login, password, until=None, limit=None):
     """The Person (mapping.py) whose login and password these are. A person not found takes the time of one that is: the
     answer and its time tell no stranger which names there are. until: the moment it ends by (reach.within). Raises
     SignInError: the reaching ones, secret_*, bind_*, base_unknown, filter_bad, referred, no_subject, several, nobody,
-    password_wrong, person_off, person_locked, password_expired, and what limit does (limits.Limit, the count of this person's
-    wrong passwords). An empty password is password_wrong before anything is asked (a directory takes it for nobody at all, and
+    password_wrong, person_off, person_locked, person_tries, person_stopped, password_expired, and what limit does (limits.Limit,
+    the count of this person's wrong passwords). An empty password is password_wrong before anything is asked (a directory takes it for nobody at all, and
     says it signed in)."""
     if not password or not _is_text(password):
         raise SignInError("password_wrong", login=login)

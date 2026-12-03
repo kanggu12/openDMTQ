@@ -614,6 +614,14 @@ def ldap_people(library):
     with database() as con:
         con.execute("UPDATE SignInTry SET at = at - 1800 WHERE door = 'directory'")
     check("OpenLDAP: half an hour after the first of them the person signs in here too", said("sena") == ("ok", "", "sena-3"), said("sena"))
+    # It locks after five and counts until a right one: half an hour later the count here is empty, the one there is not.
+    got = [said("juno", f"{WRONG}-{n}")[1] for n in range(5)]
+    with database() as con:
+        con.execute("UPDATE SignInTry SET at = at - 1860 WHERE door = 'directory'")
+    got += [said("juno", f"{WRONG}-{n}")[1] for n in range(5, 7)] + [said("juno")[1]]
+    check("OpenLDAP: no guess is sent that could lock, however long somebody goes on", got == ["password_wrong"] * 4 + ["person_tries"] + ["person_stopped"] * 3
+          and direct(LDAP, "uid=juno,ou=people,dc=example,dc=test"), got)
+    check("OpenLDAP: once they have signed in there they sign in here", said("juno") == ("ok", "", "juno-2"), said("juno"))
     # Locked by what happened elsewhere: the right password is refused then, and said to be locked.
     for _ in range(5):
         direct(LDAP, "uid=hara,ou=people,dc=example,dc=test", WRONG)
@@ -708,9 +716,15 @@ def ad_people(domain):
               f"{want[0]} {want[1]} {want[2]}".rstrip(), got == want, got)
     check("Active Directory: the rights of its groups, one within another among them", (accounts().get("sena-4"), accounts().get("juno-3")) == (True, False),
           accounts())
+    # It locks after three: one of them typed at another door, so that one is sent from here.
+    direct(AD, "juno@ad.example.test", WRONG)
+    got = [ask("juno", f"{WRONG}-{n}", "site") for n in range(4)]
+    check("Active Directory: no guess is sent that could lock, with those at other doors counted", [g["why"] for g in got]
+          == ["password_wrong"] + ["person_tries"] * 3 and 29 <= got[-1]["minutes"] <= 32 and direct(AD, "juno@ad.example.test"), got)
+    check("Active Directory: once they have signed in there they sign in here", said("juno") == ("ok", "", "juno-3"), said("juno"))
     for _ in range(3):
-        said("hara", WRONG)
-    check("Active Directory: locked there after three wrong passwords", said("hara") == ("off", "person_locked", ""), said("hara"))
+        direct(AD, "hara@ad.example.test", WRONG)
+    check("Active Directory: locked there by wrong passwords elsewhere", said("hara") == ("off", "person_locked", ""), said("hara"))
     con = directory(AD, "administrator@ad.example.test")
     import ldap3
     at = "CN=Juno Example,CN=Users,DC=ad,DC=example,DC=test"

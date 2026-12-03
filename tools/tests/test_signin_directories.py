@@ -102,12 +102,92 @@ class Directories(SignedIn):
             self.assertEqual(self.sign_in(db, "nobody-here", "x").why, "person_tries")
             self.assertEqual([tuple(r) for r in db.rows("SELECT address FROM SignInTry WHERE address LIKE '%sena%' OR address LIKE '%nobody%'")], [])
 
-    def test_guesses_at_one_moment(self):
-        # SSO-069: sixteen at once are no more than one after another.
+    def test_no_try_locks_anyone(self):
+        # SSO-069: a directory that shows how it locks people and how many wrong ones it has counted, as Active Directory, OpenLDAP's
+        # password policy and 389 Directory Server do: none is sent that could be the last one, whatever was typed wrong at other
+        # doors, and however long somebody goes on.
+        for db in self.each():
+            for shows, forgets in (("ad", 1800), ("ad", 0), ("openldap", 0), ("openldap", 600), ("389", 600)):
+                with self.subTest(shows=shows, forgets=forgets):
+                    for old in providers.listed(db):
+                        providers.remove(db, old.id)
+                    there = self.made(lock_after=3, forgets=forgets, shows=shows)
+                    sena, hara, _ = there.person("sena"), there.person("hara"), there.person("juno")
+                    self.kept(db, there, preset="ad" if shows == "ad" else "openldap", attr_id="entryUUID", attr_login="uid", filter="(uid={login})",
+                              groups="memberof")
+                    self.assertTrue(self.sign_in(db, "sena").ok)
+                    ends = "person_tries" if forgets else "person_stopped"
+                    came = [self.sign_in(db, "sena", f"guess {n}", f"198.51.100.{n}") for n in range(6)]
+                    self.assertEqual([c.why for c in came], ["password_wrong"] * 2 + [ends] * 4)
+                    self.assertEqual({(c.outcome, c.counts) for c in came}, {("wrong", True)})
+                    self.assertEqual(there.wrong[sena], 2)
+                    # What the person reads: how long, where it is known. The directory's clock may be a minute and a half apart.
+                    said = came[-1].public()
+                    self.assertTrue((forgets + 60) / 60 <= said["minutes"] <= (forgets + 90) / 60 + 1 if forgets else "minutes" not in said, said)
+                    # One wrong at work and one here; a login nobody has is answered as one that somebody has.
+                    there.had(hara, time.time())
+                    self.assertEqual([self.sign_in(db, "hara", "x").why for _ in range(3)], ["password_wrong"] + [ends] * 2)
+                    self.assertEqual([self.sign_in(db, "nobody-here", "x").why for _ in range(3)], ["nobody"] * 2 + [ends])
+                    # Half an hour later this server's own count is empty: the directory's says whether one more may be wrong.
+                    there.later += 1900
+                    db.execute("UPDATE SignInTry SET at = at - 1900")
+                    came = [self.sign_in(db, "sena", f"guess {n}").why for n in range(4)]
+                    self.assertEqual(came, ["password_wrong"] * 2 + [ends] * 2 if forgets else [ends] * 4)
+                    self.assertEqual(there.wrong[sena], 2)
+                    # A person who signs in, there or here, is asked for again; one who is locked is told so.
+                    there.times.clear()
+                    db.execute("DELETE FROM SignInTry")
+                    self.assertTrue(self.sign_in(db, "sena").ok)
+                    for _ in range(3):
+                        there.had(sena, time.time() + there.later)
+                    self.assertEqual(self.sign_in(db, "sena").why, "person_locked")
+
+    def test_a_lock_that_is_not_shown(self):
+        # SSO-069: a directory that shows how it locks and not its counts, and one that shows neither, with the owner's own number of
+        # wrong ones; where the first wrong one locks, people still sign in.
+        for db in self.each():
+            there = self.made(lock_after=3)
+            there.entries["cn=staff,dc=example,dc=test"] = {"objectClass": ["pwdPolicy"], "pwdLockout": ["TRUE"], "pwdMaxFailure": [3]}
+            sena = there.person("sena")
+            p = self.kept(db, there)
+            self.assertEqual([self.sign_in(db, "sena", "x").why for _ in range(3)], ["password_wrong"] * 2 + ["person_stopped"])
+            self.assertEqual(there.wrong[sena], 2)
+            del there.entries["cn=staff,dc=example,dc=test"]
+            providers.change(db, p.id, {"settings": {"tries": 1}})
+            there.person("hara")
+            self.assertEqual([self.sign_in(db, "hara", "x").why for _ in range(2)], ["password_wrong", "person_tries"])
+            there.entries["cn=staff,dc=example,dc=test"] = {"objectClass": ["pwdPolicy"], "pwdLockout": ["TRUE"], "pwdMaxFailure": [1]}
+            there.person("juno")
+            self.assertEqual(self.sign_in(db, "juno").account, "juno")
+            for tries in (0, 21, True, "3", 2.5):
+                with self.assertRaises(BadFields) as no:
+                    providers.change(db, p.id, {"settings": {"tries": tries}})
+                self.assertEqual(no.exception.fields, {"settings.tries": "not_tries"})
+
+    def test_a_typo_in_another_spelling(self):
+        # SSO-069: three typos by the e-mail address, then the right password by the ID: what was wrong before is forgotten in every
+        # way the login is written. Someone else whose address begins as that ID keeps theirs.
         for db in self.each():
             there = self.made(lock_after=5)
+            there.person("juno", mail=["j.park@corp.example"])
+            other = there.person("juno.old", mail=["juno@elsewhere.example"])
+            self.kept(db, there, filter="(|(uid={login})(mail={login}))")
+            sign_in = lambda login, *pw: self.sign_in(db, login, *pw).why
+            for _ in range(2):
+                self.assertEqual([sign_in("j.park@corp.example", "typo") for _ in range(3)], ["password_wrong"] * 3)
+                self.assertEqual(sign_in("juno"), "")
+            self.assertEqual([sign_in("juno@elsewhere.example", "guess") for _ in range(2)], ["password_wrong"] * 2)
+            self.assertEqual(sign_in("juno"), "")
+            self.assertEqual([sign_in("juno@elsewhere.example", "guess") for _ in range(3)], ["password_wrong"] * 2 + ["person_tries"])
+            self.assertEqual(there.wrong[other], 4)
+
+    def test_guesses_at_one_moment(self):
+        # SSO-069: sixteen at once are no more than one after another, also where the directory's own count stops them sooner, which
+        # none of them is in yet when they are asked.
+        for db, shows, locks in [(db, *how) for db in self.each() for how in (("", 5), ("openldap", 3))]:
+            there = self.made(lock_after=locks, shows=shows)
             sena = there.person("sena")
-            self.kept(db, there)
+            self.kept(db, there, f"Office {locks}")
             out, gate = [], threading.Barrier(16)
 
             def guess(con, n):
@@ -120,8 +200,10 @@ class Directories(SignedIn):
                 r.start()
             for r in running:
                 r.join(60)
-            self.assertTrue(set(out) <= {"password_wrong", "person_tries", "timeout"} and len(out) == 16, out)
-            self.assertLessEqual(there.wrong.get(sena, 0), 4)
+            self.assertTrue(set(out) <= {"password_wrong", "person_tries", "person_stopped", "timeout"} and len(out) == 16, out)
+            self.assertIn("password_wrong", out)
+            self.assertLess(there.wrong.get(sena, 0), locks)
+            providers.remove(db, providers.listed(db)[0].id)
 
     def test_a_directory_that_is_cut_off_costs_nobody_a_try(self):
         # SSO-069: a password that was not looked at is no wrong one.
@@ -312,6 +394,56 @@ class Directories(SignedIn):
         with mock.patch.object(ldap, "CONNECT_SECONDS", 0.5):
             answer = trial.run(self.lite, "ldap", {"settings": {"urls": [there.url.replace("ldaps:", "ldap:")]}}, p)
         self.assertEqual([(s["key"], s["why"]) for s in answer["steps"] if s["state"] == "bad"], [("reach", "not_ldap")])
+
+    def test_the_same_people_by_another_attribute(self):
+        # SSO-068: the owner says that the people are the same: their links go by the new attribute from then on, so that they sign in
+        # to their accounts as before; who is gone there keeps the old one. Where nobody shows the new one nothing is changed.
+        for db in self.each():
+            there = self.made()
+            there.person("sena", subject="6c8a3f2e-0000-4000-8000-000000000001", employeeNumber=["1001"])
+            there.person("juno", subject="6c8a3f2e-0000-4000-8000-000000000002", employeeNumber=["1002"])
+            p = self.kept(db, there)
+            for who in ("sena", "juno"):
+                self.assertEqual(self.sign_in(db, who).account, who)
+            del there.entries["uid=juno,ou=people,dc=example,dc=test"]
+            with self.assertRaises(SignInError) as no:
+                providers.change(db, p.id, {"settings": {"attr_id": "carLicense"}, "links": "keep"})
+            self.assertEqual((no.exception.why, providers.one(db, p.id).settings["attr_id"]), ("no_subject", "entryUUID"))
+            providers.change(db, p.id, {"settings": {"attr_id": "employeeNumber"}, "links": "keep"})
+            self.assertEqual({r[0]: r[1] for r in db.rows("SELECT account, subject FROM IdentityLink")},
+                             {"sena": "1001", "juno": "6c8a3f2e-0000-4000-8000-000000000002"})
+            self.assertEqual((self.sign_in(db, "sena").account, db.value("SELECT COUNT(*) FROM SiteUser")), ("sena", 2))
+
+    def test_an_id_that_somebody_there_has(self):
+        # SSO-043: a new ID that a directory knows as someone's is theirs: with an account of that name their right password would be a
+        # wrong one here. Their own account may have it; what is no login, nobody's, the owner's, or asked while the directory is away
+        # or makes no accounts, is nobody's.
+        for db in self.each():
+            there = self.made()
+            mina, _ = there.person("mina", mail=["mina@corp.example"]), there.person("sena", mail=["sena@corp.example"])
+            p = self.kept(db, there, filter="(|(uid={login})(mail={login}))")
+            known = lambda login, account="": handoff.known_elsewhere(db, login, account, "owner")
+            self.assertEqual([known(x) for x in ("mina", "MINA", "sol", "owner", "", "x" * 192, "a b", "*")], [True, True] + [False] * 6)
+            self.assertEqual(self.sign_in(db, "mina").account, "mina")
+            db.execute("UPDATE SiteUser SET name = 'sol' WHERE name = 'mina'")
+            db.execute("UPDATE IdentityLink SET account = 'sol'")
+            self.assertEqual([known("mina", "SOL"), known("mina", "someone"), known("mina"), known("sena", "sol")], [False, True, True, True])
+            self.assertEqual({who for who, _ in there.shown}, {mina}, "somebody's password was sent")
+            # Two by one login: neither can sign in by it, and no third one takes it.
+            there.entries["uid=sena,ou=people,dc=example,dc=test"]["mail"] = ["mina"]
+            self.assertTrue(known("mina", "sol"))
+            providers.change(db, p.id, {"make_accounts": False})
+            self.assertFalse(known("sena"))
+            providers.change(db, p.id, {"make_accounts": True})
+            providers.turn(db, p.id, False)
+            self.assertFalse(known("sena"))
+            providers.turn(db, p.id, True)
+            self.assertTrue(known("sena"))
+            # Away: the ID is nobody's, within the time of a sign-in.
+            there.answers = "endless"
+            began = time.monotonic()
+            self.assertFalse(known("sena"))
+            self.assertLess(time.monotonic() - began, handoff.CHECK_SECONDS + 1)
 
     def test_a_persons_place(self):
         # SSO-040: the same group in another spelling of its place; a path at the top with its slash or without.

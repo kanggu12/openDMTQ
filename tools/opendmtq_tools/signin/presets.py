@@ -64,6 +64,9 @@ LDAP_SETTINGS = {
     "attr_login": "uid",
     "attr_name": "cn",
     "attr_mail": "mail",
+    # The wrong passwords of one person in half an hour after which the directory is not asked for them. One less than the fewest
+    # a directory is usually set to lock after, for one that does not say how many that is.
+    "tries": 4,
     "ca": "",
     "client_cert": "",
 }
@@ -126,7 +129,9 @@ PRESETS = (
      "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "389ds", "kind": "ldap", "name": "389 Directory Server",
      "ask": ({"name": "address", "example": "ldap.example.com", "needed": True},),
-     "fills": {"attr_id": "nsUniqueId"}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},
+     # Where it locks accounts it does so after three wrong passwords, unless it was told another number, and shows neither that nor
+     # what it has counted to an account without the right to it.
+     "fills": {"attr_id": "nsUniqueId", "tries": 2}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "ldap", "kind": "ldap", "name": "LDAP",
      "ask": ({"name": "address", "example": "ldap.example.com", "needed": True},),
      "fills": {}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},

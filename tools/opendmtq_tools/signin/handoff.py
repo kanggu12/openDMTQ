@@ -5,6 +5,7 @@ it came to, and notes it in the record (events.py).
     start()             a browser leaves for a provider
     back()              it is back: who it is here, or why not
     check_password()    an ID and a password no account here has, asked of the directories
+    known_elsewhere()   whether a directory knows an ID that an account is to get as somebody else's
     launcher_code()     the one-time code the PC launcher exchanges for its sign-in (server/portal/client.php?sso)
     open_once(), opened()   the one-time addresses of a trial sign-in and of linking an account
 """
@@ -183,7 +184,7 @@ def back(db, query, mark, owner="", address="", key=""):
             arrived = _arrived("ok", "", flow, provider, person)
         elif flow.door == "link":
             account = str(flow.carry.get("account") or "")
-            links.link(db, provider.id, person.subject, account, person.who, flow.carry.get("since"), owner)
+            links.link(db, provider.id, person.subject, account, person.who, flow.carry.get("since"), owner, str(flow.carry.get("once") or "none"))
             arrived = _arrived("ok", "", flow, provider, person, account=account)
         else:
             settled = mapping.settle(db, provider, person, owner, flow.door)
@@ -277,7 +278,7 @@ def _keep_result(db, carry, result):
 # ------------------------------------------------------------------------------------------------ an ID and a password
 
 # How much each refusal says, where several directories were asked: the most telling one is the answer.
-TELLS = {"nobody": 0, "several": 2, "password_wrong": 3, "person_tries": 4, "person_locked": 5}
+TELLS = {"nobody": 0, "several": 2, "password_wrong": 3, "person_tries": 4, "person_stopped": 4, "person_locked": 5}
 
 
 def check_password(db, login, password, door, owner="", address=""):
@@ -289,7 +290,8 @@ def check_password(db, login, password, door, owner="", address=""):
     no directory for are "wrong", unasked. Never more than CHECK_SECONDS in all.
 
     A person's wrong passwords are counted whatever address they come from (limits.py): a directory is not asked for someone who
-    had too many, and the answer is person_tries with the minutes.
+    had too many, nor for one whom one more would lock there, and the answer is person_tries with the minutes, or person_stopped
+    where no time sets the directory's count back.
 
     counts says whether the door keeps the try counted as a wrong one. Where no directory answered it does not for a person
     whose password is at a directory alone; it does for an ID with a password here, which was wrong: that one could be guessed
@@ -309,7 +311,7 @@ def check_password(db, login, password, door, owner="", address=""):
     strangers = []
     for n, (provider, name, subject) in enumerate(asked):
         # Each its share of the time left: one that hangs leaves the next its own.
-        share, limit = reach.within(max(0.0, until - time.monotonic()) / (len(asked) - n)), limits.Limit(db, provider.id, name)
+        share, limit = reach.within(max(0.0, until - time.monotonic()) / (len(asked) - n)), limits.Limit(db, provider, name)
         arrived, noted = _ask_one(db, provider, name, subject, password, door, owner, share, limit)
         if noted:
             _quietly(lambda: events.note(db, provider.id, door, arrived.outcome, arrived.why, arrived.who, arrived.account, address,
@@ -404,6 +406,31 @@ def asks_directories(db, login, row):
     return any(link["provider"] in here for link in links.of_account(db, row["name"]))
 
 
+def known_elsewhere(db, login, account="", owner=""):
+    """Whether a directory in use knows a new ID as someone's whose account here it is not: with that ID taken, their right
+    password would be a wrong one here. account: the account that is to get it ("" for a new one); owner: the owner's ID. Only
+    directories that make accounts count: elsewhere the owner makes them, under people's own IDs. Never more than CHECK_SECONDS;
+    a directory that does not answer, or cannot be asked, knows nobody."""
+    if not is_login(login) or login.casefold() == owner.casefold():
+        return False
+    with contextlib.suppress(*DB_ERRORS):
+        here = [p for p in providers.listed(db) if p.on and p.kind == "ldap" and p.make_accounts and not p.problem(db)]
+        if here:
+            with contextlib.suppress(SignInError):
+                ldap.library()
+        until = reach.within(CHECK_SECONDS)
+        for n, provider in enumerate(here):
+            try:
+                person = ldap.find(db, provider, login, reach.within(max(0.0, until - time.monotonic()) / (len(here) - n)))
+                if not account or (links.account_of(db, provider.id, person.subject) or "").casefold() != account.casefold():
+                    return True
+            except SignInError as e:
+                if e.why == "several":
+                    # Whoever of them: none can sign in by it, and none is to.
+                    return True
+    return False
+
+
 # ------------------------------------------------------------------------------------------------ what a door gets
 
 def site_link(db, account, page):
@@ -445,8 +472,11 @@ def opened(db, key, look=False):
     """What a one-time address was made for, taken: {"do": "trial" | "link", "provider", "account", "since", "result"}, or None
     for a key that is none, was used or ran out, and for a link whose account is gone or has another ID by now: whoever has
     that ID is someone else. Its way on is start() with the door "test" or "link" and it as carry. look: only looked at, for
-    the page that says what it is before the person goes on."""
+    the page that says what it is before the person goes on; "once" in it is what back() finds it by, to use it up with the link
+    it makes."""
     kept = (shared.look_once if look else shared.take_once)(db, OPEN_KIND, key)
+    if kept is not None and look:
+        kept["once"] = shared.token_hash(key)
     if kept is not None and kept["do"] == "link" and links.made_at(db, kept["account"]) != kept["since"]:
         return None
     return kept

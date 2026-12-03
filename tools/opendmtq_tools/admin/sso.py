@@ -7,6 +7,7 @@ host/opendmtq_host/apache.py), also where the admin pages are kept to the server
     open        a one-time address: a trial sign-in, an account's link, a sign-in on its way back to the server PC's localhost
     out         signs out at the service too, where it is set so
     check       the site's own question whether an ID and a password are right, signed; no proxy passes it
+    known       the site's own question whether a directory knows a new ID as somebody else's, the same way
 
 What a sign-in comes to is signin/handoff.py's; here it becomes a cookie, a redirect or a page. No answer is kept by a cache or
 named to another site, and the request logs leave the callback out (its address has the service's one-time code)."""
@@ -27,7 +28,7 @@ from flask import Response, make_response, redirect, render_template, request, u
 from .. import metrics
 from ..signin import errors, events, flows, handoff, oidc, providers
 from ..signin.errors import SignInError
-from . import auth, core, signin_page, this_pc
+from . import auth, core, setup, signin_page, this_pc
 from .core import DB_ERRORS, SSO, app, changed, db
 
 # The doors a browser begins at (a trial and a link begin at their one-time address, open).
@@ -123,12 +124,16 @@ def same_server(a, b):
 
 def on_this_pc(here):
     """Whether a visit to here is one to the server PC's own localhost, made on it, and here is an address of this server's: its
-    own port, or this service's own one, which nobody reaches from elsewhere (Kubernetes' port-forward takes any port). The
-    name alone says nothing: whoever asks writes it, and another program of that computer may listen at another port."""
+    own port, or the one this service listens on itself. The name alone says nothing: whoever asks writes it, and another
+    program of that computer may listen at another port, which would be given the key to the admin pages. In Kubernetes the
+    computer is whoever's port-forward it is, at the port they chose for it."""
     if not LOOPBACK.match(here) or not this_pc.from_this_pc():
         return False
-    at = urllib.parse.urlsplit(here)
-    return not request.headers.get("X-Forwarded-Host") or (at.port or (443 if at.scheme == "https" else 80)) == core.own_port()
+    at, through = urllib.parse.urlsplit(here), request.headers.get("X-Forwarded-Host")
+    if setup.IN_KUBERNETES and not through:
+        return True
+    ports = {core.own_port()} if through else {core.own_port(), int(request.environ.get("SERVER_PORT") or 0)}
+    return (at.port or (443 if at.scheme == "https" else 80)) in ports
 
 
 def from_another_site():
@@ -349,11 +354,11 @@ def admin_in(came):
 
 def admin_session(name, service, page, provider_id):
     """This browser's session as the account, as after a password on the sign-in page."""
-    who = auth.admin_account(name)
+    who = auth.admin_account(name, provider_id)
     if who is None:
         # Switched off, or its admin rights taken, in this moment.
         return stopped("admin", "not_allowed", "not_admin", provider_id, {"next": page}, name)
-    auth.sign_in_as(*who)
+    auth.sign_in_as(*who, by=provider_id)
     changed("login:ok", f"{who[0]}, {auth.client_ip()}, {service}")
     metrics.signin("admin", "ok")
     return signs_out_there(redirect(page_of("admin", page)), provider_id)
@@ -382,8 +387,9 @@ def launcher_in(came):
 def sso_open():
     """A one-time address. Its key is behind the #, which no server sees: the page posts it, with what only this browser's own
     page here can know (the challenge of its mark). An account's link says first whose account it links to what, and goes on
-    with a button: whatever reads a message's links before its reader does not use it up, and no other site's page presses
-    it."""
+    with a button: whatever reads a message's links before its reader does nothing, and no other site's page presses it. It is
+    used up once the account is linked (handoff.back): whoever the service kept waiting, or who cancelled there, opens it
+    again."""
     if request.method != "POST":
         mark = mark_here() or flows.new_mark()
         return mark_kept(landing("open", to=SSO + "/open", form={"fit": flows.challenge_of(mark)}), mark, OPEN_LIFE)
@@ -395,7 +401,7 @@ def sso_open():
     with db() as con:
         back = handoff.admin_opened(con, key, mark_here())
         once = None if back else handoff.opened(con, key, look=True)
-        if once and (once["do"] != "link" or request.form.get("go")):
+        if once and once["do"] != "link":
             once = handoff.opened(con, key)
     if back:
         return admin_session(back["account"], back["name"], back["next"], back["provider"])
@@ -440,13 +446,14 @@ def signed_out(door, token):
 
 # ------------------------------------------------------------------------------------------------ the site's own question
 
-def signed(header, key, body, now=None):
-    """Whether header (X-OpenDMTQ-Internal: <time>:<hex HMAC-SHA256 of "sso-check:<time>:<hex SHA-256 of the body>" by the
-    server's internal key>) was made by a part of this server for this body within SIGNED_SECONDS."""
+def signed(header, key, body, now=None, what="sso-check"):
+    """Whether header (X-OpenDMTQ-Internal: <time>:<hex HMAC-SHA256 of "<what>:<time>:<hex SHA-256 of the body>" by the
+    server's internal key>) was made by a part of this server for this body within SIGNED_SECONDS. what: which question it is,
+    so that the signature of one asks no other."""
     m = re.fullmatch(r"([0-9]{1,12}):([0-9a-f]{64})", (header or "").strip())
     if not key or not m or abs((time.time() if now is None else now) - int(m.group(1))) > SIGNED_SECONDS:
         return False
-    says = f"sso-check:{int(m.group(1))}:{hashlib.sha256(body).hexdigest()}"
+    says = f"{what}:{int(m.group(1))}:{hashlib.sha256(body).hexdigest()}"
     return hmac.compare_digest(hmac.new(key.encode("utf-8"), says.encode("ascii"), hashlib.sha256).hexdigest(), m.group(2))
 
 
@@ -455,21 +462,31 @@ def said(status, value):
     return Response(json.dumps(value, ensure_ascii=False, separators=(",", ":")), status, mimetype="application/json")
 
 
+def asked_by_the_site(what, *names):
+    """The texts of names in the JSON a part of this server posted, signed for what; or the answer to a question that is none:
+    (the texts, None) or (None, the answer)."""
+    body = request.get_data(cache=False) if (request.content_length or 0) <= CHECK_MOST else b""
+    with db() as con:
+        key = metrics.internal_key(lambda: con)
+    if not body or not signed(request.headers.get("X-OpenDMTQ-Internal"), key, body, what=what):
+        return None, said(403, {"error": "signature"})
+    try:
+        asked = json.loads(body)
+        values = [asked[name] for name in names]
+    except (ValueError, KeyError, TypeError):
+        values = [None]
+    return (values, None) if all(isinstance(v, str) for v in values) else (None, said(400, {"error": "bad_request"}))
+
+
 @app.route(SSO + "/check", methods=["POST"])
 def sso_check():
     """An ID and a password that no account here has, asked of the directories for the site's pages (its sign-in page and the
     PC client's): handoff.Arrived.public(). Only with the server's own signature, whoever reaches this address."""
-    body = request.get_data(cache=False) if (request.content_length or 0) <= CHECK_MOST else b""
-    with db() as con:
-        key = metrics.internal_key(lambda: con)
-    if not body or not signed(request.headers.get("X-OpenDMTQ-Internal"), key, body):
-        return said(403, {"error": "signature"})
-    try:
-        asked = json.loads(body)
-        login, password, door, address = (asked[k] for k in ("login", "password", "door", "address"))
-    except (ValueError, KeyError, TypeError):
-        return said(400, {"error": "bad_request"})
-    if not all(isinstance(v, str) for v in (login, password, door, address)) or door not in DOORS:
+    values, no = asked_by_the_site("sso-check", "login", "password", "door", "address")
+    if no:
+        return no
+    login, password, door, address = values
+    if door not in DOORS:
         return said(400, {"error": "bad_request"})
     try:
         address = str(ipaddress.ip_address(address))
@@ -481,3 +498,14 @@ def sso_check():
             return said(200, handoff.check_password(con, login, password, door, core.ADMIN_USER, address).public())
     except DB_ERRORS:
         return said(200, handoff.Arrived("down", "database").public())
+
+
+@app.route(SSO + "/known", methods=["POST"])
+def sso_known():
+    """Whether a directory knows the ID a player wants for their account as somebody else's ({"login": the new ID, "account": the
+    one it has now}): {"known"}. Only with the server's own signature."""
+    values, no = asked_by_the_site("sso-known", "login", "account")
+    if no:
+        return no
+    with db() as con:
+        return said(200, {"known": handoff.known_elsewhere(con, *values, owner=core.ADMIN_USER)})

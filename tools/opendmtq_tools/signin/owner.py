@@ -10,7 +10,7 @@ The names, every one of them optional in a change:
     issuer                                   the preset's own first answers; a directory's address may be several, the one after
                                              the other asked where the first does not answer
     client_id, scopes, claim_login, claim_groups, sign_out_there
-    bind_dn, base, filter, group_lookup, groups_base, groups_filter, attr_id, attr_login, attr_name, attr_mail
+    bind_dn, base, filter, group_lookup, groups_base, groups_filter, attr_id, attr_login, attr_name, attr_mail,
                                              a setting; "" is what its preset has
     ca, client_cert                          a certificate: its text, or its file's path on the server PC; "" for none
     client_secret, bind_password, client_key, client_key_password
@@ -49,7 +49,7 @@ RENAMED = {"group_lookup": "groups"}
 SETTINGS = {
     "oidc": ("client_id", "scopes", "claim_login", "claim_groups", "sign_out_there", "ca", "client_cert"),
     "ldap": ("bind_dn", "base", "filter", "group_lookup", "groups_base", "groups_filter", "attr_id", "attr_login", "attr_name",
-             "attr_mail", "ca", "client_cert"),
+             "attr_mail", "tries", "ca", "client_cert"),
 }
 PEOPLE = ("who", "groups", "domain", "admin_groups")
 

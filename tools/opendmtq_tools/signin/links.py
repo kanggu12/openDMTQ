@@ -55,13 +55,19 @@ def made_at(db, account):
     return db.value("SELECT created_at FROM SiteUser WHERE name = ?", (str(account),))
 
 
-def link(db, provider_id, subject, account, name="", since=None, owner=""):
+def link(db, provider_id, subject, account, name="", since=None, owner="", once=""):
     """A provider's person linked to an account that is there (the Accounts page's Link). Nothing is taken from anyone for it: a
     person who signs in to another account goes on doing so until that link is taken away, and so does the account's own
-    person. since: when the account was made (made_at), where it was chosen a while ago; owner: the owner's ID. Raises
-    SignInError provider_gone, no_account, owners_id, person_linked, account_linked."""
+    person. since: when the account was made (made_at), where it was chosen a while ago; owner: the owner's ID; once: the hash of
+    the one-time address this comes from ("" for none), which is used up with it. Raises SignInError provider_gone, no_account,
+    owners_id, person_linked, account_linked, ran_out."""
     def work(tx):
         """The account and the provider still there and neither linked elsewhere, then the link, under the account's guard."""
+        if once:
+            tx.execute("DELETE FROM ShownOnce WHERE token_hash = ?", (once,))
+            if tx.changes() != 1:
+                # Another sign-in used it meanwhile: an address links one person. (What is refused below leaves it as it was.)
+                raise SignInError("ran_out")
         if tx.value("SELECT 1 FROM IdentityProvider WHERE id = ?", (str(provider_id),)) is None:
             raise SignInError("provider_gone")
         row = tx.row("SELECT name, created_at FROM SiteUser WHERE name = ?", (str(account),))

@@ -578,7 +578,7 @@ class OpenIdConnect(SignedIn):
                 db.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES ('mina', 'pbkdf2_sha256$x', '', 1)")
                 self.assertEqual(self.why_of(handoff.open_once, db, BASE, "link", p.id, "nobody"), "no_account")
                 link = handoff.open_once(db, BASE, "link", p.id, "MINA")
-                came = self.go(db, p, "link", carry=handoff.opened(db, link["url"].split("#")[1]))
+                came = self.go(db, p, "link", carry=handoff.opened(db, link["url"].split("#")[1], look=True))
                 self.assertEqual((came.outcome, came.account), ("ok", "MINA"))
                 self.assertEqual(links.account_of(db, p.id, "person-1"), "mina")
                 providers.turn(db, p.id, True)

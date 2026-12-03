@@ -123,7 +123,7 @@ sso() {
           fail "$what: door $door, from $from, $path: $got"
         fi
       done
-      for path in /opendmtq/sso/check /opendmtq/sso/%63heck /opendmtq/sso//check /opendmtq/sso/start/../check /opendmtq/sso/open/../check \
+      for path in /opendmtq/sso/check /opendmtq/sso/known /opendmtq/sso/%63heck /opendmtq/sso//check /opendmtq/sso/start/../check /opendmtq/sso/open/../check \
         /opendmtq/sso/callback /opendmtq/sso/callback/x/check /opendmtq/sso/callback/../check \
         //opendmtq/sso/check /opendmtq/sso/check/ /opendmtq/sso/start/check /opendmtq/sso/start%2f..%2fcheck /opendmtq/sso/ /opendmtq/admin/../sso/check; do
         got=$(visit "$door" "$from" "$path")
@@ -300,7 +300,7 @@ for where in loopback elsewhere; do
     got="$(host_visit $where $path) $(host_visit $where $path "X-Forwarded-For: 198.51.100.7")"
     if [ "$got" = "200 200" ]; then pass "host install, $where, $path: passed on"; else fail "host install, $where, $path: $got"; fi
   done
-  for path in /opendmtq/sso/check /opendmtq/sso/%63heck /opendmtq/sso/start/../check /opendmtq/admin/../sso/check; do
+  for path in /opendmtq/sso/check /opendmtq/sso/known /opendmtq/sso/%63heck /opendmtq/sso/start/../check /opendmtq/admin/../sso/check; do
     got=$(host_visit $where $path)
     case "$got" in
       403|404) pass "host install, $where, $path: $got, not passed on" ;;

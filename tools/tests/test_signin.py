@@ -369,6 +369,16 @@ class Providers(FreshDatabases):
                         providers.change(d, at.id, {"settings": settings})
                     self.assertEqual(bad.exception.fields, {"secrets." + secret: "secret_again"})
                     self.assertEqual(providers.one(d, at.id).settings, at.settings)
+            # (The account alone is taken away, at the address it was typed for.)
+            r, account, elsewhere = providers.add(d, {**directory, "name": "Another"}), directory["settings"]["bind_dn"], {"urls": ["ldaps://listener.example.net"]}
+            self.assertNotIn("bind_password", providers.change(d, r.id, {"settings": {**elsewhere, "bind_dn": ""}}).sealed)
+            # In two steps, the first without a service account: its password went with it, and is typed for the new address.
+            with self.assertRaises(BadFields) as bad:
+                providers.change(d, r.id, {"settings": {**elsewhere, "bind_dn": account}})
+            self.assertEqual(bad.exception.fields, {"secrets.bind_password": "needs_password"})
+            self.assertIn("bind_password", providers.change(d, r.id, {"settings": {"bind_dn": account}, "secrets": {"bind_password": "for the new one"}}).sealed)
+            # A password with no account is none's.
+            self.assertNotIn("bind_password", providers.change(d, r.id, {"settings": {"bind_dn": ""}, "secrets": {"bind_password": "nobody's"}}).sealed)
             # The same place: a slash, the other way to the same directory, one of its addresses less, no service account at all.
             for at, settings in ((p, {"issuer": issuer + "/"}), (p, {"issuer": issuer}), (q, {"urls": ["ldap://ldap.example.com"]}),
                                  (q, {"urls": ["ldaps://ldap.example.com:636"]})):
@@ -404,6 +414,21 @@ class Providers(FreshDatabases):
                 self.assertEqual((links.count(d, p.id), d.value("SELECT COUNT(*) FROM SiteUser")), (0, 1))
                 # Nobody is linked any more: nothing to ask.
                 self.assertIsNone(why_of(change, elsewhere))
+
+    def test_the_lasting_id_by_another_attribute(self):
+        # SSO-068: another attribute for the people's lasting ID while accounts are linked: their IDs are no one's there by the new one,
+        # so the owner is asked as for another directory. In another letter case it is the same one.
+        for d in self.each():
+            d.execute("INSERT INTO SiteUser (name, pass, created_at) VALUES ('sena', 'x', 1)")
+            p = providers.add(d, {"kind": "ldap", "name": "Directory", "settings": {"preset": "openldap", "urls": ["ldaps://ldap.example.com"],
+                                                                                    "base": "ou=people,dc=example,dc=com"}})
+            links.link(d, p.id, "6c8a3f2e-0000-4000-8000-000000000001", "sena", "sena")
+            self.assertIsNone(why_of(providers.change, d, p.id, {"settings": {"attr_id": "ENTRYUUID"}}))
+            with self.assertRaises(errors.LinksAsked) as asked:
+                providers.change(d, p.id, {"settings": {"attr_id": "uid"}})
+            self.assertEqual((asked.exception.linked, links.count(d, p.id)), (1, 1))
+            providers.change(d, p.id, {"settings": {"attr_id": "uid"}, "links": "drop"})
+            self.assertEqual(links.count(d, p.id), 0)
 
     def test_a_file_that_went_missing_holds_up_nothing_else(self):
         # SSO-024: an authority's file that is gone is named where it is used; the provider's name, its switch and its return

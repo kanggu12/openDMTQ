@@ -12,6 +12,7 @@ import ssl
 import sys
 import tempfile
 import threading
+import time
 
 READER = "cn=reader,dc=example,dc=test"
 
@@ -69,7 +70,8 @@ def parts(data):
 
 class Directory(socketserver.ThreadingTCPServer):
     """One directory: entries {place: {attribute: [values]}}, passwords {place: password}; lock_after: how many wrong ones lock
-    an entry (0 for never), wrong: how many each had; size: the most entries of an answer (0 for all); ranges: the most values of an
+    an entry (0 for never), wrong: how many each had, forgets: the seconds after which they are no longer counted (0 for never),
+    shows: how the service account sees it all: "" not at all, "ad" as at Active Directory, "openldap", "389"; size: the most entries of an answer (0 for all); ranges: the most values of an
     attribute at a time, as Active Directory gives them (0 for all); answers: "", or how it lies ("endless", "deep", "half": no
     values after the first ones). bound: {place: (the code, the words and the password policy's value)} a right password is
     answered with; whoever has to change theirs first (the code 0 and such a value) is told nothing more. shown: every password
@@ -90,8 +92,10 @@ class Directory(socketserver.ThreadingTCPServer):
         self.url = f"ldaps://127.0.0.1:{self.server_address[1]}"
         self.entries = {"dc=example,dc=test": {"objectClass": ["domain"]}}
         self.passwords, self.wrong, self.shown, self.searched = {READER: "reader"}, {}, [], []
-        self.lock_after = self.size = self.ranges = 0
-        self.answers, self.bound = "", {}
+        self.lock_after = self.forgets = self.size = self.ranges = 0
+        self.answers, self.bound, self.shows = "", {}, ""
+        # When each one's wrong passwords were, and how much later it is there than here.
+        self.times, self.later = {}, 0
 
     def person(self, login, password="pw", subject=None, groups=(), **more):
         """A person kept: their place."""
@@ -110,6 +114,46 @@ class Directory(socketserver.ThreadingTCPServer):
     def settings(self, **more):
         """The settings of a provider that asks it."""
         return {"preset": "openldap", "urls": [self.url], "base": "ou=people,dc=example,dc=test", "bind_dn": READER, "ca": self.ca, **more}
+
+    def had(self, place, *wrong):
+        """The wrong passwords of a person that count, with one more where the moment of it is given."""
+        now, times = time.time() + self.later, self.times.setdefault(place, [])
+        times += wrong
+        last = times[-1] if times else 0
+        # OpenLDAP forgets them one by one, the others all together.
+        self.times[place] = times = [t for t in times if not self.forgets or (t if self.shows == "openldap" else last) + self.forgets > now]
+        self.wrong[place] = len(times)
+        if not times:
+            del self.wrong[place]
+        return len(times)
+
+    def seen(self, place):
+        """What the service account sees of how a person is locked, or of how anyone is: the real ones' own attributes and forms."""
+        times, written = self.times.get(place, []), lambda at: time.strftime("%Y%m%d%H%M%S", time.gmtime(at - self.later))
+        locked = bool(self.lock_after) and len(times) >= self.lock_after
+        if self.shows == "ad":
+            if place == "dc=example,dc=test":
+                return {"lockoutThreshold": [self.lock_after], "lockOutObservationWindow": [-self.forgets * 10 ** 7]}
+            # (The count stays as it was until the next wrong one, however long ago the last was.)
+            return {"badPwdCount": [len(times)], "badPasswordTime": [int((times[-1] - self.later + 11644473600) * 10 ** 7) if times else 0],
+                    "msDS-User-Account-Control-Computed": [16 if locked else 0]}
+        if self.shows == "openldap" and times:
+            return {"pwdFailureTime": [written(t) + ".244926Z" for t in times], **({"pwdAccountLockedTime": [written(times[-1]) + "Z"]} if locked else {})}
+        if self.shows == "389" and place == "cn=config":
+            return {"passwordLockout": ["on"], "passwordMaxFailure": [self.lock_after], "passwordResetFailureCount": [self.forgets]}
+        if self.shows == "389" and times:
+            return {"passwordRetryCount": [len(times)], "retryCountResetTime": [written(times[-1] + self.forgets) + "Z"],
+                    **({"accountUnlockTime": [written(times[-1] + 3600) + "Z"]} if locked else {})}
+        return {}
+
+    def policies(self):
+        """Its configuration and policies as entries of their own, where the service account sees them."""
+        if self.shows == "openldap":
+            most = {"objectClass": ["pwdPolicy"], "pwdLockout": ["TRUE"], "pwdFailureCountInterval": [self.forgets]}
+            return {"cn=staff,ou=policies,dc=example,dc=test": {**most, "pwdMaxFailure": [self.lock_after]},
+                    "cn=machines,ou=policies,dc=example,dc=test": {**most, "pwdMaxFailure": [50]},
+                    "cn=open,ou=policies,dc=example,dc=test": {**most, "pwdLockout": ["FALSE"], "pwdMaxFailure": [1]}}
+        return {"cn=config": {"objectClass": ["nsslapdConfig"]}} if self.shows == "389" else {}
 
     def handle_error(self, request, client_address):
         """A visitor that went away in the middle of something is no trouble; a mistake of this module's is said."""
@@ -167,13 +211,14 @@ class Asked(socketserver.StreamRequestHandler):
         s, place, password = self.server, asked[1][1].decode(), asked[2][1].decode("utf-8", "replace")
         if place != READER:
             s.shown.append((place, password))
-        locked = s.lock_after and s.wrong.get(place, 0) >= s.lock_after
+        locked = s.lock_after and s.had(place) >= s.lock_after
         if place and not locked and s.passwords.get(place) == password:
             s.wrong.pop(place, None)
+            s.times.pop(place, None)
             code, words, policy = s.bound.get(place, (0, "", b""))
             self.stopped = code == 0 and policy != b""
             return self.end(0x61, code, words, policy)
-        s.wrong[place] = s.wrong.get(place, 0) + 1
+        s.had(place, time.time() + s.later)
         return self.end(0x61, 49, "account locked" if locked else "")
 
     def search(self, asked):
@@ -194,7 +239,7 @@ class Asked(socketserver.StreamRequestHandler):
         if s.answers == "half" and any(";range=" in name for name in self.wanted):
             # Busy.
             return self.end(0x65, 51)
-        found = [(place, has) for place, has in s.entries.items()
+        found = [(place, {**has, **s.seen(place)}) for place, has in {**s.entries, **s.policies()}.items()
                  if (place.casefold() == base or not only and place.casefold().endswith("," + base)) and self.fits(asked[6], has)]
         most = min(x for x in (int.from_bytes(asked[3][1], "big"), s.size, 10 ** 9) if x)
         for place, has in found[:most]:

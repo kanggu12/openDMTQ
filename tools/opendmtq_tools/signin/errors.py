@@ -70,6 +70,7 @@ WHYS = {
     "person_off": ("off", ("login",)),              # switched off at the provider
     "person_locked": ("off", ("login",)),           # locked there after wrong passwords
     "person_tries": ("wrong", ("login", "minutes")),  # too many wrong passwords were typed for them here: the directory is not asked
+    "person_stopped": ("wrong", ("login",)),        # one more wrong password would lock them there, and only a sign-in there sets it back
     "password_expired": ("off", ("login",)),        # the password ran out there, or must be changed first
     "rules_refuse": ("not_allowed", ("login",)),    # the rules let them in nowhere
     "groups_cut": ("refused", ("login", "group")),  # the provider did not give all their groups, and a rule names one
@@ -98,8 +99,8 @@ OUTCOMES = ("ok", "wrong", "off", "not_allowed", "down", "refused")
 
 # What a person at a door may read of why, beside the outcome's own words: their own sign-in's, never one of the
 # provider's setup (that is the owner's, on the Sign-in page).
-PERSONS = ("cancelled", "ran_out", "person_off", "person_locked", "person_tries", "password_expired", "account_off", "no_account",
-           "rules_refuse", "not_admin", "no_free_id", "owners_id", "person_linked", "account_linked", "provider_off", "door_closed",
+PERSONS = ("cancelled", "ran_out", "person_off", "person_locked", "person_tries", "person_stopped", "password_expired", "account_off",
+           "no_account", "rules_refuse", "not_admin", "no_free_id", "owners_id", "person_linked", "account_linked", "provider_off", "door_closed",
            "token_time", "too_many")
 
 

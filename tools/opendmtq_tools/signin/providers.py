@@ -58,6 +58,7 @@ FIELD_WHYS = (
     "no_login_mark",    # a filter that does not say where the typed name goes ({login})
     "not_filter",       # a filter whose brackets do not close
     "not_dn",           # no place in a directory (dc=example,dc=com)
+    "not_tries",        # no number of wrong passwords from 1 to 20
     "missing_file",     # a path this server cannot read
     "not_cert",         # no certificate
     "not_key",          # no private key
@@ -74,12 +75,15 @@ MOST = 20
 NAME_MAX = 40
 TEXT_MAX = 2000
 RULES_MAX = 50
+# The most wrong passwords an owner may let through to a directory in half an hour.
+TRIES_MOST = 20
 
 # The column off's number for a provider that was never on.
 NEVER_ON = 2
 
-# How long a save looks for the groups its rules name.
+# How long a save looks for the groups its rules name, and for the linked people by another attribute.
 PLACES_SECONDS = 5
+PEOPLE_SECONDS = 20
 
 # The providers' guard: every change of one waits for the one before it, on every replica.
 GUARD = "signin-providers"
@@ -251,21 +255,35 @@ def moved_secret(kind, old, new):
         return "client_secret" if _issuer_of(old) != _issuer_of(new) else ""
     known = _ldap_places(old)
     known |= {(host, port) for host, _ in known for port in (389, 636)}
+    # (A service account that is taken away takes its password with it: _fitting().)
     return "bind_password" if new["bind_dn"] and _ldap_places(new) - known else ""
+
+
+def _fitting(kind, settings, sealed):
+    """The secrets that go with settings: a directory that is read without an account has no password for one. Kept, it would
+    go along to whatever address is set next, and to whoever is there once an account is named again."""
+    return {k: v for k, v in sealed.items() if k != "bind_password" or kind != "ldap" or settings["bind_dn"]}
 
 
 def other_service(kind, old, new):
     """Whether new settings may be another service's, whose people only look like the ones of old: another issuer; another
-    directory's tree, or another directory where none is named. Their lasting ids are compared letter for letter, and at
-    another service the same one may be someone else."""
+    directory's tree, or another directory where none is named; another attribute for the lasting id. Their lasting ids are
+    compared letter for letter, and at another service the same one may be someone else."""
     if kind == "oidc":
         return _issuer_of(old) != _issuer_of(new)
+    if _other_id(old, new):
+        return True
     # The tree is a place's end: dc=example,dc=com of ou=people,dc=example,dc=com, or its last part where it has no dc.
     parts = [re.sub(r"\s*([,=])\s*", r"\1", s["base"]).casefold().split(",") for s in (old, new)]
     trees = [[p for p in names if p.startswith("dc=")] or names[-1:] for names in parts]
     if all(s["base"] for s in (old, new)):
         return trees[0] != trees[1]
     return not {host for host, _ in _ldap_places(old)} & {host for host, _ in _ldap_places(new)}
+
+
+def _other_id(old, new):
+    """Whether a directory's people are told apart by another attribute than they were."""
+    return old["attr_id"].lower() != new["attr_id"].lower()
 
 
 def _issuer(value):
@@ -341,6 +359,8 @@ def _check_ldap(settings):
         # The lasting id and the login are what a person is told apart by; a name and an address may be nowhere.
         need = name in ("attr_id", "attr_login")
         bad[name] = ("missing" if need else "") if not settings[name] else "" if ATTRIBUTE.match(settings[name]) else "bad_characters"
+    # (A yes is a number to Python.)
+    bad["tries"] = "" if type(settings["tries"]) is int and 1 <= settings["tries"] <= TRIES_MOST else "not_tries"
     return bad
 
 
@@ -538,6 +558,26 @@ def _placed(rules, places):
                                for rule in rules.get("rules") or []]}
 
 
+def _by_another_id(db, old, fields):
+    """The linked people's lasting ids by the attribute fields names, {the one they are kept by: the new one}, where the owner
+    says that they are the same people: they go on signing in to their accounts. {} where that attribute stays. Raises what
+    stops the look, and no_subject where the directory shows it of none of them."""
+    now = whole_fields(old.kind, fields, old)["settings"]
+    if old.kind != "ldap" or fields.get("links") != "keep" or not _other_id(old.settings, now):
+        return {}
+    from . import ldap, trial
+    kept = [row[0] for row in db.rows("SELECT subject FROM IdentityLink WHERE provider = ?", (old.id,))]
+    found = {}
+    if kept:
+        with ldap.Directory(trial.Tried(old.kind, fields, old), db, reach.within(PEOPLE_SECONDS)) as directory:
+            found = {subject: directory.subject_of(old.settings["attr_id"], subject) for subject in kept}
+        # (Someone who is in the directory no more keeps the one they had.)
+        found = {subject: new for subject, new in found.items() if new}
+        if not found:
+            raise SignInError("no_subject", attribute=now["attr_id"])
+    return found
+
+
 def _sealed(db, provider_id, typed, kept):
     """A provider's secrets after typed (clear texts by name) came: the kept ones with the new sealed, a "" taken away."""
     out = dict(kept)
@@ -567,7 +607,7 @@ def add(db, fields):
     whole["rules"] = _placed(whole["rules"], _group_places(db, kind, fields))
     provider_id = randoms.token_hex(8)
     # Sealed before the transaction: the key's first look may write (its row made), which waits for no guard then.
-    sealed = _sealed(db, provider_id, fields.get("secrets", {}), {})
+    sealed = _fitting(kind, whole["settings"], _sealed(db, provider_id, fields.get("secrets", {}), {}))
     now = int(time.time())
 
     def work(tx):
@@ -608,7 +648,7 @@ def change(db, provider_id, fields):
         why = certs.pair_problem(new_cert, old.secret(db, "client_key"),
                                  old.secret_or_empty(db, "client_key_password") if password is None else password)
         _refuse({"secrets.client_key": why} if why else {})
-    new, places = _sealed(db, provider_id, typed, {}), _group_places(db, old.kind, fields, old)
+    new, places, people = _sealed(db, provider_id, typed, {}), _group_places(db, old.kind, fields, old), _by_another_id(db, old, fields)
     now = int(time.time())
 
     def work(tx):
@@ -629,6 +669,8 @@ def change(db, provider_id, fields):
             linked = int(tx.value("SELECT COUNT(*) FROM IdentityLink WHERE provider = ?", (here.id,), 0) or 0)
             if linked and fields.get("links") not in ("keep", "drop"):
                 raise LinksAsked(linked)
+            for subject, by_another in people.items():
+                tx.execute("UPDATE IdentityLink SET subject = ? WHERE provider = ? AND subject = ?", (by_another, here.id, subject))
             if fields.get("links") != "keep":
                 tx.execute("DELETE FROM IdentityLink WHERE provider = ?", (here.id,))
                 # Nobody has told the other service this server's return address yet.
@@ -636,7 +678,7 @@ def change(db, provider_id, fields):
                     whole["settings"]["return_url"] = ""
             # What was begun at the service it was is answered there.
             tx.execute("DELETE FROM SignInFlow WHERE provider = ?", (here.id,))
-        sealed = {k: v for k, v in {**here.sealed, **new}.items() if typed.get(k, v)}
+        sealed = _fitting(here.kind, whole["settings"], {k: v for k, v in {**here.sealed, **new}.items() if typed.get(k, v)})
         tx.execute("UPDATE IdentityProvider SET name = ?, off = ?, doors = ?, settings = ?, secrets = ?, make_accounts = ?, "
                    "rules = ?, changed_at = ? WHERE id = ?",
                    (whole["name"], 0 if whole["on"] else NEVER_ON if here.never_on else 1, _text(whole["doors"]), _text(whole["settings"]), _text(sealed),

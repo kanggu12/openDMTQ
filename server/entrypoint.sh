@@ -149,7 +149,7 @@ fi
 if [ -n "${ADMIN_URL:-}" ]; then
     # The sign-ins through a sign-in service (/opendmtq/sso/) are the admin service's too, and players' as well as the
     # owner's: on every door and from anywhere, also where the admin pages are kept to the server PC. The addresses a browser
-    # goes through and no other: the site's own question to the admin service (/opendmtq/sso/check) is never passed on.
+    # goes through and no other: the site's own questions to the admin service (/opendmtq/sso/check, known) are never passed on.
     cat > "$SSO" <<CONF
 <LocationMatch "^/opendmtq/sso/(?:start|callback/[a-z0-9-]{1,40}|open|out)\$">
     # The visitor's own address, as on the admin pages' paths.

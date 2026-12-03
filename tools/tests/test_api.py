@@ -2912,6 +2912,7 @@ PAGE_ACTIONS = {
     # A browser's way to a sign-in service and back (sso.py).
     **{f"sso_{name}": "a browser's sign-in through a service: the API takes a token instead" for name in ("start", "callback", "open", "out")},
     "sso_check": "the site's own question to the admin service, with the server's signature",
+    "sso_known": "the site's own question to the admin service, with the server's signature",
     "logout": "a browser's sign-out: a token is revoked instead",
     "set_lang": "the pages' language: the API answers in English",
     "old_address": "the pages' old address, which leads to the new one",

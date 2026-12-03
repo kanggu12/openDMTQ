@@ -253,12 +253,12 @@ def _linked(tx, provider, person, account, role, door, owner):
         return "provider_gone"
     if links.account_of(tx, provider.id, person.subject) != account:
         return None
-    row = tx.row("SELECT name, pass, admin, off, admin_until FROM SiteUser WHERE name = ?", (account,))
+    row = tx.row("SELECT name, pass, admin, off, admin_until, admin_by FROM SiteUser WHERE name = ?", (account,))
     if row is None:
         # The account is gone and its link stayed: the person is a new one.
         links.unlink(tx, provider.id, account)
         return None
-    name, kept, admin, off, until = row[0], row[1], bool(row[2]), bool(row[3]), row[4]
+    name, kept, admin, off, until, by, now = row[0], row[1], bool(row[2]), bool(row[3]), row[4], row[5], int(time.time())
     if name.casefold() == owner.casefold():
         # Made or linked before the owner took that ID: whoever signs in by it on the site is the owner.
         return "owners_id"
@@ -266,23 +266,27 @@ def _linked(tx, provider, person, account, role, door, owner):
         # Given or taken away before anything else is decided: rights that are gone at the provider are gone here too, with the
         # account's sessions on the admin pages and its API tokens, which go by them. Rights that the Accounts page gave stay as
         # they are, without an end, while the rules say the same.
-        admin = role == "admin"
+        had, admin = admin and (until is None or until > now or by == provider.id), role == "admin"
+        if admin and not had:
+            # What was made under rights that someone had to this account before is not to work again by these.
+            tx.execute("DELETE FROM ApiToken WHERE owner = 0 AND admin = ?", (name,))
         tx.execute("UPDATE SiteUser SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?",
-                   (int(admin), provider.id if admin else "", int(time.time()) + RIGHTS_LAST if admin else None, name))
-    elif admin and until is not None and until <= time.time():
-        # Given by rules that name no admins any more, or by another provider, and over.
+                   (int(admin), provider.id if admin else "", now + RIGHTS_LAST if admin else None, name))
+    elif until is not None and (until <= now or by != provider.id):
+        # Over, or given by another provider: those count for a sign-in through that one (admin/auth.py admin_by_way).
         admin = False
     if role == "refuse":
-        # They may not come in any more: what they are signed in with elsewhere ends too. An account with a password of its
-        # own keeps it, as that way in is not the provider's.
+        # They may not come in any more: what they are signed in with elsewhere ends too, and the API tokens they made, whoever
+        # gave them their admin rights. An account with a password of its own keeps it, as that way in is not the provider's.
         if is_external(kept):
             tx.execute("UPDATE SiteUser SET pass = ? WHERE name = ?", (external_pass(), name))
+            tx.execute("DELETE FROM ApiToken WHERE owner = 0 AND admin = ?", (name,))
         return "rules_refuse"
     if off:
         return "account_off"
     if door == "admin" and not admin:
         return "not_admin"
-    tx.execute("UPDATE SiteUser SET signed_in_at = ? WHERE name = ?", (int(time.time()), name))
+    tx.execute("UPDATE SiteUser SET signed_in_at = ? WHERE name = ?", (now, name))
     links.seen(tx, provider.id, person.subject, person.who)
     return Settled(name, admin)
 

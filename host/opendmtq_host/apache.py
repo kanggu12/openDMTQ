@@ -254,8 +254,8 @@ def admin_conf(values):
         '<LocationMatch "^/(opendmtq/)?admin/login">',
         "    LimitRequestBody 8192",
         "</LocationMatch>",
-        # The addresses a browser goes through to a sign-in service and back, and no other there: the site's own question to
-        # the admin service (/opendmtq/sso/check) is never passed on. As the server image's (server/entrypoint.sh).
+        # The addresses a browser goes through to a sign-in service and back, and no other there: the site's own questions to
+        # the admin service (/opendmtq/sso/check, known) are never passed on. As the server image's (server/entrypoint.sh).
         f'<LocationMatch "{SSO_PATHS}">',
         '    RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"',
         "    RequestHeader unset X-Server-PC",

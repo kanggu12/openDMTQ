@@ -17,7 +17,7 @@ import urllib.request
 from flask import abort, flash, g, redirect, render_template, request, session, url_for
 
 from .. import metrics, owner, shared
-from ..signin import handoff
+from ..signin import handoff, providers
 from . import core
 from .core import DB_ERRORS, app, BASE, changed, db, same_text, t, tp
 
@@ -239,7 +239,7 @@ def _owner_session_current(began):
 def signed_in():
     """True while this browser's sign-in counts (signed_in_now), worked out once a request: every page asks it several
     times, and each look reads the database."""
-    key = (session.get("ok"), session.get("sid"), session.get("stamp"), session.get("who"), session.get("pw"))
+    key = tuple(session.get(name) for name in ("ok", "sid", "stamp", "who", "pw", "by"))
     known = g.get("signed_in_seen")
     if known is not None and known[0] == key:
         return known[1]
@@ -260,7 +260,7 @@ def signed_in_now():
     if session.get("stamp") == "owner":
         return _owner_session_current(began)
     row = account_find(session.get("who", ""))
-    if not (row and row["admin"] and not row["off"] and same_text(account_stamp(row["pass"]), session.get("stamp", ""))):
+    if not (row and admin_by_way(row, session.get("by", "")) and not row["off"] and same_text(account_stamp(row["pass"]), session.get("stamp", ""))):
         return False
     # The account's Sign out everywhere else on the site's MY PAGE ends its sign-ins to these pages made before it too.
     cut = row["signed_out_at"] if "signed_out_at" in row.keys() else None
@@ -415,10 +415,17 @@ def account_find(name):
     try:
         with db() as con:
             # Its columns named (a network database's own row number is no part of an account).
-            return con.execute("SELECT name, pass, note, " + ADMIN_NOW + ", created_at, signed_in_at, off, guid, signed_out_at, admin_until "
+            return con.execute("SELECT name, pass, note, " + ADMIN_NOW + ", created_at, signed_in_at, off, guid, signed_out_at, admin_until, admin_by "
                                "FROM SiteUser WHERE name = ?", (int(time.time()), name)).fetchone()
     except DB_ERRORS:
         return None
+
+
+def admin_by_way(row, by):
+    """Whether an account's admin rights count for whoever came in by a way: by "" for its own password, else the id of the
+    sign-in service. Rights that a service's rules gave are its person's, and count for a sign-in through it alone: someone else
+    may have the account's password, or sign in to it through another service."""
+    return bool(row["admin"]) and (row["admin_until"] is None or row["admin_by"] == by)
 
 
 def game_players(con):
@@ -470,25 +477,27 @@ def accounts_count():
 
 def admin_check(name, password):
     """Who an ID and a password sign in as on these pages: (ID, stamp) for the owner (.env) or for an account with admin
-    rights that is on; None otherwise. Every way through does the same slow work, so that the time tells nothing."""
+    rights that is on. For the right password of any other account False, or where a sign-in service gave it its rights the
+    service's id: they count for a sign-in through it (admin_by_way). None for a wrong one. Every way through does the same slow
+    work, so that the time tells nothing."""
     if same_text(name.lower(), core.ADMIN_USER.lower()):
         account_pass_ok(_NOBODY, password)
         return (core.ADMIN_USER, "owner") if core.PASSWORD and same_text(password, core.PASSWORD) else None
     row = account_find(name)
     ok = account_pass_ok(row["pass"] if row else _NOBODY, password)
-    if row and ok and row["admin"] and not row["off"]:
+    if row and ok and admin_by_way(row, "") and not row["off"]:
         return row["name"], account_stamp(row["pass"])
     # The right password of a site account without admin rights (or one turned off): told so, not called wrong.
     if row and ok:
-        return False
+        return row["admin_by"] if row["admin"] and not row["off"] else False
     return None
 
 
-def admin_account(name):
+def admin_account(name, by=""):
     """(ID, stamp) of an account with admin rights that is on, as admin_check() gives it once its password was right; None for
-    any other. Never the owner's: that one has no row."""
+    any other. by: the sign-in service its person came through. Never the owner's: that one has no row."""
     row = account_find(name)
-    return (row["name"], account_stamp(row["pass"])) if row and row["admin"] and not row["off"] else None
+    return (row["name"], account_stamp(row["pass"])) if row and admin_by_way(row, by) and not row["off"] else None
 
 
 def service_told(token):
@@ -502,13 +511,13 @@ def service_told(token):
     return signin_page.said(*came) if came else ""
 
 
-def sign_in_as(account, stamp):
-    """This browser signed in to these pages as account (stamp: what admin_check() or admin_account() gave with it): a new
-    session in place of whatever it had."""
+def sign_in_as(account, stamp, by=""):
+    """This browser signed in to these pages as account (stamp: what admin_check() or admin_account() gave with it; by: the
+    sign-in service it came through): a new session in place of whatever it had."""
     session.clear()
     session.permanent = True
     sid = session_begin(account)
-    session.update(ok=True, sid=sid, csrf=secrets.token_urlsafe(24), who=account, stamp=stamp)
+    session.update(ok=True, sid=sid, csrf=secrets.token_urlsafe(24), who=account, stamp=stamp, by=by)
     if stamp == "owner":
         # The owner's: what of the owner's password it was made with, which a new one ends (owner_stamp()).
         session["pw"] = owner_stamp()
@@ -602,17 +611,23 @@ def login():
             changed("login:no_rights", f"{name}, {ip}")
             flash(t("login.no_rights"), "bad")
         else:
-            # Neither the owner nor an account here with that password: a directory's person, where one serves these pages.
-            came = None if who else directory_check(name, request.form.get("password", ""), ip)
-            who = who or (came is not None and came.ok and admin_account(came.account)) or None
+            # Neither the owner nor an account here with that password: a directory's person, where one serves these pages. Who has
+            # admin rights by a sign-in service alone is one too, as their password may be the same there.
+            came, service = None if isinstance(who, tuple) else directory_check(name, request.form.get("password", ""), ip), ""
+            if came is not None and came.ok:
+                who, service = admin_account(came.account, came.provider), came.provider
+            if isinstance(who, str):
+                by_service(name, ip, who)
+                who = None
+            elif not who:
+                refused(name, ip, came)
             if who:
-                sign_in_as(*who)
+                sign_in_as(*who, by=service)
                 changed("login:ok", ", ".join(x for x in (who[0], ip, came.name if came else "") if x))
                 metrics.signin("admin", "ok")
                 target = request.args.get("next", "")
                 # Only local paths under these pages' address, never another site.
                 return redirect(target if target.startswith(BASE + "/") else url_for("dashboard"))
-            refused(name, ip, came)
     # The sign-in services that serve these pages, under the form.
     from . import signin_page
     return render_template("login.html", disabled=False, name=name, ways=signin_page.ways("admin"))
@@ -632,6 +647,20 @@ def directory_check(name, password, ip):
     except DB_ERRORS:
         # As a wrong one: the accounts cannot be read either.
         return None
+
+
+def by_service(name, ip, service):
+    """The right password of an account whose admin rights a sign-in service gave, said: they count for a sign-in through it."""
+    try:
+        with db() as con:
+            provider = providers.one(con, service)
+    except DB_ERRORS:
+        provider = None
+    metrics.signin("admin", "not_allowed")
+    note_failure(ip)
+    changed("login:no_rights", f"{name}, {ip}")
+    # (A service that was removed gives nobody a way in.)
+    flash(t("sso.person_rights_by_service", who=name, name=provider.name) if provider is not None else t("login.no_rights"), "bad")
 
 
 def refused(name, ip, came):

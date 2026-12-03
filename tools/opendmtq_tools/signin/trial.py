@@ -48,7 +48,8 @@ STEPS = {
         ("bind", ("bind_wrong", "bind_off", "bind_needed", "secret_missing", "secret_unreadable", "no_library")),
         ("base", ("base_unknown", "base_empty", "filter_bad", "referred")),
         # The login to try, where one was given: the person found, their password where that was given too.
-        ("person", ("nobody", "several", "no_subject", "password_wrong", "person_off", "person_locked", "person_tries", "password_expired")),
+        ("person", ("nobody", "several", "no_subject", "password_wrong", "person_off", "person_locked", "person_tries",
+                    "person_stopped", "password_expired")),
         # What the rules make of them.
         ("rights", ("rules_refuse", "groups_cut", "group_unknown", "group_twice")),
     ),
@@ -267,7 +268,7 @@ def _try_ldap(db, tried, passed, found, return_url, login, password):
         if not login:
             return
         # A person's wrong passwords count here as at every door, for the provider that is kept.
-        limit = limits.Limit(db, tried.old.id, login) if password and tried.old is not None else None
+        limit = limits.Limit(db, tried.old, login) if password and tried.old is not None else None
         if limit is not None:
             limit.enter()
         person = ldap.ask(directory, login, password, limit)
