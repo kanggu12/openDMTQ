@@ -3104,8 +3104,9 @@ SITE_PAGES = {
     "updates.php": ["app_windows_updates"],
     "icon.php": ["app_icon"],
     "qr.php": ["invite_qr"],
-    "songs.php": ["site_songs"],
-    "song.php": ["site_song", "site_chart_ranking"],
+    "songs.php": ["site_songs", "locks_list"],
+    "song.php": ["site_song", "site_chart_ranking", "locks_list", "prices_list"],
+    "mail-picture.php": ["mails_picture"],
     "ranking.php": ["site_rankings", "site_rankings_month"],
     "player.php": ["site_player", "site_player_records", "site_plays_recent"],
     "live.php": ["site_live"],
@@ -3118,7 +3119,8 @@ SITE_PAGES = {
     "lang.php": "the site's language switch: the API answers in English",
     "notfound.php": "the site's page for an address that leads nowhere",
     "me.php": "a signed-in player's own page and account, and its JSON twin (me.php?json), by the site's cookie: the API's GET "
-              "/site/players/{player} and its records give the same of any player, and an account's changes are the Accounts page's",
+              "/site/players/{player} and its records give the same of any player, /players/{player}'s locks, quests and mails what is closed for them "
+              "and what waits, and an account's changes are the Accounts page's",
     # A program's, not a player's: the figures at /opendmtq/metrics in Prometheus' format (not under the API),
     # the command line's ./opendmtq metrics; who may read them and whether they are on are GET and PUT /settings's.
     "metrics.php": "the server's figures for an outside monitor, at /opendmtq/metrics in Prometheus' format: a program's, "
@@ -3126,7 +3128,7 @@ SITE_PAGES = {
     # The probes' addresses of each part (/opendmtq/health, /opendmtq/ready), for Kubernetes and whatever watches the server.
     "ready.php": "each part's health and readiness for an orchestrator's probes; the game server's own health is GET /status/health",
 }
-SITE_LIBRARIES = {"lib.php", "live_lib.php", "ranking_lib.php", "auth.php", "strings.php", "me_lib.php", "site_db.php", "client_lib.php",
+SITE_LIBRARIES = {"lib.php", "live_lib.php", "ranking_lib.php", "goals_lib.php", "auth.php", "strings.php", "me_lib.php", "site_db.php", "client_lib.php",
                   "signin_lib.php"}
 
 # The page each template is, for its forms without an address of their own (they post to the page).
@@ -3235,6 +3237,9 @@ GET_ARGS = {
     "me.php?json": "MY PAGE's JSON twin, for a script with the site's cookie: the API takes a token instead",
     "me.php?do": "a change a signed-in player makes to their own account (password, ID, sign out everywhere else): the API's "
                  "Accounts routes make an admin's",
+    "me.php?id": "the mail a signed-in player looks at in their own mailbox: GET /players/{player}/mails gives all of any player's",
+    "me.php?failed": "the gift MY PAGE says was not taken, after its form",
+    "mail-picture.php?id": ("path", "mails_picture", "mail"),
     "me.php?done": "the change MY PAGE says was just made, after its form",
     "lang.php?to": "the site's language: the API answers in English",
     "lang.php?next": "the page a browser goes back to after the language switch",

@@ -1,24 +1,29 @@
 <?php
-/* MY PAGE: the signed-in player's own page, reached from the name and badge at the top of every page. Four tabs: the
+/* MY PAGE: the signed-in player's own page, reached from the name and badge at the top of every page. Its tabs: the
    profile (what the game knows of them, shown only: it changes in the game; their achievements, their places, their
-   broadcasts), every play, every best record, and the account (everything the site keeps about it, and the three changes
-   they may make: the password, the ID, signing out everywhere else). What other players see of them is their public
-   page, one link away; nothing here is shown to anyone else.
+   broadcasts), their quests and their mailbox on a server that has quests or mails, every play, every best record, and the
+   account (everything the site keeps about it, and the three changes they may make: the password, the ID, signing out
+   everywhere else). What other players see of them is their public page, one link away; nothing here is shown to anyone else.
 
    Its JSON twin, for a script with the site's cookie (docs/api.md, "The site's own JSON"):
      GET  me.php?json                    the account, the profile, the achievements, the places, the broadcasts
      GET  me.php?json&tab=plays&page=N   a page of the plays; tab=records a page of the best records
+     GET  me.php?json&tab=quests         the quests of now and those finished
+     GET  me.php?json&tab=mail&page=N    a page of the mailbox
+     GET  me.php?json&tab=locks          every song, chart and item closed to the player, with what opens it
+     POST me.php?json&do=mail            id: the mail opened, and its gift given
      POST me.php?json&do=password        current, password, password2 (form fields or a JSON body)
      POST me.php?json&do=id              id, current
      POST me.php?json&do=signout         nothing
    The page's forms send the same to me.php?tab=account&do=..., and come back to the account tab. */
 require __DIR__ . '/lib.php';
 require __DIR__ . '/me_lib.php';
+require __DIR__ . '/goals_lib.php';
 
 // The JSON twin, or the page.
 $json = isset($_GET['json']);
 // The tabs, in the page's order, with the words of each; the profile when none is named.
-const ME_TABS = ['profile' => 'me.tab_profile', 'plays' => 'me.tab_plays', 'records' => 'me.tab_records', 'account' => 'me.tab_account'];
+const ME_TABS = ['profile' => 'me.tab_profile', 'quests' => 'me.tab_quests', 'mail' => 'me.tab_mail', 'plays' => 'me.tab_plays', 'records' => 'me.tab_records', 'account' => 'me.tab_account'];
 $tab = isset(ME_TABS[(string)($_GET['tab'] ?? '')]) ? (string)$_GET['tab'] : 'profile';
 // A page of a long list: the first when none is named.
 $page = max(1, (int)($_GET['page'] ?? 1));
@@ -47,6 +52,7 @@ const ME_REFUSALS = [
     'me.missing_current' => [400, 'missing_field'], 'me.missing_new' => [400, 'missing_field'], 'me.missing_id' => [400, 'missing_field'],
     'me.bad_password' => [400, 'bad_password'], 'me.bad_admin_password' => [400, 'bad_password'], 'me.mismatch' => [400, 'password_mismatch'],
     'me.wrong_current' => [401, 'wrong_password'], 'signin.throttled' => [429, 'throttled'],
+    'mail.gone' => [404, 'mail_not_found'], 'mail.failed' => [503, 'not_saved'],
     'me.bad_id' => [400, 'bad_id'], 'me.same_id' => [409, 'same_id'], 'me.id_taken' => [409, 'id_taken'], 'me.failed' => [503, 'not_saved'],
 ];
 
@@ -70,6 +76,30 @@ function me_account_json(array $a, ?OdqDb $db): array
     return ['id' => $a['id'], 'owner' => $a['owner'], 'admin' => $a['admin'], 'note' => $a['note'], 'made' => $a['made'],
             'last_in' => $a['last_in'], 'this_in' => $a['this_in'], 'player' => $player, 'language' => lang(),
             'password' => $a['password'], 'sign_in' => array_map(fn($w) => ['name' => $w['name'], 'as' => $w['as']], $a['ways'])];
+}
+
+/* A gift as the JSON twin gives it. */
+function me_gift_json(array $gift): array
+{
+    return array_intersect_key($gift, ['type' => 1, 'value' => 1, 'words' => 1]);
+}
+
+/* A mail as the JSON twin gives it. */
+function me_mail_json(array $mail): array
+{
+    return ['gift' => $mail['gift'] ? me_gift_json($mail['gift']) : null] + $mail;
+}
+
+/* What is closed, as the JSON twin gives it: each one's kind, number and name, with what opens it and how far the player is. */
+function me_locks_json(array $closed): array
+{
+    $out = [];
+    foreach ($closed as $target => $lock) {
+        [$kind, $id] = explode(':', $target, 2);
+        $out[] = ['kind' => $kind, 'id' => (int)$id, 'name' => odq_target_name($kind, (int)$id)[lang()], 'words' => $lock['head'], 'until' => $lock['until'],
+                  'conditions' => array_map(fn($one) => ['words' => $one['line'], 'have' => $one['have'], 'need' => $one['need'], 'met' => $one['met'], 'can_pay' => $one['pay']], $lock['rules'])];
+    }
+    return $out;
 }
 
 // ---------------------------------------------------------------------------- the JSON twin's door, and the changes
@@ -117,9 +147,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $said = me_change_id(trim($field('id')), $field('current'));
     } elseif ($form === 'signout') {
         $said = me_sign_out_others();
+    } elseif ($form === 'mail') {
+        // A mail opened: noted, and its gift given once, as in the game. Back to it, which says what came of it.
+        $id = is_int($body['id'] ?? null) ? $body['id'] : (int)$field('id');
+        $mine = db() ? site_me() : null;
+        $given = $mine !== null ? odq_mail_open($mine, $id, 'site') : (db() ? false : null);
+        if ($json) {
+            if ($given !== true) {
+                me_refuse($given === null ? 'mail.failed' : 'mail.gone', 'id');
+            }
+            me_answer(200, ['done' => 'mail', 'mail' => me_mail_json(mail_one(db(), $mine, $id)), 'unopened' => mails_unopened(db(), $mine)]);
+        }
+        // One opened in the game meanwhile shows as opened; one that is gone says so.
+        header('Location: /opendmtq/me.php?tab=mail&page=' . $page . '&id=' . $id . ($given === null ? '&failed' : ''), true, 303);
+        exit;
     } else {
         if ($json) {
-            me_answer(404, ['error' => ['code' => 'unknown', 'message' => 'There is no such change: do is password, id or signout.', 'field' => '']]);
+            me_answer(404, ['error' => ['code' => 'unknown', 'message' => 'There is no such change: do is password, id, signout or mail.', 'field' => '']]);
         }
         header('Location: /opendmtq/me.php?tab=account', true, 303);
         exit;
@@ -160,6 +204,9 @@ $guid = $account['player'];
 // The player as every page shows them, with their figures; null for an account not linked to one (or one gone since).
 $fig = ($guid !== null && $db) ? player_figures($db, $guid) : null;
 
+// The tabs this player has: the lists of plays and records only for an account with a game player, the quests and the mailbox
+// only on a server that has them.
+$has = ['profile' => true, 'quests' => $fig && site_quests($db), 'mail' => $fig && site_mails($db, $guid), 'plays' => (bool)$fig, 'records' => (bool)$fig, 'account' => true];
 // The JSON twin: the tab named, or the profile and the account.
 if ($json) {
     $out = ['account' => me_account_json($account, $db)];
@@ -167,6 +214,15 @@ if ($json) {
         $list = $fig ? ($tab === 'plays' ? me_plays($db, $guid, $page) : me_records($db, $guid, $page)) : ['items' => [], 'page' => 1, 'pages' => 1, 'total' => 0];
         $out[$tab] = ['page' => $list['page'], 'pages' => $list['pages'], 'total' => $list['total'],
                       'items' => array_map(fn($r) => me_play_json($r, $tab === 'records'), $list['items'])];
+    } elseif ($tab === 'quests') {
+        $gifts = fn(array $one): array => ['gifts' => array_map('me_gift_json', $one['gifts'])] + $one;
+        $past = $has['quests'] ? quests_past($db, $guid) : ['total' => 0, 'items' => []];
+        $out['quests'] = ['now' => array_map($gifts, $has['quests'] ? quest_views($guid) : []), 'finished' => ['total' => $past['total'], 'items' => array_map($gifts, $past['items'])]];
+    } elseif ($tab === 'mail') {
+        $list = $has['mail'] ? mails_page($db, $guid, $page) : ['items' => [], 'page' => 1, 'pages' => 1, 'total' => 0, 'unopened' => 0];
+        $out['mail'] = ['items' => array_map('me_mail_json', $list['items'])] + $list;
+    } elseif (($_GET['tab'] ?? '') === 'locks') {
+        $out['locks'] = $fig ? me_locks_json(site_closed($db, $guid)) : [];
     } elseif ($fig) {
         $casts = me_broadcasts($db, $guid);
         $out += ['player' => ['id' => $guid, 'name' => (string)$fig['name'], 'charts' => (int)$fig['charts'], 'total' => (int)$fig['total']],
@@ -222,16 +278,35 @@ function me_password_field(string $id, string $name, string $label, string $comp
         . ($wrong ? '<span class="field-error" id="' . $id . '-error" role="alert">' . t($said[1]) . '</span>' : '') . '</div>';
 }
 
+// A mail looked at: the one the address names, else the newest of this page of the mailbox. One without a gift is opened by being
+// read here (nothing is given, so nothing is taken by an address alone); a gift waits for its key.
+$mailbox = $letter = null;
+$reading = 0;
+if ($tab === 'mail' && $has['mail']) {
+    $reading = max(0, (int)($_GET['id'] ?? 0));
+    $letter = $reading ? mail_one($db, $guid, $reading) : null;
+    if ($letter && $letter['opened'] === null && !$letter['gift'] && !preg_match('/prefetch|prerender/i', ($_SERVER['HTTP_SEC_PURPOSE'] ?? '') . ($_SERVER['HTTP_PURPOSE'] ?? ''))) {
+        odq_mail_open($guid, $reading, 'site');
+        $letter = mail_one($db, $guid, $reading);
+    }
+    $mailbox = mails_page($db, $guid, $page);
+    $letter ??= $reading ? null : $mailbox['items'][0] ?? null;
+}
+// An address to a tab this player does not have (a bookmark from before the owner's quests went): the profile.
+if (!$has[$tab]) {
+    $tab = 'profile';
+}
+
 // The page's own title, as the tab of the browser shows it.
 page_header(tp('me.title'), 'me');
 // The account's player, as the game shows them: their name, else the account's ID.
 $name = $fig ? (string)$fig['name'] : (string)$account['id'];
 ?>
   <?= masthead('MY PAGE', t('me.line')) ?>
-  <?php // The tabs: the lists of plays and records only for an account with a game player. ?>
+  <?php // The tabs, with the number of unopened mails on theirs. ?>
   <p class="tabs">
-    <?php foreach (ME_TABS as $key => $words): if (!$fig && ($key === 'plays' || $key === 'records')) { continue; } ?>
-      <a href="?tab=<?= $key ?>"<?= $key === $tab ? ' class="on" aria-current="true"' : '' ?>><?= t($words) ?></a>
+    <?php foreach (ME_TABS as $key => $words): if (!$has[$key]) { continue; } $n = $key === 'mail' ? mails_unopened($db, $guid) : 0; ?>
+      <a href="?tab=<?= $key ?>"<?= $key === $tab ? ' class="on" aria-current="true"' : '' ?>><?= t($words) ?><?= $n ? ' <i class="count" aria-label="' . h(tp('mail.unopened', ['n' => $n])) . '">' . $n . '</i>' : '' ?></a>
     <?php endforeach; ?>
   </p>
 <?php if ($tab === 'profile'): ?>
@@ -276,6 +351,24 @@ $name = $fig ? (string)$fig['name'] : (string)$account['id'];
       </ul>
       <p class="meta"><?= t('me.game_note') ?></p>
     </section>
+    <?php // The items the owner put a condition on: those still closed with what opens them, the nearest first, then those that are
+          // theirs and how. Nothing where no item has one. ?>
+    <?php $items = item_views($db, $guid); $n = count($items['open']); if ($n || $items['closed']): ?>
+    <section class="card">
+      <h2><?= t('lock.items') ?> <span class="meta-inline"><?= t('lock.items_sum', ['n' => $n, 'all' => $n + count($items['closed'])]) ?></span></h2>
+      <ul class="me-locks">
+        <?php foreach ($items['closed'] as $item): ?>
+          <li><?= goal_mark('lock') ?><div><b><?= h($item['name']) ?><?= $item['slot'] !== '' ? ' <small>' . h($item['slot']) . '</small>' : '' ?></b>
+            <?php foreach ($item['lock']['rules'] as $rule): ?><span class="me-lock-rule"><span><?= h($rule['line']) ?></span><?= $rule['met'] ? '<span class="how-met">' . t('lock.met') . '</span>' : ($rule['need'] ? share_bar($rule['have'], $rule['need']) : '') ?></span><?php endforeach; ?>
+            <?php if ($item['lock']['until'] !== null): ?><span class="me-lock-rule"><span><?= t('lock.until', ['when' => day_words($item['lock']['until'])]) ?></span></span><?php endif; ?></div></li>
+        <?php endforeach; ?>
+        <?php foreach ($items['open'] as $item): ?>
+          <li class="open"><?= goal_mark('item') ?><div><b><?= h($item['name']) ?><?= $item['slot'] !== '' ? ' <small>' . h($item['slot']) . '</small>' : '' ?></b>
+            <span class="me-lock-rule"><span><?= t("lock.how_{$item['how']}") ?></span><?= $item['at'] ? '<span class="meta-inline">' . h(date('Y-m-d', $item['at'])) . '</span>' : '' ?></span></div></li>
+        <?php endforeach; ?>
+      </ul>
+    </section>
+    <?php endif; ?>
     <?php // The achievements the game gives them, newest first, each in words made from what it asks for. ?>
     <section class="card">
       <h2><?= t('me.ach') ?> <span class="meta-inline"><?= t('me.ach_sum', ['n' => count($ach['held']), 'all' => $ach['count']]) ?> · <?= t('me.ach_points', ['n' => number_format(array_sum(array_column($ach['held'], 'points'))), 'all' => number_format($ach['points'])]) ?></span></h2>
@@ -303,6 +396,95 @@ $name = $fig ? (string)$fig['name'] : (string)$account['id'];
   </section>
   <?php endif; ?>
   <?php endif; ?>
+<?php elseif ($tab === 'quests'): $quests = quest_views($guid); $past = quests_past($db, $guid); ?>
+  <?php // An app of before plays without quests: said once, with the way to the new one. ?>
+  <?php if (app_before($db, $guid)): ?><p class="news"><?= t('quest.old_app') ?> <a href="/opendmtq/download.php"><?= t('nav.download') ?></a></p><?php endif; ?>
+  <?php // The game's QUEST screen as the site draws it (style.css "the game's own screens"), every quest with its goals open: what it
+        // is, what it gives, until when, and each goal with how far they are. ?>
+  <section class="gs me-screen">
+    <h2 class="gs-name">QUEST</h2>
+    <?php if (!$quests): ?>
+      <p class="empty"><?= t('quest.none') ?></p>
+    <?php else: ?>
+      <div class="me-quests">
+        <?php foreach ($quests as $q): ?>
+          <article class="gq<?= $q['from_level'] !== null ? ' waits' : '' ?>">
+            <span class="gq-pic <?= ['weekly' => 'week', 'game' => 'coin', 'level' => 'level'][$q['place']] ?>"<?= $q['place'] === 'level' ? ' data-lv="' . max(1, (int)$q['level']) . '"' : '' ?> aria-hidden="true"></span>
+            <div class="gq-main">
+              <span class="gq-place"><?= t('quest.' . $q['place']) ?><?= $q['done'] ? '<b>' . t('quest.done') . '</b>' : '' ?></span>
+              <div class="gq-bar"><i class="gq-pad" aria-hidden="true"></i><h3 class="gq-name"><?= h($q['name']) ?></h3><?= $q['gifts'] ? '<span class="gq-gift">' . h($q['gifts'][0]['short']) . '</span>' : '' ?></div>
+            </div>
+            <div class="gq-detail">
+              <?php $when = $q['from_level'] !== null ? t('quest.from_level', ['n' => $q['from_level']]) : ($q['next'] ? t('quest.next', ['when' => day_words($q['next'])]) : ($q['until'] ? t('quest.until', ['when' => day_words($q['until'])]) : '')); ?>
+              <?= $when !== '' ? '<p class="gq-days">' . $when . '</p>' : '' ?>
+              <?= $q['text'] !== '' ? '<p>' . h($q['text']) . '</p>' : '' ?>
+              <ul class="gq-goals"><?php foreach ($q['goals'] as $g): ?><li class="<?= $g['have'] >= $g['need'] ? 'met' : ($g['have'] ? 'part' : '') ?>"><span class="gq-line"><span><?= h($g['line']) ?></span> <i><?= number_format($g['have']) ?> / <?= number_format($g['need']) ?></i></span><span class="gq-far" aria-hidden="true"><b style="width:<?= round(100 * $g['have'] / $g['need'], 1) ?>%"></b></span></li><?php endforeach; ?></ul>
+              <?php // The bar has room for one gift: several are all named, a song with its jacket. ?>
+              <?php if (count($q['gifts']) > 1): ?><ul class="gq-gives"><?php foreach ($q['gifts'] as $gift): ?><li><?= gift_pic($gift) ?><span><?= h($gift['words']) ?></span></li><?php endforeach; ?></ul><?php endif; ?>
+            </div>
+          </article>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+  </section>
+  <?php if ($past['total']): ?>
+  <section class="card">
+    <h2><?= t('quest.past') ?> <span class="meta-inline"><?= t('quest.past_sum', ['n' => number_format($past['total'])]) ?></span></h2>
+    <ul class="me-ach me-past">
+      <?php foreach ($past['items'] as $q): ?>
+        <li><span class="me-ach-words"><?= h($q['name']) ?></span><span class="meta-inline"><?= h(date('Y-m-d', $q['at'])) ?></span><?php if ($q['gifts']): ?><span class="me-past-gift"><?= h(implode(', ', array_column($q['gifts'], 'words'))) ?></span><?php endif; ?></li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+  <?php endif; ?>
+<?php elseif ($tab === 'mail'): ?>
+  <?php // The mailbox: the game's MESSAGE at the left, every mail of theirs, and the one looked at beside it; on a phone one or the
+        // other, the list first. ?>
+  <section class="card mailbox<?= $reading ? ' reading' : '' ?>">
+    <div class="gs mail-list">
+      <h2 class="gs-name mail">MESSAGE</h2>
+      <?php if (!$mailbox['items']): ?>
+        <p class="empty"><?= t('mail.none') ?></p>
+      <?php else: ?>
+        <ul>
+          <?php foreach ($mailbox['items'] as $m): $on = $letter && $letter['id'] === $m['id']; ?>
+            <li><a class="gm<?= $m['opened'] === null ? ' new' : '' ?><?= $on ? ' on' : '' ?>" href="?tab=mail&amp;page=<?= $mailbox['page'] ?>&amp;id=<?= $m['id'] ?>"<?= $on ? ' aria-current="true"' : '' ?>>
+              <span class="gm-pic"><?= goal_mark($m['gift'] ? 'gift' : 'mail') ?></span>
+              <span class="gm-line"><?= h($m['line']) ?><?= $m['opened'] === null ? '<span class="unseen"> (' . t('mail.new') . ')</span>' : '' ?></span>
+              <span class="gm-left"><?= $m['until'] !== null ? h(left_words($m['until'] - time())) : h(ago($m['at'])) ?></span>
+            </a></li>
+          <?php endforeach; ?>
+        </ul>
+        <?= me_pager('mail', $mailbox) ?>
+      <?php endif; ?>
+    </div>
+    <div class="mail-letter">
+      <?php if ($reading): ?><a class="mail-back" href="?tab=mail&amp;page=<?= $mailbox['page'] ?>"><?= goal_mark('back') ?><?= t('mail.back') ?></a><?php endif; ?>
+      <?php if ($letter): ?>
+        <article>
+          <h3><?= h($letter['line']) ?></h3>
+          <p class="meta"><?= h(day_words($letter['at'])) ?><?= $letter['until'] !== null ? ' · ' . t('quest.until', ['when' => day_words($letter['until'])]) : '' ?></p>
+          <?php // Its room is kept while it comes, so that the text under it never moves; a press opens it by itself, at its full size. ?>
+          <?php if ($pic = $letter['picture']): ?><a class="mail-pic" href="<?= h($pic['src']) ?>" target="_blank" rel="noopener" style="--w:<?= $pic['width'] ?>;--h:<?= $pic['height'] ?>"><img src="<?= h($pic['src']) ?>" alt="<?= t('mail.picture') ?>" decoding="async"></a><?php endif; ?>
+          <?php if ($letter['text'] !== ''): ?><p class="mail-text"><?= mail_html($letter['text']) ?></p><?php endif; ?>
+          <?php if ($letter['gift']): $gift = $letter['gift']; ?>
+            <?php if (isset($_GET['failed']) && $letter['opened'] === null): ?><p class="error" role="alert"><?= t('mail.failed') ?></p><?php endif; ?>
+            <div class="mail-gift<?= $letter['opened'] !== null ? ' taken' : '' ?>">
+              <span class="mail-gift-pic"><?= gift_pic($gift) ?></span>
+              <b><?= h($gift['words']) ?><?= isset(GIFT_KINDS[$gift['type']]) ? ' <small>' . t(GIFT_KINDS[$gift['type']]) . '</small>' : '' ?></b>
+              <?php if ($letter['opened'] !== null): ?>
+                <span class="meta-inline" role="status"><?= t('mail.taken', ['when' => day_words($letter['opened'])]) ?></span>
+              <?php else: ?>
+                <form method="post" action="/opendmtq/me.php?tab=mail&amp;do=mail&amp;page=<?= $mailbox['page'] ?>"><input type="hidden" name="id" value="<?= $letter['id'] ?>"><button class="btn btn-primary"><?= t('mail.take') ?></button></form>
+              <?php endif; ?>
+            </div>
+          <?php endif; ?>
+        </article>
+      <?php elseif ($reading): ?>
+        <p class="empty"><?= t('mail.gone') ?></p>
+      <?php endif; ?>
+    </div>
+  </section>
 <?php elseif ($tab === 'plays' || $tab === 'records'): ?>
   <?php $list = $tab === 'plays' ? me_plays($db, $guid, $page) : me_records($db, $guid, $page); ?>
   <section class="card">
