@@ -60,6 +60,10 @@ POINT_SONGS = {1, 5, 17, 26, 27, 31, 34, 36, 49, 52, 54, 63, 71, 72, 73, 77, 100
 # the partners a coupon gave and the note items, which the official server never handed out.
 NOT_OWNED = {39001, 39002, 39003, 39004, 39101, 90001, 90002, 90003, 90004, 90005, 90006, 90007, 90008, 90009,
              91001, 99101}
+# Nor these partners and add-ons, which the client's effect table has no row for, so that they do nothing when worn: a second
+# gifted Squarehead, a second gifted Anti Gameover (the first of each works) and a partner without a name or a picture.
+# The admin pages do not list them to give either.
+NO_EFFECT = {39101, 49002, 130001}
 # A song's own files in the client's patch folder, as the manifest names them: its preview and its tiles in the song list
 # (atlases of several songs each). They come with the patch folder, every song's; files given without some of them
 # leave those out, and they go from the manifest.
@@ -1133,10 +1137,11 @@ def _catalog(table, locales, songs=None):
         for r in rows:
             item_rows[r[col["item_id"]]] = dict(zip(header, r))
         out["items"] = sorted(int(i) for i, r in item_rows.items()
-                              if i.isdigit() and r.get("item_type") not in ("S", "P") and int(i) not in NOT_OWNED)
+                              if i.isdigit() and r.get("item_type") not in ("S", "P")
+                              and int(i) not in NOT_OWNED | NO_EFFECT)
         # The items a player equips, by kind, in the table's order: what the admin pages list to give and take.
         for i, r in item_rows.items():
-            if i.isdigit() and r.get("item_type") in GEAR_KINDS:
+            if i.isdigit() and r.get("item_type") in GEAR_KINDS and int(i) not in NO_EFFECT:
                 out["gear"].setdefault(r["item_type"], []).append([int(i), (r.get("item_name") or "").strip()])
     # The names the game shows for the items a player equips, in the English game and the Korean one (the item table's own
     # names are the makers' working names, in Korean): what the admin pages list in their own language.

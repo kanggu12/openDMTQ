@@ -132,8 +132,10 @@ LISTED = {1: ("made_one", "Made Up One", [(101, 3, 1, 3, 0, 0), (102, 5, 3, 12, 
 IMPORTED = (1, 2)
 HIDDEN = [2]
 # Items besides the songs': one every player owns, a package (owned by none), one the official server never handed out
-# (songs.NOT_OWNED), and the level unlock (songs.UNLOCK_PRODUCT), each with a product of its own.
-OTHER_ITEMS = [("30001", "made_coin", "C"), ("40001", "made_pack", "P"), ("39001", "made_partner", "C"), ("80002", "made_unlock", "U")]
+# (songs.NOT_OWNED), one that does nothing (songs.NO_EFFECT), and the level unlock (songs.UNLOCK_PRODUCT), each with a product
+# of its own.
+OTHER_ITEMS = [("30001", "made_coin", "C"), ("40001", "made_pack", "P"), ("39001", "made_partner", "C"), ("49002", "made_addon", "F"),
+               ("80002", "made_unlock", "U")]
 # The language folders, and the one the catalog reads (the first by name).
 LOCALES = ("us", "kr")
 # The added song, as add_package() leaves it: its folder's song.json.
@@ -494,14 +496,14 @@ class RebuildOutputTest(LibraryCase):
             with self.subTest(loc):
                 items = f"table/{loc}/product_item.csv"
                 # Song 5's item goes; every other item stays, the added song's comes last with its tile's sprite.
-                self.assertEqual(self.column(items, "item_id"), ["1", "2", "30001", "40001", "39001", "80002", "1001"])
+                self.assertEqual(self.column(items, "item_id"), ["1", "2", "30001", "40001", "39001", "49002", "80002", "1001"])
                 added = self.row(items, "item_id", "1001")
                 self.assertEqual((added["item_name"], added["img_url_1"], added["item_type"], added["summary"]),
                                  ("made_added", "e1001_made_added", "S", "Made Up Added"))
                 # Its product goes with it, and the added song's comes in the form of a free song's.
                 products = f"table/{loc}/product_product.csv"
                 self.assertEqual(self.column(products, "product_id"),
-                                 ["1000001", "1000002", "30001", "40001", "39001", "80002", "2001001"])
+                                 ["1000001", "1000002", "30001", "40001", "39001", "49002", "80002", "2001001"])
                 self.assertEqual(songs._table_rows(self.text(products))[1][-1], songs._product_row(PRODUCT_HEADER, 1001))
                 # The music shop's categories list the products there are, the added one in both.
                 categories = f"table/{loc}/category_categoryproduct.csv"
@@ -557,13 +559,13 @@ class RebuildOutputTest(LibraryCase):
             catalog = json.load(f)
         # Song 1's chart that costs MAX POINT; song 5's is not counted, as the server has not got the song.
         self.assertEqual(catalog["point_charts"], [{"pattern_id": 102, "song_id": 1, "point_type": 1, "point_value": 300}])
-        # Every item a player owns: neither songs, nor packages, nor those never handed out.
+        # Every item a player owns: neither songs, nor packages, nor those never handed out, nor one that does nothing.
         self.assertEqual(catalog["items"], [30001, 80002])
         # What the shop sells, with its prices, the item it gives and its kind: neither songs nor packages.
         self.assertEqual(catalog["products"]["30001"], {"item": 30001, "kind": "C", "point": 1, "cash": 0, "amount": 0})
         self.assertNotIn("40001", catalog["products"])
-        # The items a player equips, by kind in the table's order, with the item table's names; and the names the game
-        # shows, in English and in Korean, where the language's table has one.
+        # The items a player equips (none that does nothing), by kind in the table's order, with the item table's names; and the
+        # names the game shows, in English and in Korean, where the language's table has one.
         self.assertEqual(catalog["gear"], {"C": [[30001, "made_coin"], [39001, "made_partner"]]})
         self.assertEqual(catalog["names"], {"en": {"30001": "Made Coin (us)"}, "ko": {"30001": "Made Coin (kr)"}})
         # The level unlock's product, its keys in the order the client reads them, numbers as numbers.
