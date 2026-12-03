@@ -1716,8 +1716,10 @@ Refusals:
 - `400 bad_alone`: nobody or given beside another rule, with all.
 - `400 bad_two_prices`: Two prices (max, q) with all: the game asks for one.
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
+- `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
+- `400 bad_time_over`: until is already past.
 
 #### `POST /game/locks/preview`
 
@@ -1747,8 +1749,10 @@ Refusals:
 - `400 bad_alone`: nobody or given beside another rule, with all.
 - `400 bad_two_prices`: Two prices (max, q) with all: the game asks for one.
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
+- `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
+- `400 bad_time_over`: until is already past.
 
 #### `POST /game/locks/remove`
 
@@ -1889,6 +1893,7 @@ Refusals:
 - `400 bad_level`: A level outside 1 to 99, or one for a quest of another place than level.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
+- `400 bad_time_over`: A new until that is already past.
 - `400 line_full`: The place has 200 quests.
 
 #### `PUT /game/quests/{quest}`
@@ -1933,6 +1938,7 @@ Refusals:
 - `400 bad_level`: A level outside 1 to 99, or one for a quest of another place than level.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
+- `400 bad_time_over`: A new until that is already past.
 - `400 line_full`: The other place has 200 quests.
 
 #### `DELETE /game/quests/{quest}`
@@ -2087,6 +2093,7 @@ Refusals:
 - `400 bad_players`: some without players, or more than 500.
 - `404 player_not_found`: No such player.
 - `400 bad_time`: A time that is none.
+- `400 bad_time_over`: Its days from then are already past.
 - `400 too_many_mails`: 100 mails wait.
 
 #### `DELETE /game/mails/{mail}`
@@ -4523,10 +4530,11 @@ A quest's own words, where its owner wrote any.
 
 #### PlayerName
 
-A player.
+A player a quest or a mail names.
 
 - `id` (integer): Their number.
 - `name` (string): Their name as the pages show it.
+- `gone` (boolean): True once the player was deleted.
 
 #### Quest
 

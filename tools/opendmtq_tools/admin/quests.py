@@ -74,7 +74,7 @@ def view(con, quest, known, done=None, rule=None, closed=None):
     return {"id": quest["id"], "place": quest["place"], "pos": quest["pos"], "set": quest["set"] or None, "on": quest["on"],
             "name": words["name"], "text": words["text"], "words": quest["words"],
             "goals": [{**goal, **({"different": True} if goal.get("different") else {}), "says": quest_rules.goal_line(goal, known.names)} for goal in quest["goals"] if isinstance(goal, dict)],
-            "gifts": [known.gift(gift) for gift in quest["gifts"]], **goals.who_view(con, quest), "level": quest["level"],
+            "gifts": [known.gift(gift) for gift in quest["gifts"]], **goals.who_view(con, quest, known), "level": quest["level"],
             "from": quest["from_at"], "until": quest["until_at"], "shown": quest_rules.detail(len(quest["goals"]), dates, words["text"]),
             "can": quest_rules.sound(quest, known.charts, known.fits, shut(con, known) if closed is None else closed), "done": done}
 
@@ -131,6 +131,9 @@ def checked(con, sent, known, was=None):
             out[part] = goals.moment(sent[name])
     if None not in (out["from_at"], out["until_at"]) and out["until_at"] <= out["from_at"]:
         raise Refused(400, "bad_time_order", t("goals.bad_time_order"))
+    # One that is over keeps its end while something else of it is changed.
+    if out["until_at"] != was["until_at"]:
+        goals.not_over(out["until_at"])
     if out["place"] != "level" and sent.get("level") is not None:
         raise Refused(400, "bad_level", t("goals.no_level_here"))
     if out["place"] == "level":

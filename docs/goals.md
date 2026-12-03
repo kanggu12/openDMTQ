@@ -36,7 +36,8 @@ together.
 With several conditions any one of them is enough, or all are needed. What a player was given is open to them whatever the
 others say, so a gift cannot be one of several that are all needed; and the game asks for one price, so those have one at most.
 
-A lock may begin and end at a time. The same lock goes on many songs at once.
+A lock may begin and end at a time. The same lock goes on many songs at once. A condition only a play of what it closes could
+meet is refused: a song that opens as it is cleared itself, or one that asks for every song of the server.
 
 What **a play of a chart** costs is the game's own (a few charts cost some MAX POINT) until the owner sets another price, or
 none. A game that is on has the new price after its next play, and pays what it shows until then.

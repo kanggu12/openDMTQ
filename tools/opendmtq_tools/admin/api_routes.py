@@ -108,7 +108,8 @@ LOCK_BAD = [(400, "bad_target", "No target, more than 5,000, or one that is no s
             (400, "bad_no_chart", "The server has fewer songs of that kind than the rule asks for."),
             (400, "bad_alone", "nobody or given beside another rule, with all."), (400, "bad_two_prices", "Two prices (max, q) with all: the game asks for one."),
             (400, "bad_quest_gone", "No such quest; bad_song_gone and bad_achievement_gone likewise."),
-            (400, "bad_time", "A time that is none."), (400, "bad_time_order", "until is not after from.")]
+            (400, "bad_own_condition", "A play that nothing but what is locked could be, as a song locked until it is cleared itself."),
+            (400, "bad_time", "A time that is none."), (400, "bad_time_order", "until is not after from."), (400, "bad_time_over", "until is already past.")]
 QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "No such result of a play; a value outside its range is bad_ and what was asked (bad_score, bad_count)."),
              (400, "bad_no_chart", "The server has fewer songs of that kind than the goal asks for."),
              (400, "bad_own_way", "A goal on a song that only this quest opens, which nobody could do."),
@@ -116,7 +117,7 @@ QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "
              (400, "bad_gift_gone", "The server has no such song, chart or item."), (400, "bad_gift_twice", "The same gift twice."),
              (400, "bad_name", "A name past 40 letters or of two lines."), (400, "bad_text", "A text past 300 letters."), (400, "bad_players", "some without players, or more than 500."),
              (404, "player_not_found", "No such player."), (400, "bad_level", "A level outside 1 to 99, or one for a quest of another place than level."), (400, "bad_time", "A time that is none."),
-             (400, "bad_time_order", "until is not after from.")]
+             (400, "bad_time_order", "until is not after from."), (400, "bad_time_over", "A new until that is already past.")]
 WHO = ["all", "new", "some"]
 
 # Whether a play was made with the keyboard, which the PC client's player says with its save (the header X-OpenDMTQ-Keys):
@@ -841,7 +842,8 @@ SHAPES = {
         Field("name", "Words", "The gift in words (an answer's; taken in a body and left aside).", optional=True)]),
     "QuestWords": Shape("A quest's own words, where its owner wrote any.", [
         Field("name", "Words", "Its name, 40 letters at most.", optional=True), Field("text", "Words", "Its text, 300 letters at most.", optional=True)]),
-    "PlayerName": Shape("A player.", [Field("id", "integer", "Their number."), Field("name", "string", "Their name as the pages show it.")]),
+    "PlayerName": Shape("A player a quest or a mail names.", [Field("id", "integer", "Their number."), Field("name", "string", "Their name as the pages show it."),
+        Field("gone", "boolean", "True once the player was deleted.")]),
     "Quest": Shape("A quest.", [
         Field("id", "integer", "Its id."), Field("place", "string", "Where the QUEST screen has it.", enum=["weekly", "game", "level"]),
         Field("pos", "integer", "Where it stands in its place's line."), Field("set", "string", "The ready-made line it is of; null for one's own.", nullable=True),
@@ -2009,7 +2011,7 @@ ROUTES = [
                   (400, "bad_picture", "No picture that can be read, or one past 8 MB or 32 million pixels."),
                   (400, "bad_gift", "No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range."), (400, "bad_gift_gone", "The server has no such song, chart or item."),
                   (400, "bad_players", "some without players, or more than 500."), (404, "player_not_found", "No such player."), (400, "bad_time", "A time that is none."),
-                  (400, "too_many_mails", "100 mails wait.")]),
+                  (400, "bad_time_over", "Its days from then are already past."), (400, "too_many_mails", "100 mails wait.")]),
     Route("DELETE", "/game/mails/{mail}", "write", "mails_withdraw", "Mails", "Takes a mail back from those who have not opened it.", "What others were given stays theirs.", answer="MailAnswer",
           errors=[(404, "mail_not_found", "No such mail.")]),
     Route("GET", "/game/mails/{mail}/picture", "read", "mails_picture", "Mails", "The picture of a mail, as the players' site shows it.", download="image/webp",

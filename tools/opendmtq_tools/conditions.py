@@ -297,6 +297,29 @@ def whole(value, low, high, code, **values):
     return value
 
 
+def asked_charts(asked, charts):
+    """The charts (of charts) a record, a plays rule or a goal can be done on: {song: {its charts that fit}}."""
+    out = {}
+    for number, (song, line, signature, stars) in charts.items():
+        if (asked.get("song", song) == song and asked.get("line", line) == line and asked.get("signature", signature) == signature
+                and stars >= asked.get("stars", stars)):
+            out.setdefault(song, set()).add(number)
+    return out
+
+
+def own_condition(rules, targets, charts):
+    """The first of the things to be locked (targets: [(kind, number)]) that its own lock asks to be played, as too little else fits:
+    (kind, number, how many other songs fit). None when each can be opened by playing something else. A chart's song has others."""
+    for rule in rules:
+        fits = asked_charts(rule, charts) if rule["type"] in ("record", "plays") else {}
+        for kind, target in targets if fits else ():
+            song = target if kind == "song" else charts.get(target, (None,))[0] if kind == "chart" else None
+            others = len(fits) - (song in fits and (kind == "song" or fits[song] == {target}))
+            if others < rule.get("count", 1):
+                return kind, target, others
+    return None
+
+
 def clean_record(asked, known, whats=(), most=0):
     """What a record rule or a quest's goal asks of a play, in its one shape: {what, value?, song?, line?, signature?, stars?,
     count?}. known: {charts, songs (titles by id)}; whats: the results that can be asked for (a record's own without it); most:
@@ -329,8 +352,7 @@ def clean_record(asked, known, whats=(), most=0):
         n = whole(given["count"], 1, most or limits["count"][1], "count")
         out.update({"count": n} if n > 1 else {})
     # Something no chart of this server is: it would never open.
-    fits = {c[0] for c in known["charts"].values() if ("song" not in out or c[0] == out["song"]) and ("line" not in out or c[1] == out["line"])
-            and ("signature" not in out or c[2] == out["signature"]) and ("stars" not in out or c[3] >= out["stars"])}
+    fits = asked_charts(out, known["charts"])
     if len(fits) < (1 if most else out.get("count", 1)):
         raise BadRule("no_chart", have=len(fits))
     return out

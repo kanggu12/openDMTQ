@@ -10,7 +10,7 @@ import json
 import time
 
 from .. import conditions, quest_rules
-from . import core, game, players, song_pages
+from . import core, game, song_pages
 from .core import Refused, db, t, tp
 
 # The most things one change takes: every song, chart and item of a full server goes in one.
@@ -19,6 +19,12 @@ TARGETS_MOST = 5000
 PLAYERS_MOST = 500
 # The most a best play counts for a player's total, as the game server's and the rankings' sums have it (util.php OPENDMTQ_INT_MAX).
 SCORE_MOST = 2**31 - 1
+
+
+def named_players(con):
+    """Every player, {number: the name the pages give them}."""
+    rows = con.execute(f"SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0", (core.CHECK_UDID,)).fetchall()
+    return {r[0]: (r[1] or "").strip() or tp("player.fallback", id=r[0]) for r in rows}
 
 
 class Known:
@@ -46,12 +52,18 @@ class Known:
                              for lang in ("ko", "en")}
         self.achievement_ids = {int(i) for i in given}
         self.names = {"charts": self.charts, "songs": self.songs, "quests": {}, "achievements": self.achievements}
-        self.quests = {}
+        self.quests, self.named = {}, None
         if con is not None:
             # A quest's name, for a lock that asks for one: of those that are off as well, as one done still opens what it opens.
             from . import quests
             self.quests = {q["id"]: q for q in quests.read(con)}
             self.names["quests"] = {i: quest_rules.quest_words(q, self.names)["name"] for i, q in self.quests.items()}
+
+    def members(self, con):
+        """Every player by number, with the name the pages give them, read once."""
+        if self.named is None:
+            self.named = named_players(con)
+        return self.named
 
     def rules(self):
         """What a lock's rules may name, as conditions.clean_lock() takes it."""
@@ -89,9 +101,8 @@ class Everyone:
 
     def __init__(self, con, known, only=None):
         self.con, self.known, self.only, self.parts, self.now = con, known, only, {}, int(time.time())
-        rows = con.execute(f"SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0", (core.CHECK_UDID,)).fetchall()
         # Every player by number, with the name the pages give them.
-        self.players = {r[0]: (r[1] or "").strip() or tp("player.fallback", id=r[0]) for r in rows if only is None or r[0] == only}
+        self.players = {guid: name for guid, name in named_players(con).items() if only is None or guid == only}
         self.facts = {guid: conditions.Facts({"now": self.now}, lambda part, guid=guid: self.part(part)[guid]) for guid in self.players}
 
     def rows(self, sql, column):
@@ -287,9 +298,12 @@ def for_whom(con, who, named):
     return who, 0, wanted
 
 
-def who_view(con, row):
-    """Who a quest or a mail is for, as the pages show it: {who, players: [{id, name}]}."""
-    return {"who": row["who"], "players": [{"id": n, "name": players.player_label(con, n)} for n in row["players"]] if row["who"] == "some" else []}
+def who_view(con, row, known):
+    """Who a quest or a mail is for, as the pages show it: {who, players: [{id, name, gone}]}. gone: the player was deleted, and their
+    number is never given again."""
+    there = known.members(con) if row["who"] == "some" else {}
+    return {"who": row["who"], "players": [{"id": n, "name": there.get(n) or tp("player.fallback", id=n), "gone": n not in there} for n in row["players"]]
+                                          if row["who"] == "some" else []}
 
 
 def moment(value, code="bad_time"):
@@ -307,6 +321,12 @@ def moment(value, code="bad_time"):
     if not 0 < n <= conditions.book()["rules"]["date"]["max"]:
         raise Refused(400, code, t("goals.bad_time"))
     return n
+
+
+def not_over(until):
+    """Refuses an end (Unix seconds, None for none) that is already past: what it ends would never be there."""
+    if until is not None and until <= time.time():
+        raise Refused(400, "bad_time_over", t("goals.bad_time_over"))
 
 
 def load(text, default):

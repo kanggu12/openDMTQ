@@ -101,7 +101,7 @@ def view(con, mail, known, players, opened, pics):
     """One mail as the pages and the API show it. players: every player's number; opened: how many opened it; pics: pictures()."""
     words = mail["words"]
     return {"id": mail["id"], "set": mail["set"] or None, "state": state_of(mail, int(time.time())), "line": quest_rules.both(words.get("line")), "text": quest_rules.both(words.get("text")) or {"ko": "", "en": ""},
-            "gift": known.gift(mail["gift"]) if mail["gift"] else None, "picture": pics.get(mail["id"]), **goals.who_view(con, mail),
+            "gift": known.gift(mail["gift"]) if mail["gift"] else None, "picture": pics.get(mail["id"]), **goals.who_view(con, mail, known),
             # To how many it is now: new players since it was made, or those it names that are still there.
             "to": sum(quest_rules.for_player(mail, guid) for guid in players), "opened": opened, "notice": mail["notice"],
             "from": mail["show_at"], "until": mail["until_at"], "made": mail["made_at"], "by": mail["made_by"], "withdrawn": mail["withdrawn_at"]}
@@ -156,6 +156,9 @@ def send(sent):
     if ("days" in sent and sent["days"] not in (None, "") and days is None) or (days is not None and not 1 <= days <= DAYS_MOST):
         raise Refused(400, "bad_days", t("goals.bad_days", n=DAYS_MOST))
     show_at = goals.moment(sent.get("from")) or int(time.time())
+    # Its days are counted from then.
+    until_at = None if days is None else show_at + days * 86400
+    goals.not_over(until_at)
     # Drawn before the database is taken: a large one takes a moment.
     pic = clean_picture(sent.get("picture"))
     with db() as con:
@@ -165,7 +168,7 @@ def send(sent):
         def work(tx):
             who, since, named = goals.for_whom(tx, sent.get("who") or "all", sent.get("players"))
             made = put(tx, {"words": {part: said for part, said in words.items() if said}, "gift": gift[0] if gift else {}, "who": who, "since_guid": since, "players": named,
-                            "notice": bool(sent.get("notice")), "show_at": show_at, "until_at": None if days is None else show_at + days * 86400})
+                            "notice": bool(sent.get("notice")), "show_at": show_at, "until_at": until_at})
             if pic:
                 tx.execute("INSERT INTO MailPicture (mail_id, type, width, height, data) VALUES (?, ?, ?, ?, ?)", (made, *pic))
             return made

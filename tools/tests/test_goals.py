@@ -187,6 +187,57 @@ class LocksTest(unittest.TestCase):
             self.refused("bad_target", locks.save, [], {"rules": [{"type": "nobody"}]})
             self.refused("bad_time_order", locks.save, ["song:1"], {"rules": [{"type": "nobody"}], "from": "2036-01-02 00:00", "until": "2036-01-01 00:00"})
 
+    def test_a_lock_that_only_a_play_of_what_it_closes_would_open(self):
+        with Server():
+            def refused(what, rule, **more):
+                return self.refused("bad_own_condition", locks.save, what, {"rules": [rule], **more}).sentence()
+            self.assertEqual(refused(["song:4"], {"type": "record", "song": 4}), "Made 4 cannot be played while it is locked, so playing it cannot be its condition. Other songs that fit: 0.")
+            refused(["song:4"], {"type": "record", "what": "grade", "value": "A", "song": 4}, keep_played=False)
+            refused(["song:4"], {"type": "plays", "value": 5, "song": 4})
+            # One of several is named, and what is only looked at is refused as it would be kept.
+            self.assertTrue(refused(["song:3", "song:5", "song:4"], {"type": "record", "song": 5}).startswith("Made 5 cannot"))
+            self.refused("bad_own_condition", locks.preview, {"rules": [{"type": "level", "value": 3}, {"type": "plays", "value": 1, "song": 4}]}, ["song:4"])
+            # So many songs that it would have to be one of them: nine are of ten stars, song 9 among them.
+            ten = {"type": "record", "stars": 10, "count": 9}
+            self.assertTrue(refused(["song:9"], ten).endswith("Other songs that fit: 8."))
+            self.assertEqual(locks.save(["song:9"], {**{"rules": [dict(ten, count=8)]}}), 1)
+            self.assertEqual(locks.save(["song:1"], {"rules": [ten]}), 1)
+            # A chart's song has others, until what is asked is that very one.
+            self.assertEqual(locks.save(["chart:40"], {"rules": [{"type": "record", "song": 4}, {"type": "plays", "value": 5, "song": 4}]}), 1)
+            self.assertTrue(refused(["chart:40"], {"type": "record", "song": 4, "line": 3}).startswith("Made 4 2 LINE EASY cannot"))
+            self.assertEqual(locks.save(["chart:41"], {"rules": [{"type": "record", "song": 4, "line": 3}]}), 1)
+            # An item is never in the way of a play.
+            self.assertEqual(locks.save(["item:90001"], {"rules": [{"type": "record", "song": 4}]}), 1)
+            with mock.patch.object(locks, "lang", lambda: "ko"), mock.patch.object(admin.core, "lang", lambda: "ko"):
+                self.assertEqual(refused(["song:4"], {"type": "record", "song": 4}), "Made 4: 잠긴 동안에는 플레이할 수 없어 자기 자신의 조건이 될 수 없습니다. 조건에 맞는 다른 곡은 0곡입니다.")
+
+    def test_an_end_that_is_already_past(self):
+        with Server() as inst:
+            nobody, gone, soon = {"rules": [{"type": "nobody"}]}, int(time.time()) - 60, int(time.time()) + 3600
+            self.assertEqual(self.refused("bad_time_over", locks.save, ["song:1"], {**nobody, "until": gone}).sentence(), "The end is already past.")
+            self.refused("bad_time_over", locks.preview, {**nobody, "until": "2026-01-01"}, ["song:1"])
+            # One that began long ago and goes on is fine.
+            self.assertEqual(locks.save(["song:1"], {**nobody, "from": "2026-01-01", "until": soon}), 1)
+            self.refused("bad_time_over", quests.save, None, {"goals": [{}], "until": gone})
+            quest = quests.save(None, {"goals": [{}], "until": soon})["id"]
+            self.refused("bad_time_over", quests.save, quest, {"until": gone})
+            # Over meanwhile: its name can be changed, with its end sent along as a form does, and it can be there again.
+            inst.put("UPDATE Quest SET until_at = ? WHERE id = ?", [(gone, quest)])
+            self.assertEqual(quests.save(quest, {"words": {"name": {"en": "Over"}}, "until": gone})["until"], gone)
+            self.assertIsNone(quests.save(quest, {"until": None})["until"])
+            # A mail's days are counted from when it is there.
+            self.refused("bad_time_over", mails.send, {"line": {"en": "Late"}, "from": gone - 7 * 86400})
+            self.assertEqual(mails.send({"line": {"en": "Nearly late"}, "from": gone - 6 * 86400})["state"], "on")
+            self.assertEqual(mails.send({"line": {"en": "It stays"}, "from": "2026-01-01", "days": None})["state"], "on")
+
+    def test_what_is_for_players_who_were_deleted(self):
+        with Server() as inst:
+            mail, quest = mails.send({"line": {"en": "For two"}, "who": "some", "players": [2, 4]})["id"], quests.save(None, {"goals": [{}], "who": "some", "players": [4]})["id"]
+            inst.put("DELETE FROM Member WHERE id = ?", [(4,)])
+            self.assertEqual(next(m for m in mails.listed()["items"] if m["id"] == mail)["players"], [{"id": 2, "name": "P2", "gone": False}, {"id": 4, "name": "Player 4", "gone": True}])
+            there = {q["id"]: q["players"] for place in quests.listed()["places"] for q in place["quests"]}
+            self.assertEqual(there[quest], [{"id": 4, "name": "Player 4", "gone": True}])
+
     def test_what_is_settled_for_one_player_goes_before_the_lock(self):
         with Server() as inst:
             inst.level(1, 5)

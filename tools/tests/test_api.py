@@ -1148,7 +1148,9 @@ def CASES():
             ([("chart", 12, 0, "This is closed."), ("song", 2, 3, "Opens with any one of these.")], 3, {"song": 1, "chart": 1, "item": 0}))),
         C("locks_list", "GET", "/game/locks", 401, "no_token", token=None),
         C("locks_save", "PUT", "/game/locks", 200, setup=with_catalog, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"changed": 3}),
-          json={"targets": [{"kind": "song", "id": 1}, {"kind": "chart", "id": 21}, {"kind": "item", "id": 90001}], "rules": [{"type": "record", "what": "grade", "value": "S", "line": 3}], "until": "2036-12-24 18:00"}),
+          json={"targets": [{"kind": "song", "id": 1}, {"kind": "chart", "id": 21}, {"kind": "item", "id": 90001}], "rules": [{"type": "record", "what": "grade", "value": "S"}], "until": "2036-12-24 18:00"}),
+        C("locks_save", "PUT", "/game/locks", 400, "bad_own_condition", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "record", "song": 1}]}),
+        C("locks_save", "PUT", "/game/locks", 400, "bad_time_over", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "nobody"}], "until": "2026-01-01"}),
         C("locks_save", "PUT", "/game/locks", 400, "bad_not_for", setup=with_catalog, json={"targets": [{"kind": "item", "id": 90001}], "rules": [{"type": "max", "value": 10}]}),
         C("locks_save", "PUT", "/game/locks", 404, "target_not_found", json={"targets": [{"kind": "song", "id": 77}], "rules": [{"type": "nobody"}]}),
         # A part of a body is checked as its shape has it: a kind there is none of, a field nobody knows, a number in words.

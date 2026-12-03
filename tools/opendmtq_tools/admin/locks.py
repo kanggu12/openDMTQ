@@ -7,7 +7,7 @@ import time
 
 from .. import conditions
 from . import game, goals
-from .core import Refused, acting_who, changed, db, t
+from .core import Refused, acting_who, changed, db, lang, t
 
 KINDS = ("song", "chart", "item")
 # How many earlier prices of a chart are kept for the games that still show one of them.
@@ -63,15 +63,19 @@ def listed():
     return {"items": items, "players": len(everyone.players), "counts": {kind: sum(i["kind"] == kind for i in items) for kind in KINDS}}
 
 
-def checked(sent, kinds, known):
-    """A lock as it is sent, in its one shape, for things of these kinds: a rule one of them cannot have is refused. Its times as
-    goals.moment() takes them."""
+def checked(sent, wanted, known):
+    """A lock as it is sent, in its one shape, for these things (targets_of()): a rule one of them cannot have is refused, and so is one that
+    asks for a play of what it closes. Its times as goals.moment() takes them."""
     sent = sent if isinstance(sent, dict) else {}
     # A day a song opens from may come as the page's field has it.
     rules = [dict(r, value=goals.moment(r.get("value"))) if isinstance(r, dict) and r.get("type") == "date" else r for r in sent.get("rules") or []]
     lock = {**sent, "rules": rules, "from_at": goals.moment(sent.get("from")), "until_at": goals.moment(sent.get("until"))}
-    for kind in sorted(kinds):
+    for kind in sorted({kind for kind, _ in wanted}):
         out = goals.clean(conditions.clean_lock, lock, kind, known.rules())
+    goals.not_over(out["until_at"])
+    own = conditions.own_condition(out["rules"], wanted, known.playable["charts"])
+    if own:
+        raise Refused(400, "bad_own_condition", t("goals.bad_own_condition", name=known.target(*own[:2])[lang()], n=f"{own[2]:,}"))
     return out
 
 
@@ -81,7 +85,7 @@ def preview(sent, targets):
     with db() as con:
         known = goals.Known(con)
         wanted = targets_of(targets, known)
-        lock = checked(sent, {kind for kind, _ in wanted}, known)
+        lock = checked(sent, wanted, known)
         everyone = goals.Everyone(con, known)
         opened = everyone.open_for([(lock, kind, target) for kind, target in wanted])
     now = int(time.time())
@@ -102,7 +106,7 @@ def save(targets, sent):
     with db() as con:
         known = goals.Known(con)
         wanted = targets_of(targets, known)
-        lock = checked(sent, {kind for kind, _ in wanted}, known)
+        lock = checked(sent, wanted, known)
         who, now = acting_who() or "", int(time.time())
 
         def work(tx):
