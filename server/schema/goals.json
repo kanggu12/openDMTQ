@@ -80,7 +80,7 @@
   },
   "quest_gone": {
    "short": {"ko": "[sub]잠김[/sub]", "en": "[sub]LOCKED[/sub]"},
-   "line": {"ko": "지운 퀘스트 (더는 열 수 없음)", "en": "A deleted quest (opens it no more)"},
+   "line": {"ko": "삭제한 퀘스트 (더는 열 수 없음)", "en": "A deleted quest (opens it no more)"},
    "say": {"ko": "이 조건이던 퀘스트가 없어져\n더는 열 수 없습니다.", "en": "The quest that opened this is gone:\nit can no longer be opened."}
   },
   "achievement": {
@@ -300,7 +300,7 @@
  "goals": {"ko": "목표 {n}가지", "en": "{n} goals"},
  "unnamed": {
   "song": {"ko": "없는 곡", "en": "a song that is gone"},
-  "quest": {"ko": "지운 퀘스트", "en": "a deleted quest"},
+  "quest": {"ko": "삭제한 퀘스트", "en": "a deleted quest"},
   "achievement": {"ko": "{n}번", "en": "no. {n}"}
  }
 }
