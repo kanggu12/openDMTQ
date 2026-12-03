@@ -160,6 +160,7 @@ STRINGS = {
         "sso.try_title": "Try one person",
         "sso.try_go": "Look up",
         "sso.try_groups": "{who}, in {groups}",
+        "sso.groups_more": "{groups} and {n} more",
         "sso.try_no_groups": "{who}, in no group",
         # Who may sign in, and where.
         "sso.who_title": "Who can sign in?",
@@ -399,6 +400,7 @@ STRINGS = {
         "sso.try_title": "한 사람 찾아보기",
         "sso.try_go": "찾기",
         "sso.try_groups": "{who}, {groups}",
+        "sso.groups_more": "{groups} 외 {n}개",
         "sso.try_no_groups": "{who}, 속한 그룹 없음",
         "sso.who_title": "누가 로그인할 수 있나요?",
         "sso.who_all": "서비스에 계정이 있는 모든 사람",

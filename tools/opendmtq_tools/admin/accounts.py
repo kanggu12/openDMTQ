@@ -9,7 +9,7 @@ import time
 from flask import flash, redirect, render_template, request, session, url_for
 
 from .. import shared, strings
-from . import apps, auth, core, lifecycle, signin_page, signin_work, tokens
+from . import apps, auth, core, signin_forms, signin_page, signin_work, tokens
 from .core import DB_ERRORS, Refused, ago, app, BASE, changed, db, t, tp, why
 
 # A new account's password, or a new password, shown on the next page only: never in the session's cookie (the browser
@@ -152,7 +152,7 @@ def accounts_page():
                            scope_words=tokens.SCOPE_WORDS, shown_link=shown_link,
                            # The sign-in services an account can be linked to, and whom each account is at them; the check
                            # of a person looked up in a directory, in the sheet that asked for it.
-                           services=signin_page.linkable(), links=signin_page.account_links(), check=session.pop("settings_check", None),
+                           services=signin_page.linkable(), links=signin_page.account_links(), check=signin_forms.taken_check(),
                            link_to=request.args.get("link", "")[:40])
 
 
@@ -258,7 +258,7 @@ def look_up(account, service, login):
         lines = [{"state": "ok", "label": person.name or person.who, "note": person.who, "certs": False}]
     except Refused as e:
         lines = [{"state": "bad", "label": t("sso.step_base"), "note": e.words, "certs": False}]
-    lifecycle.keep_check("link-check", lines[0]["state"] != "bad", lines)
+    signin_forms.keep_check("link-check", lines[0]["state"] != "bad", lines)
 
 
 def page_acting():

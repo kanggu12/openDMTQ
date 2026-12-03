@@ -516,17 +516,34 @@ def old_address(rest):
     """These pages' address until 2026-11 (/admin/...): the same page at its address now (BASE), with its query. 308 keeps
     a form's POST a POST with its body, and is permanent, so a bookmark or a link learns the new address."""
     target = f"{BASE}/{rest}"
+    if not target.isprintable():
+        # (A line end in it is no page's, and would be refused where the new address is written.)
+        target = BASE + "/"
     if request.query_string:
         target += "?" + request.query_string.decode("latin-1")
     return redirect(target, 308)
 
 
+# The longest address of a page that a visitor is sent on to.
+PAGE_MOST = 1000
+
+
+def fits(page):
+    """Whether page, as an address' next= or a sign-in kept it, can be sent to a browser at all: not endless, and without a line
+    end or the like, which no address has and which is refused where the answer's address is written."""
+    return len(page) <= PAGE_MOST and page.isprintable()
+
+
+def page_of(target):
+    """target where it is one of these pages, else the first one: a path under their address, never another site."""
+    target = str(target or "")
+    return target if fits(target) and target.startswith(BASE + "/") else url_for("dashboard")
+
+
 @app.route(BASE + "/lang")
 def set_lang():
     """The language switch: remembers the choice and goes back to the page it was pressed on."""
-    target = request.args.get("next", "")
-    # Only local paths under these pages' address, never another site.
-    response = redirect(target if target.startswith(BASE + "/") else url_for("dashboard"), 303)
+    response = redirect(page_of(request.args.get("next")), 303)
     if request.args.get("to") in strings.STRINGS:
         response.set_cookie(LANG_COOKIE, request.args["to"], max_age=LANG_DAYS * 86400, path="/", samesite="Lax",
                             httponly=True)
@@ -985,6 +1002,10 @@ def acting_who():
     return str(session.get("who", "")) if session.get("ok") else ""
 
 
+# The most of one change's words that is kept.
+TARGET_MOST = 100
+
+
 def changed(what, target="", **extra):
     """Notes a change that has happened, at the end of the request: what is the page and the form's action, target the words
     for who or what it was about, as they are now. No values beyond those: no passwords, no messages. Through the API the
@@ -992,9 +1013,9 @@ def changed(what, target="", **extra):
     whoever sent the form (acting_as). extra: a change of a player's game state names the player (player, their number)
     and its values before and after (before, after; item for an item), which the player's page lists."""
     if not has_request_context():
-        note_change(what, target[:100], getattr(_acting, "who", None) or "", extra)
+        note_change(what, target[:TARGET_MOST], getattr(_acting, "who", None) or "", extra)
         return
-    g.changes = getattr(g, "changes", []) + [(what, target[:100], acting_who(), extra)]
+    g.changes = getattr(g, "changes", []) + [(what, target[:TARGET_MOST], acting_who(), extra)]
 
 
 def note_change(what, target, who, extra):

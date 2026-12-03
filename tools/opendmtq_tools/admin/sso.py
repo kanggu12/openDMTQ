@@ -42,8 +42,6 @@ HOME = {"admin": core.BASE + "/", "site": "/opendmtq/"}
 SITE_PAGE = re.compile(r"/(?!/)[A-Za-z0-9/_.?=&%-]*\Z")
 # How long a one-time address' page may stand before its button is pressed.
 OPEN_LIFE = 86400
-# The longest address of a page that is kept for a sign-in.
-PAGE_MOST = 1000
 # The server PC's own names for itself, whose pages nobody else can be sent to: a sign-in begun there goes back there.
 LOOPBACK = re.compile(r"https?://(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?\Z")
 # A challenge: the base64url of a SHA-256.
@@ -158,8 +156,7 @@ def is_picture():
 def page_of(door, page):
     """page where it is one this door may go on to, else the door's first one: a path of this server, never an address."""
     page = str(page or "")
-    # (A line end or the like in it is no address' and would be refused where the browser is sent on.)
-    fits = len(page) <= PAGE_MOST and page.isprintable() and (page.startswith(core.BASE + "/") if door == "admin" else bool(SITE_PAGE.match(page)))
+    fits = core.fits(page) and (page.startswith(core.BASE + "/") if door == "admin" else bool(SITE_PAGE.match(page)))
     return page if fits else HOME.get(door, "/opendmtq/")
 
 
@@ -324,7 +321,7 @@ def sso_callback(key):
     if not came.ok:
         metrics.signin(came.door, came.outcome)
         if came.door == "admin":
-            changed("login:failed", ", ".join(x for x in (came.who, auth.client_ip(), came.name) if x))
+            changed("login:failed", auth.noted(came.who, auth.client_ip(), came.name))
         return stopped(came.door, came.outcome, came.why, came.provider, came.carry, came.who, came.values.get("account") or came.account)
     return {"admin": admin_in, "site": site_in, "launcher": launcher_in}[came.door](came)
 
@@ -360,7 +357,7 @@ def admin_session(name, service, page, provider_id):
         # Switched off, or its admin rights taken, in this moment.
         return stopped("admin", "not_allowed", "not_admin", provider_id, {"next": page}, name)
     auth.sign_in_as(*who, by=provider_id)
-    changed("login:ok", f"{who[0]}, {auth.client_ip()}, {service}")
+    changed("login:ok", auth.noted(who[0], auth.client_ip(), service))
     metrics.signin("admin", "ok")
     return signs_out_there(redirect(page_of("admin", page)), provider_id)
 

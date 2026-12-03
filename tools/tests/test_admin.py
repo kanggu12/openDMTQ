@@ -1316,6 +1316,25 @@ class RecordingsTest(unittest.TestCase):
             self.assertNotIn("example", client.get("/opendmtq/admin/lang?to=ko&next=https://example.com/").headers["Location"])
             self.assertNotIn("Set-Cookie", client.get("/opendmtq/admin/lang?to=fr&next=/opendmtq/admin/login").headers)
 
+    def test_a_page_to_go_on_to_that_no_address_has(self):
+        # PAGE-341: the admin pages' sign-in and their language switch go on to a page of theirs alone. A line end in next=, or an
+        # address without end, ends at the first page, where it was an error after a right password; so does one in the old
+        # address. Each with the pages signed in already too.
+        with Install() as inst:
+            client = inst.client
+            for page, at in [("/opendmtq/admin/players?q=1", "/opendmtq/admin/players?q=1"), ("/opendmtq/admin/%0aSet-Cookie:%20a=b", "/opendmtq/admin/"),
+                             ("/opendmtq/admin/%0d%0a", "/opendmtq/admin/"), ("/opendmtq/admin/%e2%80%a8x", "/opendmtq/admin/"),
+                             ("/opendmtq/admin/" + "a" * 1001, "/opendmtq/admin/"), ("//example.com/", "/opendmtq/admin/"), ("", "/opendmtq/admin/")]:
+                with self.subTest(page[:40]):
+                    self.assertEqual(client.get("/opendmtq/admin/lang?to=en&next=" + page).headers["Location"], at)
+                    came = client.post("/opendmtq/admin/login?next=" + page, data={"name": "admin", "password": "pw"})
+                    self.assertEqual((came.status_code, came.headers["Location"]), (302, at))
+                    self.assertEqual(client.get("/opendmtq/admin/login?next=" + page).headers["Location"], at)
+                    with client.session_transaction("/opendmtq/admin/") as session:
+                        session.clear()
+            old = client.get("/admin/%0aX?q=1")
+            self.assertEqual((old.status_code, old.headers["Location"]), (308, "/opendmtq/admin/?q=1"))
+
     def test_the_old_address_leads_to_the_new_one(self):
         # The pages' address until 2026-11 (/admin), in bookmarks and old links: the same page at /opendmtq/admin, with its
         # query, before any sign-in (a redirect shows nothing). A form's POST stays a POST (308), and only here: the new

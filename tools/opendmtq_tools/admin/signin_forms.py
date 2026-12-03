@@ -10,11 +10,11 @@ import ssl
 import urllib.parse
 
 from flask import flash, redirect, request, session, url_for
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
 from ..signin import certs, mapping, owner, presets, providers
 from ..signin.errors import BadFields
-from . import lifecycle, signin_work
+from . import signin_work
 from .core import Refused, t
 
 # A directory's two ways to encrypt, as the steps have them: how an address of theirs begins, and its usual port.
@@ -175,20 +175,51 @@ def whole(anchor=""):
     return Markup('<p data-load="{}"></p>').format(to) if in_place() else redirect(to)
 
 
+def keep(name, kept):
+    """What the steps' next look at their page shows, once: on this server (accounts.py's way for a new password), as the list of
+    a check or of the groups of one name can be longer than a browser keeps in a cookie. kept: plain values, its words escaped."""
+    from . import accounts
+    accounts._keep(name, kept)
+
+
+def taken(name):
+    """What keep() kept under name, gone with this look; None for nothing."""
+    from . import accounts
+    return accounts.take_once(name)
+
+
+def keep_check(region, ok, lines, has_data=False):
+    """A check of the steps, for their list (region): its lines as signin_page.check_lines() makes them."""
+    keep("signin_check", {"region": region, "ok": bool(ok), "has_data": bool(has_data),
+                          "items": [{**one, "label": str(escape(one["label"])), "note": str(escape(one["note"]))} for one in lines]})
+
+
+def taken_check():
+    """The check that was kept, as the steps' list reads it (settings_macros.html checklist()); None for none."""
+    kept = taken("signin_check")
+    return kept and {**kept, "items": [{**one, "label": Markup(one["label"]), "note": Markup(one["note"])} for one in kept["items"]]}
+
+
+def taken_wrong():
+    """What was not right in a form of the steps, for its field; None for nothing."""
+    kept = taken("signin_wrong")
+    return kept and {**kept, "words": Markup(kept["words"])}
+
+
 def say_wrong(error, form_id, form):
     """A refusal of a form of the steps: beside the field it is about, else as the page's own words."""
     name = next(iter(error.extra.get("fields") or {}), "")
     # (The groups are asked in a step of their own: another change finds one gone, or twice, as well.)
     if name and in_place() and (name not in ("groups", "admin_groups") or "who" in form):
         # With the places to choose from, where several groups have one name.
-        session["signin_wrong"] = {"form": form_id, "field": field_of(name, form), "words": error.extra["says"],
-                                   "places": [[field_of(c["field"], form), c["group"], c["places"]] for c in error.extra.get("choices", ())]}
+        keep("signin_wrong", {"form": form_id, "field": field_of(name, form), "words": str(escape(error.extra["says"])),
+                              "places": [[field_of(c["field"], form), c["group"], c["places"]] for c in error.extra.get("choices", ())]})
     elif error.words is not None:
         flash(error.words, error.tone)
 
 
 def check(form, service, preset_id, form_id, region):
-    """A step's check: what was typed tried at the service, said in the step's list (lifecycle.keep_check). The steps that add
+    """A step's check: what was typed tried at the service, said in the step's list (keep_check). The steps that add
     one keep it once it passes: its id is then in their form (the page's draft)."""
     from . import signin_page
     kind = (presets.preset(preset_id) or {"kind": "oidc"})["kind"]
@@ -205,7 +236,7 @@ def check(form, service, preset_id, form_id, region):
         say_wrong(refused, form_id, form)
         ok, lines = False, [{"state": "bad", "label": t("sso.step_reach"), "note": refused.words, "certs": False}]
     # Another service's people may only look like the ones of this one: asked about on a step of its own.
-    lifecycle.keep_check(region, ok, lines, has_data=ok and bool(answer["linked"]))
+    keep_check(region, ok, lines, has_data=ok and bool(answer["linked"]))
     if form.get("action") == "add":
         session["signin_draft"] = service
 

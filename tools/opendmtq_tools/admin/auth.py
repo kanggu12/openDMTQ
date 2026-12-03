@@ -588,27 +588,27 @@ def login():
             flash(came, "bad")
     # Already signed in: nothing to do here.
     if request.method == "GET" and signed_in():
-        target = request.args.get("next", "")
-        return redirect(target if target.startswith(BASE + "/") else url_for("dashboard"))
+        return redirect(core.page_of(request.args.get("next")))
     name = ""
     if request.method == "POST":
         # A sign-in form is a few hundred bytes; refuse anything bigger before reading it.
         if (request.content_length or 0) > 4096:
             abort(413)
         ip = client_ip()
-        # The ID as typed, for the form again after a wrong password, and for the log of changes.
-        name = request.form.get("name", "").strip()[:40]
+        # The ID as typed, for the form again after a wrong password, and for the log of changes: as long as an ID of a
+        # directory can be, an address among them (a longer one is nobody's).
+        name = request.form.get("name", "").strip()[:handoff.LOGIN_MOST + 1]
         who = None if throttled(ip) else admin_check(name, request.form.get("password", ""))
         if throttled(ip):
             # Noted too: a sign-in that is refused for this reason must show in the log of changes.
-            changed("login:throttled", f"{name}, {ip}" if name else ip)
+            changed("login:throttled", noted(name, ip))
             metrics.signin("admin", "throttled")
             flash(t("login.throttled"), "bad")
         elif who is False:
             # The site's account, right password, but not one of these pages' accounts.
             metrics.signin("admin", "not_allowed")
             note_failure(ip)
-            changed("login:no_rights", f"{name}, {ip}")
+            changed("login:no_rights", noted(name, ip))
             flash(t("login.no_rights"), "bad")
         else:
             # Neither the owner nor an account here with that password: a directory's person, where one serves these pages. Who has
@@ -623,14 +623,20 @@ def login():
                 refused(name, ip, came)
             if who:
                 sign_in_as(*who, by=service)
-                changed("login:ok", ", ".join(x for x in (who[0], ip, came.name if came else "") if x))
+                changed("login:ok", noted(who[0], ip, came.name if came else ""))
                 metrics.signin("admin", "ok")
-                target = request.args.get("next", "")
-                # Only local paths under these pages' address, never another site.
-                return redirect(target if target.startswith(BASE + "/") else url_for("dashboard"))
+                return redirect(core.page_of(request.args.get("next")))
     # The sign-in services that serve these pages, under the form.
     from . import signin_page
     return render_template("login.html", disabled=False, name=name, ways=signin_page.ways("admin"))
+
+
+def noted(name, *rest):
+    """A sign-in as the record of changes has it: the ID, the address it came from, the service. A long ID is cut where all of
+    them do not fit, never the address after it."""
+    rest = ", ".join(x for x in rest if x)
+    most = max(20, core.TARGET_MOST - len(rest) - 2)
+    return ", ".join(x for x in (name if len(name) <= most else name[:most - 1] + "…", rest) if x)
 
 
 def directory_check(name, password, ip):
@@ -658,7 +664,7 @@ def by_service(name, ip, service):
         provider = None
     metrics.signin("admin", "not_allowed")
     note_failure(ip)
-    changed("login:no_rights", f"{name}, {ip}")
+    changed("login:no_rights", noted(name, ip))
     # (A service that was removed gives nobody a way in.)
     flash(t("sso.person_rights_by_service", who=name, name=provider.name) if provider is not None else t("login.no_rights"), "bad")
 
@@ -671,7 +677,7 @@ def refused(name, ip, came):
         # Its account was switched off, or lost its admin rights, in this moment.
         outcome, why = "not_allowed", "not_admin"
     metrics.signin("admin", outcome)
-    changed("login:failed", ", ".join(x for x in (name, ip, came.name if came else "") if x))
+    changed("login:failed", noted(name, ip, came.name if came else ""))
     # One that a directory takes back (a person of its own while it is away, a right password that may not sign in) is no guess.
     if came is None or came.counts:
         note_failure(ip)

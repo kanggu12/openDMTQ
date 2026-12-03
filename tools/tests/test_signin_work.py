@@ -252,6 +252,40 @@ class Steps(OnAServer):
         self.assertIn("Name on the sign-in pages: Another sign-in service has this name.",
                       html.unescape(self.post(self.steps(name="keycloak"), follow_redirects=True).get_data(as_text=True)))
 
+    def test_what_a_check_found_is_no_cookie(self):
+        # SSO-128: a person in hundreds of groups, and group names that many groups have: the list names the first few and how many
+        # more there are, and what the browser keeps stays as small as it was, whatever was found.
+        def most(answer):
+            """The longest cookie an answer sets."""
+            return max([len(c) for c in answer.headers.getlist("Set-Cookie")] or [0])
+
+        groups = [f"Regulars of the arcade number {n}" for n in range(260)]
+        found = {"ok": True, "steps": [{"key": k, "state": "ok", "why": "", "values": {}} for k in ("reach", "tls", "bind", "base", "person")], "linked": 0,
+                 "found": {"person": {"login": "minseo", "name": "Minseo", "email": "", "groups": groups}, "role": "player"}}
+        given = {"action": "add", "preset": "openldap", "host": "ldap.example.test", "port": "636", "tls": "ldaps", "bind_dn": "cn=reader,dc=example,dc=test",
+                 "bind_password": "x", "who": "all", "door": "site", "name": "Directory", "step": "check", "try_login": "minseo"}
+        with mock.patch.object(owner, "test", lambda *a, **k: found):
+            answer = self.post(given, script=True)
+        self.assertLess(most(answer), 1000)
+        page = self.page()
+        self.assertIn("Minseo, in " + ", ".join(groups[:5]) + " and 255 more", page)
+        self.assertNotIn(groups[5], page)
+        # Shown once.
+        self.assertNotIn(groups[0], self.page())
+        # Twenty names that ten groups each have, at places as long as they get.
+        places = {f"Group {n}": [f"cn=Group {n},ou=Team {m}," + "ou=A department with a long name," * 8 + "dc=example,dc=test" for m in range(10)] for n in range(20)}
+
+        def twice(*a, **k):
+            raise BadFields({"groups": "group_twice"}, {"groups": places})
+
+        with mock.patch.object(signin_forms.signin_work.owner, "add", twice):
+            answer = self.post({**given, "step": "", "who": "groups", "groups": ", ".join(places)}, script=True)
+        self.assertLess(most(answer), 1000)
+        page = self.page()
+        self.assertEqual(self.wrong(page)[:2], ("add-form", "groups"))
+        self.assertEqual(page.count('class="choices places"'), 20)
+        self.assertIn(html.escape(places["Group 19"][9]), page)
+
     def test_a_check_that_stops_keeps_nothing(self):
         self.service.answers["/token"] = (401, {"error": "invalid_client"})
         page = self.post(self.steps(step="check"), script=True, follow_redirects=True).get_data(as_text=True)
@@ -507,6 +541,28 @@ class Directory(OnAServer):
         self.post({"action": "sso_unlink", "name": "sena", "service": one.id}, ACCOUNTS)
         with admin.core.db() as con:
             self.assertEqual(con.value("SELECT COUNT(*) FROM IdentityLink"), 0)
+
+    def test_a_long_id_at_the_admin_pages(self):
+        # SSO-127: an ID as long as a directory's can be is tried whole, as the players' site tries it (an address of 45 characters
+        # was cut at 40 and wrong); a longer one is nobody's. The record of changes keeps where it came from.
+        self.added(door=["admin", "site"], admins="ops")
+        asked = []
+
+        def check(db, login, password, door, owner="", address=""):
+            asked.append(login)
+            return handoff.Arrived("wrong", "password_wrong", "admin", "x", "Active Directory", login)
+
+        with mock.patch.object(handoff, "check_password", check):
+            for name in ("a-rather-long-name-of-somebody@corp.example.com", "a" * 179 + "@example.com", "b" * 400):
+                with self.subTest(len(name)):
+                    self.assertIn("Wrong ID or password", self.install.client.application.test_client().post(
+                        "/opendmtq/admin/login", data={"name": name, "password": "theirs"}).get_data(as_text=True))
+        self.assertEqual([len(n) for n in asked], [47, 191])
+        with admin.core.db() as con:
+            noted = [r[0] for r in con.execute("SELECT target FROM AuditLog WHERE what = 'login:failed' ORDER BY id")]
+        self.assertEqual(noted[0], "a-rather-long-name-of-somebody@corp.example.com, 127.0.0.1, Active Directory")
+        self.assertEqual([n.lstrip("ab") for n in noted[1:]], ["…, 127.0.0.1, Active Directory", "…, 127.0.0.1"])
+        self.assertEqual([len(n) for n in noted[1:]], [100, 100])
 
     def test_the_admin_pages_take_a_directorys_password(self):
         self.added(door=["admin", "site"], admins="ops")

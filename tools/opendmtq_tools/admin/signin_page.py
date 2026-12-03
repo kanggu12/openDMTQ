@@ -71,6 +71,8 @@ OUTCOMES = {"ok": ("sso.came_ok", "on"), "wrong": ("sso.came_wrong", "off"), "of
 CHECK_LINES = {"oidc": (("reach",), ("tls",), ("document", "keys"), ("client",), ("return",)),
                "ldap": (("reach",), ("tls",), ("bind",), ("base",), ("person",), ("rights",))}
 ASKED_FOR = ("person", "rights")
+# How many of a person's groups are named; the rest is a number. (A person of a company's directory can be in hundreds.)
+GROUPS_NAMED = 5
 # The reasons a certificate of the owner's own can end: the list then offers the certificates' step.
 CERT_WHYS = ("tls_authority", "client_cert_needed", "client_cert_refused", "ca_unreadable", "client_cert_unreadable")
 
@@ -161,10 +163,16 @@ def check_lines(kind, answer):
             if keys[0] == "person" and person:
                 # Who was found, and the groups that the next step's question is about.
                 who = person["name"] or person["login"]
-                note = t("sso.try_groups", who=who, groups=", ".join(person["groups"])) if person["groups"] else t("sso.try_no_groups", who=who)
+                note = t("sso.try_groups", who=who, groups=groups_named(person["groups"])) if person["groups"] else t("sso.try_no_groups", who=who)
         out.append({"state": "bad" if stopped else asks["state"] if asks else mine[-1]["state"], "label": t(f"sso.step_{keys[0]}"),
                     "note": note, "certs": certs})
     return out
+
+
+def groups_named(groups):
+    """A person's groups in one line: the first few, and how many more there are."""
+    few = ", ".join(groups[:GROUPS_NAMED])
+    return t("sso.groups_more", groups=few, n=len(groups) - GROUPS_NAMED) if len(groups) > GROUPS_NAMED else few
 
 
 def doors(keys):
@@ -363,7 +371,7 @@ def landing(state, name="", mark=None, outcome="", why="", who="", account="", t
             out["rows"] = [(name, Markup(" ").join(Markup('<span class="part">{}</span>').format(x) for x in (result["who"], result.get("email")) if x))]
             if result.get("account"):
                 out["rows"].append((t("sso.land_id"), t("sso.land_id_new", id=result["account"]) if result.get("new") else result["account"]))
-            out["rows"] += [(t("sso.land_groups"), ", ".join(result.get("groups") or []) or t("sso.land_groups_none")), (t("sso.land_rights"), t(rights))]
+            out["rows"] += [(t("sso.land_groups"), groups_named(result.get("groups") or []) or t("sso.land_groups_none")), (t("sso.land_rights"), t(rights))]
     elif state == "link":
         out.update(tone="link", title=t("sso.land_link"), line=t("sso.land_link_line", account=account, name=name), to=to, form=form, go=t("sso.button", name=name))
     elif state == "linked":
@@ -405,7 +413,7 @@ def page_values():
     addresses.update({r["preset"]: (r["key"], r["returns"]["now"]) for r in listed if r["id"] == draft and r["kind"] == "oidc"})
     return {"local": local_accounts(), "services": [service(r, i == 0, i == len(listed) - 1) for i, r in enumerate(listed)],
             "choices": choices(addresses, [r["name"] for r in listed if r["id"] != draft]), "new": new_values(),
-            "draft": draft, "wrong": session.pop("signin_wrong", None), "open": session.pop("signin_open", None) or ["", ""],
+            "draft": draft, "wrong": signin_forms.taken_wrong(), "open": session.pop("signin_open", None) or ["", ""],
             # The check's lines as they wait, before a person is given to try.
             "checks": {kind: [t(f"sso.step_{keys[0]}") for keys in lines if keys[0] not in ASKED_FOR] for kind, lines in CHECK_LINES.items()}, "doors": doors([d[0] for d in DOORS])}
 
@@ -413,7 +421,7 @@ def page_values():
 @app.route(BASE + "/signin", methods=["GET", "POST"])
 def signin_page():
     """What people sign in with: a tile each, and the steps that add and change one. A step's check comes back in the steps'
-    own list (lifecycle.keep_check)."""
+    own list (signin_forms.keep_check)."""
     if request.method == "POST":
         return signin_forms.act(request.form)
-    return render_template("signin.html", page=page_values(), check=session.pop("settings_check", None))
+    return render_template("signin.html", page=page_values(), check=signin_forms.taken_check())
