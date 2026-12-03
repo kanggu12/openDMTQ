@@ -746,6 +746,15 @@ class CodeEditTest(unittest.TestCase):
         for _, read, written in versions["1.3.5"]:
             self.assertEqual(read, written)
 
+    def test_what_game_over_sells_is_put_on(self):
+        # One word of each version changes: the comparison of the state the purchase window closed in (cmp r5, #state), from
+        # "succeeded" (5), which that window never closes in, to "complete" (9). The branch that leaves the item off follows it.
+        for version, parts in dict(patch_apk.IL2CPP_EDITS)["what GAME OVER sells is put on"].items():
+            (_, old, new), = parts
+            before, after = arm_words(old), arm_words(new)
+            self.assertEqual([i for i, w in enumerate(before) if after[i] != w], [1], version)
+            self.assertEqual((before[1], after[1], after[2] >> 24), (0xE3550005, 0xE3550009, 0x1A), version)
+
     def test_a_partners_gauge_and_recovery_reach_the_song(self):
         # The song's start in both versions, run word by word with the game's own methods answered: what it leaves in the
         # coroutine for the gauge (longer by 0x20, faster by 0x24) and for the add-on's look-up, which goes on after it.
@@ -1026,6 +1035,16 @@ class WordsEditTest(unittest.TestCase):
         # A field that holds a line break: not read a line at a time.
         broken = WORDS_TABLE[1:].replace("Max Points come from play.", '"Max Points\r\ncome from play."')
         self.assertEqual(patch_apk.quest_free_words(broken), (broken, 0))
+
+    def test_a_sentence_the_english_game_had_in_korean_is_in_english(self):
+        # Its English cell alone changes, and the line's end stays the game's.
+        row = "EQUIPPED_001,아이템을 장착 했습니다.,아이템을 장착 했습니다.,セット,完成,完成,note"
+        new, changed = patch_apk.english_words("\r\n".join([WORDS_HEADER, row, WORDS_ROWS[0]]))
+        self.assertEqual(changed, 1)
+        self.assertEqual(new, "\r\n".join([WORDS_HEADER, row.replace(",아이템을 장착 했습니다.,セ", ",The item is equipped.,セ"), WORDS_ROWS[0]]))
+        # A table that has its own English, and one without the columns, stay as they are.
+        for text in (new, "song_id,name\r\n1,아이템을 장착 했습니다."):
+            self.assertEqual(patch_apk.english_words(text), (text, 0))
 
     def test_the_build_writes_the_table_back_as_it_was_but_the_tips(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(patch_apk, "log") as log:

@@ -356,9 +356,10 @@ fetches the images of its screens from the server), so the server reports itself
   The game draws at the panel's own resolution. After songs are downloaded from the music list, the list stays at the
   page it was on: 1.3.4 built it again at that page, then turned it to its first page; 1.3.5 keeps the page in its own
   code, which its part only checks. The partners for a longer life gauge and a faster refill do what they say: the
-  song's start looked the add-on up and gave the gauge 0 for both. In a client of another version an edit whose bytes
-  differ is left out whole, with the screen edits that go with it (`ASSET_NEEDS`: the shop keeps its Q tab while it
-  opens on it).
+  song's start looked the add-on up and gave the gauge 0 for both. The Anti Gameover sold at GAME OVER is put on: the
+  game asked for a state the purchase window never closes in. In a client of another version an edit whose bytes differ
+  is left out whole, with the screen edits that go with it (`ASSET_NEEDS`: the shop keeps its Q tab while it opens on
+  it).
 - **Project settings** (`assets/bin/Data/globalgamemanagers`, `SETTING_EDITS`): a 32-bit screen in place of a 16-bit
   one, and textures at full size in place of half, each found in its object (PlayerSettings, QualitySettings) wherever
   the file has it.
@@ -371,7 +372,7 @@ fetches the images of its screens from the server), so the server reports itself
 - **Words** (`patch_words`): two of the tips the loading screens show said that MAX Point comes from quests too, and
   this server has none; they carry the words of the game's own tip on where MAX Point comes from, in every language.
   Found by their words in the game's tables of words, not by their keys; the rows stay, so that a tip the game picks by
-  its number still has words.
+  its number still has words. The sentence that says an item is put on gets the English its table never had.
 - **arm32 runtime:** when the server has a runtime bundle (`data/apk/arm32`: a release's, which the builder gets by itself
   through `runtime.py`, or one `arm32/bundle.sh` made here),
   `pack_arm64.py` keeps `lib/armeabi-v7a` and adds `lib/arm64-v8a` with the runtime, a proxy under each 32-bit

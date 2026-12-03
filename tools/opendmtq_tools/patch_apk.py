@@ -517,6 +517,15 @@ IL2CPP_EDITS = [
                    _partner_gauge(0xCB8614, 0xCB8850, 0xCB8744, 0xB45058, 0xB22594, 0xAFD960, 0xB00174,
                                   0x2F48B4, 0x145DEB0, 0x2F3140, 0x146DBB8))],
     }),
+    # GAME OVER sells Anti Gameover on the spot. Its purchase's answer has the code that puts the item on, and asks whether the
+    # purchase window closed in its "succeeded" state (5); that window's OK always closes it as "complete" (9), so the item was
+    # paid for and not worn, and the restart ended in GAME OVER again. The check now asks for "complete" (cmp r5, #9).
+    ("what GAME OVER sells is put on", {
+        "1.3.4": [(0xBA0A48, bytes.fromhex("ec10c0e5" "050055e3" "2f00001a" "140094e5"),
+                   bytes.fromhex("ec10c0e5" "090055e3" "2f00001a" "140094e5"))],
+        "1.3.5": [(0xC0B54C, bytes.fromhex("f510c0e5" "050055e3" "2f00001a" "1c0098e5"),
+                   bytes.fromhex("f510c0e5" "090055e3" "2f00001a" "1c0098e5"))],
+    }),
 ]
 
 
@@ -720,9 +729,37 @@ def quest_free_words(text):
     return eol.join(lines), changed
 
 
+# What the game says when GAME OVER's item is put on (IL2CPP_EDITS) was never shown before, and its English column has the
+# Korean sentence. By the Korean, which the row keeps: the English it gets.
+ENGLISH_OF = {"아이템을 장착 했습니다.": "The item is equipped."}
+
+
+def english_words(text):
+    """A table of the game's words with the English of each sentence in ENGLISH_OF whose English column has its Korean:
+    (the table, how many rows changed). The same text and 0 for a table of another form."""
+    eol = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(eol)
+    # The columns of both languages, by their names in its first row.
+    header = lines[0].split(",")
+    if "text_KR" not in header or "text_US" not in header:
+        return text, 0
+    korean, english = header.index("text_KR"), header.index("text_US")
+    changed = 0
+    for n, line in enumerate(lines):
+        # A row that has the sentence at all is taken apart; one that does not come out of it whole is left.
+        if not any(words in line for words in ENGLISH_OF) or line.count('"') % 2:
+            continue
+        row = next(csv.reader([line]))
+        if len(row) == len(header) and row[korean] in ENGLISH_OF and row[english] == row[korean]:
+            row[english] = ENGLISH_OF[row[korean]]
+            lines[n] = _csv_line(row)
+            changed += 1
+    return eol.join(lines), changed
+
+
 def patch_words(root):
-    """Make the edits to the game's words (quest_free_words) in each of its tables among the app's files; a table that
-    differs stays as it is."""
+    """Make the edits to the game's words (quest_free_words, english_words) in each of its tables among the app's files; a
+    table that differs stays as it is."""
     # Every table among the app's files: those of other kinds come back unchanged.
     for path in sorted(glob.glob(os.path.join(root, "assets", "**", "*.csv"), recursive=True)):
         with open(path, "rb") as f:
@@ -734,13 +771,17 @@ def patch_words(root):
         except UnicodeDecodeError:
             continue
         new, changed = quest_free_words(text)
-        if not changed:
+        new, said = english_words(new)
+        if not changed and not said:
             continue
         # Written as it was: its byte order mark, its line ends, every other line as it stood.
         with open(path, "wb") as f:
             f.write((b"\xef\xbb\xbf" if bom else b"") + new.encode("utf-8"))
-        log(f"  words     {changed} {'tip' if changed == 1 else 'tips'} of the loading screens that sent players to quests "
-            f"say where MAX Point comes from")
+        if changed:
+            log(f"  words     {changed} {'tip' if changed == 1 else 'tips'} of the loading screens that sent players to quests "
+                f"say where MAX Point comes from")
+        if said:
+            log(f"  words     {said} {'sentence' if said == 1 else 'sentences'} in English that the English game had in Korean")
 
 
 def address_said(old):
