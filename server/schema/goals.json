@@ -84,7 +84,7 @@
    "say": {"ko": "이 조건이던 퀘스트가 없어져\n더는 열 수 없습니다.", "en": "The quest that opened this is gone:\nit can no longer be opened."}
   },
   "achievement": {
-   "short": {"ko": "[sub]도전 과제[/sub]", "en": "[sub]GOAL[/sub]"},
+   "short": {"ko": "[sub]도전 과제[/sub]", "en": "[sub]ACHIEVE[/sub]"},
    "line": {"ko": "도전 과제 '{name}'", "en": "The achievement '{name}'"},
    "say": {"ko": "도전 과제 '{name}' 달성으로 열립니다.", "en": "The achievement\n'{name}' opens it."}
   },
@@ -228,7 +228,7 @@
     {"name": {"ko": "4 LINE 주간", "en": "4 LINE week"}, "goals": [{"what": "clear", "line": 5, "count": 8}, {"what": "grade", "value": "B", "line": 5, "count": 3}, {"what": "combo", "value": 150, "line": 5}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
     {"name": {"ko": "콤보 주간", "en": "Combo week"}, "goals": [{"what": "combo", "value": 100, "count": 10}, {"what": "combo", "value": 250, "count": 3}, {"what": "all_combo"}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
     {"name": {"ko": "정확하게", "en": "Right on the line"}, "goals": [{"what": "accuracy", "value": 90, "count": 5}, {"what": "accuracy", "value": 95, "count": 3}, {"what": "grade", "value": "S"}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
-    {"name": {"ko": "새로운 곡", "en": "Songs you have not met"}, "goals": [{"what": "clear", "different": 1, "count": 15}, {"what": "grade", "value": "A", "different": 1, "count": 5}, {"what": "clear", "different": 1, "signature": 2, "count": 5}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
+    {"name": {"ko": "매번 다른 곡으로", "en": "Another song each time"}, "goals": [{"what": "clear", "different": 1, "count": 15}, {"what": "grade", "value": "A", "different": 1, "count": 5}, {"what": "clear", "different": 1, "signature": 2, "count": 5}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
     {"name": {"ko": "HARD 주간", "en": "HARD week"}, "goals": [{"what": "clear", "signature": 2, "count": 10}, {"what": "grade", "value": "A", "signature": 2, "count": 3}, {"what": "combo", "value": 300, "signature": 2}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
     {"name": {"ko": "S 랭크 주간", "en": "Rank S week"}, "goals": [{"what": "grade", "value": "S", "count": 5}, {"what": "grade", "value": "S", "signature": 2, "count": 2}, {"what": "accuracy", "value": 99}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
     {"name": {"ko": "EXPERT 주간", "en": "EXPERT week"}, "goals": [{"what": "clear", "signature": 3, "count": 10}, {"what": "grade", "value": "A", "signature": 3, "count": 3}, {"what": "combo", "value": 300, "signature": 3}], "gifts": [{"type": "max", "value": 3000}, {"type": "q", "value": 20}]},
