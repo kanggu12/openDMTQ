@@ -55,6 +55,10 @@ CHANGE_WORDS = {
     "accounts_page:off": "change.acc_off", "accounts_page:on": "change.acc_on", "accounts_page:delete": "change.acc_delete",
     "accounts_page:admin": "change.acc_admin", "accounts_page:player": "change.acc_player", "accounts_page:link": "change.acc_link",
     "accounts_page:token": "change.token_make", "accounts_page:revoke": "change.token_revoke",
+    # The sign-in services: the Sign-in page's, and an account's link on the Accounts page (signin_work.py).
+    "signin_page:add": "change.sso_add", "signin_page:connect": "change.sso_connect", "signin_page:who": "change.sso_who",
+    "signin_page:on": "change.sso_on", "signin_page:off": "change.sso_off", "signin_page:order": "change.sso_order",
+    "signin_page:remove": "change.sso_remove", "accounts_page:sso_link": "change.sso_link", "accounts_page:sso_unlink": "change.sso_unlink",
     # A token the API refused, as a failed sign-in is noted: by "API", with the address it came from.
     "api:refused": "change.api_refused",
     "login:ok": "change.login_ok", "login:failed": "change.login_failed",

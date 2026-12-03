@@ -3,7 +3,7 @@
    sign in and where, the summary), and changing one (how it is reached, or who signs in). The steps themselves are
    signin_macros.html's; one form a change, sent to this page's own address with what it does (action). #}
 {% from "settings_macros.html" import icon, head, foot, steps with context %}
-{% from "signin_macros.html" import mark, connection_steps, who_step, name_field with context %}
+{% from "signin_macros.html" import mark, connection_steps, who_step, last_step, name_field with context %}
 
 {# ------------------------------------------------------------------ add one #}
 {% set v = page.new %}
@@ -12,8 +12,10 @@
   {{ steps([('service', t('sso.at_service')), ('where', t('sso.at_where')), ('where_ldap', t('sso.at_where')), ('client', t('sso.at_client')), ('account', t('sso.at_account')),
             ('certs', t('db.step_certs')), ('check', t('db.page_check')), ('check_ldap', t('db.page_check')), ('who', t('sso.at_who')), ('go', t('sso.at_go'))]) }}
   <div class="sheet-body">
-    <form class="flow" id="add-form" method="post" action="{{ url_for('signin_page') }}" enctype="multipart/form-data" novalidate data-flow-form="add">
+    <form class="flow" id="add-form" method="post" action="{{ url_for('signin_page') }}" enctype="multipart/form-data" rel="noopener" novalidate data-flow-form="add">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add">
+      {# The service as its check kept it, not finished yet: the steps after it are about that one. #}
+      <span id="add-draft" data-region data-draft>{% if page.draft %}<input type="hidden" name="service" value="{{ page.draft }}">{% endif %}</span>
       {# Which one: the two ways to sign in, each with its services, the last of each any other of its make. #}
       <fieldset class="step" data-page="service" data-path="add">
         <legend class="step-title">{{ t('sso.pick_title') }}</legend>
@@ -28,20 +30,7 @@
       </fieldset>
       {{ connection_steps('add', 'add', page.choices, v, page.return_url, page.checks) }}
       {{ who_step('add', 'add', page.choices, v, page.doors) }}
-      <fieldset class="step" data-page="go" data-path="add" data-go="{{ t('sso.turn_on') }}">
-        <legend class="step-title">{{ t('sso.go_title') }}</legend>
-        {# What was chosen, each with the way back to its step. #}
-        {% set oidc_keys = page.choices|selectattr('kind', 'equalto', 'oidc')|map(attribute='key')|join(',') %}
-        {% set ldap_keys = page.choices|selectattr('kind', 'equalto', 'ldap')|map(attribute='key')|join(',') %}
-        <dl class="recap-rows">
-          {% for label, fill, to, show in [(t('sso.at_service'), 'card:preset', 'service', ''),
-               (t('sso.at_where'), 'fields:where', 'where', 'preset=' ~ (oidc_keys|replace(',google', ''))), (t('sso.at_where'), 'fields:where_ldap', 'where_ldap', 'preset=' ~ ldap_keys),
-               (t('sso.client_id'), 'value:client_id', 'client', 'preset=' ~ oidc_keys), (t('sso.account'), 'value:bind_dn', 'account', 'preset=' ~ ldap_keys),
-               (t('sso.row_who'), 'short:who', 'who', ''), (t('sso.where_in'), 'boxes:door', 'who', '')] %}<div{% if show %} data-show="{{ show }}"{% endif %}><dt>{{ label }}</dt><dd data-fill="{{ fill }}"></dd><dd class="to"><button type="button" class="linkish" data-goto="{{ to }}" aria-label="{{ t('set.change') }}: {{ label }}">{{ t('set.change') }}</button></dd></div>{% endfor %}
-        </dl>
-        {{ name_field('add', v, page.choices) }}
-        <div class="go-inline"><button class="btn btn-primary">{{ t('sso.turn_on') }}</button></div>
-      </fieldset>
+      {{ last_step('add', page.choices, v) }}
     </form>
   </div>
   {{ foot() }}
@@ -50,13 +39,23 @@
 {# ------------------------------------------------------------------ change one #}
 {% for s in page.services %}
 {% set v = s.form %}
-{% set mine = page.choices|selectattr('key', 'equalto', s.preset.key)|list %}
+{% set mine = page.choices|selectattr('key', 'equalto', s.asks)|list %}
+{% set unfinished = s.state.key == 'unfinished' %}
 {% set p = 'w-' ~ s.id %}
 <dialog class="sheet" id="sheet-{{ s.id }}" aria-labelledby="sheet-{{ s.id }}-title">
-  {{ head('sheet-' ~ s.id, t('sso.change_title', name=s.name)) }}
-  {{ steps([('what', t('db.step_what')), ('where', t('sso.at_where')), ('where_ldap', t('sso.at_where')), ('client', t('sso.at_client')), ('account', t('sso.at_account')),
-            ('certs', t('db.step_certs')), ('check', t('db.page_check')), ('check_ldap', t('db.page_check')), ('apply', t('set.apply')), ('who', t('sso.at_who')), ('name', t('set.apply'))]) }}
+  {{ head('sheet-' ~ s.id, t('sso.finish_title' if unfinished else 'sso.change_title', name=s.name)) }}
+  {{ steps(([] if unfinished else [('what', t('db.step_what'))]) + [('where', t('sso.at_where')), ('where_ldap', t('sso.at_where')), ('client', t('sso.at_client')), ('account', t('sso.at_account')),
+            ('certs', t('db.step_certs')), ('check', t('db.page_check')), ('check_ldap', t('db.page_check')), ('apply', t('set.apply')), ('who', t('sso.at_who')), ('go', t('sso.at_go')) if unfinished else ('name', t('set.apply'))]) }}
   <div class="sheet-body">
+    {% if unfinished %}
+    {# Added and never turned on: the steps that add one again, from what was kept. #}
+    <form class="flow" id="{{ p }}-form" method="post" action="{{ url_for('signin_page') }}" enctype="multipart/form-data" rel="noopener" novalidate data-flow-form="add">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add"><input type="hidden" name="of" value="service"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.asks }}">
+      {{ connection_steps(p, 'add', mine, v, page.return_url, page.checks, keep=True) }}
+      {{ who_step(p, 'add', mine, v, page.doors) }}
+      {{ last_step(p, mine, v) }}
+    </form>
+    {% else %}
     <div class="page" data-page="what" data-path="*">
       <h3 class="step-title">{{ t('db.what_title') }}</h3>
       <div class="picks" role="radiogroup" aria-label="{{ t('db.what_title') }}">
@@ -65,7 +64,7 @@
       </div>
     </div>
     <form class="flow" id="{{ p }}-connect" method="post" action="{{ url_for('signin_page') }}" enctype="multipart/form-data" novalidate data-flow-form="connect">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="connect"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.preset.key }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="connect"><input type="hidden" name="of" value="service"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.asks }}">
       {{ connection_steps(p, 'connect', mine, v, page.return_url, page.checks, keep=(s.state.key != 'secret')) }}
       <fieldset class="step" data-page="apply" data-path="connect" data-go="{{ t('set.apply') }}">
         <legend class="step-title">{{ t('sso.apply_title') }}</legend>
@@ -74,18 +73,19 @@
                ([(t('sso.at_where'), 'fields:where', 'where')] if mine[0].fields else []) + [(t('sso.client_id'), 'value:client_id', 'client')]) %}<div><dt>{{ label }}</dt><dd data-fill="{{ fill }}"></dd><dd class="to"><button type="button" class="linkish" data-goto="{{ to }}" aria-label="{{ t('set.change') }}: {{ label }}">{{ t('set.change') }}</button></dd></div>{% endfor %}
         </dl>
         <p class="meta">{{ t('sso.apply_line', name=s.name) }}</p>
-        <div class="go-inline"><button class="btn btn-primary">{{ t('set.apply') }}</button></div>
+        <div class="go-inline"><button class="btn btn-primary" data-inplace>{{ t('set.apply') }}</button></div>
       </fieldset>
     </form>
     <form class="flow" id="{{ p }}-who" method="post" action="{{ url_for('signin_page') }}" novalidate data-flow-form="who">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="who"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.preset.key }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="who"><input type="hidden" name="of" value="service"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.asks }}">
       {{ who_step(p, 'who', mine, v, page.doors) }}
       <fieldset class="step" data-page="name" data-path="who" data-go="{{ t('set.apply') }}">
         <legend class="step-title">{{ t('sso.name') }}</legend>
         {{ name_field(p, v, mine, titled=True) }}
-        <div class="go-inline"><button class="btn btn-primary">{{ t('set.apply') }}</button></div>
+        <div class="go-inline"><button class="btn btn-primary" data-inplace>{{ t('set.apply') }}</button></div>
       </fieldset>
     </form>
+    {% endif %}
   </div>
   {{ foot() }}
 </dialog>

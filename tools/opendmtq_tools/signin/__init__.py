@@ -4,6 +4,7 @@ players' site and the PC launcher, beside the server's own accounts.
 
     providers.py   the providers the owner set up: kept, checked, put in order (IdentityProvider)
     presets.py     the ones to choose from, each filling in what is known of it
+    owner.py       what the owner says of one, in the names the page, the API and the command line share
     secrets.py     their secrets, encrypted under the server's key
     certs.py       the owner's certificate authority and client certificate for one
     oidc.py        an OpenID Connect provider asked

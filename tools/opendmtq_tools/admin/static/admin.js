@@ -312,6 +312,8 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   const form = e.target, button = e.submitter;
   if (e.defaultPrevented || form.method === 'dialog') return;
+  // One whose answer comes in a window of its own leaves this page as it is, and can be sent again.
+  if (((button && button.formTarget) || form.target) === '_blank') return;
   if (form.dataset.sent) { e.preventDefault(); return; }
   form.dataset.sent = '1';
   if (button) {
@@ -1111,10 +1113,10 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     for (const m of doc.querySelectorAll('.flash[data-said]')) band(document.importNode(m, true), pressed);
   };
   // The parts that changed, put in place; the focus kept on the same control of a part that was replaced.
-  const swap = doc => {
+  const swap = (doc, which = '[data-region][id]') => {
     const active = document.activeElement;
     let refocus = null;
-    for (const old of document.querySelectorAll('[data-region][id]')) {
+    for (const old of document.querySelectorAll(which)) {
       const fresh = doc.getElementById(old.id);
       if (!fresh) { old.remove(); continue; }
       if (fresh.outerHTML === old.outerHTML) continue;
@@ -1154,6 +1156,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     const url = button && button.hasAttribute('formaction') ? button.formAction : new URL(form.getAttribute('action') || location.href, location.href).href;
     const body = new FormData(form);
     if (button && button.name) body.append(button.name, button.value);
+    // Where the page is now, for an answer that is this page anew.
+    const back = sessionStorage.getItem('odq-back');
     // Done, either way: the form can be sent again, and the page is not taken back to where it was (nothing moved).
     const done = () => {
       delete form.dataset.sent;
@@ -1180,6 +1184,13 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     done();
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const there = new URL(r.url, location.href);
+    // Done, and more of the page changed than its parts (a tile that came or went): it loads anew, where it was, and says it.
+    const load = doc.querySelector('[data-load]');
+    if (load) {
+      if (back) sessionStorage.setItem('odq-back', back);
+      location.assign(new URL(load.dataset.load, location.href).href);
+      return;
+    }
     // A job to follow, or another page: that page, as it would have come.
     if (doc.querySelector('[data-job]') || there.pathname !== location.pathname) { location.assign(there.href); return; }
     // An answer without any of the parts this changes in place (the service's own error page, or a list now empty): the
@@ -1193,6 +1204,20 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     window.odqChanges = (window.odqChanges || 0) + 1;
     // The page's own parts that follow what changed (the Settings card's sheets) hear of it, with the form that was sent.
     document.dispatchEvent(new CustomEvent('odq:swapped', { detail: { form } }));
+  });
+  // A trial sign-in made in a window of its own: back on this page, its tile says what came of it.
+  let away = false;
+  document.addEventListener('submit', e => {
+    if (!e.defaultPrevented && ((e.submitter && e.submitter.formTarget) || e.target.target) === '_blank') away = true;
+  });
+  addEventListener('focus', async () => {
+    if (!away) return;
+    away = false;
+    try {
+      const r = await fetch(location.href, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
+      // The tiles alone: a sheet that is open keeps what is in it.
+      if (r.ok) swap(new DOMParser().parseFromString(await r.text(), 'text/html'), '.set-tiles [data-region][id]');
+    } catch (_) { /* away: the page stays as it was */ }
   });
 })();
 
@@ -1271,6 +1296,9 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     syncMore();
   });
   document.addEventListener('odq:swapped', syncMore);
+  // Back on the details that were open when the page was sent: their last button, pressed again.
+  const again = document.querySelector('.set-more:not([hidden]) [autofocus]');
+  if (again) again.focus({ preventScroll: true });
   // Code to copy: the page's one copy button (data-copy with no element named copies the code in its own box).
   if (!sheets.length) return;
   let opener = null;
@@ -1501,6 +1529,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       // The address without the sheet's name, and the keyboard's place back on the button that opened it.
       if (location.hash === `#${sheet.id}`) history.replaceState(null, '', location.pathname + location.search);
       if (opener && opener.isConnected) opener.focus();
+      // What its steps kept on their way has a tile of its own, which the page shows once it comes anew.
+      if (sheet.querySelector('[data-draft] input')) location.assign(location.pathname);
     });
     // A step asked for on the way (Give certificates): on the path from now, and shown.
     sheet.addEventListener('click', e => {
@@ -1533,6 +1563,25 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     // closes it, so that the page's own words at the foot of the screen say what changed.
     document.addEventListener('odq:swapped', e => {
       if (!sheet.open || !at) return;
+      // Something the server does not take as it is: said beside its field, in the step that asks it.
+      const wrong = document.getElementById('sign-in-wrong');
+      const form = wrong && wrong.dataset.form && document.getElementById(wrong.dataset.form);
+      if (form && sheet.contains(form)) {
+        sending = null;
+        const field = [...form.querySelectorAll(`[name="${CSS.escape(wrong.dataset.field)}"]`)].find(f => !f.matches(':disabled')) || null;
+        const page = field && field.closest('[data-page]');
+        if (page && onPath(page)) {
+          show(page);
+          // Its More, or the path of a file, open where it is.
+          const more = field.closest('details');
+          if (more) more.open = true;
+          if (field.hidden) field.closest('[data-drop]').querySelector('[data-way]').click();
+          field.setCustomValidity(wrong.textContent);
+          sayWrong(form, field);
+          field.addEventListener('input', () => field.setCustomValidity(''), { once: true });
+          return;
+        }
+      }
       if (sending && e.detail && e.detail.form === sending && at.hasAttribute('data-close-after')) {
         sending = null;
         sheet.close();
@@ -1603,6 +1652,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const way = drop.querySelector('[data-way]');
       const name = drop.querySelector('[data-name]');
       const act = drop.querySelector('.act');
+      // A file kept in the server itself has no path: its mark stays while nothing else is given in its place.
+      const kept = path.defaultValue === '#kept' ? name.textContent : '';
       const said = () => {
         const f = file.files[0];
         if (f) name.textContent = `${f.name} · ${f.size < 1024 ? `${f.size} B` : `${(f.size / 1024).toFixed(1)} KB`}`;
@@ -1621,6 +1672,11 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       });
       way.addEventListener('click', () => {
         const toPath = path.hidden;
+        if (kept && toPath && path.value === '#kept') path.value = '';
+        else if (kept && !toPath && !path.value) {
+          path.value = '#kept';
+          name.textContent = kept;
+        }
         path.hidden = !toPath;
         box.hidden = toPath;
         way.textContent = toPath ? way.dataset.toFile : way.dataset.toPath;

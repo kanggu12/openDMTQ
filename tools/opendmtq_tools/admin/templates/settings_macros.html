@@ -24,9 +24,10 @@
   {% if facts %}<p class="seg-fact" aria-live="polite">{{ facts[chosen] if chosen in facts else '' }}</p>{% endif %}
 </fieldset>{% endmacro %}
 {# A certificate's or a key's file: dropped or chosen in its box, or, said so, a path on the server PC. #}
-{% macro drop(id, name, label, current='') %}<div class="pem-drop{% if current %} picked{% endif %}" data-drop>
+{# kept: what stands for a file kept in the server itself, which no path names; the field then holds its mark (#kept). #}
+{% macro drop(id, name, label, current='', kept='') %}<div class="pem-drop{% if current %} picked{% endif %}" data-drop>
   <b id="{{ id }}-label">{{ label }}</b>
-  <label class="pem-box"><input type="file" id="{{ id }}" name="{{ name }}_file" aria-labelledby="{{ id }}-label" accept=".pem,.crt,.cer,.key,application/x-pem-file,application/x-x509-ca-cert">{{ icon('upload') }}<span class="what"><b data-name data-none="{{ t('set.drop_none') }}">{{ t('set.now_file', name=current.split('/')|last) if current else t('set.drop_none') }}</b>{% if current %}<span>{{ current }}</span>{% endif %}</span><span class="act" data-pick="{{ t('drop.choose') }}" data-change="{{ tp('drop.change') }}">{{ t('drop.change') if current else t('drop.choose') }}</span></label>
+  <label class="pem-box"><input type="file" id="{{ id }}" name="{{ name }}_file" aria-labelledby="{{ id }}-label" accept=".pem,.crt,.cer,.key,application/x-pem-file,application/x-x509-ca-cert">{{ icon('upload') }}<span class="what"><b data-name data-none="{{ t('set.drop_none') }}">{{ t('set.now_file', name=kept or current.split('/')|last) if current else t('set.drop_none') }}</b>{% if current and not kept %}<span>{{ current }}</span>{% endif %}</span><span class="act" data-pick="{{ t('drop.choose') }}" data-change="{{ tp('drop.change') }}">{{ t('drop.change') if current else t('drop.choose') }}</span></label>
   <input class="input path" id="{{ id }}-path" name="{{ name }}_path" value="{{ current }}" placeholder="{{ t('set.pem_path') }}" aria-labelledby="{{ id }}-label" autocomplete="off" spellcheck="false" hidden>
   <button type="button" class="linkish switch-way" data-way data-to-path="{{ t('set.drop_path') }}" data-to-file="{{ t('set.drop_file') }}">{{ t('set.drop_path') }}</button>
 </div>{% endmacro %}

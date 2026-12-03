@@ -1,17 +1,19 @@
 """The admin service with sign-in services made up for it, for looks at their pages in a browser (tests/signin/look.js): the
-real pages, their templates, words, stylesheet and scripts, on a temporary install with a few accounts, and the services of
-one moment in place of the sign-in module's. The moment is a path of its own:
+real pages and everything behind them on a temporary install with a few accounts, with the services of one moment in its
+database and nobody at the other end of them. The moment is a path of its own:
 
-    /stand/<name>     every page from now on as at that moment (moment()), then on to the Sign-in page
+    /stand/<name>     the services of that moment kept in place of the ones there (moment()), then on to the Sign-in page
     /stand-land/<state>    the page between a service and this server, in that state (landing())
     /stand-said/<name>     the admin pages' sign-in page with what a sign-in that did not go through says
+    /opendmtq/sso/check    what a directory says of an ID, for the site beside it (tests/signin/stand.php)
 
-A step's check is answered as the real one would be for what was typed: an address or a client with "down", "tls" or "wrong"
-in it stops where its name says. Nothing it is sent is kept. The site's stylesheet, faces and icon come from server/portal.
+What is asked of a service is answered as a real one would for what was typed (tried(), find()): an address or a client with
+"down", "tls" or "wrong" in it stops where its name says. The site's stylesheet, faces and icon come from server/portal.
 
     python3 tests/signin/stand.py [port]      (in the tools image, with the repository's tools/ and server/ beside it)
 """
 
+import json
 import os
 import re
 import sqlite3
@@ -24,14 +26,15 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 PORTAL = os.path.join(ROOT, "server", "portal")
 
-from flask import flash, redirect, render_template, request, send_file, url_for  # noqa: E402
+from flask import flash, jsonify, redirect, render_template, request, send_file  # noqa: E402
 from tests import test_admin  # noqa: E402
 from opendmtq_tools import admin  # noqa: E402
-from opendmtq_tools.admin import accounts as accounts_page, core, lifecycle, signin_page  # noqa: E402
-from opendmtq_tools.admin.core import t  # noqa: E402
+from opendmtq_tools.admin import core, signin_page, signin_work  # noqa: E402
+from opendmtq_tools.signin import events, ldap, presets, providers, secrets, trial  # noqa: E402
+from opendmtq_tools.signin.errors import BadFields, SignInError  # noqa: E402
+from opendmtq_tools.signin.mapping import Person  # noqa: E402
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
-BACK = "https://play.example.com:8791/opendmtq/sso/callback"
 
 
 def ago(seconds):
@@ -41,7 +44,7 @@ def ago(seconds):
 
 def came(*rows):
     """A service's last sign-ins: (how long ago, who, door, outcome, why, what is known of why) each."""
-    return [{"at": ago(r[0]), "who": r[1], "door": r[2], "outcome": r[3], "why": r[4], "values": r[5] if len(r) > 5 else {}} for r in rows]
+    return [(ago(r[0]), r[1], r[2], r[3], r[4], events.kept(r[5] if len(r) > 5 else {})) for r in rows]
 
 
 def authority():
@@ -56,14 +59,15 @@ def authority():
 CA = authority()
 
 
-def provider(key, kind, name, doors, settings, answers=None, admins="", groups=(), domain="", **more):
-    """A service as the sign-in module gives it to a page."""
+def provider(key, kind, name, doors, settings, admins="", groups=(), domain="", **more):
+    """A service's row: the preset's own settings with these over them."""
     rules = [{"group": admins, "role": "admin"}] if admins else []
     rules += [{"group": g, "role": "player"} for g in groups] + ([{"claim": "hd", "has": domain, "role": "player"}] if domain else [])
     preset = more.pop("preset", key)
-    base = {"id": key, "kind": kind, "preset": preset, "name": name, "on": True, "doors": doors, "settings": dict(settings, preset=preset),
-            "answers": answers or {}, "make_accounts": True, "rules": {"rules": rules, "default": "refuse" if groups or domain else "player"},
-            "ok_at": None, "fail_at": None, "fail_why": "", "problem": "", "events": []}
+    base = {"id": key, "kind": kind, "name": name, "off": 0, "doors": doors, "make_accounts": 1, "made_at": ago(30 * DAY), "changed_at": ago(30 * DAY),
+            "settings": {**presets.of_kind(kind), **presets.preset(preset)["fills"], "preset": preset, **settings},
+            "rules": {"rules": rules, "default": "refuse" if groups or domain else "player"},
+            "ok_at": None, "fail_at": None, "fail_why": None, "fail_values": None, "secret": "s3cret", "events": []}
     return dict(base, **more)
 
 
@@ -72,7 +76,7 @@ def services():
     everywhere, players = ["admin", "site", "launcher"], ["site", "launcher"]
     made = [
         provider("keycloak", "oidc", "Keycloak", everywhere, {"issuer": "https://auth.example.com/realms/studio", "client_id": "opendmtq"},
-                 {"address": "https://auth.example.com", "realm": "studio"}, admins="dmtq-admins", ok_at=ago(12 * MINUTE),
+                 admins="dmtq-admins", ok_at=ago(12 * MINUTE),
                  events=came((12 * MINUTE, "minseo", "site", "ok", ""), (3 * HOUR, "haneul.k", "launcher", "ok", ""),
                              (5 * HOUR, "j.park", "admin", "not_allowed", "not_admin"), (DAY, "yuna", "site", "refused", "cancelled"),
                              (2 * DAY, "minseo", "launcher", "ok", ""))),
@@ -81,18 +85,18 @@ def services():
                  events=came((40 * MINUTE, "dohyun.lee", "site", "ok", ""), (2 * HOUR, "seoyeon", "site", "wrong", "password_wrong"),
                              (2 * HOUR, "seoyeon", "site", "ok", ""), (DAY, "t.cho", "launcher", "off", "person_locked"))),
         provider("google", "oidc", "Google", ["site"], {"issuer": "https://accounts.google.com", "client_id": "401822-dmtq.apps.googleusercontent.com"},
-                 make_accounts=False),
+                 make_accounts=0),
         provider("entra", "oidc", "Microsoft Entra ID", everywhere,
                  {"issuer": "https://login.microsoftonline.com/8f0c2a41-5b7e-4d39-9a16-2c53d7e0b4f8/v2.0", "client_id": "b3a5e1d0-77c2-4f5b-8e94-61f0d2c8a735"},
-                 {"tenant": "8f0c2a41-5b7e-4d39-9a16-2c53d7e0b4f8"}, ok_at=ago(2 * DAY), events=came((2 * DAY, "jiho@corp.example", "admin", "ok", ""))),
+                 ok_at=ago(2 * DAY), events=came((2 * DAY, "jiho@corp.example", "admin", "ok", ""))),
         provider("okta", "oidc", "Okta", players, {"issuer": "https://studio.okta.com", "client_id": "0oa8f2k1xwPdmtq"},
-                 {"address": "https://studio.okta.com"}, ok_at=ago(9 * DAY), events=came((9 * DAY, "sua", "site", "ok", ""))),
+                 ok_at=ago(9 * DAY), events=came((9 * DAY, "sua", "site", "ok", ""))),
         provider("authentik", "oidc", "Authentik", players, {"issuer": "https://id.example.net/application/o/opendmtq/", "client_id": "a7Dq0mVfR2"},
-                 {"address": "https://id.example.net", "application": "opendmtq"}, ok_at=ago(6 * HOUR), events=came((6 * HOUR, "rin", "site", "ok", ""))),
+                 ok_at=ago(6 * HOUR), events=came((6 * HOUR, "rin", "site", "ok", ""))),
         provider("adfs", "oidc", "AD FS", everywhere, {"issuer": "https://adfs.corp.example/adfs", "client_id": "dmtq-site"},
-                 {"address": "https://adfs.corp.example"}, ok_at=ago(DAY), events=came((DAY, "CORP\\hjeong", "site", "ok", ""))),
+                 ok_at=ago(DAY), events=came((DAY, "CORP\\hjeong", "site", "ok", ""))),
         provider("school", "oidc", "학교 계정" if core.lang() == "ko" else "School account", ["site", "launcher"], {"issuer": "https://sso.school.example", "client_id": "dmtq"},
-                 {"issuer": "https://sso.school.example"}, preset="oidc", ok_at=ago(5 * DAY), events=came((5 * DAY, "20311", "site", "ok", ""))),
+                 preset="oidc", ok_at=ago(5 * DAY), events=came((5 * DAY, "20311", "site", "ok", ""))),
     ]
     return {p["id"]: p for p in made}
 
@@ -100,18 +104,21 @@ def services():
 def moment(name):
     """The services of a moment, in their order."""
     s = services()
-    if name == "none":
+    if name in ("none", "lan"):
         out = []
     elif name == "three":
         out = [s["keycloak"], s["ad"], s["google"]]
     elif name == "trouble":
         # Each state that stops a service: no answer, a secret of another server's, another address, switched off.
         late = {"address": "dc1.corp.example:636", "seconds": 5}
-        out = [dict(s["ad"], fail_at=ago(25 * MINUTE), fail_why="timeout", fail_values=late,
+        there = dict(s["keycloak"]["settings"], return_url="https://old.example.com/opendmtq/sso/callback")
+        out = [dict(s["ad"], fail_at=ago(25 * MINUTE), fail_why="timeout", fail_values=events.kept(late),
                     events=came((25 * MINUTE, "dohyun.lee", "site", "down", "timeout", late)) + s["ad"]["events"][:3]),
-               dict(s["entra"], problem="secret_unreadable"), dict(s["keycloak"], moved=True), dict(s["okta"], on=False)]
+               dict(s["entra"], secret=None), dict(s["keycloak"], settings=there), dict(s["okta"], off=1)]
     elif name == "password":
-        out = [dict(s["ad"], problem="secret_unreadable")]
+        out = [dict(s["ad"], secret=None)]
+    elif name == "unfinished":
+        out = [s["ad"], dict(s["keycloak"], off=providers.NEVER_ON, ok_at=None, events=[])]
     elif name in ("seven", "eight"):
         out = [s[k] for k in ("keycloak", "entra", "google", "authentik", "okta", "adfs", "school") + (("ad",) if name == "eight" else ())]
         # Every one of them at the site, for its sign-in page with seven.
@@ -122,75 +129,105 @@ def moment(name):
         out = [s["keycloak"], s["entra"], s["adfs"], dict(s["ad"], doors=["admin", "site", "launcher"])]
     else:
         out = [s["keycloak"]]
-    return [dict(r, returns={"now": back(), "moved": r.pop("moved", False)}) for r in out]
+    return out
 
 
-# The moment the pages are at, and the server's own address then.
-now = {"name": "one", "host": "play.example.com:8791", "https": True}
+def keep(made):
+    """These services in the database in place of the ones there, with their last sign-ins and the accounts linked to them."""
+    with core.db() as con:
+        for table in ("IdentityProvider", "SignInEvent", "IdentityLink"):
+            con.execute(f"DELETE FROM {table}")
+        for at, row in enumerate(made):
+            name = "client_secret" if row["kind"] == "oidc" else "bind_password"
+            # One without a secret here is one whose secret another server encrypted.
+            sealed = secrets.seal(con, row["id"], name, row["secret"]) if row["secret"] else secrets.seal(con, "elsewhere", name, "x")
+            kept = {"position": at, "secrets": json.dumps({name: sealed}), **{k: v if not isinstance(v, (dict, list)) else json.dumps(v)
+                                                                             for k, v in row.items() if k not in ("secret", "events")}}
+            con.execute(f"INSERT INTO IdentityProvider ({', '.join(kept)}) VALUES ({', '.join('?' * len(kept))})", tuple(kept.values()))
+            for when, who, door, outcome, why, values in reversed(row["events"]):
+                con.execute("INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, why_values, address) VALUES (?, ?, ?, ?, '', ?, ?, ?, '')",
+                            (when, row["id"], door, who, outcome, why, values))
+            for account, mine in LINKS.items():
+                for provider_id, who in mine:
+                    if provider_id == row["id"]:
+                        con.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at, last_at) VALUES (?, ?, ?, ?, ?, ?)",
+                                    (provider_id, "id-" + who, account, who, ago(20 * DAY), ago(DAY)))
+
+
+# The server's own address now.
+now = {"host": "play.example.com:8791", "https": True}
+
+
+def site_url():
+    """The public address of the moment."""
+    return ("https://" if now["https"] else "http://") + now["host"]
 
 
 def back():
-    """The return address at the moment's public address."""
-    return ("https://" if now["https"] else "http://") + now["host"] + "/opendmtq/sso/callback"
+    """The return address at it."""
+    return site_url() + "/opendmtq/sso/callback"
 
 
-def check(form):
-    """A step's check as the sign-in module answers it for what was typed: stopped where a name in it says, else passed."""
-    preset = signin_page.BY_KEY.get(form.get("preset", ""), {})
-    kind = preset.get("kind", "oidc")
-    ldap = kind == "ldap"
-    service = form.get("service")
-    prefix = f"w-{service}" if service else "add"
-    typed = " ".join(form.get(k, "") for k in form if k.startswith(preset.get("key", "") + "_")) + form.get("host", "")
-    host = form.get("host") or "auth.example.com"
-    issuer = "https://auth.example.com/realms/studio"
-    # An authority's certificate given, as a path or a file.
-    sent = request.files.get("ca_file")
-    given = bool(form.get("ca_path") or (sent and sent.filename))
-    facts = {"reach": {"fact": "ms", "ms": 14}, "tls": {"fact": "tls", "version": "TLS 1.3", "subject": "dc1.corp.example" if ldap else "auth.example.com"}}
-    if ldap:
-        facts.update(bind={"fact": "bind", "account": form.get("bind_dn", "")}, base={"fact": "people_more", "people": "dohyun.lee, seoyeon, t.cho"})
-    else:
-        facts.update(document={"fact": "issuer", "issuer": issuer}, keys={"fact": "keys", "n": 2}, client={"fact": "client", "client": form.get("client_id", "")})
-        facts["return"] = {"fact": "return", "return_url": back()}
-    bad = None
-    if "down" in typed:
-        bad = ("reach", "no_answer", {"address": f"{host}:{form.get('port', 443)}"})
-    elif "tls" in typed and not given:
-        bad = ("tls", "tls_authority", {})
-    elif "wrong" in form.get("client_secret", "") + form.get("bind_password", ""):
-        bad = ("bind", "bind_wrong", {"account": form.get("bind_dn", "")}) if ldap else ("client", "client_wrong", {"client": form.get("client_id", "")})
-    found, login = {}, form.get("try_login", "").strip()
-    if ldap and login and not bad:
-        # One person looked up: found with their groups, or nobody.
-        if login == "yerin":
-            bad = ("person", "nobody", {"login": login})
-        else:
-            found = {"person": {"login": login, "name": "도현" if core.lang() == "ko" else "Dohyun", "groups": ["dmtq-players", "Studio", "VPN"]}}
-            facts.update(person={"fact": "found", "who": login}, rights={"fact": "player"})
-    steps = []
-    for keys in signin_page.CHECK_LINES[kind]:
-        for key in keys:
-            stopped = any(s["state"] == "bad" for s in steps)
-            if bad and key == bad[0]:
-                steps.append({"key": key, "state": "bad", "why": bad[1], "values": bad[2]})
-            else:
-                steps.append({"key": key, "state": "ok" if key in facts and not stopped else "skip", "why": "", "values": facts.get(key, {})})
-    lifecycle.keep_check(f"{prefix}-check-ldap" if ldap else f"{prefix}-check", bad is None, signin_page.check_lines(kind, {"steps": steps, "found": found}))
+# The directory's people, by their ID there.
+PEOPLE = {"dohyun.lee": ("도현", "Dohyun"), "yuna.s": ("유나", "Yuna")}
 
 
-def person(form):
-    """A person looked up in a directory to link an account to: found, found and linked to another, or nobody."""
-    login = form.get("login", "").strip()
-    name = {"yuna.s": ("유나", "Yuna")}.get(login, ("도현", "Dohyun"))[0 if core.lang() == "ko" else 1]
-    found = None if login == "yerin" else {"login": login, "name": name, "groups": []}
-    lines = signin_page.person_line(login, found, "nobody", "yuna" if login == "yuna.s" else "")
-    lifecycle.keep_check("link-check", found is not None, lines)
+def find(db, provider, login, until=None):
+    """A person looked up in a directory: one of PEOPLE (yuna.s is an account's already), or nobody."""
+    time.sleep(0.2)
+    if login not in PEOPLE:
+        raise SignInError("nobody", login=login)
+    if login == "yuna.s":
+        db.execute("DELETE FROM IdentityLink WHERE subject = 'id-yuna.s'")
+        db.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at) VALUES (?, 'id-yuna.s', 'yuna', 'yuna.s', ?)", (provider.id, ago(DAY)))
+    return Person("id-" + login, login, PEOPLE[login][0 if core.lang() == "ko" else 1], "", ["dmtq-players", "Studio", "VPN"])
+
+
+def tried(db, kind, fields, old=None, return_url="", login="", password=""):
+    """The test of a service (trial.run()) as a service there would let it end: stopped where a name in it says, else passed."""
+    bad = {k: v for k, v in providers.check_fields(kind, fields, old).items() if k.startswith(("settings", "secrets", "rules"))}
+    if bad:
+        raise BadFields(bad)
+    time.sleep(0.2)
+    whole = providers.whole_fields(kind, fields, old)
+    s, typed = whole["settings"], "".join(fields.get("secrets", {}).values())
+    ours = s["issuer"] if kind == "oidc" else s["urls"][0]
+    host = ours.partition("://")[2].partition("/")[0]
+    passed = {"reach": {"fact": "ms", "ms": 14}}
+    if "down" in host:
+        return trial.answer(kind, {}, SignInError("no_answer", address=host if ":" in host else host + ":443"))
+    if "tls" in host and not s["ca"]:
+        return trial.answer(kind, passed, SignInError("tls_authority"))
+    passed["tls"] = {"fact": "tls", "version": "TLS 1.3", "subject": host.partition(":")[0]}
+    if kind == "oidc":
+        passed.update(document={"fact": "issuer", "issuer": s["issuer"]}, keys={"fact": "keys", "n": 2})
+        if "wrong" in typed:
+            return trial.answer(kind, passed, SignInError("client_wrong", client=s["client_id"]))
+        passed.update(client={"fact": "client", "client": s["client_id"]}, **{"return": {"fact": "return", "return_url": return_url}})
+        return trial.answer(kind, passed)
+    if "wrong" in typed:
+        return trial.answer(kind, passed, SignInError("bind_wrong", account=s["bind_dn"]))
+    passed.update(bind={"fact": "bind", "account": s["bind_dn"]}, base={"fact": "people_more", "people": "dohyun.lee, seoyeon, t.cho"})
+    if not login:
+        return trial.answer(kind, passed)
+    # One person looked up: found with their groups, or nobody.
+    if login not in PEOPLE:
+        return trial.answer(kind, passed, SignInError("nobody", login=login))
+    one = {"login": login, "name": PEOPLE[login][0 if core.lang() == "ko" else 1], "groups": ["dmtq-players", "Studio", "VPN"]}
+    return trial.answer(kind, {**passed, "person": {"fact": "found", "who": login}, "rights": {"fact": "player"}}, None, {"person": one})
+
+
+def said_of(login):
+    """What a directory says of an ID typed at the site, whatever the password is."""
+    why = {"seoyeon": "rules_refuse", "dohyun.lee": "person_locked", "jiho": "timeout", "haneul.kim": "no_account"}.get(login, "password_wrong")
+    outcome = {"timeout": "down", "password_wrong": "wrong", "person_locked": "off"}.get(why, "not_allowed")
+    # Never counted as a guess: every one of them comes from the run's one address.
+    return {"outcome": outcome, "why": why, "account": "", "provider": "ad", "name": "Active Directory", "counts": False}
 
 
 # Who the accounts are at the services.
-LINKS = {"minseo": [{"provider": "keycloak", "name": "minseo"}], "haneul.k": [{"provider": "keycloak", "name": "haneul.k"}],
-         "dohyun.lee": [{"provider": "ad", "name": "dohyun.lee"}, {"provider": "keycloak", "name": "dohyun.lee@example.com"}]}
+LINKS = {"minseo": [("keycloak", "minseo")], "haneul.k": [("keycloak", "haneul.k")],
+         "dohyun.lee": [("ad", "dohyun.lee"), ("keycloak", "dohyun.lee@example.com")]}
 
 
 def landing(state):
@@ -230,9 +267,9 @@ def stand(app):
             return ("", 404)
         if path.startswith("/stand/"):
             name = path[len("/stand/"):]
-            now["name"] = name
             # A server at home: no domain, plain HTTP, which Google and Microsoft do not register.
             now["host"], now["https"] = ("192.168.0.10:8791", False) if name == "lan" else ("play.example.com:8791", True)
+            keep(moment(name))
             return redirect("/opendmtq/admin/signin")
         if path.startswith("/stand-land/"):
             page = render_template("signin_land.html", land=landing(path[len("/stand-land/"):]))
@@ -243,24 +280,8 @@ def stand(app):
             outcome = {"rules_refuse": "not_allowed", "not_admin": "not_allowed", "timeout": "down"}[why]
             flash(signin_page.said(outcome, why, "Active Directory" if why == "timeout" else "Keycloak", "j.park"), "bad")
             return redirect("/opendmtq/admin/login")
-        if path == "/opendmtq/admin/accounts" and request.method == "POST":
-            if request.form.get("step") == "check":
-                time.sleep(0.2)
-                person(request.form)
-            elif request.form.get("action") == "sso_link" and request.form.get("service") != "ad":
-                # The link made: shown once, as the page shows a new password.
-                accounts_page._keep("shown_link", {"account": request.form["name"], "service": signin_page.BY_KEY[request.form["service"]]["name"],
-                                                   "until": int(time.time()) + 7 * DAY,
-                                                   "url": back().replace("/callback", "/open") + "#vT3mQ8r1xYb0Lw6ZkPa2NfHs9DcJe4Ug7oXi5Rt_-Bn"})
-            return redirect(url_for("accounts_page"))
-        if path == "/opendmtq/admin/signin" and request.method == "POST":
-            # What a check asks is answered in its list; anything else by a word, as if done.
-            if request.form.get("step") == "check":
-                time.sleep(0.2)
-                check(request.form)
-            else:
-                flash(t("db.state_ok"), "ok")
-            return redirect(url_for("signin_page"))
+        if path == "/opendmtq/sso/check":
+            return jsonify(said_of((request.get_json(silent=True) or {}).get("login", "")))
         return None
 
 
@@ -279,9 +300,9 @@ def accounts(path):
 if __name__ == "__main__":
     with test_admin.Install() as install:
         accounts(install.db)
-        signin_page.rows = lambda: moment(now["name"])
-        signin_page.return_url = back
-        signin_page.links = lambda: LINKS
+        # Nobody at the other end: what is asked of a service is answered here.
+        trial.run, ldap.find = tried, find
+        signin_work.return_url, signin_work.this_pc.site_url = back, site_url
         # The server as it runs: healthy, at its address.
         core.server_health = lambda fresh=False: {"ok": True, "https": now["https"], "patch": "0.13.0"}
         stand(admin.app)

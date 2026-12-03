@@ -601,21 +601,52 @@ def login():
             note_failure(ip)
             changed("login:no_rights", f"{name}, {ip}")
             flash(t("login.no_rights"), "bad")
-        elif who:
-            sign_in_as(*who)
-            changed("login:ok", f"{who[0]}, {ip}")
-            metrics.signin("admin", "ok")
-            target = request.args.get("next", "")
-            # Only local paths under these pages' address, never another site.
-            return redirect(target if target.startswith(BASE + "/") else url_for("dashboard"))
         else:
-            metrics.signin("admin", "wrong")
-            note_failure(ip)
-            changed("login:failed", f"{name}, {ip}" if name else ip)
-            flash(t("login.wrong"), "bad")
+            # Neither the owner nor an account here with that password: a directory's person, where one serves these pages.
+            came = None if who else directory_check(name, request.form.get("password", ""), ip)
+            who = who or (came is not None and came.ok and admin_account(came.account)) or None
+            if who:
+                sign_in_as(*who)
+                changed("login:ok", ", ".join(x for x in (who[0], ip, came.name if came else "") if x))
+                metrics.signin("admin", "ok")
+                target = request.args.get("next", "")
+                # Only local paths under these pages' address, never another site.
+                return redirect(target if target.startswith(BASE + "/") else url_for("dashboard"))
+            refused(name, ip, came)
     # The sign-in services that serve these pages, under the form.
     from . import signin_page
     return render_template("login.html", disabled=False, name=name, ways=signin_page.ways("admin"))
+
+
+def directory_check(name, password, ip):
+    """What the directories that serve these pages say of an ID and a password the accounts here did not sign in
+    (signin/handoff.py's Arrived), or None where none is asked: the owner's ID, an account with a password of its own and no
+    link to one, a server without one."""
+    if same_text(name.lower(), core.ADMIN_USER.lower()):
+        return None
+    try:
+        with db() as con:
+            if not handoff.asks_directories(con, name, con.row("SELECT name, pass FROM SiteUser WHERE name = ?", (name,))):
+                return None
+            return handoff.check_password(con, name, password, "admin", core.ADMIN_USER, ip)
+    except DB_ERRORS:
+        # As a wrong one: the accounts cannot be read either.
+        return None
+
+
+def refused(name, ip, came):
+    """A sign-in that nobody took, said and noted. came: what a directory said of it, None where none was asked."""
+    from . import signin_page
+    outcome, why = (came.outcome, came.why) if came is not None else ("wrong", "")
+    if outcome == "ok":
+        # Its account was switched off, or lost its admin rights, in this moment.
+        outcome, why = "not_allowed", "not_admin"
+    metrics.signin("admin", outcome)
+    changed("login:failed", ", ".join(x for x in (name, ip, came.name if came else "") if x))
+    # One that a directory takes back (a person of its own while it is away, a right password that may not sign in) is no guess.
+    if came is None or came.counts:
+        note_failure(ip)
+    flash(t("login.wrong") if outcome == "wrong" else signin_page.said(outcome, why, came.name, came.who), "bad")
 
 
 @app.route(BASE + "/logout", methods=["POST"])
@@ -625,4 +656,5 @@ def logout():
     session.clear()
     changed("logout:", client_ip())
     flash(t("login.signed_out"), "ok")
-    return redirect(url_for("login"))
+    # By the service this browser signed in with, where that is to be signed out of too (sso.py); else straight on.
+    return redirect(core.SSO + "/out?door=admin")

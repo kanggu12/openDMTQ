@@ -3795,10 +3795,10 @@ class FormChecksTest(unittest.TestCase):
         # experience and ban reason, and what a new player starts with; the Settings card's time limits, its database's and
         # cache's ports, the cache's database number, the move's kind and its tick that replaces another server's data there;
         # the setup's other database's kind, port and that tick (the move's steps, as the card has them); a sign-in service's
-        # steps where one is added and where one is changed (which one, its address, its client or its service account with
+        # steps where one is added, where one is finished and where one is changed (which one, its address, its client or its service account with
         # the directory's address and port, the groups or the domain, its name), and the person an account is linked to in a
         # directory: none of them left out.
-        self.assertEqual(checked, 59)
+        self.assertEqual(checked, 66)
 
     def test_the_sign_in_and_the_password_fields_are_labelled_with_show_and_the_kept_id(self):
         with Install() as inst:

@@ -43,7 +43,7 @@ class Pages(unittest.TestCase):
     @contextlib.contextmanager
     def serving(self, *rows):
         """The pages on a server with these services, at an address every one of them takes."""
-        with mock.patch.object(signin_page, "rows", lambda: list(rows)), mock.patch.object(signin_page, "return_url", lambda: BACK):
+        with mock.patch.object(signin_page, "rows", lambda: list(rows)), mock.patch.object(signin_page, "brief", lambda: list(rows)), mock.patch.object(signin_page, "return_url", lambda: BACK):
             yield
 
     def page(self, path="/opendmtq/admin/signin", lang="en"):
@@ -162,11 +162,11 @@ class Pages(unittest.TestCase):
     def test_who_may_sign_in_is_read_back_from_the_rules(self):
         group, admins, hd = {"group": "players", "role": "player"}, {"group": "admins", "role": "admin"}, {"claim": "hd", "has": "corp.example", "role": "player"}
         for rules, make, want in [
-                ([], True, {"who": "all", "groups": [], "domain": "", "admins": []}),
-                ([admins], True, {"who": "all", "groups": [], "domain": "", "admins": ["admins"]}),
-                ([admins, group], True, {"who": "groups", "groups": ["players"], "domain": "", "admins": ["admins"]}),
-                ([hd], True, {"who": "domain", "groups": [], "domain": "corp.example", "admins": []}),
-                ([], False, {"who": "linked", "groups": [], "domain": "", "admins": []})]:
+                ([], True, {"who": "all", "groups": [], "domain": "", "admin_groups": []}),
+                ([admins], True, {"who": "all", "groups": [], "domain": "", "admin_groups": ["admins"]}),
+                ([admins, group], True, {"who": "groups", "groups": ["players"], "domain": "", "admin_groups": ["admins"]}),
+                ([hd], True, {"who": "domain", "groups": [], "domain": "corp.example", "admin_groups": []}),
+                ([], False, {"who": "linked", "groups": [], "domain": "", "admin_groups": []})]:
             with self.subTest(str(want)):
                 self.assertEqual(signin_page.rules_of({"rules": {"rules": rules, "default": "player"}, "make_accounts": make}), want)
 

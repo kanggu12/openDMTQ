@@ -94,10 +94,10 @@
          for one, a certificate of this server's. #}
       <fieldset class="step" data-page="certs" data-path="{{ path }}" data-optional{% if v.ca or v.cert %} data-added{% endif %}>
         <legend class="step-title">{{ t('sso.certs_title') }}</legend>
-        {{ drop(p ~ '-ca', 'ca', t('db.field_ca'), v.ca or '') }}
+        {{ drop(p ~ '-ca', 'ca', t('db.field_ca'), v.ca or '', v.ca_kept or '') }}
         <details class="more-settings"{% if v.cert %} open{% endif %}><summary>{{ t('db.field_cert') }}{{ icon('down') }}</summary><div class="fields">
-          {{ drop(p ~ '-cert', 'client_cert', t('set.file_cert'), v.cert or '') }}
-          {{ drop(p ~ '-key', 'client_key', t('set.file_key'), v.key or '') }}
+          {{ drop(p ~ '-cert', 'client_cert', t('set.file_cert'), v.cert or '', v.cert_kept or '') }}
+          {{ drop(p ~ '-key', 'client_key', t('set.file_key'), v.key or '', t('sso.key_kept') if v.key else '') }}
           <div class="field short"><label for="{{ p }}-kpw">{{ t('db.field_key_password') }}</label><input class="input" id="{{ p }}-kpw" name="client_key_password" type="password" autocomplete="new-password"></div>
         </div></details>
       </fieldset>
@@ -118,6 +118,26 @@
         <div class="try-one" data-after-check hidden><div class="field grow"><label for="{{ p }}-try">{{ t('sso.try_title') }}</label><input class="input" id="{{ p }}-try" name="try_login" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('login.id') }}"></div><button class="btn" formnovalidate data-inplace data-run name="step" value="check">{{ t('sso.try_go') }}</button></div>
       </fieldset>
       {% endif %}
+{% endmacro %}
+
+{# The last step of the ones that add a service: what was chosen, each with the way back to its step; its name on the sign-in
+   pages; and, for a service with a page of its own, a trial sign-in, which nobody else can make yet. #}
+{% macro last_step(p, list, v) %}
+      {% set one = list|length == 1 %}
+      {% set oidc = list|selectattr('kind', 'equalto', 'oidc')|map(attribute='key')|join(',') %}
+      {% set ldap = list|selectattr('kind', 'equalto', 'ldap')|map(attribute='key')|join(',') %}
+      <fieldset class="step" data-page="go" data-path="add" data-go="{{ t('sso.turn_on') }}">
+        <legend class="step-title">{{ t('sso.go_title') }}</legend>
+        <dl class="recap-rows">
+          {% for label, fill, to, keys in [(t('sso.at_service'), '' if one else 'card:preset', 'service', '*'),
+               (t('sso.at_where'), 'fields:where' if not one or list[0].fields else '', 'where', oidc|replace(',google', '')), (t('sso.at_where'), 'fields:where_ldap', 'where_ldap', ldap),
+               (t('sso.client_id'), 'value:client_id', 'client', oidc), (t('sso.account'), 'value:bind_dn', 'account', ldap),
+               (t('sso.row_who'), 'short:who', 'who', '*'), (t('sso.where_in'), 'boxes:door', 'who', '*')] %}{% if fill and (not one or keys in ('*', list[0].key)) %}<div{% if keys != '*' and not one %} data-show="preset={{ keys }}"{% endif %}><dt>{{ label }}</dt><dd data-fill="{{ fill }}"></dd><dd class="to"><button type="button" class="linkish" data-goto="{{ to }}" aria-label="{{ t('set.change') }}: {{ label }}">{{ t('set.change') }}</button></dd></div>{% endif %}{% endfor %}
+        </dl>
+        {{ name_field(p, v, list) }}
+        {% if oidc %}<div class="check-acts"{% if not one %} data-show="preset={{ oidc }}"{% endif %}><button class="btn btn-sm" formtarget="_blank" name="step" value="try">{{ t('sso.go_try') }}</button></div>{% endif %}
+        <div class="go-inline"><button class="btn btn-primary" data-inplace>{{ t('sso.turn_on') }}</button></div>
+      </fieldset>
 {% endmacro %}
 
 {# Who may sign in, and where: the people as three cards, their group or domain asked for under the one that needs it, then

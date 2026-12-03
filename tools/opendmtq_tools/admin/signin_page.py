@@ -12,11 +12,13 @@ import string
 import time
 import urllib.parse
 
-from flask import render_template, session
+from flask import render_template, request, session
 from markupsafe import Markup, escape
 
-from .. import strings, windows_client
-from . import core
+from .. import strings
+from ..signin import links as kept_links
+from ..signin import owner, providers
+from . import core, signin_forms, signin_work
 from .core import DB_ERRORS, ago, app, BASE, db, t
 
 # The services a person can choose, in the order the cards have them. kind: oidc (people sign in on the service's own
@@ -141,6 +143,11 @@ def known(row):
             "return_url": (row.get("returns") or {}).get("now", "")}
 
 
+def has_line(key):
+    """Whether there is such a line (a reason that has nothing to add has none)."""
+    return key in strings.STRINGS["en"]
+
+
 def sentence(words, names=()):
     """A reason as a line of its own: with a capital, unless it begins with a name or an address, which stay as they are."""
     text = str(words)
@@ -196,9 +203,9 @@ def doors(keys):
 
 
 def address_of(row):
-    """Where a service is: its issuer, or its directory's first address without the way it is reached by."""
+    """Where a service is: its issuer, or its directory's addresses without the way they are reached by."""
     s = row["settings"]
-    return s.get("issuer") or "".join(s.get("urls") or [""][:1]).partition("://")[2]
+    return s.get("issuer") or ", ".join(url.partition("://")[2] for url in s.get("urls") or [])
 
 
 def host_of(row):
@@ -208,14 +215,8 @@ def host_of(row):
 
 
 def rules_of(row):
-    """A service's rules as the steps have them, from the sign-in module's own (a list read in order, the first that fits
-    decides): {"who": all | groups | domain | linked, "groups", "domain", "admins"}."""
-    rules = (row.get("rules") or {}).get("rules") or []
-    admins = [r["group"] for r in rules if r.get("role") == "admin" and r.get("group")]
-    groups = [r["group"] for r in rules if r.get("role") == "player" and r.get("group")]
-    domain = next((r["has"] for r in rules if r.get("claim") == "hd"), "")
-    who = ("linked" if not row.get("make_accounts", True) else "domain" if domain else "groups" if groups else "all")
-    return {"who": who, "groups": groups, "domain": domain, "admins": admins}
+    """Who may sign in with a service, as the steps ask it (signin/owner.py): {"who", "groups", "domain", "admin_groups"}."""
+    return owner.rules_of(row.get("rules"), row.get("make_accounts", True))
 
 
 def who_words(row):
@@ -233,6 +234,9 @@ def state(row):
     secret). What stops every sign-in comes before what may: off, a secret that cannot be read, an address the service does
     not know, no answer."""
     ldap = row["kind"] == "ldap"
+    if row.get("never_on"):
+        # The steps that add it were closed before their end.
+        return {"key": "unfinished", "lamp": "wait", "words": t("sso.state_unfinished"), "sum": t("sso.sum_unfinished"), "go": "finish"}
     if not row.get("on"):
         return {"key": "off", "lamp": "off", "words": t("sso.state_off"), "sum": t("sso.sum_off"), "go": "on"}
     if row.get("problem") in ("secret_unreadable", "secret_missing"):
@@ -287,29 +291,18 @@ def service(row, first=False, last=False):
                   (t("sso.account"), s.get("bind_dn", ""), True), (t("sso.base"), s.get("base") or t("sso.base_auto"), bool(s.get("base")))]
     else:
         facts += [(t("sso.f_issuer"), s.get("issuer", ""), True), (t("sso.client_id"), s.get("client_id", ""), True)]
+    # The steps ask a preset's own answers, or the issuer whole where it was set so (the API, the command line).
+    asks = preset if ldap or not preset.get("asks") or row.get("answers") else BY_KEY["oidc"]
     facts += [(t("sso.row_who"), who_words(row), False),
-              (t("sso.row_admins"), t("sso.admins_group", group=", ".join(rules["admins"])) if rules["admins"] else t("sso.admins_accounts"), False)]
+              (t("sso.row_admins"), t("sso.admins_group", group=", ".join(rules["admin_groups"])) if rules["admin_groups"] else t("sso.admins_accounts"), False)]
     # The certificates of the owner's own, each with its subject, its end and its fingerprint.
     certs = [(t(words), settings.cert_line(s[name])) for name, words in (("ca", "set.row_ca"), ("client_cert", "db.field_cert")) if s.get(name)]
     return {"id": row["id"], "kind": row["kind"], "name": row["name"], "preset": preset, "mark": preset["mark"],
             "state": state(row), "doors": doors(row.get("doors")), "facts": facts, "certs": certs,
-            "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else t("sso.last_none"),
+            # (Nobody can have signed in with one that was never on: where it is then.)
+            "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else host_of(row) if row.get("never_on") else t("sso.last_none"),
             "return_url": (row.get("returns") or {}).get("now", ""), "events": [event(e) for e in (row.get("events") or [])[:5]],
-            "on": bool(row.get("on")), "first": first, "last_place": last, "form": form_values(row)}
-
-
-def form_values(row):
-    """A service's settings as the steps that change it start with (never its secret): the answers its preset asks (answers,
-    read back by the sign-in module), and the rest as it is kept."""
-    s, rules = row["settings"], rules_of(row)
-    at = urllib.parse.urlsplit((s.get("urls") or [""])[0])
-    tls = "starttls" if at.scheme == "ldap" else "ldaps"
-    # An authority or a certificate kept as its own text is shown by its subject, one at a path by the path.
-    pem = {name: s.get(name) or "" for name in ("ca", "client_cert")}
-    return dict(row.get("answers") or {}, **{k: s.get(k, "") for k in ("issuer", "client_id", "scopes", "claim_login", "claim_groups", "bind_dn", "base", "filter", "groups_base", "attr_login", "attr_id", "sign_out_there")},
-                host=at.hostname or "", port=at.port or {"ldaps": 636, "starttls": 389}[tls], tls=tls, ca=pem["ca"], cert=pem["client_cert"],
-                who=rules["who"], groups=", ".join(rules["groups"]), domain=rules["domain"], admins=", ".join(rules["admins"]),
-                doors=list(row.get("doors") or []), name=row["name"])
+            "on": bool(row.get("on")), "first": first, "last_place": last, "asks": asks["key"], "form": signin_forms.values(row)}
 
 
 def new_values():
@@ -317,13 +310,18 @@ def new_values():
     return {"port": 636, "tls": "ldaps", "who": "all", "doors": ["site", "launcher"]}
 
 
-def choices(return_url):
-    """The presets as the cards and the steps read them: the words of their names and fields, and whether each takes this
-    server's return address."""
-    out = []
+def free_name(name, taken):
+    """A name for a new service that no other has (taken, in lower case): its own, or with a number after it."""
+    return next(n for n in (name, *(f"{name} {i}" for i in range(2, 100))) if n.casefold() not in taken)
+
+
+def choices(back, names=()):
+    """The presets as the cards and the steps read them: the words of their names and fields, whether each takes this server's
+    return address (back), and the name a new one starts with beside the ones there are (names)."""
+    taken, out = {n.casefold() for n in names}, []
     for p in PRESETS:
-        why = fits(p, return_url) if p["kind"] == "oidc" else None
-        out.append({"key": p["key"], "kind": p["kind"], "name": service_name(p), "button": button_name(p), "mark": p["mark"],
+        why = fits(p, back) if p["kind"] == "oidc" else None
+        out.append({"key": p["key"], "kind": p["kind"], "name": service_name(p), "button": free_name(button_name(p), taken), "mark": p["mark"],
                     "fields": [field(p, name) for name in p.get("asks", ())], "register": t(p["register"]) if p.get("register") else "",
                     "fit": t(FIT_WORDS[why], name=p["name"]) if why else "", "fit_why": why or "",
                     "account": p.get("account", ""), "filter": t("sso.filter_auto", example=p["filter"]) if p.get("filter") else "",
@@ -352,21 +350,35 @@ def local_accounts():
 
 
 def rows():
-    """The sign-in services as the sign-in module gives them to a page, in their order: none until it answers here."""
-    return []
+    """The sign-in services as the page reads them, in their order."""
+    return signin_forms.kept_rows()
+
+
+def brief():
+    """The same with what a sign-in page and the Accounts page show of them alone, by one look at the database. None while it is
+    away: a sign-in page is then as one without services, and its form works for the owner."""
+    try:
+        with db() as con:
+            return [{"id": p.id, "kind": p.kind, "name": p.name, "preset": p.preset, "on": p.on, "doors": p.doors} for p in providers.listed(con)]
+    except DB_ERRORS:
+        return []
+
+
+def mark_of(row):
+    """The letters of a service's mark."""
+    return (BY_KEY.get(row.get("preset")) or BY_KEY[row["kind"]])["mark"]
 
 
 def return_url():
     """The address every service sends people back to, at this server's public address."""
-    return windows_client.site_url(core.site_scheme(core.server_health()) == "https", core.PUBLIC_HOST) + "/opendmtq/sso/callback"
+    return signin_work.return_url()
 
 
 def ways(door, listed=None):
     """What a sign-in page shows of the services that serve its door: the buttons (each its name, its mark and where it
     begins), and the directories whose ID works in the form."""
-    serving = [r for r in (rows() if listed is None else listed) if r.get("on") and door in (r.get("doors") or ())]
-    buttons = [{"id": r["id"], "name": r["name"], "mark": (BY_KEY.get(r.get("preset")) or BY_KEY["oidc"])["mark"]}
-               for r in serving if r["kind"] == "oidc"]
+    serving = [r for r in (brief() if listed is None else listed) if r.get("on") and door in (r.get("doors") or ())]
+    buttons = [{"id": r["id"], "name": r["name"], "mark": mark_of(r)} for r in serving if r["kind"] == "oidc"]
     return {"buttons": buttons, "ldap": ", ".join(r["name"] for r in serving if r["kind"] == "ldap")}
 
 
@@ -412,14 +424,16 @@ def landing(state, name="", mark=None, outcome="", why="", who="", account="", t
 
 def linkable():
     """The services an account can be linked to on the Accounts page, in their order: what its sheet chooses from."""
-    return [{"id": r["id"], "kind": r["kind"], "name": r["name"], "mark": (BY_KEY.get(r.get("preset")) or BY_KEY[r["kind"]])["mark"]}
-            for r in rows() if r.get("on")]
+    return [{"id": r["id"], "kind": r["kind"], "name": r["name"], "mark": mark_of(r)} for r in brief() if r.get("on")]
 
 
 def links():
-    """Every account's people at the services, as the sign-in module gives them (links.by_account()): {the account's ID in
-    lower case: [{"provider", "name"}]}. None until it answers here."""
-    return {}
+    """Every account's people at the services: {the account's ID in lower case: [{"provider", "name"}]}."""
+    try:
+        with db() as con:
+            return kept_links.by_account(con)
+    except DB_ERRORS:
+        return {}
 
 
 def person_line(login, person=None, why="", account=""):
@@ -433,25 +447,29 @@ def person_line(login, person=None, why="", account=""):
 
 def account_links():
     """The same for the Accounts page's rows: {the account's ID in lower case: [{"id", "service", "mark", "who"}]}."""
-    by = {r["id"]: r for r in rows()}
-    return {account: [{"id": one["provider"], "service": by[one["provider"]]["name"], "who": one["name"],
-                       "mark": (BY_KEY.get(by[one["provider"]].get("preset")) or BY_KEY[by[one["provider"]]["kind"]])["mark"]}
+    by = {r["id"]: r for r in brief()}
+    return {account: [{"id": one["provider"], "service": by[one["provider"]]["name"], "who": one["name"], "mark": mark_of(by[one["provider"]])}
                       for one in mine if one["provider"] in by]
             for account, mine in links().items()}
 
 
 def page_values():
-    """Everything the Sign-in page reads."""
+    """Everything the Sign-in page reads; what the last form left for this look at it (signin_forms.py) is taken: a field that was
+    not right (wrong), the service the steps that add one have kept on their way (draft), the one whose details are open."""
     listed = rows()
     back = return_url()
+    draft = session.pop("signin_draft", "")
     return {"local": local_accounts(), "services": [service(r, i == 0, i == len(listed) - 1) for i, r in enumerate(listed)],
-            "choices": choices(back), "return_url": back, "new": new_values(),
+            "choices": choices(back, [r["name"] for r in listed if r["id"] != draft]), "return_url": back, "new": new_values(),
+            "draft": draft, "wrong": session.pop("signin_wrong", None), "open": session.pop("signin_open", None) or ["", ""],
             # The check's lines as they wait, before a person is given to try.
             "checks": {kind: [t(f"sso.step_{keys[0]}") for keys in lines if keys[0] not in ASKED_FOR] for kind, lines in CHECK_LINES.items()}, "doors": doors([d[0] for d in DOORS])}
 
 
-@app.route(BASE + "/signin", methods=["GET"])
+@app.route(BASE + "/signin", methods=["GET", "POST"])
 def signin_page():
     """What people sign in with: a tile each, and the steps that add and change one. A step's check comes back in the steps'
     own list (lifecycle.keep_check)."""
+    if request.method == "POST":
+        return signin_forms.act(request.form)
     return render_template("signin.html", page=page_values(), check=session.pop("settings_check", None))

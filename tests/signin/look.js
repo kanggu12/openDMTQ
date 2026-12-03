@@ -36,7 +36,7 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
   const browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   try {
     const page = await browser.newPage();
-    page.on('pageerror', e => check('the page runs without an error of its own', false, e));
+    page.on('pageerror', e => check('the page runs without an error of its own', false, e.stack || e));
     await page.goto(`${A}/login`, { waitUntil: 'domcontentloaded' });
     await page.type('input[name=name]', 'admin');
     await page.type('input[name=password]', 'pw');
@@ -116,12 +116,18 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
       await shot(name);
     };
     const pick = async value => { await page.$eval(`dialog.sheet[open] input[value="${value}"]`, f => f.closest('.pick-card').scrollIntoView({ block: 'center' })); await page.click(`dialog.sheet[open] .pick-card:has(input[value="${value}"]) b`); await pause(120); };
+    // What loads the page anew, done and waited for.
+    const anew = async work => { await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), work()]); await pause(250); };
+    // The open sheet's one main button.
+    const mainButton = async () => (await page.evaluateHandle(() => [...document.querySelectorAll('dialog.sheet[open] .btn-primary')].find(b => b.getClientRects().length))).asElement();
+    // Each tile's state, in their order.
+    const tiles = () => page.$$eval('.set-tile[data-state]', all => all.map(t => t.dataset.state));
     const toggle = async value => { await page.click(`dialog.sheet[open] .switch:has(input[value="${value}"]) .track`); await pause(150); };
 
     const scenes = {
       // The tiles of each moment.
       tiles: async () => {
-        for (const name of ['none', 'one', 'three', 'trouble', 'seven']) {
+        for (const name of ['none', 'one', 'three', 'trouble', 'unfinished', 'seven']) {
           await at(name);
           await measure(`tiles ${name}`);
           await mains(`tiles ${name}`);
@@ -187,6 +193,57 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         for (const v of ['site', 'launcher', 'admin']) await toggle(v);
         await next();
         await step('signin-add-6-go', 'add go', 'go');
+        // Its sign-in can be tried before anyone sees it; then it is turned on, and the page comes as it is now.
+        check(`${tag} add: a trial sign-in is there before it is turned on`, !!(await page.$('dialog.sheet[open] .step.on button[name=step][value=try]')));
+        await anew(async () => (await mainButton()).click());
+        check(`${tag} add: its tile is there, in use`, (await tiles()).join() === 'on', await tiles());
+        await measure('added');
+        await shot('signin-add-7-done', true);
+        await open('[data-sheet="sheet-add"]');
+        await pick('keycloak');
+        await next();
+        await type('input[name=keycloak_address]', 'http://auth.example.com');
+        await type('input[name=keycloak_realm]', 'studio');
+        await next();
+        await type('input[name=client_id]', 'opendmtq');
+        await type('input[name=client_secret]', 'x');
+        await next();
+        await page.waitForSelector('dialog.sheet[open] .step.on .field-error', { timeout: 10000 }).catch(() => {});
+        await pause(200);
+        await step('signin-add-8-refused', 'add refused', 'where');
+        check(`${tag} add: what the server refuses is said beside its field`, !!(await page.$('dialog.sheet[open] .step.on .field:has(input[name=keycloak_address]) .field-error')));
+      },
+      // Steps closed after their check: the tile that goes on from there, its steps with what was typed, and its way out.
+      unfinished: async () => {
+        await at('none');
+        await open('[data-sheet="sheet-add"]');
+        await pick('keycloak');
+        await next();
+        await type('input[name=keycloak_address]', 'https://auth.example.com');
+        await type('input[name=keycloak_realm]', 'studio');
+        await next();
+        await type('input[name=client_id]', 'opendmtq');
+        await type('input[name=client_secret]', 'kq7Yb1vTz0wPn4');
+        await next();
+        await checked();
+        await anew(() => page.click('dialog.sheet[open] .sheet-close'));
+        check(`${tag} unfinished: closed after its check, its tile is there`, (await tiles()).join() === 'unfinished', await tiles());
+        await measure('unfinished');
+        await shot('signin-unfinished-1-tile', true);
+        await open('.set-tile[data-state=unfinished] [data-sheet]');
+        await step('signin-unfinished-2-where', 'unfinished where', 'where');
+        const typed = await page.$eval('dialog.sheet[open] input[name=keycloak_address]', f => f.value);
+        check(`${tag} unfinished: what was typed is there`, typed === 'https://auth.example.com', typed);
+        await next();
+        await step('signin-unfinished-3-client', 'unfinished client', 'client');
+        await next();
+        await checked();
+        await next();
+        await next();
+        await step('signin-unfinished-4-go', 'unfinished go', 'go');
+        await at('unfinished');
+        await anew(() => page.click('.set-tile[data-state=unfinished] .btn-danger'));
+        check(`${tag} unfinished: removed, its tile is gone`, (await tiles()).join() === 'on', await tiles());
       },
       // Adding a directory: its own steps, one person looked up, the summary with its line.
       directory: async () => {
@@ -286,6 +343,14 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await step('signin-change-1-what', 'change what', 'what');
         await next(); await next(); await next(); await checked(); await next();
         await step('signin-change-2-apply', 'change apply', 'apply');
+        await anew(async () => (await mainButton()).click());
+        check(`${tag} change: kept, said on the page as it is now`, (await tiles()).join() === 'on,on,on' && !!(await page.$('.flash.ok, .flash-ok')), await tiles());
+        // One place later, with its details still open and the same button at hand.
+        await at('three');
+        await open('.tile-more[aria-controls="way-ad-more-wrap"]');
+        await anew(() => page.click('#way-ad-more-wrap .set-acts form:has(input[value=down]) button'));
+        const order = await page.$$eval('.set-tile[data-state]', all => all.map(t => t.id).join());
+        check(`${tag} order: one place later, its details open`, order === 'way-keycloak,way-google,way-ad' && await page.$eval('#way-ad-more-wrap', w => !w.hidden), order);
         await at('three');
         await open('#way-ad [data-sheet]');
         await pick('who');

@@ -7,7 +7,8 @@
 {% from "settings_macros.html" import icon, sprite with context %}
 {% from "signin_macros.html" import sso_sprite, mark, chips, copy_address with context %}
 {# A form of one button, sent in place: what it does and to which service. #}
-{% macro act(s, action, words, cls='btn btn-sm', ask='', yes='') %}<form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}"{% if ask %} data-ask="{{ ask }}" data-yes="{{ yes }}"{% endif %}>{{ words }}</button></form>{% endmacro %}
+{# The button pressed last keeps the keyboard's place where the page came anew with it (a place earlier or later). #}
+{% macro act(s, action, words, cls='btn btn-sm', ask='', yes='') %}<form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}"{% if page.open == [s.id, action] %} autofocus{% endif %}{% if ask %} data-ask="{{ ask }}" data-yes="{{ yes }}"{% endif %}>{{ words }}</button></form>{% endmacro %}
 {# A sign-in of the owner's own through the service, in a window of its own: the page it ends on says what came of it. #}
 {% macro try(s, cls='btn') %}<form method="post" target="_blank" rel="noopener"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="try"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}">{{ t('sso.go_try') }}</button></form>{% endmacro %}
 <section class="card settings sign-in-ways" id="sign-in-ways">
@@ -23,22 +24,24 @@
       <div class="tile-foot"><a class="btn" href="{{ url_for('accounts_page') }}">{{ t('sso.local_go') }}</a></div>
     </article>
     {% for s in page.services %}
-    <article class="set-tile" id="way-{{ s.id }}" aria-labelledby="way-{{ s.id }}-title" data-region>
+    <article class="set-tile" id="way-{{ s.id }}" data-state="{{ s.state.key }}" aria-labelledby="way-{{ s.id }}-title" data-region>
       <div class="tile-head">{{ mark(s.mark) }}<div class="tile-name"><h3 id="way-{{ s.id }}-title">{{ s.name }}</h3><p class="set-state"><span class="lamp {{ s.state.lamp }}"></span><span>{{ s.state.words }}</span></p></div></div>
       <p class="tile-sum{% if s.state.key == 'down' %} why{% endif %}">{{ s.state.sum }}</p>
       {% if s.state.key == 'address' %}{{ copy_address(s.return_url) }}
       {% else %}<ul class="tile-facts"><li>{% if s.state.since %}{{ s.state.since }} · {% endif %}{{ s.last }}</li></ul>{% endif %}
       {{ chips(s.doors) }}
       <div class="tile-foot">
-        {% if s.state.go == 'on' %}{{ act(s, 'on', t('sso.turn_on'), 'btn') }}
+        {# Added and never turned on: its steps go on from where they were left, or it goes. #}
+        {% if s.state.go == 'finish' %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('sso.go_finish') }}</a>{{ act(s, 'remove', t('sso.remove'), 'btn btn-danger') }}
+        {% elif s.state.go == 'on' %}{{ act(s, 'on', t('sso.turn_on'), 'btn') }}
         {% elif s.state.go == 'test' %}{{ act(s, 'test', t('db.test'), 'btn') }}
         {% elif s.state.go == 'try' %}{{ try(s) }}
         {% elif s.state.go == 'secret' %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" data-at="{{ 'account' if s.kind == 'ldap' else 'client' }}" aria-haspopup="dialog">{{ t('sso.go_password') if s.kind == 'ldap' else t('sso.go_secret') }}</a>
         {% else %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('set.change') }}</a>{% endif %}
-        <button type="button" class="tile-more" aria-expanded="false" aria-controls="way-{{ s.id }}-more-wrap">{{ t('set.details') }}{{ icon('down') }}</button>
+        {% if s.state.go != 'finish' %}<button type="button" class="tile-more" aria-expanded="{{ 'true' if page.open[0] == s.id else 'false' }}" aria-controls="way-{{ s.id }}-more-wrap">{{ t('set.details') }}{{ icon('down') }}</button>{% endif %}
       </div>
     </article>
-    <div class="set-more" id="way-{{ s.id }}-more-wrap" hidden><p class="set-more-title">{{ s.name }}</p><div id="way-{{ s.id }}-more" data-region>
+    <div class="set-more" id="way-{{ s.id }}-more-wrap"{% if page.open[0] != s.id %} hidden{% endif %}><p class="set-more-title">{{ s.name }}</p><div id="way-{{ s.id }}-more" data-region>
       <div class="way-details">
         <table class="kv set-rows">{% for label, value, code in s.facts %}<tr><td>{{ label }}</td><td>{% if code %}<code>{{ value }}</code>{% else %}{{ value }}{% endif %}</td></tr>{% endfor %}
           {% for label, c in s.certs %}<tr><td>{{ label }}</td><td>{{ c.words }}{% if c.fingerprint %}<span class="set-note">{{ c.fingerprint }}</span>{% endif %}</td></tr>{% endfor %}
@@ -68,5 +71,7 @@
     </article>
   </div>
 </section>
+{# What was not right in a form of the steps, for the script to say beside its field. #}
+<p id="sign-in-wrong" data-region hidden{% if page.wrong %} data-form="{{ page.wrong.form }}" data-field="{{ page.wrong.field }}"{% endif %}>{{ page.wrong.words if page.wrong else '' }}</p>
 {% include "signin_sheets.html" %}
 {% endblock %}

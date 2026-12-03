@@ -9,7 +9,7 @@ import time
 from flask import flash, redirect, render_template, request, session, url_for
 
 from .. import shared, strings
-from . import apps, auth, core, signin_page, tokens
+from . import apps, auth, core, lifecycle, signin_page, signin_work, tokens
 from .core import DB_ERRORS, Refused, ago, app, BASE, changed, db, t, tp, why
 
 # A new account's password, or a new password, shown on the next page only: never in the session's cookie (the browser
@@ -137,8 +137,10 @@ def accounts_page():
             players = player_lines(auth.game_players(con), player_details(con))
             # When each last signed in, as long ago as that was; the moment itself under the pointer.
             # The setup's note in the reader's language.
-            rows = [dict(r, last=ago(r["signed_in_at"]) if r["signed_in_at"] else "", note=note_words(r["note"]))
-                    for r in listing(con)]
+            # own: whether it has a password of its own (one made at a sign-in service's first sign-in has none); the
+            # password's hash itself is no page's.
+            rows = [dict({k: r[k] for k in r.keys() if k != "pass"}, last=ago(r["signed_in_at"]) if r["signed_in_at"] else "",
+                         note=note_words(r["note"]), own=not signin_work.no_password(r)) for r in listing(con)]
         # The API's tokens, with when each was last used, as long ago as that was.
         listed_tokens = [dict(r, last=ago(r["used_at"]) if r["used_at"] else "") for r in tokens.listing()]
     except DB_ERRORS:
@@ -157,8 +159,9 @@ def accounts_page():
 def listing(con):
     """Every account, by ID, for the page and the API. admin: whether it has the rights now; admin_service and admin_until: the
     sign-in service that gave them ("" for one that was removed) and when they end, or ended, unless the person signs in through
-    it again; admin_until is None for rights given here and for an account without any."""
-    return con.execute("SELECT u.name, u.note, " + auth.ADMIN_NOW + ", u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, "
+    it again; admin_until is None for rights given here and for an account without any. (pass, the password's hash, is for
+    whoever asks whether there is one: never for a page or an answer.)"""
+    return con.execute("SELECT u.name, u.pass, u.note, " + auth.ADMIN_NOW + ", u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, "
                        "COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service "
                        "FROM SiteUser u ORDER BY u.name COLLATE NOCASE", (int(time.time()),)).fetchall()
 
@@ -203,6 +206,9 @@ def accounts_action():
             return redirect(url_for("accounts_page"))
         flash(t("acc.done_link", name=name, player=player) if guid is not None else t("acc.done_unlink", name=name), "ok")
         return redirect(url_for("accounts_page"))
+    # Who it is at a sign-in service.
+    if action in ("sso_link", "sso_unlink"):
+        return service_action(action, name, request.form.get("service", ""))
     try:
         done = change(name, action if action in ACTIONS else "", page_acting())
     except Refused as e:
@@ -218,6 +224,39 @@ def accounts_action():
     flash(t({"off": "acc.done_off", "on": "acc.done_on", "delete": "acc.done_delete", "admin": "acc.done_admin", "player": "acc.done_player"}[action],
             name=done["name"]), "ok")
     return redirect(url_for("accounts_page"))
+
+
+def service_action(action, name, service):
+    """The Accounts page's link of an account to a sign-in service: a directory's person looked up first (step=check), then
+    linked; for a service with a page of its own the one-time link, shown once as a new password is; or the link taken off."""
+    login = request.form.get("login", "").strip()[:200]
+    try:
+        if action == "sso_unlink":
+            flash(t("sso.done_unlink", account=name, name=signin_work.unlink(name, service)), "ok")
+        elif request.form.get("step") == "check":
+            look_up(name, service, login)
+        else:
+            made = signin_work.link(name, service, login)
+            if "url" in made:
+                _keep("shown_link", {"account": name, "service": signin_work.found(service).name, "until": made["expires"], "url": made["url"]})
+            else:
+                flash(t("sso.done_link", account=name, person=made["person"], name=signin_work.found(service).name), "ok")
+    except Refused as e:
+        # Not linked to it any more: nothing to say.
+        if e.words is not None:
+            flash(e.words, e.tone)
+    return redirect(url_for("accounts_page"))
+
+
+def look_up(account, service, login):
+    """A directory's person by their ID there, said in the sheet's list with the account they are already: what is linked is
+    seen before it is."""
+    try:
+        person, linked = signin_work.person(service, login)
+        lines = signin_page.person_line(login, {"name": person.name, "login": person.who}, "", linked if linked.lower() != account.lower() else "")
+    except Refused as e:
+        lines = [{"state": "bad", "label": t("sso.step_base"), "note": e.words, "certs": False}]
+    lifecycle.keep_check("link-check", lines[0]["state"] != "bad", lines)
 
 
 def page_acting():
