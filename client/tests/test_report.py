@@ -306,6 +306,32 @@ class EveryForm(Played):
             self.assertIn(line, log)
         self.assertIn("signed in as <account> on <server>", files["launcher/launcher.log.2"])
 
+    def test_sign_in_providers(self):
+        # A provider is named by the server's owner, as the server is: its name and its ID are left out where the launcher
+        # writes them, the settings keep its kind; and no address of a sign-in in the browser keeps what it goes on with.
+        self.state.server().update(providers=[{"id": "seogwipo", "name": "Seogwipo Club", "kind": "oidc"},
+                                              {"id": "office", "name": "Harbour Office", "kind": "ldap"}],
+                                   provider="seogwipo")
+        self.state.save()
+        self.logged(
+            "INFO MainThread OpenDMTQ 0.13.0 started: --sign-in-with Seogwipo Club --app",
+            "INFO MainThread OpenDMTQ 0.13.0 started: --sign-in-with=seogwipo",
+            "INFO MainThread OpenDMTQ 0.13.0 started: --sign-in-with --app",
+            "INFO MainThread sign-in services: Seogwipo Club (seogwipo), Old Harbour (old)",
+            "INFO MainThread another program's line: http://127.0.0.1:50112/done?state=St4te&code=C0de-of-it HTTP/1.1",
+            "INFO MainThread and http://club.test/opendmtq/sso/start?provider=x&challenge=Ch4llenge&port=1")
+        _path, left, files = self.make()
+        everything = "\n".join(files.values())
+        for private in ("Seogwipo", "seogwipo", "Harbour", "St4te", "C0de-of-it", "Ch4llenge"):
+            self.assertNotIn(private, everything, private)
+        log = files["launcher/launcher.log"]
+        for line in ("--sign-in-with <sign-in service> --app", "--sign-in-with=<sign-in service>", "started: --sign-in-with --app",
+                     "sign-in services: <sign-in service>", "/done?state=<token>&code=<token> HTTP/1.1"):
+            self.assertIn(line, log)
+        server = json.loads(files["settings/settings.json"])["servers"][1]
+        self.assertEqual((server["providers"], server["provider"]), (["oidc", "ldap"], "<sign-in service>"))
+        self.assertIn("provider", [kind for kind, _n in left])
+
     def test_servers_today_s_settings_do_not_know(self):
         self.logged(
             # An address typed in the window that did not answer, and one given to --test-server.

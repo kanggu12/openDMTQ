@@ -10,6 +10,8 @@
   OpenDMTQ.exe --use-found              move the server PLAY plays on to the address the last connection test found
                                         it at (Online's Use this address: its sign-in goes with it, its old app goes)
   OpenDMTQ.exe --sign-in ID             sign in to the server (the password from standard input, or asked for)
+  OpenDMTQ.exe --sign-in-with [SERVICE] sign in with one of the server's sign-in services in this PC's browser, the
+                                        address printed (no SERVICE: the server's only one; Ctrl+C stops it)
   OpenDMTQ.exe --sign-out               forget the sign-in
   OpenDMTQ.exe --app                    download the server's app, or a newer one
   OpenDMTQ.exe --records                PLAY's My records: the player's latest plays and best records on the server
@@ -35,10 +37,10 @@
   OpenDMTQ.exe --uninstall [--delete-data] [--yes]  uninstall OpenDMTQ; --delete-data deletes its data on this PC too
 
 The console copy OpenDMTQ-cmd.exe takes the same arguments and prints to the terminal. Several jobs in one command run
-in the order above (--server, then --sign-in, then --app, then --play; --test-server before --use-found); --repair,
+in the order above (--server, then a sign-in, then --app, then --play; --test-server before --use-found); --repair,
 --clear-game-data and --uninstall run on their own. While the launcher's window is open, the jobs that change what it
-keeps (--set, --reset-keys, --reset, --forget, --language, --guide, --server, --use-found, --sign-in, --sign-out,
---uninstall) are refused: the window would write its own copy over them. --repair, --clear-game-data and --uninstall are
+keeps (--set, --reset-keys, --reset, --forget, --language, --guide, --server, --use-found, --sign-in, --sign-in-with,
+--sign-out, --uninstall) are refused: the window would write its own copy over them. --repair, --clear-game-data and --uninstall are
 refused while a game runs: it uses the files they change; so are --reset, --forget and --use-found of the server whose
 app it plays.
 """
@@ -51,7 +53,7 @@ import os
 import sys
 import threading
 
-from opendmtq_client import __version__, actions, apps, console, dpi, i18n, player, preset
+from opendmtq_client import __version__, actions, apps, console, dpi, i18n, player, preset, sso
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
 from opendmtq_client import values as choices
@@ -201,6 +203,15 @@ def _say(text, error=False, shown=None):
         # Flushed at once: --update hands the process to Velopack, which ends it without Python's own exit.
         print(out, file=stream, flush=True)
     (log.error if error else log.info)(text)
+
+
+def _tell(text, logged, error=False):
+    """Print words the log has others for (`logged`): an address that a sign-in goes on with, a provider's name."""
+    stream = sys.stderr if error else sys.stdout
+    if stream is not None:
+        print(console.paint(text, "bad", stream=stream) if error and console.colour_on(stream) else text, file=stream,
+              flush=True)
+    (log.error if error else log.info)(logged)
 
 
 def _show(text):
@@ -441,6 +452,56 @@ def _uninstall(delete_data, yes):
     return code
 
 
+def _sign_in_with(state, wanted):
+    """--sign-in-with [SERVICE]: the window's button of that sign-in service (its name or its ID; none: the server's only
+    one), in the window's English words. The browser opens, and the address is printed for a PC where none did; the
+    browser comes back to this PC. 0 signed in, 1 stopped with Ctrl+C, 2 when not."""
+    w = i18n.Words("en")
+    offered = actions.providers(state)
+    if not offered:
+        _say("This server has no sign-in service: sign in with --sign-in ID.", error=True)
+        return 2
+    asked = wanted.strip().lower()
+    if not asked and len(offered) == 1:
+        provider = offered[0]
+    else:
+        # By its ID first (no two providers have the same), else by its name, as the button says it.
+        provider = (next((p for p in offered if p["id"].lower() == asked), None)
+                    or next((p for p in offered if p["name"].lower() == asked), None))
+    if provider is None:
+        _tell("This server has no sign-in service %s. It has:" % wanted if asked else "Sign in with which one?",
+              "--sign-in-with: no such service" if asked else "--sign-in-with: the server has several", error=True)
+        for p in offered:
+            _tell("  --sign-in-with %-12s  %s" % (p["id"], p["name"]), "  (one of them)", error=True)
+        return 2
+    flow = actions.browser_sign_in(state, provider)
+    try:
+        try:
+            actions.open_url(flow.address)
+            said = "Sign in with %s in the browser that opened, or open this address in a browser on this PC:"
+            logged = "the browser opened for the sign-in"
+        except OSError as e:
+            said = "No browser opened. Sign in with %s at this address in a browser on this PC:"
+            logged = "no browser opened for the sign-in: %s" % e
+        # The address goes on with this very sign-in: on the console alone, never in the log.
+        _tell(said % provider["name"] + "\n  " + flow.address, logged)
+        answer = actions.end_browser_sign_in(state, flow, coming=lambda: _say(w("online.signing")))
+    except KeyboardInterrupt:
+        # Ctrl+C: nothing changed, and nothing listens any more.
+        _say("Cancelled.", error=True)
+        return 1
+    except srv.ServerError as e:
+        # The window's words, with the provider's name; the log's own sentence names nobody.
+        _tell(w.error(e), str(e), error=True)
+        return 2
+    finally:
+        # However it ended, also before the wait began.
+        flow.cancel()
+        flow.close()
+    _say("Signed in as %s." % answer["account"])
+    return 0
+
+
 def _status(state):
     """--status: where PLAY plays, what it has, the ready check, and the launcher with a newer one on offer (the window's
     look at its start, with the same time limit); 0 when PLAY can go. Laid out in parts, each under its name, the
@@ -451,6 +512,9 @@ def _status(state):
     this = updates.shown_version()
     _show(console.title(this))
     server = state.server()
+    # The server asked as the window's ready check asks it: one that does not answer is said, and does not stop PLAY; one
+    # that does says its sign-in services as they are now.
+    checks = actions.readiness(state, reached=actions.reach(state))
     pairs = []
     if server is None:
         pairs.append(("server", "none (connect with --server URL)", "warn"))
@@ -460,13 +524,15 @@ def _status(state):
         signed = state.signed_in(server)
         pairs.append(("signed in", server["account"] if signed else "no" + (
             " (%s, ended)" % server["account"] if server.get("account") else ""), None if signed else "warn"))
+        # The services the window's form has a button for, each with the ID --sign-in-with takes.
+        offered = ", ".join("%s (%s)" % (p["name"], p["id"]) for p in sso.in_browser(server.get("providers")))
+        if offered and not signed:
+            pairs.append(("sign-in services", offered))
         have = apps.local(server["url"])
         pairs.append(("app", "%s (%s)" % (have["file"], have.get("built_at") or "?") if have else "none on this PC",
                       None if have else "warn"))
     pairs.append(("language", "%s%s" % (state.language, "" if state.picked_language else " (Windows' display language)")))
     _part("PLAY", pairs)
-    # The server asked as the window's ready check asks it: one that does not answer is said, and does not stop PLAY.
-    checks = actions.readiness(state, reached=actions.reach(state))
     _show(console.heading("Ready check"))
     width = max(len(c.key) for c in checks) if checks else 0
     for c in checks:
@@ -602,7 +668,7 @@ def parse(argv):
         prog="OpenDMTQ", formatter_class=argparse.RawDescriptionHelpFormatter,
         description="OpenDMTQ %s, the launcher for PCs. Without a job, the launcher's window opens; each job here does "
                     "what a button of the window does." % __version__,
-        epilog="Several jobs in one command run in order: --server, --sign-in, --app, then --play.")
+        epilog="Several jobs in one command run in order: --server, a sign-in, --app, then --play.")
     p.add_argument("--version", action="version", version="OpenDMTQ " + __version__)
     # The jobs in parts, as the window's pages have them: what PLAY needs, the PC's settings, then help and upkeep.
     play = p.add_argument_group("play")
@@ -622,6 +688,9 @@ def parse(argv):
                         help="move the server PLAY plays on to the address the last connection test found it at "
                              "(Online's Use this address): its sign-in goes with it, its app for the old address goes")
     online.add_argument("--sign-in", metavar="ID", help="sign in to the server (the password from standard input)")
+    online.add_argument("--sign-in-with", nargs="?", const="", metavar="SERVICE",
+                        help="sign in with one of the server's sign-in services, by its name or ID, in this PC's browser; "
+                             "the address is printed (no SERVICE: the server's only one; Ctrl+C stops it)")
     online.add_argument("--sign-out", action="store_true", help="forget the sign-in")
     online.add_argument("--app", action="store_true", help="download the server's app, or a newer one")
     online.add_argument("--servers", action="store_true",
@@ -680,6 +749,8 @@ def parse(argv):
         p.error("unrecognized arguments: %s" % " ".join(rest))
     if args.delete_data and not args.uninstall:
         p.error("--delete-data goes with --uninstall")
+    if args.sign_in and args.sign_in_with is not None:
+        p.error("--sign-in and --sign-in-with are two ways to one sign-in: give one of them")
     alone = [args.repair, args.clear_game_data, args.uninstall]
     others = _jobs(args, maintenance=False)
     if sum(map(bool, alone)) > 1 or (any(alone) and others):
@@ -690,7 +761,7 @@ def parse(argv):
 def _writes(args):
     """Whether the command line changes what the launcher keeps (refused while its window is open)."""
     return any((args.set, args.reset, args.forget, args.language, args.guide, args.server, args.sign_in,
-                args.sign_out, args.uninstall, args.skip_guide, args.use_found, args.reset_keys))
+                args.sign_in_with is not None, args.sign_out, args.uninstall, args.skip_guide, args.use_found, args.reset_keys))
 
 
 def window_open():
@@ -705,7 +776,7 @@ def _jobs(args, maintenance=True):
     return any((args.status, args.server, args.sign_in, args.sign_out, args.app, args.set, args.audio_devices,
                 args.language, args.guide, args.open_log, args.play, args.forget, args.reset, args.update,
                 args.skip_guide, args.servers, args.report, args.test_server is not None, args.use_found,
-                args.records, args.my_page, args.reset_keys)) or (
+                args.records, args.my_page, args.reset_keys, args.sign_in_with is not None)) or (
         maintenance and any((args.repair, args.clear_game_data, args.uninstall)))
 
 
@@ -1071,6 +1142,10 @@ def _run(state, args, jobs):
     if args.sign_out:
         actions.sign_out(state)
         _say("Signed out.")
+    if args.sign_in_with is not None:
+        code = _sign_in_with(state, args.sign_in_with)
+        if code:
+            return code
     if args.sign_in:
         answer = actions.sign_in(state, args.sign_in, _password("Password for %s: " % args.sign_in))
         _say("Signed in as %s." % answer["account"])

@@ -50,11 +50,11 @@ NAME = "opendmtq-report-%s.zip"
 # The most of the game's log taken: its end, the last games (the player adds to one file from game to game).
 PLAYER_LOG_TAIL = 512 * 1024
 # The kinds of what is left out, in the order the list says them (i18n report.left.<kind>).
-KINDS = ("user", "person", "account", "server", "server_name", "cookie", "token", "device", "typed")
+KINDS = ("user", "person", "account", "server", "server_name", "provider", "cookie", "token", "device", "typed")
 # The word each kind is replaced by.
 WORDS = {"user": "<user>", "person": "<name>", "account": "<account>", "server": "<server>",
-         "server_name": "<server name>", "cookie": "<cookie>", "token": "<token>", "device": "<device id>",
-         "typed": "<typed>"}
+         "server_name": "<server name>", "provider": "<sign-in service>", "cookie": "<cookie>",
+         "token": "<token>", "device": "<device id>", "typed": "<typed>"}
 # Whose a sound device is, where its name says it: the words right before an English possessive ("Sena Kim's AirPods
 # Pro", the apostrophe straight or the curly one a phone writes) or the Korean one ("김세나의 Galaxy Buds2 Pro"), from the
 # start of the device's own name: the name's start, or inside the brackets Windows puts it in after the kind of output
@@ -70,6 +70,9 @@ COOKIE_NAMED = re.compile(r"(opendmtq_dl=)[^;\s\"']+")
 API_TOKEN = re.compile(r"\bodq_[0-9a-f]{12}_[A-Za-z0-9_-]{43}")
 SECRET_PARAM = re.compile(r"(?i)\b((?:token|once|key|secret|password|passwd)=)[^&\s\"'<>]+")
 SECRET_JSON = re.compile(r"(?i)(\"(?:token|once|secret|password)\"\s*:\s*\")[^\"]*(\")")
+# And what an address of a sign-in in the browser goes on with (sso.py): its code, its state, its verifier, its challenge.
+# The launcher logs none; an address of one in a log of another program's is no one's to pass on either.
+SIGN_IN_PARAM = re.compile(r"(?i)([?&](?:code|state|code_verifier|verifier|code_challenge|challenge)=)[^&\s\"'<>]+")
 # What the player says the game was typed (its text fields: a name, a message), its words left out.
 TYPED = re.compile(r"(typed \")(?:[^\"\\]|\\.)*(\")")
 
@@ -157,6 +160,11 @@ ACCOUNT_AT = _shapes(
     r"(^\S+ \S+ [A-Z]+ \S+ )(%s)(?= is not linked to a player on this server\.)" % _ID,
     r"(\blinked to your site account )(%s)" % _ID,
     r"(\"(?:account|fill)\"\s*:\s*\")([^\"]+)(?=\")")
+# Where a server's sign-in services are named, by the name or the ID its owner gave them: the command line's
+# --sign-in-with (up to the next argument, as a name may have blanks in it), and --status's line of them.
+PROVIDER_AT = _shapes(
+    r"(--sign-in-with[ =])(?!--)([^\n]+?)(?= --|$)",
+    r"(\bsign-in services: )([^\n]+)$")
 # The fields of the connection test's lines that name a server or a sign-in, and what each is (_worded).
 WORDED = {"account": "account", "name": "server_name", "host": "server"}
 # The words that stand for what was left out: never left out again.
@@ -337,7 +345,8 @@ class Scrub:
         where an address, a server's name or a site ID is written, then every address by its form, then the secrets."""
         for pattern, word, kind, _length in self.found:
             text = self._sub(pattern, word, kind, text)
-        for kind, shapes in (("server", SERVER_AT), ("server_name", NAME_AT), ("account", ACCOUNT_AT)):
+        for kind, shapes in (("provider", PROVIDER_AT), ("server", SERVER_AT), ("server_name", NAME_AT),
+                             ("account", ACCOUNT_AT)):
             for pattern in shapes:
                 text = self._placed(pattern, kind, text)
         for pattern, kind in self.worded:
@@ -350,6 +359,7 @@ class Scrub:
         text = self._sub(COOKIE_VALUE, WORDS["cookie"], "cookie", text)
         text = self._sub(API_TOKEN, WORDS["token"], "token", text)
         text = self._sub(SECRET_PARAM, r"\1" + WORDS["token"], "token", text)
+        text = self._sub(SIGN_IN_PARAM, r"\1" + WORDS["token"], "token", text)
         text = self._sub(SECRET_JSON, r"\1" + WORDS["token"] + r"\2", "token", text)
         text = self._sub(TYPED, r"\1" + WORDS["typed"] + r"\2", "typed", text)
         return text
@@ -496,7 +506,7 @@ def scrubber(state):
 
 def _settings(text):
     """The launcher's settings without the sign-ins: each server's cookie and when it ends taken out (its address and
-    the IDs go as everywhere else)."""
+    the IDs go as everywhere else), its sign-in services by their kinds alone."""
     try:
         data = json.loads(text)
     except ValueError:
@@ -506,6 +516,10 @@ def _settings(text):
             for key in ("cookie", "expires"):
                 if server.get(key):
                     server[key] = WORDS["cookie"]
+            listed = server.get("providers")
+            server["providers"] = [p.get("kind") for p in listed if isinstance(p, dict)] if isinstance(listed, list) else []
+            if server.get("provider"):
+                server["provider"] = WORDS["provider"]
     return json.dumps(data, indent=2, ensure_ascii=False)
 
 

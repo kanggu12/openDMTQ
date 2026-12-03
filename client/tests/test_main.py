@@ -98,6 +98,138 @@ class CommandLine(Folder):
         self.assertNotIn("wrong", said)
         self.assertFalse(st.LauncherState.load().server().get("cookie"))
 
+    def browser(self, does="go"):
+        """A stand-in for the PC's browser (actions.open_url): what it was given to open; "go" follows it to its end on a
+        thread, "none" is a PC without one."""
+        import threading
+        opened = []
+
+        def open_url(url):
+            if does == "none":
+                raise OSError(2, "no browser was found")
+            opened.append(url)
+            if does == "go":
+                threading.Thread(target=stub.browse, args=(url,), daemon=True).start()
+
+        patch = mock.patch("opendmtq_client.actions.open_url", open_url)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return opened
+
+    def log(self):
+        with open(st.launcher_log(), encoding="utf-8") as f:
+            return f.read()
+
+    def test_sign_in_with_a_provider(self):
+        # The only provider without naming it, or by its name or its ID in any letter case; the address printed and never
+        # logged; kept and ended as the sign-in with a password is.
+        self.site.providers = [stub.CLUB, stub.DIRECTORY]
+        opened = self.browser()
+        self.run_main(["--server", self.site.url])
+        code, said = self.run_main(["--status"])
+        self.assertIn("sign-in services: Club ID (club)\n", said)
+        for args in (["--sign-in-with"], ["--sign-in-with", "club id"], ["--sign-in-with", "CLUB"]):
+            code, said = self.run_main(args + ["--app"])
+            self.assertEqual(code, 0, said)
+            self.assertIn("Sign in with Club ID in the browser that opened, or open this address in a browser on this PC:\n"
+                          "  %s\n" % opened[-1], said)
+            self.assertIn("Signed in as %s." % stub.LINKED_ACCOUNT, said)
+            server = st.LauncherState.load().server()
+            self.assertEqual((server["account"], server["cookie"], server["provider"]),
+                             (stub.LINKED_ACCOUNT, self.site.cookie, "club"))
+            code, said = self.run_main(["--status"])
+            self.assertEqual(code, 0, said)
+            self.assertIn("signed in: %s\n" % stub.LINKED_ACCOUNT, said)
+            self.assertNotIn("sign-in services", said)
+            self.run_main(["--sign-out"])
+            self.assertFalse(st.LauncherState.load().server()["cookie"])
+        log = self.log()
+        self.assertIn("Signed in as", log)
+        for private in opened + ["/opendmtq/sso/start", "challenge="] + [s["challenge"] for s in self.site.starts]:
+            self.assertNotIn(private, log)
+
+    def test_sign_in_with_which_one(self):
+        self.browser()
+        self.run_main(["--server", self.site.url])
+        # A server from before providers, one that lists none, and one with a directory alone: --sign-in is the way.
+        for listed in (None, [], [stub.DIRECTORY]):
+            self.site.providers = listed
+            code, said = self.run_main(["--sign-in-with"])
+            self.assertEqual((code, said), (2, "This server has no sign-in service: sign in with --sign-in ID.\n"))
+        # Several: listed, with what to type for each.
+        self.site.providers = [stub.CLUB, {"id": "google", "name": "Google", "kind": "oidc"}]
+        code, said = self.run_main(["--sign-in-with"])
+        self.assertEqual(code, 2)
+        self.assertEqual(said.splitlines(), ["Sign in with which one?", "  --sign-in-with club          Club ID",
+                                             "  --sign-in-with google        Google"])
+        code, said = self.run_main(["--sign-in-with", "Elsewhere"])
+        self.assertEqual(code, 2)
+        self.assertIn("This server has no sign-in service Elsewhere. It has:\n", said)
+        self.assertEqual(self.site.starts, [])
+        self.assertFalse(st.LauncherState.load().server()["cookie"])
+        # Both ways at once, and while the window is open.
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_main(["--sign-in", "a", "--sign-in-with", "club"])
+        self.assertEqual(stopped.exception.code, 2)
+        with mock.patch("opendmtq_client.main.window_open", lambda: True):
+            code, said = self.run_main(["--sign-in-with", "club"])
+        self.assertEqual(code, 2)
+        self.assertIn("window is open", said)
+
+    def test_sign_in_with_ends_in_every_other_way(self):
+        import threading
+        from opendmtq_client import browser_signin, sso
+        self.site.providers = [stub.CLUB]
+        self.run_main(["--server", self.site.url])
+        # Refused: the window's words with the provider's name on the console, the name nowhere in the log.
+        opened = self.browser()
+        self.site.provider_answer = "not_allowed"
+        code, said = self.run_main(["--sign-in-with"])
+        self.assertEqual(code, 2)
+        self.assertIn("This server does not let this Club ID account sign in.", said)
+        # Nobody came back in time.
+        self.site.provider_answer = "wait"
+        with mock.patch.object(sso, "WAIT", 0.3):
+            code, said = self.run_main(["--sign-in-with"])
+        self.assertEqual(code, 2)
+        self.assertIn("was not finished in the browser within", said)
+        # Ctrl+C while it waits: nothing listens any more, nothing is kept.
+        ports = []
+        start = browser_signin.Flow.wait
+
+        def interrupted(flow, *args, **kw):
+            ports.append(flow.port)
+            with mock.patch.object(flow._moved, "wait", side_effect=KeyboardInterrupt):
+                return start(flow, *args, **kw)
+
+        with mock.patch.object(browser_signin.Flow, "wait", interrupted):
+            code, said = self.run_main(["--sign-in-with"])
+        self.assertEqual(code, 1)
+        self.assertTrue(said.endswith("Cancelled.\n"), said)
+        import socket
+        with socket.socket() as probe:
+            self.assertNotEqual(probe.connect_ex(("127.0.0.1", ports[0])), 0)
+        self.assertFalse(st.LauncherState.load().server()["cookie"])
+        self.assertNotIn("Club ID", self.log())
+        self.assertGreaterEqual(len(opened), 3)
+        # A PC without a browser: the address to open by hand, and the sign-in goes on from there.
+        self.browser("none")
+        self.site.provider_answer = "ok"
+        real, printed = main._tell, []
+
+        def tell(text, logged, error=False):
+            real(text, logged, error)
+            if "/opendmtq/sso/start" in text:
+                printed.append(text)
+                threading.Thread(target=stub.browse, args=(text.split()[-1],), daemon=True).start()
+
+        with mock.patch.object(main, "_tell", tell):
+            code, said = self.run_main(["--sign-in-with"])
+        self.assertEqual(code, 0, said)
+        self.assertIn("No browser opened. Sign in with Club ID at this address in a browser on this PC:", said)
+        self.assertIn("Signed in as %s." % stub.LINKED_ACCOUNT, said)
+        self.assertEqual(len(printed), 1)
+
     def test_an_address_that_is_none(self):
         # The window's check and words: refused before anything is asked, exit 2, no traceback, nothing kept.
         from opendmtq_client import i18n
@@ -606,6 +738,23 @@ class Twins(Folder):
         code, said = self.run_main(["--records"])
         self.assertEqual(code, 2, said)
         self.assertIn("sign in to the server first", said)
+
+    def test_signing_out_is_no_sign_in_that_ended(self):
+        # Signed out by the player: the ID stays for the form, and nothing says that a sign-in ended, as it does of one the
+        # server stopped taking.
+        self.run_main(["--server", self.site.url])
+        for ended in (False, True):
+            self.assertEqual(self.run_main(["--sign-in", stub.ACCOUNT], stdin=stub.PASSWORD + "\n")[0], 0)
+            if ended:
+                state = st.LauncherState.load()
+                state.forget_sign_in()
+                state.save()
+            else:
+                self.run_main(["--sign-out"])
+            said = self.run_main(["--status"])[1]
+            self.assertIn("signed in: no (%s, ended)\n" % stub.ACCOUNT if ended else "signed in: no\n", said)
+            server = st.LauncherState.load().server()
+            self.assertEqual((server["account"], server["fill"]), (stub.ACCOUNT, None) if ended else (None, stub.ACCOUNT))
 
     def test_my_page_on_the_site(self):
         # The one-time link the server makes, opened in the browser and never printed or logged; a server older than
