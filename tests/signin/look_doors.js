@@ -37,10 +37,13 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
       });
     }
   };
-  // The players' site, on the server's own image (SITE): its services by the cookie tests/signin/ways.php reads.
+  // The players' site, on the server's own image (SITE): its services and its one account by tests/signin/stand.php.
   if (process.env.SITE) scenes.site = async () => {
     const SITE = process.env.SITE, at = `${SITE}/opendmtq/login.php`;
-    const there = async (own, moment) => own.setCookie({ name: 'stand', value: moment, url: SITE }, ...(await own.cookies(HOST)).filter(c => c.name === 'opendmtq_lang').map(c => ({ name: c.name, value: c.value, url: SITE })));
+    const there = async (own, moment, more = '') => {
+      await own.setCookie(...(await own.cookies(HOST)).filter(c => c.name === 'opendmtq_lang').map(c => ({ name: c.name, value: c.value, url: SITE })));
+      await own.goto(`${SITE}/opendmtq/stand.php?m=${moment}${more}`, { waitUntil: 'networkidle0' });
+    };
     for (const [moment, word] of [['none', '0'], ['one', '1'], ['trio', '3-directory'], ['seven', '7'], ['ldap', 'directory']]) {
       await outside(async own => { await there(own, moment); await see(own, at, `door-site-${word}`, `site sign-in ${word}`); });
     }
@@ -58,6 +61,20 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
         check(`${tagged()} site says ${word}`, said.includes('Active Directory'), said);
         await measure(`site sign-in says ${word}`, own);
         await shot(`door-site-says-${word}`, true, own);
+      });
+    }
+  };
+  // How an account signs in, on its own page: one with no password here, and one with both.
+  if (process.env.SITE) scenes.mine = async () => {
+    for (const [moment, word] of [['one', 'service'], ['trio', 'both']]) {
+      await outside(async own => {
+        await own.setCookie(...(await own.cookies(HOST)).map(c => ({ name: c.name, value: c.value, url: process.env.SITE })));
+        await own.goto(`${process.env.SITE}/opendmtq/stand.php?m=${moment}&in=1`, { waitUntil: 'networkidle0' });
+        await own.goto(own.url(), { waitUntil: 'networkidle0' });
+        await own.evaluate(() => document.fonts.ready);
+        check(`${tagged()} my page ${word}: signed in`, own.url().includes('me.php'), own.url());
+        await measure(`my page ${word}`, own);
+        await shot(`door-mine-${word}`, true, own);
       });
     }
   };

@@ -80,18 +80,19 @@ pages; the old `/admin/` leads there), `/opendmtq/api/` (their API, passed on wi
 way to a sign-in service and back, the admin service's too). All of it is on the server's one port.
 
 The PC client talks to the site through `/opendmtq/client.php`: `?about` says whether the address is an OpenDMTQ server
-(its version, name and address, and whether its app is built; no sign-in), `?signin` signs in with a site ID and
-password as the sign-in page does (the same throttle, and the site's cookie back; a banned player's accounts are refused
-with the reason, and an account switched off is told so once its password is right, a try that counts as no failure),
-and `?app` describes the app on offer to a signed-in player, which the client then downloads from `/apk`. With that
-sign-in, `?link` gives a one-time link that signs a browser in to the same account once, within a minute, and opens MY
-PAGE (`/opendmtq/login.php?once=...`, kept in the database's `OneTimeLink` by the SHA-256 of its token, which is written
-nowhere, and taken by deleting its row, so that it signs in once on any copy of the site; the admin API makes the same
-for its token's admin, `POST /site/link`), and `?records` the account's player's latest plays and best records, each
-with its place on its chart. At the launcher's first PLAY, `?claim` links an account that has no player to the PC's game
-player, named by the id the PC's game signs in by, when that player has no account either (never the owner's account or
-a banned player; one statement checks both and links, and the link goes in the change log). Its updates are under [The
-PC client](#the-pc-client).
+(its version, name and address, whether its app is built, and the sign-in services that serve the PC client; no
+sign-in), `?signin` signs in with a site ID and password as the sign-in page does (the same throttle, and the site's
+cookie back; a banned player's accounts are refused with the reason, an account switched off is told so once its
+password is right, a try that counts as no failure, and an ID of a directory's goes to it), `?sso` signs in
+with the code a browser's sign-in on a service's own page ended with, and `?app` describes the app on offer to a
+signed-in player, which the client then downloads from `/apk`. With that sign-in, `?link` gives a one-time link that
+signs a browser in to the same account once, within a minute, and opens MY PAGE (`/opendmtq/login.php?once=...`, kept in
+the database's `OneTimeLink` by the SHA-256 of its token, which is written nowhere, and taken by deleting its row, so
+that it signs in once on any copy of the site; the admin API makes the same for its token's admin, `POST /site/link`),
+and `?records` the account's player's latest plays and best records, each with its place on its chart. At the launcher's
+first PLAY, `?claim` links an account that has no player to the PC's game player, named by the id the PC's game signs in
+by, when that player has no account either (never the owner's account or a banned player; one statement checks both and
+links, and the link goes in the change log). Its updates are under [The PC client](#the-pc-client).
 
 ## How a request is answered
 

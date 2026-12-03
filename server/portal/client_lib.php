@@ -1,10 +1,45 @@
 <?php
-/* What client.php (the PC client's requests) works out from the database: the link of a signed-in account to the PC's game
-   player at the launcher's first PLAY, and a player's latest plays and best records with their places. Loaded by
+/* What client.php (the PC client's requests) works out from the database: the code of a sign-in through a service's own page,
+   the link of a signed-in account to the PC's game player at the launcher's first PLAY, and a player's latest plays and best
+   records with their places. Loaded by
    client.php after lib.php; never a page of its own (server/apache/site.conf). */
 
 // How many of each list the launcher's PLAY page shows: a few, the rest is on the player's page.
 const CLIENT_RECORDS = 5;
+
+/* What a browser's sign-in through a service left for the launcher that began it, taken with the code the browser brought:
+   ['account', 'provider'], or null (no such code, used, more than a minute old, or a $verifier that is not the one the
+   sign-in was begun for). The admin service keeps it (ShownOnce, by the SHA-256 of the code); the first try takes it, right or
+   wrong, so that a code seen on its way can be tried against no second verifier. */
+function client_code_take(string $code, string $verifier): ?array
+{
+    $db = site_db();
+    if ($db === null || !preg_match('/^[A-Za-z0-9_-]{16,128}$/', $code) || !preg_match('/^[A-Za-z0-9._~-]{43,128}$/', $verifier)) {
+        return null;
+    }
+    $hash = hash('sha256', $code);
+    try {
+        $kept = $db->write('', function (OdqDb $db) use ($hash): ?array {
+            $row = $db->row("SELECT value, expires FROM ShownOnce WHERE token_hash = :h AND kind = 'sso_launcher'", [':h' => $hash]);
+            if ($row === null) {
+                return null;
+            }
+            // Of two takings at once, the one whose delete took the row has it.
+            $db->run('DELETE FROM ShownOnce WHERE token_hash = :h', [':h' => $hash]);
+            return $db->changes() === 1 ? $row : null;
+        });
+    } catch (OdqDbError $e) {
+        site_db_error('the site cannot take a sign-in code', $e);
+        return null;
+    }
+    $value = $kept !== null && (int)$kept['expires'] >= time() ? json_decode((string)$kept['value'], true) : null;
+    if (!is_array($value) || !is_string($value['account'] ?? null)) {
+        return null;
+    }
+    // The pair's public half, as the launcher made it (RFC 7636's S256): base64url without its padding.
+    $half = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+    return hash_equals((string)($value['challenge'] ?? ''), $half) ? ['account' => $value['account'], 'provider' => (string)($value['provider'] ?? '')] : null;
+}
 
 /* The signed-in account $who linked to the game player who plays by $device on this server, at the PC client's first
    PLAY: $device is the id the PC's game signs in by (its platform login's udid), which makes whoever holds it that player

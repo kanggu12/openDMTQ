@@ -43,7 +43,7 @@ function me_answer(int $status, array $body, array $headers = []): void
 
 // What each refusal answers on the JSON twin: its status and its code, by the words' key the change gave back.
 const ME_REFUSALS = [
-    'me.signed_out' => [403, 'signin'], 'me.owner_pw' => [409, 'owner_account'],
+    'me.signed_out' => [403, 'signin'], 'me.owner_pw' => [409, 'owner_account'], 'me.pw_none' => [409, 'no_password'],
     'me.missing_current' => [400, 'missing_field'], 'me.missing_new' => [400, 'missing_field'], 'me.missing_id' => [400, 'missing_field'],
     'me.bad_password' => [400, 'bad_password'], 'me.bad_admin_password' => [400, 'bad_password'], 'me.mismatch' => [400, 'password_mismatch'],
     'me.wrong_current' => [401, 'wrong_password'], 'signin.throttled' => [429, 'throttled'],
@@ -68,7 +68,8 @@ function me_account_json(array $a, ?OdqDb $db): array
         $player = ['id' => $a['player'], 'name' => $fig ? (string)$fig['name'] : null, 'page' => '/opendmtq/player.php?id=' . $a['player']];
     }
     return ['id' => $a['id'], 'owner' => $a['owner'], 'admin' => $a['admin'], 'note' => $a['note'], 'made' => $a['made'],
-            'last_in' => $a['last_in'], 'this_in' => $a['this_in'], 'player' => $player, 'language' => lang()];
+            'last_in' => $a['last_in'], 'this_in' => $a['this_in'], 'player' => $player, 'language' => lang(),
+            'password' => $a['password'], 'sign_in' => array_map(fn($w) => ['name' => $w['name'], 'as' => $w['as']], $a['ways'])];
 }
 
 // ---------------------------------------------------------------------------- the JSON twin's door, and the changes
@@ -341,6 +342,15 @@ $name = $fig ? (string)$fig['name'] : (string)$account['id'];
         <dt><?= t('me.player') ?></dt><dd><?= $fig ? '<a href="/opendmtq/player.php?id=' . (int)$guid . '">' . h((string)$fig['name']) . '</a>' : t('me.player_none') ?></dd>
         <dt><?= t('me.note') ?></dt><dd><?= $account['note'] !== '' ? h($account['note']) : '<span class="meta-inline">' . t('me.note_none') . '</span>' ?></dd>
       <?php endif; ?>
+      <?php // What it signs in with, once a sign-in service is among it: a server without one says nothing new. ?>
+      <?php if ($account['ways'] || !$account['password']): ?>
+        <dt><?= t('me.signs_in') ?></dt><dd><?= implode('<br>', array_merge($account['password'] ? [t('me.signs_in_password')] : [],
+            array_map(fn($w) => h($w['name']) . ($w['as'] !== '' ? ' <span class="meta-inline">' . h($w['as']) . '</span>' : ''), $account['ways']))) ?: '<span class="meta-inline">' . t('me.note_none') . '</span>' ?></dd>
+        <?php // No password here: the one it signs in with is the service's, and so is its change. ?>
+        <?php if (!$account['password']): ?>
+          <dt><?= t('me.pw') ?></dt><dd><?= $account['ways'] ? t('me.pw_there', ['names' => implode(', ', array_column($account['ways'], 'name'))]) : t('me.pw_nowhere') ?></dd>
+        <?php endif; ?>
+      <?php endif; ?>
       <dt><?= t('me.rights') ?></dt><dd><?= t($account['owner'] ? 'me.rights_owner' : ($account['admin'] ? 'me.rights_yes' : 'me.rights_no')) ?></dd>
       <dt><?= t('me.language') ?></dt><dd><?= t('me.language_now') ?></dd>
     </dl>
@@ -352,7 +362,7 @@ $name = $fig ? (string)$fig['name'] : (string)$account['id'];
       <p class="lead"><?= t('me.owner_line') ?></p>
       <div class="btn-line"><a class="btn" href="/opendmtq/admin/server#password"><?= t('me.owner_go') ?></a></div>
     </section>
-  <?php else: ?>
+  <?php elseif ($account['password']): ?>
     <?php // The two changes that ask for the current password side by side where there is room, one under the other on a
           // phone. ?>
     <div class="two">

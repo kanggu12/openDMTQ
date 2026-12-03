@@ -3,7 +3,7 @@
 # service and of changing one), the sign-in pages of the admin pages and of the site, the page between a service and this
 # server, and the Accounts page's links, at a laptop's width and a phone's, in Korean and in English. The services are made
 # up, for the looks alone: the admin service with those of a moment (tests/signin/stand.py), and the site on the server's own
-# image with tests/signin/ways.php's. tests/signin/look.js walks them with real presses, measures them with the pages' own
+# image with tests/signin/stand.php's. tests/signin/look.js walks them with real presses, measures them with the pages' own
 # measurers and takes a picture of every state.
 #
 # Usage: tests/signin/pages.sh [scene ...]   (none: every scene. SHOTS=folder keeps the pictures; LANGS=ko,en; VIEWS=1280,360;
@@ -55,17 +55,13 @@ docker run -d --name "$ADMIN" --network "$NET" --ip "$ADMIN_IP" --cpus 2 --memor
   -e OPENDMTQ_NO_FIREWALL=1 -v "$ROOT/tests:/repo/tests:ro" -v "$ROOT/tools:/repo/tools:ro" -v "$ROOT/server:/repo/server:ro" \
   --entrypoint python3 "$TOOLS" /repo/tests/signin/stand.py 8000 >/dev/null
 
-# The site, as it starts: this tree's pages, with the two functions that read the owner's services asking ways.php.
+# The site, as it starts: this tree's pages, with stand.php beside them to keep a moment's services.
 cp -r "$ROOT/server/portal" "$WORK/portal"
-# shellcheck disable=SC2016  # PHP code: its $variables are PHP's.
-sed -i -e 's|^    return \[\];$|    return stand_ways();|' -e 's|^    return null;$|    return stand_answer($user);|' \
-  -e '$a require_once "/stand/ways.php";' "$WORK/portal/signin_lib.php"
-# Both were there to be replaced: without that, every picture would be the page with no services.
-[ "$(grep -c 'return stand_' "$WORK/portal/signin_lib.php")" = 2 ]
+cp "$HERE/stand.php" "$WORK/portal/stand.php"
 chmod -R a+rX "$WORK/portal" "$WORK"
 docker run -d --name "$SITE" --network "$NET" --ip "$SITE_IP" --cpus 2 --memory 1g -u 33:33 --read-only \
   --tmpfs /var/opendmtq:mode=1777 --tmpfs /tmp:mode=1777 -e PUBLIC_HOST=play.example.com:8791 -e ADMIN_PASSWORD=owner-pass-1 \
-  -e TZ=Asia/Seoul -v "$WORK/portal:/opt/opendmtq/portal:ro" -v "$HERE:/stand:ro" -v "$WORK/state:/data" \
+  -e ADMIN_URL="http://$ADMIN_IP:8000" -e TZ=Asia/Seoul -v "$WORK/portal:/opt/opendmtq/portal:ro" -v "$WORK/state:/data" \
   -v "$WORK/content:/srv/content:ro" "$SERVER" >/dev/null
 
 # Until both answer, or give up with the last lines of the one that does not.

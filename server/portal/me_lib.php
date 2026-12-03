@@ -10,6 +10,8 @@
 // (game.getOwnAchievementList, achievement.php, which game.php loads).
 require_once __DIR__ . '/../game/src/game.php';
 require_once __DIR__ . '/../game/src/shop.php';
+// What an account signs in with (account_ways()).
+require_once __DIR__ . '/signin_lib.php';
 
 // Plays and best records a page holds: as many as the admin pages' Plays tab shows at once.
 const ME_PER_PAGE = 50;
@@ -42,7 +44,7 @@ function me_account(): ?array
     $owner = site_owner();
     if ($owner !== null && strcasecmp($owner['name'], $who) === 0) {
         return ['id' => $owner['name'], 'owner' => true, 'admin' => true, 'note' => '', 'made' => null, 'last_in' => null,
-                'this_in' => $this_in, 'player' => null];
+                'this_in' => $this_in, 'player' => null, 'password' => true, 'ways' => []];
     }
     // Every column the table keeps for it.
     $db = site_db();
@@ -60,7 +62,9 @@ function me_account(): ?array
             'note' => in_array($note, ME_SETUP_NOTES, true) ? tp('me.setup_note') : $note,
             'made' => isset($row['created_at']) ? (int)$row['created_at'] : null,
             'last_in' => isset($row['signed_in_at']) ? (int)$row['signed_in_at'] : null,
-            'this_in' => $this_in, 'player' => isset($row['guid']) ? (int)$row['guid'] : null];
+            'this_in' => $this_in, 'player' => isset($row['guid']) ? (int)$row['guid'] : null,
+            // What it signs in with: a password of its own here (or "external:" in its place), and the sign-in services.
+            'password' => strpos((string)$row['pass'], 'external:') !== 0, 'ways' => account_ways((string)$row['name'])];
 }
 
 /*
@@ -142,7 +146,9 @@ function me_changeable(?array $account): string
     if ($account === null) {
         return 'me.signed_out';
     }
-    return $account['owner'] ? 'me.owner_pw' : '';
+    // An account that was made at a first sign-in through a service has no password here to change, nor one to prove that a
+    // new ID is its person's wish.
+    return $account['owner'] ? 'me.owner_pw' : ($account['password'] ? '' : 'me.pw_none');
 }
 
 /* The signed-in account's password changed to $new (typed twice, $again), its current one ($current) checked first.

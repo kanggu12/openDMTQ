@@ -1,11 +1,17 @@
 <?php
 /* What the PC client (the launcher, client/opendmtq_client) asks the site, as JSON:
 
-     GET  client.php?about    whether this is an OpenDMTQ server, and its name and address (no sign-in)
+     GET  client.php?about    whether this is an OpenDMTQ server, its name and address, and the sign-in services that serve
+                              the PC client (no sign-in)
      POST client.php?signin   an account's ID and password (user, password): the site's sign-in cookie, as the sign-in
                               page gives a browser, which the launcher keeps instead of the password; 403 {"error":
                               "banned", ...} for a banned player's account, 403 {"error": "off"} for an account switched
-                              off on the Accounts page (both said only after the right password)
+                              off on the Accounts page (both said only after the right password). An ID that is no
+                              account's goes to the directories that serve the PC client: 403 {"error": "off" or
+                              "not_allowed", "why", "name"} for a person of one who may not sign in, 503 {"error":
+                              "provider_down", "name"} while it does not answer
+     POST client.php?sso      code, verifier: the same cookie for a sign-in through a service's own page, which the
+                              launcher opened in the browser (from 0.13.0)
      GET  client.php?app      the app on offer for this address, to download from /apk (signed in)
      POST client.php?link     a one-time link that signs a browser in to the same account and opens the player's page
                               (My page on the site): {"url", "page", "expires"} (signed in)
@@ -20,6 +26,8 @@ require __DIR__ . '/lib.php';
 // The link of an account to the PC's player and the player's records: a library of their own, which the site's tests load
 // too.
 require __DIR__ . '/client_lib.php';
+// An ID and a password checked, and the sign-in services.
+require_once __DIR__ . '/signin_lib.php';
 
 /* One answer as JSON with its status, and the end. Never kept by a cache: each says how things stand now. */
 function answer(int $status, array $body): void
@@ -29,6 +37,47 @@ function answer(int $status, array $body): void
     header('Cache-Control: no-store');
     echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
+}
+
+/* Signed in as $account: the cookie, as the sign-in page gives it, and its end. $more: what else the answer has. */
+function client_signed_in(string $account, array $more = []): void
+{
+    dl_sign_in($account);
+    answer(200, ['account' => $account, 'expires' => time() + DL_DAYS * 86400] + $more);
+}
+
+/* Why nobody is signed in (password_sign_in()'s answer, or one of its form), as the launcher knows it, and the end. $count:
+   whether the figures have it still to be counted. */
+function client_refused(array $in, bool $count = false): void
+{
+    if ($count) {
+        OdqMetrics::signin('launcher', $in['came']);
+    }
+    $way = $in['way'];
+    if ($in['ban'] !== null) {
+        // With the owner's reason and the end when there is one (Unix time, or null).
+        answer(403, ['error' => 'banned', 'reason' => $in['ban']['reason'], 'until' => $in['ban']['until']]);
+    }
+    // A directory's person: which directory, and why in one of the sign-in module's names for a person's own reasons.
+    $named = $way !== null ? ['why' => (string)$way['why'], 'name' => (string)$way['name']] : [];
+    switch ($in['came']) {
+        case 'down':
+            // This server's own trouble, or a directory's that did not answer.
+            answer(503, $way !== null ? ['error' => 'provider_down', 'name' => (string)$way['name']] : ['error' => 'down']);
+            // no break: answer() ends the request.
+        case 'throttled':
+            $minutes = $way !== null ? max(1, (int)($way['minutes'] ?? 30)) : 10;
+            header('Retry-After: ' . $minutes * 60);
+            answer(429, ['error' => 'throttled', 'minutes' => $minutes]);
+            // no break
+        case 'off':
+            answer(403, ['error' => 'off'] + $named);
+            // no break
+        case 'not_allowed':
+        case 'refused':
+            answer(403, ['error' => 'not_allowed'] + $named);
+    }
+    answer(401, ['error' => 'wrong']);
 }
 
 // A browser's request from another site (it says so) is no launcher's: nobody's browser gets signed in from elsewhere.
@@ -43,7 +92,8 @@ if (isset($_GET['about'])) {
     $m = apk_manifest();
     // The app is there for this address, and the builder has not given up on it.
     $app = $m && $m['host'] === public_host() && !build_failed();
-    answer(200, ['opendmtq' => server_version()[0], 'name' => server_name(), 'address' => public_host(), 'app' => (bool)$app]);
+    answer(200, ['opendmtq' => server_version()[0], 'name' => server_name(), 'address' => public_host(), 'app' => (bool)$app,
+        'providers' => array_map(fn($w) => ['id' => $w['id'], 'name' => $w['name'], 'preset' => $w['preset'], 'kind' => $w['kind']], sign_in_ways('launcher'))]);
 }
 
 if (isset($_GET['signin'])) {
@@ -52,46 +102,40 @@ if (isset($_GET['signin'])) {
     }
     $user = trim((string)($_POST['user'] ?? ''));
     $password = (string)($_POST['password'] ?? '');
-    // As the sign-in page does it (login.php): the same throttle, the same check, the same cookie.
-    // Each sign-in counted at the launcher's door by what came of it (opendmtq_signins_total), as the sign-in page
-    // counts its own.
+    // As the sign-in page does it: the same limit, the same accounts and directories, the same ban, the same cookie.
+    $in = password_sign_in($user, $password, 'launcher');
+    if ($in['account'] !== '') {
+        client_signed_in($in['account'], $in['way'] !== null ? ['provider' => $in['way']['name']] : []);
+    }
+    client_refused($in);
+}
+
+if (isset($_GET['sso'])) {
+    // The code the browser brought the launcher, and the secret half of the pair it was asked for with: whoever saw the code
+    // on its way cannot use it.
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        answer(405, ['error' => 'post']);
+    }
     if (!site_sign_in_works()) {
         OdqMetrics::signin('launcher', 'down');
         answer(503, ['error' => 'down']);
     }
-    // For the account named: one with admin rights counts toward the limit for the whole server as well.
-    $attempt = dl_attempt_begin($user);
-    if ($attempt === null) {
-        OdqMetrics::signin('launcher', 'throttled');
-        answer(429, ['error' => 'throttled']);
-    }
-    // The account the ID and the password are right for, on or switched off (site_password_row, as login.php asks it).
-    $row = site_password_row($user, $password);
-    if ($row !== null && $row['off']) {
-        // The right password of an account switched off on the Accounts page: not a guess, and no sign-in; answered in
-        // its own word, to whoever knows the password alone (a wrong one is told only that it is wrong), as the sign-in
-        // page says it. The launcher shows its own line for it (server.py, error.signin.off).
-        dl_attempt_succeeded($attempt);
-        OdqMetrics::signin('launcher', 'off');
-        answer(403, ['error' => 'off']);
-    }
-    $who = $row !== null ? (string)$row['name'] : null;
-    if ($who === null) {
-        // A wrong password takes a second, as on the sign-in page.
-        sleep(1);
+    $kept = client_code_take((string)($_POST['code'] ?? ''), (string)($_POST['verifier'] ?? ''));
+    $row = $kept !== null ? site_account((string)$kept['account']) : null;
+    if ($row === null) {
+        // Used, run out, another's, or an account that went in this minute.
         OdqMetrics::signin('launcher', 'wrong');
-        answer(401, ['error' => 'wrong']);
+        answer(400, ['error' => 'code']);
     }
-    dl_attempt_succeeded($attempt);
-    // A banned player's account: no sign-in, with the owner's reason and the end when there is one (Unix time, or null).
+    if ($row['off']) {
+        client_refused(['came' => 'off', 'ban' => null, 'way' => null], true);
+    }
     $ban = site_ban($row);
     if ($ban !== null) {
-        OdqMetrics::signin('launcher', 'banned');
-        answer(403, ['error' => 'banned', 'reason' => $ban['reason'], 'until' => $ban['until']]);
+        client_refused(['came' => 'banned', 'ban' => $ban, 'way' => null], true);
     }
-    dl_sign_in($who);
     OdqMetrics::signin('launcher', 'ok');
-    answer(200, ['account' => $who, 'expires' => time() + DL_DAYS * 86400]);
+    client_signed_in((string)$row['name'], ['provider' => sign_in_name((string)$kept['provider'])]);
 }
 
 if (isset($_GET['app'])) {
