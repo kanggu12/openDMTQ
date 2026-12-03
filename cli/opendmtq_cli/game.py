@@ -22,9 +22,8 @@ not run. Standard library only, Python 3.9 and later, as db.py."""
 import argparse
 import base64
 import datetime
-import unicodedata
 
-from . import db
+from . import db, look
 
 PLACES = ("weekly", "game", "level")
 # The LINEs as they are named, with the number the game's tables have for each; the difficulties likewise.
@@ -87,13 +86,31 @@ def gift(text):
     return {"type": name, "value": whole(value, name)}
 
 
+class Once(argparse.Action):
+    """An option whose second use is refused, where the last one would win without a word."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            parser.error(f"a mail has one {self.dest}: {option_string} is there twice")
+        setattr(namespace, self.dest, values)
+
+
+def wrapped(parts, indent, width=80):
+    """Parts of a line with two spaces between them, as many lines as a terminal of that width needs, each after the indent."""
+    lines = [parts[0]]
+    for part in parts[1:]:
+        if len(indent) + look.columns(lines[-1]) + 2 + look.columns(part) > width:
+            lines.append(part)
+        else:
+            lines[-1] += "  " + part
+    return [indent + line for line in lines]
+
+
 def columns(rows):
     """Rows of words in columns, as wide as a terminal draws them (a Korean letter takes two places)."""
-    def wide(text):
-        return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
     rows = [[str(cell) for cell in row] for row in rows]
-    most = [max(wide(row[i]) for row in rows) for i in range(len(rows[0]))] if rows else []
-    return ["  ".join(cell + " " * (most[i] - wide(cell)) for i, cell in enumerate(row)).rstrip() for row in rows]
+    most = [max(look.columns(row[i]) for row in rows) for i in range(len(rows[0]))] if rows else []
+    return ["  ".join(cell + " " * (most[i] - look.columns(cell)) for i, cell in enumerate(row)).rstrip() for row in rows]
 
 
 def flat(words):
@@ -184,12 +201,20 @@ class Game:
         return next((f"{q['name']['en']}, done by {q['done']}" for q in on if q["id"] == place["now"]), "none")
 
     def songs(self, words=""):
-        """game songs: every song whose title has the words, with its charts."""
-        found = [s for s in self.choices()["songs"] if words.casefold() in s["title"].casefold()]
+        """game songs: every song; with words, those that have them in their titles or are of that number, with their charts."""
+        # 126 and song:126 are its number; a number can be in a title too.
+        number = words[5:] if words.startswith("song:") else words
+        found = [s for s in self.choices()["songs"] if words.casefold() in s["title"].casefold() or number == str(s["id"])]
         if not found:
             self.place.die(f"no song is named like {words}" if words else "the server has no songs yet")
-        self.table([[f"song:{s['id']}", s["title"] + (" (hidden)" if s["hidden"] else ""),
-                     "  ".join(f"{LINE_WORDS.get(c['line'], c['line'])} {DIFFICULTY_WORDS.get(c['signature'], c['signature'])} {c['stars']} chart:{c['id']}" for c in s["charts"])] for s in found])
+        # The title last, so that a long one moves nothing.
+        named = columns([[f"song:{s['id']}", db.counted(len(s["charts"]), "chart", "charts"), s["title"] + (" (hidden)" if s["hidden"] else "")] for s in found])
+        for song, line in zip(found, named):
+            self.place.say("  " + line)
+            for at in dict.fromkeys(c["line"] for c in song["charts"]) if words else ():
+                head = f"    {LINE_WORDS.get(at, at)}  "
+                rows = wrapped([f"chart:{c['id']} {DIFFICULTY_WORDS.get(c['signature'], c['signature'])} {c['stars']}" for c in song["charts"] if c["line"] == at], " " * len(head))
+                self.place.say("\n".join([head + rows[0].strip(), *rows[1:]]))
         return 0
 
     def named(self, what):
@@ -287,7 +312,7 @@ class Game:
             self.place.say(f"{place['place']}: {each}")
             rows = []
             for quest in place["quests"]:
-                state = "now" if quest["on"] and quest["id"] == place["now"] else "on" if quest["on"] else "off"
+                state = ("now" if quest["on"] and quest["id"] == place["now"] else "on" if quest["on"] else "off") + self.deserted(quest)
                 rows.append([quest["id"], state if quest["can"] else state + ", cannot be finished here", (f"LV.{quest['level']} " if quest["level"] else "") + quest["name"]["en"],
                              ", ".join(flat(goal["says"]["en"]) for goal in quest["goals"]), " + ".join(g["name"]["en"] for g in quest["gifts"]) or "no gift", f"done by {quest['done']}"])
             if rows:
@@ -298,6 +323,12 @@ class Game:
         self.table([[s["key"], s["place"], s["name"]["en"], db.counted(s["n"], "quest", "quests"),
                      "on" if s["on"] else f"none above level {s['start_level']}, where new players start" if s["why"] else "off"] for s in found["sets"]])
         return 0
+
+    @staticmethod
+    def deserted(one):
+        """What is said of a quest or a mail for players by name who were all deleted since."""
+        gone = one["who"] == "some" and all(p["gone"] for p in one["players"])
+        return (", its player was deleted" if len(one["players"]) == 1 else ", its players were deleted") if gone else ""
 
     def switch_quest(self, what, on):
         """game quest on, off: a quest by its number, a ready-made line by its name."""
@@ -375,8 +406,10 @@ class Game:
         found = self.ask(("mails_list",))[0]
         if found["items"]:
             state = {"on": "there", "later": "not yet", "over": "over", "back": "taken back"}
-            self.table([[m["id"], state[m["state"]], m["line"]["en"], m["gift"]["name"]["en"] if m["gift"] else "no gift", f"opened by {m['opened']} of {m['to']}",
-                         {"all": "everybody", "new": "new players", "some": ", ".join(p["name"] for p in m["players"][:3])}[m["who"]], self.until(m["from"], m["until"])] for m in found["items"]])
+            self.table([[m["id"], state[m["state"]] + self.deserted(m), m["line"]["en"], m["gift"]["name"]["en"] if m["gift"] else "no gift",
+                         "" if self.deserted(m) else f"opened by {m['opened']} of {m['to']}",
+                         {"all": "everybody", "new": "new players", "some": ", ".join(p["name"] + (" (deleted)" if p["gone"] else "") for p in m["players"][:3])}[m["who"]],
+                         self.until(m["from"], m["until"])] for m in found["items"]])
         else:
             self.place.say("No mail yet.")
         self.place.say("Ready-made:")
@@ -557,7 +590,7 @@ def add_commands(sub, run):
     one.add_argument("--line-ko", metavar="LINE", help="the line in Korean")
     one.add_argument("--text", metavar="WORDS", help="what is in it (\\n for a new line)")
     one.add_argument("--text-ko", metavar="WORDS", help="the same in Korean")
-    one.add_argument("--gift", type=gift, metavar="GIFT", help="what it gives: max=N, q=N, exp=N, song=N, chart=N or item=N")
+    one.add_argument("--gift", type=gift, action=Once, metavar="GIFT", help="what it gives: max=N, q=N, exp=N, song=N, chart=N or item=N")
     one.add_argument("--picture", metavar="FILE", help="a picture for the players' site (PNG, JPEG, WebP, GIF)")
     one.add_argument("--days", type=int, metavar="N", help="how long it waits (7 unless said)")
     one.add_argument("--stays", action="store_true", help="until it is taken back")

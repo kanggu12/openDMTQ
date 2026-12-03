@@ -7,6 +7,7 @@ import argparse
 import base64
 import contextlib
 import io
+import json
 import os
 import random
 import sys
@@ -20,7 +21,7 @@ from tests.test_admin import HAVE_FLASK
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cli")
 if CLI not in sys.path:
     sys.path.append(CLI)
-from opendmtq_cli import db, game  # noqa: E402  (after the path above)
+from opendmtq_cli import db, game, look  # noqa: E402  (after the path above)
 
 if HAVE_FLASK:
     from opendmtq_tools.admin import goals
@@ -89,13 +90,23 @@ class GameCommandTest(unittest.TestCase):
 
     def test_what_there_is_by_number(self):
         found = self.said("songs", "made", "12")
-        self.assertIn("song:12", found)
-        self.assertIn("2 LINE EASY 3 chart:120", found)
-        self.assertEqual(len(found.splitlines()), 1)
+        self.assertEqual(found, "  song:12  3 charts  Made 12\n    2 LINE  chart:120 EASY 3\n    3 LINE  chart:121 NORMAL 4\n    4 LINE  chart:122 HARD 5")
+        # By its number as well, as it is written elsewhere too; all of them without their charts.
+        self.assertEqual((self.said("songs", "song:12"), len(self.said("songs", "12").splitlines())), (found, 4))
+        self.assertEqual(self.run_it("songs", "song:1234")[0], 1)
+        listed = self.said("songs").splitlines()
+        self.assertEqual((len(listed), "  song:2   3 charts  Made 2" in listed, "  song:30  3 charts  Made 30 (hidden)" in listed), (30, True, True))
         self.assertIn("(hidden)", self.said("songs", "Made 30"))
         self.assertIn("item:90001  Note", self.said("items"))
         self.assertIn("Ten", self.said("achievements"))
         self.assertEqual(self.run_it("songs", "nothing like it"), (1, "error no song is named like nothing like it"))
+
+    def test_a_song_of_many_charts_in_a_terminal(self):
+        charts = [{"pattern_id": 1000 + n, "line": 3 + n // 8, "signature": n % 4, "difficulty": 10} for n in range(16)]
+        self.inst.write("custom/songList.json", json.dumps([{"song_id": 5, "name": "long", "full_name": "가나다라" * 6, "artist_name": "Ann", "genre": "Pop", "song_patterns": charts}]))
+        found = self.said("songs", "5").splitlines()
+        self.assertEqual((found[1], found[2][:22]), ("    2 LINE  chart:1000 EASY 10  chart:1001 NORMAL 10  chart:1002 HARD 10", "            chart:1003"))
+        self.assertLessEqual(max(map(look.columns, found)), 80)
 
     def test_locks(self):
         self.assertEqual(self.said("lock", "Made 1", "song:2,3", "--level", "20", "--look"), "Opens at level 20.\nOpen for 5 of 5 players now.")
@@ -111,6 +122,8 @@ class GameCommandTest(unittest.TestCase):
         self.assertEqual(self.run_it("lock", "item:90001", "--max", "5"), (1, "error This condition is for songs alone."))
         self.assertIn("say what opens it", self.run_it("lock", "song:1")[1])
         self.assertIn("a record is a best play", self.run_it("lock", "song:1", "--record", "combo=5")[1])
+        self.assertIn("error Made 4 cannot be played while it is locked", self.run_it("lock", "song:4", "--record", "clear,song=4")[1])
+        self.assertEqual(self.run_it("lock", "song:4", "--nobody", "--until", "2026-01-01"), (1, "error The end is already past."))
         self.assertIn("ok 1 lock taken off", self.said("unlock", "song:2"))
         self.assertIn("ok 4 locks taken off", self.said("unlock", "--all"))
         # As many songs at once as a server has.
@@ -131,7 +144,7 @@ class GameCommandTest(unittest.TestCase):
         self.assertRegex(found, r"song:7 +Made 7 +closed, by hand")
         self.said("rule", "3", "song:1", "song:7")
         self.assertNotIn("by hand", self.said("player", "3"))
-        self.assertEqual(self.run_it("player", "77")[0], 1)
+        self.assertEqual(self.run_it("player", "77"), (1, "error There is no player 77. Nothing was changed."))
 
     def test_prices(self):
         self.assertIn("300 MAX POINT", self.said("prices"))
@@ -172,6 +185,10 @@ class GameCommandTest(unittest.TestCase):
         self.assertEqual(admin_db.rows(self.inst.db, "SELECT words, until_at - show_at FROM Mail"), [('{"line": {"en": "Thanks"}, "text": {"en": "For playing.\\nSee you"}}', 7 * 86400)])
         self.assertIn("To: everybody who comes from now on", self.said("mail", "send", "Hi", "--new", "--stays"))
         self.assertIn("To: everybody, 5 players now", self.said("mail", "send", "Hello"))
+        # A mail has one gift; the last of two would have been it without a word.
+        status, out = self.run_it("mail", "send", "Two gifts", "--gift", "max=100", "--gift", "q=5")
+        self.assertEqual((status, "a mail has one gift: --gift is there twice" in out), (2, True), out)
+        self.assertNotIn("Two gifts", self.said("mails"))
         # A picture from a file of this PC: its size said, what is none refused, a file that is not there named.
         picture = os.path.join(os.path.dirname(self.inst.db), "cup.png")
         with open(picture, "wb") as f:
@@ -191,6 +208,15 @@ class GameCommandTest(unittest.TestCase):
         self.assertEqual(self.said("mail", "on", "welcome"), "ok welcome is on")
         self.assertIn("Welcome", self.said("mails"))
         self.said("mail", "off", "welcome")
+        # To players who were deleted since, and what else is theirs alone.
+        self.said("quest", "add", "--goal", "clear", "--player", "4")
+        self.inst.put("DELETE FROM Member WHERE id = ?", [(4,)])
+        self.said("mail", "send", "Alone", "--player", "3")
+        self.inst.put("DELETE FROM Member WHERE id = ?", [(3,)])
+        listed = self.said("mails")
+        self.assertRegex(listed, r"there, its player was deleted +Alone +no gift +Player 3 \(deleted\)")
+        self.assertRegex(listed, r"taken back +Thanks .*P2, Player 4 \(deleted\)")
+        self.assertRegex(self.said("quests"), r"on, its player was deleted +Clear one song")
 
     def test_a_database_that_is_not_ready(self):
         os.remove(self.inst.db)

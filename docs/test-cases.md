@@ -992,6 +992,8 @@ it runs ([testing.md](testing.md)):
 | CLI-325 | `game` with no database yet, and with one an older release left | Says what to do | `tools/tests/test_game_command.py#test_a_database_that_is_not_ready` | unit |
 | CLI-326 | The guide's examples of `game`, each line | The command line takes it, and its conditions go on what it names | `cli/tests/test_repo.py#test_the_examples_are_commands_the_command_line_takes` | unit |
 | CLI-327 | `game price` on a song by its number or title, and on an item | Says that a price is a chart's, and what the song's charts are | `tools/tests/test_game_command.py#test_prices` | unit |
+| CLI-328 | `game songs` without words, by a song's number (126, song:126), a song of sixteen charts with a wide title | A line a song; with its charts by LINE, in 80 columns | `tools/tests/test_game_command.py#test_what_there_is_by_number`, `tools/tests/test_game_command.py#test_a_song_of_many_charts_in_a_terminal` | unit |
+| CLI-329 | `game mail send` with two gifts; `game player` with a number nobody has | Refused with why, nothing sent; that there is no such player | `tools/tests/test_game_command.py#test_mails`, `tools/tests/test_game_command.py#test_one_player` | unit |
 | CLI-330 | `game lock` of 1,500 songs at once, `game mail send` with a picture of 350 KB | Kept and sent: the command is asked for no less than the API with a token | `tools/tests/test_game_command.py#test_locks`, `tools/tests/test_game_command.py#test_mails` | unit |
 
 ## TS-DEPLOY: packaging and releases

@@ -95,7 +95,7 @@ a lock shows three charts there, without EASY; the new ones show all four.
 
 ```sh
 ./opendmtq game                                     # what is locked, each place's quest, the mails
-./opendmtq game songs planes                        # songs by their titles, with their numbers and their charts'
+./opendmtq game songs planes                        # songs by their titles or number, with their charts' (without words: every song)
 
 ./opendmtq game lock "Paper Planes" --level 20
 ./opendmtq game lock song:12,15 --record grade=A,line=4,count=10 --max 5000 --look

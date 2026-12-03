@@ -90,7 +90,7 @@ class PlayerGamePageTest(unittest.TestCase):
             self.server(inst)
             r = inst.client.get("/opendmtq/admin/players/99")
             self.assertEqual(r.status_code, 302)
-            self.assertIn("Player 99 is no longer there", inst.client.get(r.headers["Location"]).get_data(as_text=True))
+            self.assertIn("There is no player 99.", inst.client.get(r.headers["Location"]).get_data(as_text=True))
 
     def test_currency_set_added_and_taken_within_what_the_game_shows(self):
         with Install() as inst:

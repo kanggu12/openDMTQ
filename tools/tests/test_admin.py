@@ -2494,7 +2494,7 @@ class PlayerNumbersComeBackTest(unittest.TestCase):
             csrf = page_token(inst)
             inst.client.post("/opendmtq/admin/players/5555", data={"csrf": csrf, "action": "live-on", "seen": "x"})
             page = inst.client.get("/opendmtq/admin/players").get_data(as_text=True)
-            self.assertIn("Player 5555 is no longer there", page)
+            self.assertIn("There is no player 5555.", page)
             con = sqlite3.connect(admin.core.DB)
             has = con.execute("SELECT name FROM sqlite_master WHERE name = 'LiveSwitch'").fetchone()
             self.assertFalse(has and con.execute("SELECT COUNT(*) FROM LiveSwitch WHERE guid = 5555").fetchone()[0])
