@@ -1462,11 +1462,12 @@ a.auth-who:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; 
   clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
   transition: background-color var(--quick), transform var(--quick);
 }
-a.way-button:hover { background-color: #414b57; }
+button.way-button { width: 100%; font: inherit; border: 0; border-radius: 0; cursor: pointer; }
+:is(a, button).way-button:hover { background-color: #414b57; }
 /* The one that the words over the form send their reader to. */
 .signin > .way-button { margin-top: 12px; }
-a.way-button:active { transform: translateY(1px); }
-a.way-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
+:is(a, button).way-button:active { transform: translateY(1px); }
+:is(a, button).way-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
 .way-mark { display: grid; place-items: center; width: 32px; height: 32px; font: 800 17px/1 var(--display); color: #fff; background: #11161b; }
 .way-mark.n2 { font-size: 15px; }
 .way-mark.n3 { font-size: 13px; }
@@ -1501,6 +1502,7 @@ a.way-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3p
 .land .button { width: 100%; margin-top: 20px; }
 /* Another account of the same service: quiet, under the way back. */
 .land .way-button.plain { display: block; min-height: 0; margin-top: 10px; padding: 13px 16px; text-align: center; }
+.land-rows + form .way-button.plain { margin-top: 20px; }
 /* The language, at the screen's corner, as the other pages' bar has it. */
 .landing .lang-switch { position: absolute; top: 14px; right: max(16px, calc((100% - 1200px) / 2)); z-index: 2; }
 .land-rows { display: grid; margin: 18px 0 0; }

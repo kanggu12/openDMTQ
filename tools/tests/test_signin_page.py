@@ -301,7 +301,8 @@ class Pages(unittest.TestCase):
     def test_the_page_between_speaks_both_languages(self):
         # SSO-097: most of these pages are the answer to an address that works once: the switch has both at hand.
         with admin.app.test_request_context("/"):
-            for state in (dict(state="link", account="sena", to="/opendmtq/sso/open", form={"key": "k"}), dict(state="linked", account="sena", to="/opendmtq/sso/start"),
+            for state in (dict(state="link", account="sena", to="/opendmtq/sso/open", form={"key": "k"}), dict(state="linked", who="sena.kim", account="sena", to="/opendmtq/sso/start"),
+                          dict(state="ask", who="sena.kim", account="sena", to="/opendmtq/sso/open", form={"going": "g"}, other="/opendmtq/sso/open", asks={"going": "g", "other": "1"}),
                           dict(state="refused", outcome="not_allowed", why="rules_refuse", who="sena", to="/opendmtq/login.php", other="/opendmtq/sso/start?other=1"),
                           dict(state="gone")):
                 with self.subTest(state["state"]):

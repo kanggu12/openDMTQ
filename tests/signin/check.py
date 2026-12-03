@@ -112,7 +112,7 @@ class Answer:
         """The page's first form: (where it goes, its hidden fields)."""
         at = re.search(r'<form[^>]*\baction="([^"]*)"', self.text)
         fields = {}
-        for tag in re.findall(r"<input\b[^>]*>", self.text):
+        for tag in re.findall(r"<input\b[^>]*>", self.text[at.start():].partition("</form>")[0] if at else ""):
             if 'type="hidden"' in tag:
                 value = re.search(r'\bvalue="([^"]*)"', tag)
                 fields[re.search(r'\bname="([^"]*)"', tag).group(1)] = html.unescape(value.group(1)) if value else ""
@@ -160,6 +160,21 @@ def at_keycloak(browser, url, who, password=PASSWORD):
     return page
 
 
+def asked_again(browser, url, who):
+    """A browser Keycloak knows, sent there for another account: (whom its form asks about, the answer that leaves it once who is
+    signed in by the button that empties the form)."""
+    page = browser.go(url)
+    known = re.search(r'id="kc-attempted-username" value="([^"]*)"', page.text)
+    again = re.search(r"""id="reset-login"[^>]*onclick="location\.href='([^']+)'""", page.text)
+    if again:
+        page = browser.go(urllib.parse.urljoin(KEYCLOAK, html.unescape(again.group(1))))
+        while page.to.startswith(KEYCLOAK):
+            page = browser.go(page.to)
+    back = browser.go(page.form()[0], {"username": who, "password": PASSWORD}) if "kc-form-login" in page.text else page
+    keep("codes", back.query.get("code"))
+    return (known.group(1) if known else ""), back
+
+
 def leave(provider, door, browser, home=HOME, **more):
     """The service's button pressed at a door: the answer that sends the browser there."""
     answer = browser.go(f"{home}/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": provider.id, "door": door, **more}))
@@ -195,7 +210,7 @@ def told(browser, answer):
 # What a person reads for what is theirs to know, and for the rest.
 OVER = "This sign-in took too long, or was begun in another browser."
 NOT_FINISHED = "The sign-in at Office could not be finished. The server's owner sees why on the Sign-in page."
-NOT_ANSWERING = "Office is not answering. Sign in with this server's ID and password, or try again in a moment."
+NOT_ANSWERING = "You cannot sign in with Office right now. Sign in with this server's ID and password, or try again in a moment."
 
 
 def opens(browser, key, home=HOME, **more):
@@ -424,23 +439,44 @@ def keycloak_one_time(office):
     away = opens(browser, once["url"].partition("#")[2])
     back = at_keycloak(browser, away.to, "mina")
     keep("codes", back.query.get("code"))
-    browser.go(back.to)
+    tried = browser.go(back.to)
     with database() as con:
         got = handoff.trial_result(con, once["result"])
     check("Keycloak: a trial sign-in through a service that is off says who it was and what the rules make of them, and changes nothing",
           got is not None and (got["who"], got["why"], got["role"], got["claims"].get("email")) == ("mina", "rules_refuse", "refuse", "mina@example.test")
           and (accounts(), linked(office)) == before, f"{got}, {away!r}, {back!r}")
+    # Somebody else there, from the page it ended on.
+    to, fields = tried.form()
+    known, back = asked_again(browser, browser.go(to, fields).to, "juno")
+    browser.go(back.to)
+    with database() as con:
+        got = handoff.trial_result(con, once["result"])
+    check("Keycloak: the same trial with another account", known == "mina" and got is not None and (got["who"], got["role"]) == ("juno", "player")
+          and (accounts(), linked(office)) == before, f"{known!r}, {got}, {back!r}")
     turn(office, True)
+    # An account's address, opened in the browser of somebody who is signed in there and has an account here: Keycloak asks who it
+    # is all the same, and the address is still good when it was them.
     with database() as con:
         once = handoff.open_once(con, HOME, "link", office.id, FRIEND)
-    browser, key = Browser(), once["url"].partition("#")[2]
+    key = once["url"].partition("#")[2]
+    browser, _ = through(office, "site", "juno")
     asks = opens(browser, key)
-    away = opens(browser, key, go="1")
-    back = at_keycloak(browser, away.to, "hara")
-    keep("codes", back.query.get("code"))
-    done = browser.go(back.to)
-    check("Keycloak: an account's address links it to whoever signs in there", FRIEND in asks.text and done.status == 200
-          and linked(office).get("hara") == FRIEND, f"{asks!r}, {away!r}, {done!r}, {linked(office)}")
+    known, back = asked_again(browser, opens(browser, key, go="1").to, "juno")
+    taken = browser.go(back.to)
+    check("Keycloak: an account's address asks who it is, also in a browser that is signed in there", FRIEND in asks.text and known == "juno"
+          and told(browser, taken) == "juno of Office signs in to the account juno already. The server's owner can take that link away first."
+          and linked(office).get("juno") == "juno", f"{known!r}, {told(browser, taken)!r}, {taken!r}")
+    # Another account from that page: named with the account before anything is linked, and linked by the button.
+    to, fields = taken.form()
+    known, back = asked_again(browser, browser.go(to, fields).to, "hara")
+    named = browser.go(back.to)
+    rows = dict(re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", named.text.partition("</main>")[0]))
+    before = linked(office).get("hara")
+    done = browser.go(named.form()[0], named.form()[1])
+    check("Keycloak: whoever signs in is named before the account is linked to them", named.status == 200 and before is None
+          and (rows.get("Office"), rows.get("ID on this server")) == ("hara", FRIEND), f"{named!r}, {rows}, {before}")
+    check("Keycloak: the account is linked by the button on that page", done.status == 200 and linked(office).get("hara") == FRIEND
+          and f"hara of Office is linked to the account {FRIEND}." in done.text, f"{done!r}, {linked(office)}")
     used = opens(Browser(), key, go="1")
     check("Keycloak: the address works once", used.status == 400, repr(used))
     browser, hand = through(office, "site", "hara")

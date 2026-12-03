@@ -395,28 +395,34 @@ def lands(state, **values):
     return out
 
 
-def landing(state, name="", mark=None, outcome="", why="", who="", account="", to="", other="", form=None, result=None):
+def landing(state, name="", mark=None, outcome="", why="", who="", account="", to="", other="", form=None, result=None, linking=False, asks=None):
     """The page a browser lands on between a service and this server (templates/signin_land.html), by its state:
         hand      signed in at the service, on the way to the site (to, with the fields its form takes: the one-time sign-in)
         open      a one-time link opened: its key, which is in the address behind the # alone, sent on (to) with form's fields
         refused   a sign-in that did not go through: what its person is told of it (said()), the way back (to), and the one to
-                  the service with the question which account (other)
-        tried     what the owner's trial sign-in came to: who it is there and what they are here, or why it stopped
+                  the service with the question which account (other); of an account's link (linking), its one way on is that (to,
+                  form), and without one the link itself is
+        tried     what the owner's trial sign-in came to: who it is there and what they are here, or why it stopped, and the trial
+                  with another account (other)
         link      an account about to be linked: the button that goes to the service (to, with the link's fields)
+        ask       back from there: whom (who) it would link the account to, and the service again for somebody else (other)
         linked    it is linked: a sign-in with the service, where it serves the site (to), or the site
         gone      its link was used, or its time is over
     name, mark: the service's. Returns the template's values: the title, one line, rows of facts, one button (form: the
-    fields it posts, None for a plain way on; auto: it is sent by itself)."""
-    out = {"mark": mark, "tone": "ok", "title": "", "line": "", "fix": "", "rows": [], "to": "", "form": None, "auto": False, "go": "", "after": "", "other": "", "another": ""}
+    fields it posts, None for a plain way on; auto: it is sent by itself), and the one for another account (other, with the fields
+    asks, None for a plain way there)."""
+    out = {"mark": mark, "tone": "ok", "title": "", "line": "", "fix": "", "rows": [], "to": "", "form": None, "auto": False, "go": "", "after": "",
+           "other": other, "asks": asks, "another": t("sso.land_another")}
     if state == "hand":
         out.update(title=t("sso.land_hand"), line=t("sso.land_hand_line", name=name), to=to, form=form, auto=True, go=t("sso.land_go"))
     elif state == "open":
         out.update(title=t("sso.land_open"), to=to, form={**(form or {}), "key": ""}, auto=True, go=t("sso.land_go"))
     elif state == "refused":
-        out.update(tone="bad", title=t("sso.land_refused"), line=said(outcome, why, name, who, account), to=to, go=t("sso.land_again"),
-                   other=other, another=t("sso.land_another"))
+        out.update(tone="bad", title=t("sso.land_not_linked" if linking else "sso.land_refused"), line=said(outcome, why, name, who, account), to=to, form=form,
+                   go=t("sso.land_another" if linking and why in ANOTHER else "sso.land_again"),
+                   after=t("sso.land_link_again") if linking and why == "ran_out" else "")
     elif state == "tried":
-        out.update(title=t("sso.land_tried" if result["ok"] else "sso.land_tried_not"), tone="ok" if result["ok"] else "bad", after=t("sso.land_close"))
+        out.update(another=t("sso.land_try_another"), title=t("sso.land_tried" if result["ok"] else "sso.land_tried_not"), tone="ok" if result["ok"] else "bad", after=t("sso.land_close"))
         if not result["ok"]:
             # The owner's own trial: the reason in the owner's words, with what makes it pass.
             values = result.get("values") or {}
@@ -430,8 +436,10 @@ def landing(state, name="", mark=None, outcome="", why="", who="", account="", t
             out["rows"] += [(t("sso.land_groups"), groups_named(result.get("groups") or []) or t("sso.land_groups_none")), (t("sso.land_rights"), t(rights))]
     elif state == "link":
         out.update(tone="link", title=t("sso.land_link"), line=t("sso.land_link_line", account=account, name=name), to=to, form=form, go=t("sso.button", name=name))
+    elif state == "ask":
+        out.update(tone="link", title=t("sso.land_ask"), rows=[(name, who), (t("sso.land_id"), account)], to=to, form=form, go=t("sso.link_go"))
     elif state == "linked":
-        out.update(title=t("sso.land_linked"), line=t("sso.land_linked_line", account=account, name=name), to=to or "/opendmtq/",
+        out.update(title=t("sso.land_linked"), line=t("sso.land_linked_line", who=who, account=account, name=name), to=to or "/opendmtq/",
                    go=t("sso.button", name=name) if to else t("sso.land_site"))
     else:
         out.update(mark=None, tone="bad", title=t("sso.land_link_gone"), line=t("sso.land_link_gone_line"), to="/opendmtq/", go=t("sso.land_site"))

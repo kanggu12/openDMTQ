@@ -87,7 +87,8 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
   };
   scenes.land = async () => {
     await outside(async own => {
-      for (const state of ['hand', 'open', 'refused-rules', 'refused-account', 'refused-late', 'refused-owner', 'tried', 'tried-nowhere', 'tried-return', 'link', 'linked', 'gone']) {
+      for (const state of ['hand', 'open', 'refused-rules', 'refused-account', 'refused-late', 'refused-owner', 'tried', 'tried-nowhere', 'tried-return', 'link', 'ask', 'linked',
+        'refused-taken', 'refused-nobody', 'refused-waited', 'gone']) {
         await see(own, `${HOST}/stand-land/${state}`, `land-${state}`, `landing ${state}`);
         // One that goes on by itself is gone in a moment; on the others the other language is one press away.
         const other = { ko: 'en', en: 'ko' }[await own.$eval('html', h => h.lang)];
@@ -96,6 +97,10 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
         if (!there) continue;
         await there.click();
         const shown = await own.$$eval('main', all => all.filter(m => m.getClientRects().length).map(m => m.lang).join());
+        // An account's link: whom it would link is named before it does, and whoever is the wrong one has the service asked again.
+        const keys = await own.$$eval('main:not([hidden]) :is(.button, .way-button)', all => all.map(b => `${b.form ? b.form.elements.length - 1 : 0}${b.classList.contains('button') ? ' main' : ''}`).join(', '));
+        const want = { ask: '2 main, 3', 'refused-taken': '3 main', 'refused-nobody': '3 main', 'refused-waited': '', tried: '3', 'tried-nowhere': '3' }[state];
+        if (want !== undefined) check(`${tagged()} landing ${state}: its buttons`, keys === want, keys);
         check(`${tagged()} landing ${state}: the other language, at once`, shown === other && await own.$eval('html', h => h.lang) === other && (await own.title()).includes('OpenDMTQ'), shown);
         await measure(`landing ${state} in the other language`, own);
       }

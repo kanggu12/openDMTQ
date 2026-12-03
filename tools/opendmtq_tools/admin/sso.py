@@ -200,6 +200,27 @@ def site_start(provider_id):
     return SSO + "/start?" + urllib.parse.urlencode({"provider": provider_id, "door": "site"}) if serves else ""
 
 
+def going_on(token, **more):
+    """The fields that a page's button goes on with from here (sso_open): the page's token, and what this browser alone can know."""
+    return {"going": token, "fit": flows.challenge_of(mark_here()), **more}
+
+
+def mark_stays(answer):
+    """A page that asks before it goes on: the browser's mark, which its button needs, is there as long as the page may stand."""
+    return mark_kept(answer, mark_here(), OPEN_LIFE) if mark_here() else answer
+
+
+def not_linked(outcome, why, provider_id, token, who="", account=""):
+    """An account's link that did not come about: why, and the way on. Its address is as good as before: the service is asked for
+    another account where one could do, else for the same again."""
+    if why == "ran_out" and token:
+        # Another sign-in used the address meanwhile.
+        return landing("gone", 400)
+    goes_on = bool(token) and why not in ("provider_gone", "no_account", "owners_id")
+    return mark_stays(landing("refused", {"down": 503, "refused": 400}.get(outcome, 403), outcome=outcome, why=why, who=who, account=account, linking=True,
+                              to=SSO + "/open" if goes_on else "", form=going_on(token, other="1") if goes_on else None, **named(provider_id)))
+
+
 def person_why(why):
     """A reason as the PC client knows it: a service that was removed is off to it."""
     return "provider_off" if why == "provider_gone" else why
@@ -302,6 +323,9 @@ def leave(provider_id, door, carry, other=False):
         if door == "test":
             with db() as con:
                 return landing("tried", result=handoff.trial_stopped(con, carry, e), **named(provider_id))
+        if door == "link":
+            with db() as con:
+                return not_linked(e.outcome, e.why, provider_id, handoff.keep_going(con, carry, mark_here()))
         return stopped(door, e.outcome, e.why, provider_id, carry)
     return mark_kept(redirect(to), mark)
 
@@ -323,13 +347,18 @@ def sso_callback(key):
         door = flows.door_of(state)
         if door in DOORS:
             metrics.signin(door, came.outcome)
+        if door == "link":
+            return not_linked(came.outcome, came.why, "", "")
         return stopped(door if door in PAGES else "", came.outcome, came.why, "", {})
     if came.door == "test":
-        return landing("tried", result=came.tried, **named(came.provider))
+        # Who was signed in there without a question can be somebody else the next time.
+        return mark_stays(landing("tried", result=came.tried, other=SSO + "/open" if came.going and came.who else "",
+                                  asks=going_on(came.going, other="1"), **named(came.provider)))
     if came.door == "link":
-        if came.ok:
-            return landing("linked", account=came.account, to=site_start(came.provider), **named(came.provider))
-        return stopped("", came.outcome, came.why, came.provider, {}, came.who, came.values.get("account") or came.account)
+        if not came.ok:
+            return not_linked(came.outcome, came.why, came.provider, came.going, came.who, came.values.get("account") or came.account)
+        return mark_stays(landing("ask", who=came.who, account=came.account, to=SSO + "/open", form=going_on(came.going), other=SSO + "/open",
+                                  asks=going_on(came.going, other="1"), **named(came.provider)))
     if not came.ok:
         metrics.signin(came.door, came.outcome)
         if came.door == "admin":
@@ -397,9 +426,10 @@ def launcher_in(came):
 def sso_open():
     """A one-time address. Its key is behind the #, which no server sees: the page posts it, with what only this browser's own
     page here can know (the challenge of its mark). An account's link says first whose account it links to what, and goes on
-    with a button: whatever reads a message's links before its reader does nothing, and no other site's page presses it. It is
-    used up once the account is linked (handoff.back): whoever the service kept waiting, or who cancelled there, opens it
-    again."""
+    with a button: whatever reads a message's links before its reader does nothing, and no other site's page presses it. The
+    service is asked who signs in, as the browser may be somebody else's, and back from there the page names whom it would link
+    (going): the link is used up by that button alone, and whoever was the wrong one, was kept waiting by the service or cancelled
+    there goes on from the page they are on, or opens the link again."""
     if request.method != "POST":
         mark, lang = mark_here() or flows.new_mark(), request.args.get("lang")
         # In its maker's language, and the pages after it, for a browser that has chosen none here.
@@ -412,6 +442,8 @@ def sso_open():
     if (request.content_length or 0) > CHECK_MOST or from_another_site() or not mark_here() \
             or not hmac.compare_digest(request.form.get("fit", "").encode("utf-8", "replace"), fit.encode("ascii")):
         return landing("gone", 400)
+    if request.form.get("going"):
+        return sso_goes_on(request.form["going"][:200])
     key = request.form.get("key", "")[:200]
     with db() as con:
         back = handoff.admin_opened(con, key, mark_here())
@@ -424,7 +456,23 @@ def sso_open():
         return landing("gone", 400)
     if once["do"] == "link" and not request.form.get("go"):
         return landing("link", account=once["account"], to=SSO + "/open", form={"key": key, "go": "1", "fit": fit}, **named(once["provider"]))
-    return leave(once["provider"], "test" if once["do"] == "trial" else "link", once)
+    return leave(once["provider"], "test" if once["do"] == "trial" else "link", once, other=once["do"] == "link")
+
+
+def sso_goes_on(token):
+    """A button of the page that a one-time address' browser came back to (sso_open has looked at whose form it is): the service
+    asked for another account (other), or the person whom the page names linked."""
+    with db() as con:
+        kept = handoff.going(con, token, mark_here())
+        if kept and not request.form.get("other") and kept["do"] == "link" and kept["subject"]:
+            came = handoff.link_them(con, kept, core.ADMIN_USER, auth.client_ip())
+            if came.ok:
+                return landing("linked", who=came.who, account=came.account, to=site_start(came.provider), **named(came.provider))
+            return not_linked(came.outcome, came.why, came.provider, token, came.who, came.values.get("account") or came.account)
+    if not kept:
+        # The page stood for longer than an hour.
+        return not_linked("refused", "ran_out", "", "")
+    return leave(kept["provider"], "test" if kept["do"] == "trial" else "link", {k: v for k, v in kept.items() if k not in ("fit", "subject", "who")}, True)
 
 
 # ------------------------------------------------------------------------------------------------ signing out there too

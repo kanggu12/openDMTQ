@@ -36,9 +36,9 @@ Each service signs people in where its owner chooses: the players' site, the PC 
 | **Turn on** | The name on the sign-in pages |
 
 **Try signing in**, in the last step and under the tile's **Details**, is one sign-in of your own at a service with a
-page of its own: in a new window, which signs nobody in here and says which ID, groups and rights it came to. A
-directory's check looks one person up by their ID, without a password: their name, their groups, and whether they are
-disabled or locked there.
+page of its own: in a new window, which signs nobody in here and says which ID, groups and rights it came to, with
+**Try another account** beside it. A directory's check looks one person up by their ID, without a password: their name,
+their groups, and whether they are disabled or locked there.
 
 A service that passed its check and was not turned on stays as a tile, **Not finished**, with **Continue** and
 **Remove**.
@@ -308,8 +308,9 @@ A service's page signs a person in by itself with the account it has in that bro
 
 **Accounts**, the account's **More**, **Link a sign-in service**. In a directory the person is looked up by their ID and
 linked. For a service with a page of its own the step makes a message for the person, to copy and send, with a link in
-it: they open it, sign in there once, and the account is theirs with both. The link works once, for a week. A person has
-one account, and an account one person at each service; **Unlink** takes the link away.
+it: they open it and sign in there once, the page names the two accounts, and after **Link** the account is theirs with
+both. The link works once, for a week; somebody who opens it with the wrong account goes on with another one there. A
+person has one account, and an account one person at each service; **Unlink** takes the link away.
 
 An account with a password of its own keeps its ID when a directory has somebody else with the same one. That person
 signs in with their domain, `CORP\sena` or `sena@corp.example`, or once the account here has another ID. A new ID, on MY

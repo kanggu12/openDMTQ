@@ -47,6 +47,14 @@ def hidden(page):
     return dict(re.findall(r'<input type="hidden" name="([^"]*)" value="([^"]*)">', page.get_data(as_text=True)))
 
 
+def buttons(page):
+    """The forms of a page, in their order: each the fields it sends and its button's words, in the page's own language."""
+    text = page.get_data(as_text=True)
+    text = re.sub(r'<main [^>]*data-title="[^"]*" hidden>.*?</main>', "", text, flags=re.S)
+    return [(dict(re.findall(r'<input type="hidden" name="([^"]*)" value="([^"]*)">', form)), re.sub("<[^>]+>", "", form.partition("<button")[2]).partition(">")[2])
+            for form in re.findall(r"<form .*?</form>", text, re.S)]
+
+
 @unittest.skipUnless(HAVE, "needs Flask, PyJWT and cryptography (the tools image has them)")
 class Doors(unittest.TestCase):
     """Every address, in a server of its own with one service."""
@@ -106,6 +114,11 @@ class Doors(unittest.TestCase):
         if answer:
             self.back += "&" + urllib.parse.urlencode({"state": sent["state"]})
         return self.get(self.back, browser)
+
+    def links_them(self, key, browser=None):
+        """An account's link followed to its end: opened, signed in there, and the person whom the page names linked."""
+        asks = self.there_and_back(self.opens(key, browser, go="1"), browser)
+        return self.post("/opendmtq/sso/open", buttons(asks)[0][0], browser)
 
     def told(self, answer, browser=None):
         """What a person reads of a sign-in that did not go through: above the form of the admin pages' sign-in page the
@@ -329,6 +342,98 @@ class Doors(unittest.TestCase):
             left = self.browser.post("/opendmtq/sso/open", data={"key": self.link_for("sena"), "fit": mine, "go": "1"}, base_url=HOME, headers=headers)
             self.assertEqual(self.there_and_back(left).status_code, 200)
 
+    def test_a_link_names_whom_it_links(self):
+        # SSO-130: a link opened in a browser that somebody else is signed in with at the service, the server's owner or a friend: the
+        # service is asked who it is, the page names whom it would link, and the link is there until that is said to be right.
+        with admin.core.db() as con:
+            for name in ("juno", "hara"):
+                con.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES (?, 'pbkdf2_sha256$x', '', 1000)", (name,))
+            links.link(con, self.p.id, "person-9", "hara", "hara")
+            providers.change(con, self.p.id, {"rules": {"rules": [{"group": "players", "role": "player"}], "default": "refuse"}})
+        key, other = self.link_for("juno"), admin.app.test_client()
+        linked = lambda: self.one("SELECT account FROM IdentityLink WHERE subject = 'person-1'")
+        left = self.opens(key, go="1")
+        self.assertEqual(query(left.location)["prompt"], "login")
+        # One who may not sign in here, and one who has an account: why, and the service again for somebody else.
+        for claims, why in (({"sub": "person-2", "preferred_username": "mina", "groups": ["/guests"]}, "mina of Office may not sign in to this server."),
+                            ({"sub": "person-9", "preferred_username": "hara", "groups": ["/players"]},
+                             "hara of Office signs in to the account hara already. The server's owner can take that link away first.")):
+            self.there.claims = claims
+            refused = self.there_and_back(left)
+            self.assertEqual((refused.status_code, self.told(refused)), (403, why))
+            self.assertIn("<h1 class=\"page-title\">Not linked</h1>", refused.get_data(as_text=True))
+            [(again, words)] = buttons(refused)
+            self.assertEqual(words, "Sign in with another account")
+            left = self.post("/opendmtq/sso/open", again)
+            self.assertEqual(query(left.location)["prompt"], "login")
+        # Cancelled there: the same way again.
+        [(again, words)] = buttons(self.there_and_back(left, error="access_denied"))
+        self.assertEqual(words, "Sign in again")
+        # Somebody who could be linked: named, with nothing linked and the link as good as before.
+        self.there.claims = {"groups": ["/players"]}
+        asks = self.there_and_back(self.post("/opendmtq/sso/open", again))
+        self.assertIn("Link these two accounts?", asks.get_data(as_text=True))
+        self.assertEqual(re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", asks.get_data(as_text=True))[:2], [("Office", "sena"), ("ID on this server", "juno")])
+        (yes, yes_words), (no, no_words) = buttons(asks)
+        self.assertEqual((yes_words, no_words, linked()), ("Link", "Sign in with another account", None))
+        self.assertEqual(self.one("SELECT COUNT(*) FROM SignInEvent WHERE door = 'link' AND outcome = 'ok'"), 0)
+        self.assertEqual(self.opens(key, other).status_code, 200)
+        # The page's button is this browser's alone, and no other site's page presses it.
+        self.assertEqual(self.post("/opendmtq/sso/open", yes, other).status_code, 400)
+        hers = hidden(self.get("/opendmtq/sso/open", other))["fit"]
+        self.assertEqual(self.told(self.post("/opendmtq/sso/open", {**yes, "fit": hers}, other), other), "This sign-in took too long, or was begun in another browser.")
+        sent = self.browser.post("/opendmtq/sso/open", data=yes, base_url=HOME, headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual((sent.status_code, linked()), (400, None))
+        # Somebody else after all, then the same one; pressed twice, it is linked once and said twice.
+        asks = self.there_and_back(self.post("/opendmtq/sso/open", no))
+        for _ in range(2):
+            done = self.post("/opendmtq/sso/open", buttons(asks)[0][0])
+            self.assertEqual(done.status_code, 200)
+            self.assertIn("sena of Office is linked to the account juno.", done.get_data(as_text=True))
+        self.assertEqual((linked(), self.one("SELECT COUNT(*) FROM SignInEvent WHERE door = 'link' AND outcome = 'ok'")), ("juno", 1))
+        self.assertEqual((self.opens(key).status_code, self.post("/opendmtq/sso/open", no).status_code), (400, 302))
+        # Back from there with the link used by now: it says so.
+        self.there.claims = {"sub": "person-3", "preferred_username": "mallory", "groups": ["/players"]}
+        self.assertIn("This link no longer works", self.there_and_back(self.post("/opendmtq/sso/open", no)).get_data(as_text=True))
+
+    def test_a_page_that_stood_too_long(self):
+        # SSO-130: the page that names the person, an hour later, and a service that held its visitor longer than a sign-in lasts: the link
+        # is opened again.
+        with admin.core.db() as con:
+            con.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES ('juno', 'pbkdf2_sha256$x', '', 1000)")
+        asks = self.there_and_back(self.opens(self.link_for("juno"), go="1"))
+        with admin.core.db() as con:
+            con.execute("UPDATE ShownOnce SET expires = 1 WHERE kind = 'sso_going'")
+        late = self.post("/opendmtq/sso/open", buttons(asks)[0][0])
+        slow = self.opens(self.link_for("juno"), go="1")
+        with admin.core.db() as con:
+            con.execute("UPDATE SignInFlow SET expires = 1")
+        for page in (late, self.there_and_back(slow)):
+            self.assertEqual((page.status_code, self.told(page), buttons(page)), (400, "This sign-in took too long, or was begun in another browser.", []))
+            text = page.get_data(as_text=True)
+            self.assertIn("Open the link again.", text)
+            self.assertIn("Not linked", text)
+
+    def test_a_trial_with_another_account(self):
+        # SSO-131: the trial's page offers the service again for somebody else, as it lets in whom it knows that browser by; the one who
+        # waits for the trial has the newest result.
+        with admin.core.db() as con:
+            made_for = handoff.open_once(con, HOME, "trial", self.p.id)
+        left = self.opens(made_for["url"].split("#")[1])
+        self.assertNotIn("prompt", query(left.location))
+        page = self.there_and_back(left)
+        [(again, words)] = buttons(page)
+        self.assertEqual(words, "Try another account")
+        left = self.post("/opendmtq/sso/open", again)
+        self.assertEqual(query(left.location)["prompt"], "login")
+        self.there.claims = {"sub": "person-2", "preferred_username": "mina"}
+        self.assertIn("mina", self.there_and_back(left).get_data(as_text=True))
+        with admin.core.db() as con:
+            self.assertEqual(handoff.trial_result(con, made_for["result"])["who"], "mina")
+        self.assertEqual(self.one("SELECT COUNT(*) FROM SiteUser"), 0)
+        # Nobody was signed in there: there is no other account to speak of.
+        self.assertEqual(buttons(self.there_and_back(self.post("/opendmtq/sso/open", again), error="access_denied")), [])
+
     def test_a_service_that_sends_on_to_another(self):
         # SSO-066: a service set up beside an honest one, whose maker begins a sign-in at the honest one and has another person's
         # browser brought there in it: the person's code comes to the honest one's own address, and nobody else learns it.
@@ -399,9 +504,13 @@ class Doors(unittest.TestCase):
         first, second = admin.app.test_client(), admin.app.test_client()
         left = self.opens(key, first, go="1"), self.opens(key, second, go="1")
         self.there.claims = {"sub": "person-1", "preferred_username": "juno"}
-        self.assertEqual(self.there_and_back(left[0], first).status_code, 200)
+        asks = self.there_and_back(left[0], first)
         self.there.claims = {"sub": "person-2", "preferred_username": "mallory"}
-        self.assertEqual(self.told(self.there_and_back(left[1], second), second), "This sign-in took too long, or was begun in another browser.")
+        theirs = self.there_and_back(left[1], second)
+        self.assertEqual(self.post("/opendmtq/sso/open", buttons(asks)[0][0], first).status_code, 200)
+        said = self.post("/opendmtq/sso/open", buttons(theirs)[0][0], second)
+        self.assertEqual(said.status_code, 400)
+        self.assertIn("This link no longer works", said.get_data(as_text=True))
         with admin.core.db() as con:
             self.assertEqual((links.account_of(con, self.p.id, "person-1"), links.account_of(con, self.p.id, "person-2")), ("juno", None))
         self.assertEqual((self.opens(key).status_code, self.opens(key, go="1").status_code), (400, 400))
@@ -467,7 +576,7 @@ class Doors(unittest.TestCase):
             con.execute("UPDATE SiteUser SET admin = 0 WHERE name = 'mallory'")
         self.assertEqual((pages(hers), ask()), (302, 401))
         self.there.claims = {"groups": ["/boss"]}
-        self.assertEqual(self.there_and_back(self.opens(self.link_for("mallory"), sena, go="1"), sena).status_code, 200)
+        self.assertEqual(self.links_them(self.link_for("mallory"), sena).status_code, 200)
         self.there_and_back(self.start("admin", sena), sena)
         self.assertEqual((self.one("SELECT admin FROM SiteUser WHERE name = 'mallory'"), pages(sena)), (1, 200))
         self.assertEqual((pages(hers), ask()), (302, 401))
@@ -635,7 +744,7 @@ class Doors(unittest.TestCase):
         for _ in range(2):
             no = self.start()
             self.assertEqual((no.status_code, self.told(no)),
-                             (503, "Office is not answering. Sign in with this server's ID and password, or try again in a moment."))
+                             (503, "You cannot sign in with Office right now. Sign in with this server's ID and password, or try again in a moment."))
         with admin.core.db() as con:
             line, p = events.listed(con, self.p.id, 1)[0], providers.one(con, self.p.id)
         self.assertEqual((line["why"], line["values"]), ("no_answer", {"address": "127.0.0.1:9"}))
@@ -676,7 +785,8 @@ class Doors(unittest.TestCase):
             asks = self.opens(link)
             self.assertEqual((asks.status_code, asks.location), (200, None))
         self.assertIn("mina", asks.get_data(as_text=True))
-        linked = self.there_and_back(self.post("/opendmtq/sso/open", hidden(asks)))
+        named = self.there_and_back(self.post("/opendmtq/sso/open", hidden(asks)))
+        linked = self.post("/opendmtq/sso/open", buttons(named)[0][0])
         self.assertEqual(linked.status_code, 200)
         with admin.core.db() as con:
             self.assertEqual(links.account_of(con, self.p.id, "person-1"), "mina")

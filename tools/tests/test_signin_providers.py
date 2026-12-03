@@ -242,6 +242,7 @@ class OpenIdConnect(SignedIn):
         """A browser's whole way: the Arrived it comes back as."""
         db, p = db or self.db, p or self.p
         url, mark = handoff.start(db, p.id, door, BASE, **start)
+        self.mark = mark
         sent = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
         self.there.nonce = sent["nonce"]
         self.last = {"state": sent["state"], "code": "a-code", **({"iss": self.there.issuer} if iss else {})}
@@ -693,7 +694,13 @@ class OpenIdConnect(SignedIn):
                 self.assertEqual(self.why_of(handoff.open_once, db, BASE, "link", p.id, "nobody"), "no_account")
                 link = handoff.open_once(db, BASE, "link", p.id, "MINA")
                 came = self.go(db, p, "link", carry=handoff.opened(db, link["url"].split("#")[1], look=True))
-                self.assertEqual((came.outcome, came.account), ("ok", "MINA"))
+                # Whom it would link, and nothing is linked before that is said to be right: once, however often it is pressed.
+                self.assertEqual((came.outcome, came.who, came.account, links.account_of(db, p.id, "person-1")), ("ok", "sena", "mina", None))
+                self.assertIsNone(handoff.going(db, came.going, flows.new_mark()), "another browser's")
+                kept = handoff.going(db, came.going, self.mark)
+                for _ in range(2):
+                    came = handoff.link_them(db, kept, "owner")
+                    self.assertEqual((came.outcome, came.account), ("ok", "mina"))
                 self.assertEqual(links.account_of(db, p.id, "person-1"), "mina")
                 # Neither is a sign-in: nobody has signed in with it yet.
                 self.assertIsNone(providers.one(db, p.id).ok_at)
@@ -701,7 +708,7 @@ class OpenIdConnect(SignedIn):
                 self.assertEqual(self.go(db, p).account, "mina")
                 self.assertTrue(providers.one(db, p.id).ok_at)
                 self.assertEqual([(e["door"], e["outcome"], e["why"], e["who"], e["account"]) for e in events.listed(db, p.id)], [
-                    ("site", "ok", "", "sena", "mina"), ("link", "ok", "", "sena", "MINA"), ("test", "refused", "token_audience", "", ""),
+                    ("site", "ok", "", "sena", "mina"), ("link", "ok", "", "sena", "mina"), ("test", "refused", "token_audience", "", ""),
                     ("test", "ok", "", "sena", "")])
 
     def test_what_a_trial_is_in_the_record(self):
@@ -730,7 +737,9 @@ class OpenIdConnect(SignedIn):
             self.db.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES (?, 'pbkdf2_sha256$x', '', 1)", (name,))
         for name, came in (("mina", ("link", "ok", "")), ("juno", ("link", "not_allowed", "person_linked"))):
             link = handoff.open_once(self.db, BASE, "link", p.id, name)
-            self.go(p=p, door="link", carry=handoff.opened(self.db, link["url"].split("#")[1], look=True))
+            back = self.go(p=p, door="link", carry=handoff.opened(self.db, link["url"].split("#")[1], look=True))
+            if back.ok:
+                handoff.link_them(self.db, handoff.going(self.db, back.going, self.mark), "owner")
             line = events.listed(self.db, p.id)[0]
             self.assertEqual((line["door"], line["outcome"], line["why"]), came)
         self.assertIsNone(providers.one(self.db, p.id).ok_at)

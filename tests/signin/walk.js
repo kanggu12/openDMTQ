@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const https = require('https');
 
 const HOME = process.env.HOME_URL;
 const PASSWORD = process.env.PEOPLES_PASSWORD;
@@ -24,6 +25,24 @@ let failed = 0;
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} walk: ${name}${ok ? '' : ` (${String(detail).replace(/\s+/g, ' ').slice(0, 400)})`}`);
   if (!ok) failed++;
+};
+
+// Keycloak's own administration, as its admin has it beside this server's pages: the redirect addresses of the client.
+const at_client = async change => {
+  const ca = fs.readFileSync(process.env.CA);
+  const call = (method, where, type, body, auth) => new Promise((done, no) => {
+    const r = https.request(`https://id.example.test${where}`, { method, ca, headers: { 'Content-Type': type, ...(auth ? { Authorization: auth } : {}) } }, a => {
+      let text = '';
+      a.on('data', d => { text += d; }).on('end', () => (a.statusCode < 300 ? done(text && JSON.parse(text)) : no(new Error(`${where}: ${a.statusCode} ${text}`))));
+    });
+    r.on('error', no).end(body);
+  });
+  const token = await call('POST', '/realms/master/protocol/openid-connect/token', 'application/x-www-form-urlencoded',
+    new URLSearchParams({ grant_type: 'password', client_id: 'admin-cli', username: 'admin', password: PASSWORD }).toString());
+  const auth = `Bearer ${token.access_token}`;
+  const [client] = await call('GET', '/admin/realms/main/clients?clientId=opendmtq', 'application/json', undefined, auth);
+  await call('PUT', `/admin/realms/main/clients/${client.id}`, 'application/json', JSON.stringify({ ...client, redirectUris: change(client.redirectUris) }), auth);
+  return client.redirectUris;
 };
 
 (async () => {
@@ -134,7 +153,8 @@ const check = (name, ok, detail = '') => {
     await go(owner, '/opendmtq/admin/signin');
     check('the Sign-in page has the server\'s own accounts alone', (await tiles()).length === 0, await tiles());
 
-    // ---- Keycloak, step by step
+    // ---- Keycloak, step by step; this server's redirect address is not registered there yet
+    const addresses = await at_client(() => ['https://another.example.test/opendmtq/sso/callback/keycloak']);
     await owner.click('[data-sheet="sheet-add"]');
     await pause(400);
     await pick('keycloak');
@@ -150,8 +170,30 @@ const check = (name, ok, detail = '') => {
     // (The file beside it on many a server: its key.)
     const key = path.join(os.tmpdir(), 'id.example.test.key');
     fs.writeFileSync(key, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
-    const through = await authority(key);
-    check('with that authority\'s certificate every line of the check passes', through.state === 'ok' || through.ok === '1', JSON.stringify(through));
+    await authority(key);
+    const puts = () => owner.$$eval(`${S} .step.on .check-acts button`, all => all.filter(b => b.getClientRects().length).map(b => b.dataset.put || 'again').join());
+    check('with that authority\'s certificate it stops at the redirect address, which is not registered there', await puts() === 'return,again', await puts());
+    // The window loaded anew: what is no secret was kept, and the steps go on at the first that lacks something.
+    await owner.reload({ waitUntil: 'networkidle0', timeout: LONG });
+    await owner.click('[data-sheet="sheet-add"]');
+    await pause(400);
+    const kept = await owner.$eval('#add-form', f => ['keycloak_address', 'keycloak_realm', 'client_id', 'client_secret'].map(n => f.elements[n].value).join(' '));
+    check('loaded anew, the steps go on at the secret, with the rest as it was typed', await at_step() === 'client' && kept === 'https://id.example.test main opendmtq ', `${await at_step()}: ${kept}`);
+    await type('client_secret', 'opendmtq-client-secret');
+    await next();
+    check('then at the certificate, whose file is not kept either', await at_step() === 'certs', await at_step());
+    await (await owner.$(`${S} .step.on input[type=file]`)).uploadFile(process.env.CA);
+    await pause(300);
+    await next();
+    await checked();
+    // Registered at Keycloak from what the step shows, with nothing to change here.
+    await owner.click(`${S} .step.on button[data-put=return]`);
+    await pause(250);
+    check('the button leads to the redirect address', await at_step() === 'where' && await text(owner, `${S} .step.on .copy-box code`) === back, await at_step());
+    await at_client(() => addresses);
+    for (let n = 0; n < 3; n++) await next();
+    const through = await checked();
+    check('registered there, the check runs again by itself, and every line of it passes', await at_step() === 'check' && (through.state === 'ok' || through.ok === '1'), JSON.stringify([await at_step(), through]));
     await next();
     check('then who may sign in is asked', await at_step() === 'who', await at_step());
     await pick('groups');
@@ -236,6 +278,42 @@ const check = (name, ok, detail = '') => {
     await typed.type('input[type=password]', PASSWORD);
     await leads(typed, () => typed.keyboard.press('Enter'), '/opendmtq/');
     check('a directory\'s person is signed in by the server\'s own form', (await text(typed)).includes('hara') && !(await typed.$('input[type=password]')), typed.url());
+
+    // ---- an account of this server's own, linked by the address its person is sent
+    last = owner;
+    await go(owner, '/opendmtq/admin/accounts');
+    await owner.type('.account-form input[name=name]', 'friend2');
+    await leads(owner, () => owner.click('.account-form button:not([type=button])'), '/opendmtq/admin/accounts');
+    await go(owner, '/opendmtq/admin/accounts');
+    await owner.$eval('#acc-friend2 .row-more summary', s => { s.scrollIntoView({ block: 'center' }); s.click(); });
+    await pause(300);
+    await owner.click('#acc-friend2 [data-sheet="sheet-link"]');
+    await pause(400);
+    await owner.$eval(`${S} .pick-card b`, b => b.click());
+    await next();
+    await next();
+    await owner.waitForSelector('#link-message', { timeout: LONG }).catch(() => {});
+    const sent = (await owner.$eval('#link-message', m => m.value || m.textContent).catch(() => '')).match(/https:\S+#\S+/);
+    check('the Accounts page makes the address', !!sent, await text(owner, '.account-made'));
+    // Opened in a browser where somebody else is signed in at Keycloak, whom it would let in by itself.
+    last = player;
+    await player.goto(sent[0], { waitUntil: 'networkidle0', timeout: LONG });
+    await player.waitForSelector('main:not([hidden]) .button', { timeout: LONG });
+    const whose = await text(player);
+    check('the address says which account it is for', whose.includes('friend2') && whose.includes('Keycloak'), whose);
+    await another(player, 'main:not([hidden]) .button', 'juno', '/opendmtq/sso/');
+    const taken = await text(player);
+    check('somebody who has an account is told so, and nothing is linked', taken.includes('Not linked') && taken.includes('juno of Keycloak signs in to the account juno already.'), taken);
+    await another(player, 'main:not([hidden]) .button', 'hara', '/opendmtq/sso/');
+    const named = await text(player);
+    check('from there another account, named before it is linked', named.includes('Link these two accounts?') && named.includes('hara') && named.includes('friend2'), named);
+    if (process.env.OUT) await player.screenshot({ path: path.join(process.env.OUT, 'walk-link.png') });
+    await leads(player, () => player.click('main:not([hidden]) .button'), '/opendmtq/sso/');
+    const linked = await text(player);
+    check('linked by the button', linked.includes('hara of Keycloak is linked to the account friend2.'), linked);
+    await player.goto(sent[0], { waitUntil: 'networkidle0', timeout: LONG });
+    await pause(300);
+    check('and the address works no more', !(await text(player)).includes('friend2'), await text(player));
 
     // ---- what stopped working, put right from its tile
     last = owner;

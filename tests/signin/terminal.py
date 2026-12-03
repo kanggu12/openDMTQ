@@ -127,10 +127,11 @@ def main():
     # Whose account is linked to what, and the button that goes there.
     _, fields = opened(browser, text.partition(": ")[2].partition("\n")[0]).form()
     away = browser.go("/opendmtq/sso/open", fields)
-    back = at_keycloak(browser, away.to, "juno")
+    back = at_keycloak(browser, away.to, "hara")
     check.keep("codes", back.query.get("code"))
-    browser.go(back.to)
-    check.check("terminal: an account is linked by the address its person opens", linked(studio).get("juno") == FRIEND, f"{text} {linked(studio)}")
+    # Who it would be linked to, and the button that links them.
+    browser.go(*browser.go(back.to).form())
+    check.check("terminal: an account is linked by the address its person opens", linked(studio).get("hara") == FRIEND, f"{text} {linked(studio)}")
     status, text = typed("list", "Studio")
     check.check("terminal: its state, its people and its last sign-ins", status == 0 and "Studio: In use" in text and "Who can sign in: Members of players" in text
                 and "Linked accounts: 1" in text and "juno" in text, text)

@@ -55,12 +55,34 @@ def made_at(db, account):
     return db.value("SELECT created_at FROM SiteUser WHERE name = ?", (str(account),))
 
 
+def may_link(db, provider_id, subject, account, name="", since=None, owner=""):
+    """Whether link() would link them now, nothing changed: the account's ID as its row has it, whatever case it was asked with.
+    Raises SignInError provider_gone, no_account, owners_id, person_linked, account_linked."""
+    if db.value("SELECT 1 FROM IdentityProvider WHERE id = ?", (str(provider_id),)) is None:
+        raise SignInError("provider_gone")
+    row = db.row("SELECT name, created_at FROM SiteUser WHERE name = ?", (str(account),))
+    if row is None or (since is not None and row[1] != since):
+        raise SignInError("no_account", login=name or str(account))
+    here = row[0]
+    if owner and here.casefold() == owner.casefold():
+        raise SignInError("owners_id", login=name, account=here)
+    theirs = account_of(db, provider_id, subject)
+    # (A link whose account is gone is nobody's.)
+    if theirs is not None and theirs.casefold() != here.casefold() and made_at(db, theirs) is not None:
+        raise SignInError("person_linked", login=name, account=theirs)
+    other = db.value("SELECT name FROM IdentityLink WHERE provider = ? AND account = ? AND subject <> ?",
+                     (str(provider_id), here, str(subject)))
+    if other is not None:
+        raise SignInError("account_linked", login=other, account=here)
+    return here
+
+
 def link(db, provider_id, subject, account, name="", since=None, owner="", once=""):
     """A provider's person linked to an account that is there (the Accounts page's Link). Nothing is taken from anyone for it: a
     person who signs in to another account goes on doing so until that link is taken away, and so does the account's own
     person. since: when the account was made (made_at), where it was chosen a while ago; owner: the owner's ID; once: the hash of
-    the one-time address this comes from ("" for none), which is used up with it. Raises SignInError provider_gone, no_account,
-    owners_id, person_linked, account_linked, ran_out."""
+    the one-time address this comes from ("" for none), which is used up with it. Returns what may_link() does; raises what it
+    does, and ran_out."""
     def work(tx):
         """The account and the provider still there and neither linked elsewhere, then the link, under the account's guard."""
         if once:
@@ -68,26 +90,11 @@ def link(db, provider_id, subject, account, name="", since=None, owner="", once=
             if tx.changes() != 1:
                 # Another sign-in used it meanwhile: an address links one person. (What is refused below leaves it as it was.)
                 raise SignInError("ran_out")
-        if tx.value("SELECT 1 FROM IdentityProvider WHERE id = ?", (str(provider_id),)) is None:
-            raise SignInError("provider_gone")
-        row = tx.row("SELECT name, created_at FROM SiteUser WHERE name = ?", (str(account),))
-        if row is None or (since is not None and row[1] != since):
-            raise SignInError("no_account", login=name or str(account))
-        # The account's ID as its row has it, whatever case it was asked with.
-        here = row[0]
-        if owner and here.casefold() == owner.casefold():
-            raise SignInError("owners_id", login=name, account=here)
-        theirs = account_of(tx, provider_id, subject)
-        # (A link whose account is gone is nobody's.)
-        if theirs is not None and theirs.casefold() != here.casefold() and made_at(tx, theirs) is not None:
-            raise SignInError("person_linked", login=name, account=theirs)
-        other = tx.value("SELECT name FROM IdentityLink WHERE provider = ? AND account = ? AND subject <> ?",
-                         (str(provider_id), here, str(subject)))
-        if other is not None:
-            raise SignInError("account_linked", login=other, account=here)
+        here = may_link(tx, provider_id, subject, account, name, since, owner)
         put(tx, provider_id, subject, here, name)
+        return here
 
-    db.write("site-user:" + str(account), work)
+    return db.write("site-user:" + str(account), work)
 
 
 def unlink(db, provider_id, account):

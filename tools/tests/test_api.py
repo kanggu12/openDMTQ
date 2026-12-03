@@ -3150,7 +3150,7 @@ def page_actions():
         for form in re.finditer(r"<form\b([^>]*)>(.*?)</form>", text, re.S):
             head, body = form.group(1), form.group(2)
             # The page between a sign-in service and this server posts to the address it is given: no action of a page's.
-            if 'method="post"' not in head or 'action="{{ land.to }}"' in head:
+            if 'method="post"' not in head or 'action="{{ land.' in head:
                 continue
             target = re.search(r"url_for\('(\w+)'", head)
             endpoint = target.group(1) if target else TEMPLATE_PAGES.get(name)

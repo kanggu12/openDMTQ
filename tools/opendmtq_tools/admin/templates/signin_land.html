@@ -1,6 +1,6 @@
 {# The page a browser lands on between a sign-in service and this server (admin/signin_page.py: landing()): on the way to the
    site, a one-time link being opened, a sign-in that did not go through, what a trial sign-in came to, and an account's link to
-   a service before and after. Players see it, so it has the players' site's look and nothing of the admin pages. Its two marks
+   a service before it goes there, before it is made and after. Players see it, so it has the players' site's look and nothing of the admin pages. Its two marks
    say what the state is: the service's and this server's, with what came of it between them. Most of these pages are the answer
    to an address that works once: each is here in both languages (lands), and the switch shows the other one without asking
    again. #}
@@ -38,7 +38,8 @@
     {% if land.auto and 'key' in land.form %}<noscript><p class="land-after">{{ t('sso.land_open_script') }}</p></noscript>{% endif %}
     {% elif land.to %}<a class="button" href="{{ land.to }}">{{ land.go }}</a>{% endif %}
     {# The service remembers who is signed in there: this one asks it for somebody else. #}
-    {% if land.other %}<a class="way-button plain" href="{{ land.other }}"><span class="way-name">{{ land.another }}</span></a>{% endif %}
+    {% if land.other and land.asks is not none %}<form method="post" action="{{ land.other }}">{% for field, value in land.asks.items() %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}<button class="way-button plain"><span class="way-name">{{ land.another }}</span></button></form>
+    {% elif land.other %}<a class="way-button plain" href="{{ land.other }}"><span class="way-name">{{ land.another }}</span></a>{% endif %}
     {% if land.after %}<p class="land-after">{{ land.after }}</p>{% endif %}
   </section>
 </main>

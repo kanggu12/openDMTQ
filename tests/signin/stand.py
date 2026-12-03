@@ -253,6 +253,8 @@ def landing(state):
     service = {"name": "Keycloak", "mark": "K"}
     tried = {"ok": True, "why": "", "values": {}, "who": "minseo", "email": "minseo@example.com", "groups": ["dmtq-players", "Studio"],
              "role": "player", "account": "minseo", "new": True}
+    # What a page goes on with from a one-time address: the service again, for somebody else.
+    going = {"to": "/opendmtq/sso/open", "form": {"going": "token", "fit": "fit", "other": "1"}}
     values = {
         "hand": dict(service, to="/opendmtq/login.php", form={"once": "once", "next": "/opendmtq/"}),
         "open": dict(to="/opendmtq/sso/open"),
@@ -260,12 +262,17 @@ def landing(state):
         "refused-account": dict(name="Google", mark="G", outcome="not_allowed", why="no_account", who="haneul.kim@example.com", to="/opendmtq/login.php", other="/opendmtq/sso/start?other=1"),
         "refused-late": dict(outcome="refused", why="ran_out", to="/opendmtq/login.php"),
         "refused-owner": dict(service, outcome="refused", why="token_signature", to="/opendmtq/login.php"),
-        "tried": dict(service, result=tried),
+        "refused-taken": dict(service, linking=True, outcome="not_allowed", why="person_linked", who="j.park", account="jiho", **going),
+        "refused-nobody": dict(service, linking=True, outcome="not_allowed", why="rules_refuse", who="j.park", **going),
+        "refused-waited": dict(linking=True, outcome="refused", why="ran_out"),
+        "tried": dict(service, result=tried, other="/opendmtq/sso/open", asks=going["form"]),
         "tried-nowhere": dict(service, result=dict(tried, ok=False, why="rules_refuse", values={"login": "j.park"}, who="j.park", email="j.park@example.com",
-                                                   groups=["Design", "Everyone"], role="refuse", account="", new=False)),
+                                                   groups=["Design", "Everyone"], role="refuse", account="", new=False),
+                              other="/opendmtq/sso/open", asks=going["form"]),
         "tried-return": dict(service, result={"ok": False, "why": "return_refused", "values": {"return_url": back()}}),
         "link": dict(service, account="minseo", to="/opendmtq/sso/open", form={"key": "key", "go": "1"}),
-        "linked": dict(service, account="minseo", to="/opendmtq/sso/start"),
+        "ask": dict(service, who="seoyeon@example.com", account="seoyeon", to="/opendmtq/sso/open", form={"going": "token", "fit": "fit"}, other="/opendmtq/sso/open", asks=going["form"]),
+        "linked": dict(service, who="minseo", account="minseo", to="/opendmtq/sso/start"),
         "gone": {},
     }[state]
     return signin_page.lands(state.split("-")[0], **values)

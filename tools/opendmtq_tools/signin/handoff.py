@@ -8,6 +8,7 @@ it came to, and notes it in the record (events.py).
     known_elsewhere()   whether a directory knows an ID that an account is to get as somebody else's
     launcher_code()     the one-time code the PC launcher exchanges for its sign-in (server/portal/client.php?sso)
     open_once(), opened()   the one-time addresses of a trial sign-in and of linking an account
+    going(), link_them()    the page such an address' browser is back on: the person it named linked, or the service asked again
 """
 
 import contextlib
@@ -34,6 +35,7 @@ SITE_LINK_LIFE = 60
 # ShownOnce's kinds of this module.
 CODE_KIND = "sso_launcher"
 OPEN_KIND = "sso_open"
+GOING_KIND = "sso_going"
 TRIAL_KIND = "sso_trial"
 ADMIN_KIND = "sso_admin"
 TOLD_KIND = "sso_told"
@@ -41,6 +43,8 @@ FROM_KIND = "sso_from"
 # How long the address that links an account works (a message someone reads tomorrow), and a trial's.
 LINK_LIFE = 7 * 86400
 TRIAL_LIFE = 600
+# How long the page that such an address' browser came back to may stand before one of its buttons is pressed.
+GOING_LIFE = 3600
 
 # The longest the directories are waited for at a door with a password, all of them together, in seconds: the site's page
 # and the launcher stand still that long, and the accounts of this server never wait for it (they are looked at first).
@@ -72,7 +76,8 @@ class Arrived:
     """What a sign-in came to. outcome, why: errors.py's names (ok and ""); door: where it was begun; provider: its id, name:
     its name; who: the person there; account, admin, made: what they are here (mapping.Settled); carry: what the door gave
     start(); values: what the words of why take; tried: what a trial sign-in shows (trial_result()'s form), None at every other
-    door; counts: of an ID and a password typed at a door, whether they stay counted as a wrong try there."""
+    door; going: what a one-time address' page goes on with (going()), "" at every other door; counts: of an ID and a password typed
+    at a door, whether they stay counted as a wrong try there."""
 
     def __init__(self, outcome, why="", door="", provider="", name="", who="", account="", admin=False, made=False, carry=None, values=None):
         self.outcome = outcome
@@ -87,6 +92,7 @@ class Arrived:
         self.carry = dict(carry or {})
         self.values = dict(values or {})
         self.tried = None
+        self.going = ""
         # A locked person is told so whatever was typed.
         self.counts = outcome == "wrong" or why == "person_locked"
 
@@ -117,8 +123,8 @@ def start(db, provider_id, door, base, carry=None, mark="", address="", other=Fa
     """A browser about to leave for an OpenID Connect provider: (the address to send it to, the mark to keep in its cookie
     flows.COOKIE). mark: the one it has already ("" or one that is none: a new one). carry: the admin pages' and the site's
     {"next": a path}, the launcher's {"port", "challenge"}, opened()'s own for a trial ("test") and a link. address: the
-    visitor's, for the count of what one address begins ("": not counted). other: the provider is to ask who signs in, for someone
-    it knows by an account that may not. Raises SignInError provider_gone, provider_off (a trial and a link pass it), door_closed,
+    visitor's, for the count of what one address begins ("": not counted). other: the provider is to ask who signs in, whomever it
+    knows that browser by. Raises SignInError provider_gone, provider_off (a trial and a link pass it), door_closed,
     too_many, secret_*, and what oidc.ready() raises: a provider that does not answer now is said before anyone is sent there."""
     provider = _for_browser(db, provider_id, door)
     if address:
@@ -163,7 +169,8 @@ def back(db, query, mark, owner="", address="", key=""):
     """A browser back from a provider: an Arrived. query: the callback's own (state, code or error); key: whose return address it
     came to; mark: its cookie's; owner: the owner's ID; address: the visitor's. Never raises for the sign-in itself: a state that is none, a person who
     said no, a token that does not check and an account that may not sign in are each an outcome, noted in the record where a
-    provider is known. door "" where nothing is known of the sign-in (ran_out)."""
+    provider is known. door "" where nothing is known of the sign-in (ran_out). An account's link is not made here: ok is that it
+    can be (link_them() makes it), and ran_out that its address was used meanwhile."""
     try:
         flow = flows.take(db, str(query.get("state") or "")[:oidc.LONGEST], mark if flows.MARK.match(mark or "") else "")
     except SignInError as e:
@@ -184,8 +191,15 @@ def back(db, query, mark, owner="", address="", key=""):
             tried = _trial(db, provider, person, owner)
             arrived = _arrived("ok", "", flow, provider, person)
         elif flow.door == "link":
+            # Looked at alone: whoever sits there reads whom it would link before it does. A service may have let somebody in
+            # without a question (signed in there already, or by the computer itself), whatever it was asked.
             account = str(flow.carry.get("account") or "")
-            links.link(db, provider.id, person.subject, account, person.who, flow.carry.get("since"), owner, str(flow.carry.get("once") or "none"))
+            if not _link_stands(db, flow.carry):
+                raise SignInError("ran_out")
+            if mapping.role_of(provider.rules, person) == "refuse":
+                # Linked, they could not sign in with it: the address is for somebody who can.
+                raise SignInError("rules_refuse", login=person.who)
+            account = links.may_link(db, provider.id, person.subject, account, person.who, flow.carry.get("since"), owner)
             arrived = _arrived("ok", "", flow, provider, person, account=account)
         else:
             settled = mapping.settle(db, provider, person, owner, flow.door)
@@ -204,7 +218,10 @@ def back(db, query, mark, owner="", address="", key=""):
     if tried is not None:
         arrived.tried = tried
         _quietly(lambda: _keep_result(db, flow.carry, tried))
-    if provider is not None and not again:
+    if flow.door in ("test", "link"):
+        with contextlib.suppress(*DB_ERRORS):
+            arrived.going = keep_going(db, flow.carry, mark, person if flow.door == "link" and arrived.ok else None)
+    if provider is not None and not again and not (flow.door == "link" and arrived.ok):
         came, why, values = arrived.outcome, arrived.why, arrived.values
         if came == "ok" and tried is not None and not tried["ok"]:
             # A trial that came to its end: what a sign-in of that person would have come to.
@@ -273,9 +290,11 @@ def trial_stopped(db, carry, e):
 
 
 def _keep_result(db, carry, result):
-    """A trial's result kept under the token that open_once() handed on."""
+    """A trial's result kept under the token that open_once() handed on, in the place of the one before it: the same trial may be
+    made again with another account."""
     hashed = str(carry.get("result") or "")
     if hashed:
+        db.execute("DELETE FROM ShownOnce WHERE token_hash = ?", (hashed,))
         shared.keep_once(db, TRIAL_KIND, result, TRIAL_LIFE, hashed=hashed)
 
 
@@ -485,6 +504,42 @@ def opened(db, key, look=False):
     if kept is not None and kept["do"] == "link" and links.made_at(db, kept["account"]) != kept["since"]:
         return None
     return kept
+
+
+def keep_going(db, carry, mark, person=None):
+    """What opened() gave, kept for the page the browser with mark stands on: the token its buttons send. person: whom the provider
+    signed in, where the page asks whether to link them."""
+    return shared.keep_once(db, GOING_KIND, {**carry, "fit": flows.challenge_of(mark) if flows.MARK.match(mark or "") else "",
+                                             "subject": person.subject if person else "", "who": person.who if person else ""}, GOING_LIFE)
+
+
+def going(db, token, mark):
+    """What keep_going() kept, left where it is (a page's button may be pressed twice), or None: none such, older than an hour, or
+    another browser's. Its way on is link_them(), or start() again with it as carry."""
+    kept = shared.look_once(db, GOING_KIND, token)
+    fits = kept is not None and flows.MARK.match(mark or "") and hmac.compare_digest(str(kept["fit"]), flows.challenge_of(mark))
+    return kept if fits else None
+
+
+def _link_stands(db, carry):
+    """Whether the one-time address of an account's link was not used yet."""
+    return db.value("SELECT 1 FROM ShownOnce WHERE token_hash = ? AND kind = ?", (str(carry.get("once") or ""), OPEN_KIND)) is not None
+
+
+def link_them(db, kept, owner="", address=""):
+    """The person whom a link's page named, linked to its account: an Arrived, noted in the record. kept: going()'s, with a person in
+    it. The address is used up with it; what is refused (links.link()) leaves it as it was. Pressed twice, it is made once and
+    said twice."""
+    account, came = str(kept["account"]), ("ok", "", {})
+    theirs = links.account_of(db, kept["provider"], kept["subject"]) or ""
+    if not _link_stands(db, kept) and theirs.casefold() == account.casefold():
+        return Arrived("ok", "", "link", kept["provider"], who=kept["who"], account=theirs)
+    try:
+        account = links.link(db, kept["provider"], kept["subject"], account, kept["who"], kept.get("since"), owner, str(kept.get("once") or "none"))
+    except SignInError as e:
+        came = (e.outcome, e.why, e.values)
+    _quietly(lambda: events.note(db, kept["provider"], "link", came[0], came[1], kept["who"], account, address, came[2]))
+    return Arrived(came[0], came[1], "link", kept["provider"], who=kept["who"], account=account, values=came[2])
 
 
 def keep_from(db, origin, mark=""):
