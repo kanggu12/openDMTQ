@@ -298,13 +298,95 @@ check('GAME-318 its words: the price\'s place, then the popup\'s', ($w[(string)(
 $db->run("INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (7, 120, 1, 'test'), (61, 0, 1, 'test')");
 $db->run("DELETE FROM PlayLock WHERE target = 61");
 [$before] = asset(9571);
+$p1 = $prices(1);
 start(9571, 7);
-check('GAME-323 a chart costs what the owner set, and nothing where they set 0', $prices(1)[7] === 120 && !isset($prices(1)[61]) && asset(9571)[0] === $before - 120
+check('GAME-323 a chart costs what the owner set, and nothing where they set 0', $p1[7] === 120 && !isset($p1[61]) && asset(9571)[0] === $before - 120
     && (function () use ($before): bool {
         start(9571, 61);
         return asset(9571)[0] === $before - 120;
     })(), [$prices(1), asset(9571), $before]);
 $db->run('DELETE FROM ChartPrice');
+
+// ------------------------------------------------------------------ GAME-348: a play costs what the song's page showed
+
+/* The price of a chart as the admin pages set it: what it was before goes with it. */
+function price(int $chart, ?int $point): void
+{
+    global $db;
+    $at = max(time(), 1 + (int)$db->value('SELECT COALESCE(MAX(changed_at), 0) FROM ChartPrice'));
+    $was = $db->row('SELECT point, changed_at, former FROM ChartPrice WHERE pattern_id = :p', [':p' => $chart]);
+    $former = $was === null ? [] : [[(int)$was['changed_at'], $was['point'] === null ? null : (int)$was['point']], ...json_decode((string)($was['former'] ?? '[]'), true)];
+    $db->run("INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by, former) VALUES (:p, :n, :at, 'test', :f)
+              ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, former = excluded.former",
+        [':p' => $chart, ':n' => $point, ':at' => $at, ':f' => json_encode($former)]);
+}
+
+/* What START on a chart takes from a player with 10,000 MAX POINT; the play fails, so that the next one is another. */
+function cost(int $chart): int
+{
+    keep(9571, 10000, 50, 1);
+    call('game.savePlayResultFailLog', [9571, $chart, start(9571, $chart), 0]);
+    return 10000 - asset(9571)[0];
+}
+
+$shown = fn (int $chart): int => $prices(1)[$chart] ?? 0;
+// The plays begun above are over.
+$db->run('UPDATE SignIn SET play_at = 0');
+check('GAME-348 before any change a play takes the client\'s own price', $shown(61) === 350 && cost(61) === 350 && cost(7) === 0, [$shown(61), cost(61), cost(7)]);
+price(7, 100);
+price(61, 5000);
+check('GAME-348 a price set while a game is on is not taken by it: it shows the one before', cost(7) === 0 && cost(61) === 350, [cost(7), cost(61)]);
+check('GAME-348 once the game was told of it, it is', $shown(7) === 100 && $shown(61) === 5000 && cost(7) === 100 && cost(61) === 5000, [cost(7), cost(61)]);
+price(7, 5000);
+price(7, 0);
+price(61, null);
+check('GAME-348 raised, then set to nothing: what the game shows, through any number of changes', cost(7) === 100 && cost(61) === 5000, [cost(7), cost(61)]);
+check('GAME-348 told again: nothing for the one, the client\'s own for the other', $shown(7) === 0 && $shown(61) === 350 && cost(7) === 0 && cost(61) === 350, [cost(7), cost(61)]);
+// A second phone of the player's that signs in now is told the price of now; the first still shows the one before.
+price(7, 700);
+$first = $KEYS[9571];
+sign_in(9571);
+$shown(7);
+$second = cost(7);
+$KEYS[9571] = $first;
+check('GAME-348 each phone of a player pays what it shows itself', $second === 700 && cost(7) === 0, [$second, cost(7)]);
+$db->run("UPDATE ChartPrice SET former = '[[0,-1]]' WHERE pattern_id = 7");
+check('GAME-348 what a game shows is further back than the server keeps: nothing is taken', cost(7) === 0);
+$db->run('UPDATE SignIn SET prices_at = 0');
+check('GAME-348 and nothing from a game that was never told, beyond the client\'s own', cost(7) === 0 && cost(61) === 350, [cost(7), cost(61)]);
+
+// ------------------------------------------------------------------ GAME-349: START asked again
+
+$shown(7);
+keep(9571, 1000, 50, 1);
+$token = start(9571, 7);
+check('GAME-349 START asked again for an answer that was lost costs once, and is the same play', $token !== '' && start(9571, 7) === $token && asset(9571)[0] === 300, asset(9571));
+$earned = save(9571, 7, $token);
+check('GAME-349 its save earns', is_array($earned) && $earned['mpoint'] === 150 && asset(9571)[0] === 450, $earned);
+keep(9571, 2000, 50, 1);
+check('GAME-349 after it was saved the next START is another play', start(9571, 7) !== $token && asset(9571)[0] === 1300, asset(9571));
+call('game.savePlayResultFailLog', [9571, 7, 'made-up', 0]);
+start(9571, 7);
+check('GAME-349 a failed play of another token ends none', asset(9571)[0] === 1300, asset(9571));
+start(9571, 61);
+$there = asset(9571)[0];
+start(9571, 7);
+check('GAME-349 another chart between them: each is paid for', $there === 950 && asset(9571)[0] === 250, [$there, asset(9571)]);
+keep(9571, 1000, 50, 1);
+$db->run('UPDATE SignIn SET play_at = play_at - 121 WHERE guid = 9571');
+start(9571, 7);
+check('GAME-349 one that was begun minutes ago is over too', asset(9571)[0] === 300, asset(9571));
+keep(9571, 699, 50, 1);
+$db->run('UPDATE SignIn SET play_at = 0');
+$token = start(9571, 7);
+$kept = save(9571, 7, $token);
+check('GAME-349 with less than it costs nothing is taken, and no play is started that a save could earn for', $token !== '' && is_array($kept) && $kept['mpoint'] === 0 && asset(9571)[0] === 699, [$kept, asset(9571)]);
+$db->run('UPDATE PlayerState SET unlimited = 1 WHERE guid = 9571');
+start(9571, 7);
+$db->run('UPDATE PlayerState SET unlimited = 0 WHERE guid = 9571');
+check('GAME-349 with currency without an end nothing is taken', asset(9571)[0] === 699);
+$db->run('DELETE FROM ChartPrice');
+keep(9571, 2000, 50, 1);
 lock('chart', 61, [['type' => 'record', 'what' => 'clear', 'song' => 7]]);
 $before = asset(9571)[0];
 check('GAME-318 START on it takes no price and its save is refused', save(9571, 61, start(9571, 61)) === 'SVC.05008' && asset(9571)[0] === $before);

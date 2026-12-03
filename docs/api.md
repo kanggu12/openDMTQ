@@ -1779,7 +1779,7 @@ Answer: `200` with [ChartPriceList](#chartpricelist).
 
 #### `PUT /game/prices`
 
-Sets what a play of charts costs in MAX POINT, or leaves it to the client's own table again.
+Sets what a play of charts costs in MAX POINT, or leaves it to the client's own table again. A game that is on has the new price after its next play, and pays what it shows until then.
 
 Body (JSON):
 

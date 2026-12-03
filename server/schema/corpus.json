@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "dd645459",
+ "commit": "eab0b830",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1054,7 +1054,7 @@
    "mariadb": "SELECT pattern_id, score, grade, isAllCombo, isPerfectPlay, judgement FROM Play WHERE user_id = :g ORDER BY pattern_id",
    "pgsql": "SELECT pattern_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement FROM \"Play\" WHERE user_id = :g ORDER BY pattern_id NULLS FIRST",
    "where": [
-    "server/game/src/game.php:211"
+    "server/game/src/game.php:212"
    ]
   },
   {
@@ -1063,7 +1063,7 @@
    "mariadb": "SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "SELECT score FROM \"Play\" WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:515"
+    "server/game/src/game.php:517"
    ]
   },
   {
@@ -1072,7 +1072,7 @@
    "mariadb": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`, plays)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)",
    "pgsql": "INSERT INTO \"Play\" (pattern_id, user_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement, keys, plays)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)",
    "where": [
-    "server/game/src/game.php:524"
+    "server/game/src/game.php:526"
    ]
   },
   {
@@ -1081,7 +1081,7 @@
    "mariadb": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio), plays = plays + 1\n                          WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "UPDATE \"Play\" SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          \"isAllCombo\" = CASE WHEN \"isAllCombo\" = 'N' THEN :combo ELSE \"isAllCombo\" END,\n                          \"isPerfectPlay\" = CASE WHEN \"isPerfectPlay\" = 'N' THEN :perfect ELSE \"isPerfectPlay\" END,\n                          score = odq_greatest(score, :score), judgement = odq_greatest(judgement, :ratio), plays = plays + 1\n                          WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:533"
+    "server/game/src/game.php:535"
    ]
   },
   {
@@ -1090,7 +1090,7 @@
    "mariadb": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "pgsql": "INSERT INTO \"PlayLog\" (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "where": [
-    "server/game/src/game.php:544"
+    "server/game/src/game.php:546"
    ]
   },
   {
@@ -1099,7 +1099,7 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:644"
+    "server/game/src/game.php:650"
    ]
   },
   {
@@ -1238,13 +1238,40 @@
    ]
   },
   {
-   "sqlite": "SELECT pattern_id, point FROM ChartPrice",
-   "mysql": "SELECT pattern_id, point FROM ChartPrice",
-   "mariadb": "SELECT pattern_id, point FROM ChartPrice",
-   "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\"",
+   "sqlite": "SELECT pattern_id, point, changed_at FROM ChartPrice",
+   "mysql": "SELECT pattern_id, point, changed_at FROM ChartPrice",
+   "mariadb": "SELECT pattern_id, point, changed_at FROM ChartPrice",
+   "pgsql": "SELECT pattern_id, point, changed_at FROM \"ChartPrice\"",
    "where": [
-    "server/game/src/locks.php:150",
-    "tools/opendmtq_tools/admin/locks.py:201"
+    "server/game/src/locks.php:156"
+   ]
+  },
+  {
+   "sqlite": "SELECT prices_at FROM SignIn WHERE access = :a",
+   "mysql": "SELECT prices_at FROM SignIn WHERE access = :a",
+   "mariadb": "SELECT prices_at FROM SignIn WHERE access = :a",
+   "pgsql": "SELECT prices_at FROM \"SignIn\" WHERE access = :a",
+   "where": [
+    "server/game/src/locks.php:198",
+    "server/game/src/locks.php:215"
+   ]
+  },
+  {
+   "sqlite": "UPDATE SignIn SET prices_at = :n WHERE access = :a",
+   "mysql": "UPDATE SignIn SET prices_at = :n WHERE access = :a",
+   "mariadb": "UPDATE SignIn SET prices_at = :n WHERE access = :a",
+   "pgsql": "UPDATE \"SignIn\" SET prices_at = :n WHERE access = :a",
+   "where": [
+    "server/game/src/locks.php:200"
+   ]
+  },
+  {
+   "sqlite": "SELECT former FROM ChartPrice WHERE pattern_id = :p",
+   "mysql": "SELECT former FROM ChartPrice WHERE pattern_id = :p",
+   "mariadb": "SELECT former FROM ChartPrice WHERE pattern_id = :p",
+   "pgsql": "SELECT former FROM \"ChartPrice\" WHERE pattern_id = :p",
+   "where": [
+    "server/game/src/locks.php:219"
    ]
   },
   {
@@ -1253,7 +1280,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON DUPLICATE KEY UPDATE state = VALUES(state), how = VALUES(how), at = VALUES(at)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
    "where": [
-    "server/game/src/locks.php:165"
+    "server/game/src/locks.php:233"
    ]
   },
   {
@@ -1262,7 +1289,7 @@
    "mariadb": "INSERT INTO PlayerPurchase (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "pgsql": "INSERT INTO \"PlayerPurchase\" (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "where": [
-    "server/game/src/locks.php:199"
+    "server/game/src/locks.php:267"
    ]
   },
   {
@@ -1271,7 +1298,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/locks.php:231"
+    "server/game/src/locks.php:299"
    ]
   },
   {
@@ -1660,7 +1687,26 @@
    "mariadb": "UPDATE SignIn SET play_token = :t, play_pattern = :p, play_at = :now WHERE access = :a",
    "pgsql": "UPDATE \"SignIn\" SET play_token = :t, play_pattern = :p, play_at = :now WHERE access = :a",
    "where": [
-    "server/game/src/signin.php:238"
+    "server/game/src/signin.php:240",
+    "server/game/src/signin.php:243"
+   ]
+  },
+  {
+   "sqlite": "SELECT play_token, play_at FROM SignIn WHERE access = :a AND play_token IS NOT NULL AND play_pattern = :p",
+   "mysql": "SELECT play_token, play_at FROM SignIn WHERE access = :a AND play_token IS NOT NULL AND play_pattern = :p",
+   "mariadb": "SELECT play_token, play_at FROM SignIn WHERE access = :a AND play_token IS NOT NULL AND play_pattern = :p",
+   "pgsql": "SELECT play_token, play_at FROM \"SignIn\" WHERE access = :a AND play_token IS NOT NULL AND play_pattern = :p",
+   "where": [
+    "server/game/src/signin.php:258"
+   ]
+  },
+  {
+   "sqlite": "UPDATE SignIn SET play_at = 0 WHERE access = :a AND play_token = :t",
+   "mysql": "UPDATE SignIn SET play_at = 0 WHERE access = :a AND play_token = :t",
+   "mariadb": "UPDATE SignIn SET play_at = 0 WHERE access = :a AND play_token = :t",
+   "pgsql": "UPDATE \"SignIn\" SET play_at = 0 WHERE access = :a AND play_token = :t",
+   "where": [
+    "server/game/src/signin.php:267"
    ]
   },
   {
@@ -1669,7 +1715,7 @@
    "mariadb": "UPDATE SignIn SET play_token = NULL WHERE access = :a AND play_token = :t AND play_pattern = :p",
    "pgsql": "UPDATE \"SignIn\" SET play_token = NULL WHERE access = :a AND play_token = :t AND play_pattern = :p",
    "where": [
-    "server/game/src/signin.php:256"
+    "server/game/src/signin.php:283"
    ]
   },
   {
@@ -3271,7 +3317,7 @@
    "mariadb": "SELECT kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by FROM PlayLock ORDER BY kind, target",
    "pgsql": "SELECT kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by FROM \"PlayLock\" ORDER BY kind NULLS FIRST, target NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:18"
+    "tools/opendmtq_tools/admin/locks.py:20"
    ]
   },
   {
@@ -3280,7 +3326,7 @@
    "mariadb": "INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n                              ON DUPLICATE KEY UPDATE mode = VALUES(mode), rules = VALUES(rules), keep_played = VALUES(keep_played),\n                              from_at = VALUES(from_at), until_at = VALUES(until_at), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by)",
    "pgsql": "INSERT INTO \"PlayLock\" (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n                              ON CONFLICT (kind, target) DO UPDATE SET mode = excluded.mode, rules = excluded.rules, keep_played = excluded.keep_played,\n                              from_at = excluded.from_at, until_at = excluded.until_at, changed_at = excluded.changed_at, changed_by = excluded.changed_by",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:108"
+    "tools/opendmtq_tools/admin/locks.py:110"
    ]
   },
   {
@@ -3289,7 +3335,7 @@
    "mariadb": "DELETE FROM PlayLock",
    "pgsql": "DELETE FROM \"PlayLock\"",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:129"
+    "tools/opendmtq_tools/admin/locks.py:131"
    ]
   },
   {
@@ -3298,7 +3344,7 @@
    "mariadb": "DELETE FROM PlayLock WHERE kind = ? AND target = ?",
    "pgsql": "DELETE FROM \"PlayLock\" WHERE kind = ? AND target = ?",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:131"
+    "tools/opendmtq_tools/admin/locks.py:133"
    ]
   },
   {
@@ -3307,7 +3353,7 @@
    "mariadb": "UPDATE PlayerOpen SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
    "pgsql": "UPDATE \"PlayerOpen\" SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:179"
+    "tools/opendmtq_tools/admin/locks.py:181"
    ]
   },
   {
@@ -3316,7 +3362,7 @@
    "mariadb": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
    "pgsql": "DELETE FROM \"PlayerOpen\" WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:181"
+    "tools/opendmtq_tools/admin/locks.py:183"
    ]
   },
   {
@@ -3325,25 +3371,34 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON DUPLICATE KEY UPDATE hand = VALUES(hand)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON CONFLICT (guid, kind, target) DO UPDATE SET hand = excluded.hand",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:183"
+    "tools/opendmtq_tools/admin/locks.py:185"
    ]
   },
   {
-   "sqlite": "DELETE FROM ChartPrice WHERE pattern_id = ?",
-   "mysql": "DELETE FROM ChartPrice WHERE pattern_id = ?",
-   "mariadb": "DELETE FROM ChartPrice WHERE pattern_id = ?",
-   "pgsql": "DELETE FROM \"ChartPrice\" WHERE pattern_id = ?",
+   "sqlite": "SELECT pattern_id, point FROM ChartPrice WHERE point IS NOT NULL",
+   "mysql": "SELECT pattern_id, point FROM ChartPrice WHERE point IS NOT NULL",
+   "mariadb": "SELECT pattern_id, point FROM ChartPrice WHERE point IS NOT NULL",
+   "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\" WHERE point IS NOT NULL",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:221"
+    "tools/opendmtq_tools/admin/locks.py:204"
    ]
   },
   {
-   "sqlite": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?)\n                              ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by",
-   "mysql": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?) AS odq_new\n                              ON DUPLICATE KEY UPDATE point = odq_new.point, changed_at = odq_new.changed_at, changed_by = odq_new.changed_by",
-   "mariadb": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?)\n                              ON DUPLICATE KEY UPDATE point = VALUES(point), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by)",
-   "pgsql": "INSERT INTO \"ChartPrice\" (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?)\n                              ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by",
+   "sqlite": "SELECT pattern_id, point, changed_at, former FROM ChartPrice",
+   "mysql": "SELECT pattern_id, point, changed_at, former FROM ChartPrice",
+   "mariadb": "SELECT pattern_id, point, changed_at, former FROM ChartPrice",
+   "pgsql": "SELECT pattern_id, point, changed_at, former FROM \"ChartPrice\"",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:223"
+    "tools/opendmtq_tools/admin/locks.py:222"
+   ]
+  },
+  {
+   "sqlite": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)\n                          ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by, former = excluded.former",
+   "mysql": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?) AS odq_new\n                          ON DUPLICATE KEY UPDATE point = odq_new.point, changed_at = odq_new.changed_at, changed_by = odq_new.changed_by, former = odq_new.former",
+   "mariadb": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)\n                          ON DUPLICATE KEY UPDATE point = VALUES(point), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by), former = VALUES(former)",
+   "pgsql": "INSERT INTO \"ChartPrice\" (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)\n                          ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by, former = excluded.former",
+   "where": [
+    "tools/opendmtq_tools/admin/locks.py:234"
    ]
   },
   {

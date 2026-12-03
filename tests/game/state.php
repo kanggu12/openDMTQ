@@ -247,7 +247,7 @@ call($base, 'game.getPreviewPlayInfo', [9203, 55]);
 check('GAME-90 a chart without a cost takes nothing', asset($base, 9203)[2] === 650, json_encode(asset($base, 9203)));
 keep($db, 9203, 100, 7, 750);
 call($base, 'game.getPreviewPlayInfo', [9203, 61]);
-check('GAME-90 never below 0: a balance lowered meanwhile goes to 0, and the play starts', asset($base, 9203)[2] === 0, json_encode(asset($base, 9203)));
+check('GAME-90 with too little for it, a balance lowered meanwhile, nothing is taken', asset($base, 9203)[2] === 100, json_encode(asset($base, 9203)));
 keep($db, 9203, 1000, 7, 750, 1);
 call($base, 'game.getPreviewPlayInfo', [9203, 61]);
 check('GAME-90 unlimited: the chart takes nothing', (int)$db->value('SELECT mpoint FROM PlayerState WHERE guid = 9203') === 1000);

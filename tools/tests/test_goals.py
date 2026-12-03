@@ -215,6 +215,34 @@ class LocksTest(unittest.TestCase):
             locks.set_price([12], None)
             self.assertEqual([(p["chart"], p["price"], p["own"]) for p in locks.prices()], [(11, 0, True)])
 
+    def test_what_a_chart_cost_before_is_kept_for_the_games_that_show_it(self):
+        def rows():
+            return {chart: (point, at, json.loads(former)) for chart, point, at, former in admin_db.rows(inst.db, "SELECT pattern_id, point, changed_at, former FROM ChartPrice")}
+
+        with Server() as inst:
+            before = int(time.time())
+            locks.set_price([11, 12], 100)
+            first = rows()[11][1]
+            self.assertGreaterEqual(first, before)
+            self.assertEqual(rows(), {11: (100, first, []), 12: (100, first, [])})
+            # A change in the same second has a higher number all the same; one to what it is already is none.
+            locks.set_price([11], 5000)
+            locks.set_price([11], 5000)
+            locks.set_price([12], None)
+            second, third = rows()[11][1], rows()[12][1]
+            self.assertTrue(first < second < third)
+            self.assertEqual(rows(), {11: (5000, second, [[first, 100]]), 12: (None, third, [[first, 100]])})
+            # The client's own already: nothing to keep.
+            locks.set_price([11], None)
+            locks.set_price([12], None)
+            self.assertEqual((rows()[12][1], rows()[11][2]), (third, [[second, 5000], [first, 100]]))
+            # More than are kept: the rest is marked as not known.
+            for price in range(1, 20):
+                locks.set_price([11], price)
+            point, _, former = rows()[11]
+            self.assertEqual((point, len(former), [p for _, p in former]), (19, locks.FORMER_PRICES, [18, 17, 16, 15, 14, 13, 12, 11, 10, -1]))
+            self.assertEqual(former[-1], [0, -1])
+
 
 @unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
 class QuestsTest(unittest.TestCase):

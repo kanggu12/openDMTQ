@@ -222,7 +222,8 @@ What the replies rely on, as the client behaves:
   player starts with (`GameSetting`: 999,999 of each and level 99 until the owner sets others). A play started and saved
   adds 150 MAX POINT and 10 experience, once, with the percentage a worn partner adds to one of them, rounded up
   (`OPENDMTQ_ITEM_EFFECTS`); `getPreviewPlayInfo` takes a chart's price as its play starts (MAX POINT, or Q for a chart
-  priced in it), and names the partner, the add-on and the note skin the player wears with what each does, since the
+  priced in it): what that game was told last (`game.getPatternUsePointData`), as START carries no price, once for a START asked
+  again when its answer was lost, and with less than that nothing, and no play that earns. It names the partner, the add-on and the note skin the player wears with what each does, since the
   game takes off for the song whatever that reply leaves out; the shop takes a product's price from the client's own
   tables (`catalog.json`'s `products`), keeps the item and notes the purchase in `PlayerPurchase`: a MAX POINT price
   through `shop.buyFreeProduct` (the client's call for its free currency), a Q price through `shop.buyProductByQPoint`,
@@ -233,7 +234,7 @@ What the replies rely on, as the client behaves:
   empty (null in its reply). Every song from 1 to the highest id is owned, and every item of the client's tables but the
   note items and the partners a coupon gave (`NOT_OWNED` in `tools/opendmtq_tools/songs.py`; the shop sells the notes)
   and three items that do nothing (`NO_EFFECT`);
-  no quests, no coupons (every code is invalid, in the client's own popup), no terms popup.
+  no quests but the owner's, no coupons (every code is invalid, in the client's own popup), no terms popup.
 - **A ban** (`PlayerBan`, with a reason and an end). The client shows only words of its own for a refused sign-in: a
   platform login refused leaves it waiting with nothing on the screen, and RPC codes it knows are silent. So the game's
   login (`user.loginV2`) and every call of the player's are answered with a code it does not know (`SVC.05403`), which
@@ -1201,9 +1202,10 @@ erDiagram
   }
   ChartPrice {
     INTEGER pattern_id PK
-    INTEGER point "MAX POINT a play costs, 0: nothing"
-    INTEGER changed_at
+    INTEGER point "MAX POINT a play costs, 0: nothing, null: the client's own"
+    INTEGER changed_at "higher at each change"
     TEXT changed_by
+    TEXT former "JSON, the prices before"
   }
   PlayerOpen {
     INTEGER guid PK
@@ -1284,6 +1286,7 @@ erDiagram
     TEXT play_token "the play its game started last, until a save pays for it"
     INTEGER play_pattern
     INTEGER play_at
+    INTEGER prices_at "the newest change of ChartPrice its game was told of"
   }
   Webhook {
     INTEGER id PK

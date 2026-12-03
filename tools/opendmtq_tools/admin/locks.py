@@ -10,6 +10,8 @@ from . import game, goals
 from .core import Refused, acting_who, changed, db, t
 
 KINDS = ("song", "chart", "item")
+# How many earlier prices of a chart are kept for the games that still show one of them.
+FORMER_PRICES = 10
 
 
 def read(con):
@@ -198,7 +200,8 @@ def prices():
     known = goals.Known()
     out = {int(c["pattern_id"]): {"price": int(c["point_value"]), "currency": "max" if int(c["point_type"]) == 1 else "q", "own": False} for c in game.catalog()["point_charts"]}
     with db() as con:
-        for chart, point in con.execute("SELECT pattern_id, point FROM ChartPrice").fetchall():
+        # One without a point has the client's own price again.
+        for chart, point in con.execute("SELECT pattern_id, point FROM ChartPrice WHERE point IS NOT NULL").fetchall():
             out[chart] = {"price": point, "currency": "max", "own": True}
     return [{"chart": chart, "song": known.charts[chart][0], "name": known.target("chart", chart), **price}
             for chart, price in sorted(out.items(), key=lambda one: (known.charts.get(one[0], (0,))[0], one[0])) if chart in known.charts]
@@ -216,12 +219,21 @@ def set_price(charts, price):
     who, now = acting_who() or "", int(time.time())
 
     def work(tx):
+        have = {chart: was for chart, *was in tx.execute("SELECT pattern_id, point, changed_at, former FROM ChartPrice").fetchall()}
+        # Higher than any before it: the game server compares it with the last change a player's game was told of.
+        at = max([now, *(was[1] + 1 for was in have.values())])
         for _, chart in wanted:
-            if n is None:
-                tx.execute("DELETE FROM ChartPrice WHERE pattern_id = ?", (chart,))
-            else:
-                tx.execute("""INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (?, ?, ?, ?)
-                              ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by""", (chart, n, now, who))
+            point, since, former = have.get(chart, (None, None, None))
+            # As it is already: no change, which would only push an older price out.
+            if point == n:
+                continue
+            # What it was goes with it, as a game that is on still shows that. Only so many: what is older is not known any more.
+            was = [] if since is None else [[since, point], *json.loads(former or "[]")]
+            if len(was) > FORMER_PRICES:
+                was[FORMER_PRICES - 1:] = [[0, -1]]
+            tx.execute("""INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)
+                          ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by, former = excluded.former""",
+                       (chart, n, at, who, json.dumps(was, separators=(",", ":"))))
 
     with db() as con:
         con.write("locks", work)

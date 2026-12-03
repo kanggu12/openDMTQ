@@ -39,7 +39,7 @@ others say, so a gift cannot be one of several that are all needed; and the game
 A lock may begin and end at a time. The same lock goes on many songs at once.
 
 What **a play of a chart** costs is the game's own (a few charts cost some MAX POINT) until the owner sets another price, or
-none.
+none. A game that is on has the new price after its next play, and pays what it shows until then.
 
 ## Quests
 

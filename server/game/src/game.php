@@ -176,6 +176,7 @@ function odq_game_old_rank_range(array $p)
 function odq_game_point_charts(array $p)
 {
     $prices = odq_chart_prices();
+    odq_prices_listed();
     foreach (odq_closed_of(odq_batch_player(), 'chart') as $pattern => $_) {
         // A closed chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own. One whose
         // song is gone is in no list to have a price. An app that cannot say the words shows the price itself, and starts a play with as
@@ -262,12 +263,9 @@ function odq_game_preview_play(array $p)
     $pattern = odq_intval($p[1] ?? null);
     // A chart closed for the player starts no play: the game offers none, and one asked all the same costs nothing and has a
     // token that pays for no save (below).
-    $closed = odq_chart_closed($guid, $pattern);
     // A chart that costs MAX POINT (game.getPatternUsePointData, which the song's page shows by its button) is paid for as
     // its play starts, as the game asks for the player's balance right after this to show it.
-    if (!$closed) {
-        odq_pay_for_chart($guid, $pattern);
-    }
+    $token = odq_chart_closed($guid, $pattern) ? odq_play_start($guid, 0) : odq_pay_for_play($guid, $pattern);
     // The partner, the add-on and the note skin the player wears, each as the list of its effects. The game takes off, for
     // this song and until it asks for the player's items again, whatever this reply has null for: what is worn must be in
     // it, or an Anti Gameover does nothing. An empty slot is null; so is every slot of a player the server does not know.
@@ -294,43 +292,47 @@ function odq_game_preview_play(array $p)
                                 'item_effects' => [['item_id' => 70010, 'effect_type' => 'A', 'effect_point' => 12, 'effect_count' => 10, 'effect_special' => 'JUDGEMENT_MAX100']]],
         ],
         // 36 hex characters, like the official server's tokens: the play's own, kept with its sign-in until its save.
-        'game_token' => odq_play_start($guid, $closed ? 0 : $pattern),
+        'game_token' => $token,
         'freepass' => false,
     ];
 }
 
 /*
- * Takes what a chart costs from a player as its play starts (game.getPreviewPlayInfo): MAX POINT for a chart of point
- * type 1, Q for type 2 (locks.php's odq_chart_prices(), which the song's page shows). Nothing for any other chart, for a player
- * whose currency is unlimited, or for an id without an account. Never below 0: the song's page lets a play start only
- * with enough, and a balance lowered on the admin pages meanwhile goes to 0 rather than refuse the play. Never in the
- * way of the reply: a database that does not take it leaves the play free.
+ * Starts a play (game.getPreviewPlayInfo) and takes what the chart costs, as the song's page shows it (locks.php's
+ * odq_chart_cost()): MAX POINT, or Q; its token. Nothing for any other chart, for a player whose currency is unlimited, or for
+ * an id without an account. The song's page lets a play start only with enough: with less (a balance lowered on the admin
+ * pages, or spent by the player's other phone) nothing is taken and no play is started, so its token pays for no save. Asked
+ * again within the same play it has the same token and costs no more. Never in the way of the reply: a database that does
+ * not take it leaves the play free.
  */
-function odq_pay_for_chart(int $guid, int $pattern): void
+function odq_pay_for_play(int $guid, int $pattern): string
 {
-    $cost = odq_chart_prices()[$pattern] ?? null;
-    if ($cost === null || $guid <= 0 || odq_account_known($guid) !== true) {
-        return;
+    $cost = $guid > 0 ? odq_chart_cost($pattern) : null;
+    if ($cost === null || odq_account_known($guid) !== true) {
+        return odq_play_start($guid, $pattern);
     }
-    $value = $cost['point_value'];
-    $type = $cost['point_type'];
-    if ($value === 0 || !in_array($type, [1, 2], true)) {
-        return;
-    }
+    [$type, $value] = $cost;
     try {
-        // Behind the player's guard (their currency), the whole of it or nothing; run again whole on a deadlock.
-        odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $value, $type) {
+        // Behind the player's guard (their currency), the price and the play's start, or neither; run again whole on a deadlock.
+        return odq_db()->write("player:$guid", static function (OdqDb $db) use ($guid, $pattern, $value, $type): string {
+            $token = odq_play_again($db, $guid, $pattern);
+            if ($token !== null) {
+                return $token;
+            }
             $state = odq_player_state($guid, $db);
             if (!$state['unlimited']) {
-                // What the player has of it, at most.
-                $taken = min($value, $type === 1 ? $state['mpoint'] : $state['qpoint']);
-                odq_state_add($db, $guid, $type === 1 ? -$taken : 0, $type === 2 ? -$taken : 0, 0);
+                if ($value > ($type === 1 ? $state['mpoint'] : $state['qpoint'])) {
+                    return odq_play_start($guid, 0, $db);
+                }
+                odq_state_add($db, $guid, $type === 1 ? -$value : 0, $type === 2 ? -$value : 0, 0);
             }
+            return odq_play_start($guid, $pattern, $db);
         });
     } catch (Throwable $e) {
         // Not taken (another writer past the wait, a full disk): the play is free, and its start goes on.
         error_log('opendmtq: getPreviewPlayInfo: ' . $e->getMessage());
         odq_count_error($e);
+        return odq_play_start($guid, $pattern);
     }
 }
 
@@ -609,9 +611,13 @@ function odq_game_save_play(array $p)
     ];
 }
 
-/* game.savePlayResultFailLog [guid, patternId, gameToken, logType]: a play that failed or was given up. Nothing is kept. */
+/*
+ * game.savePlayResultFailLog [guid, patternId, gameToken, logType]: a play that failed or was given up. Nothing of it is kept, but that it
+ * is over: the next START is another play.
+ */
 function odq_game_save_fail_log(array $p)
 {
+    odq_play_over(odq_intval($p[0] ?? null), $p[2] ?? null);
     return ['status' => true];
 }
 

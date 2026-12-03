@@ -1945,6 +1945,7 @@ ROUTES = [
           "The quests are in `GET /game/quests`.", answer="GameChoices"),
     Route("GET", "/game/prices", "read", "prices_list", "Locks", "What a play of each chart costs, where it costs something.", answer="ChartPriceList"),
     Route("PUT", "/game/prices", "write", "prices_set", "Locks", "Sets what a play of charts costs in MAX POINT, or leaves it to the client's own table again.",
+          "A game that is on has the new price after its next play, and pays what it shows until then.",
           body=[Field("charts", "[integer]", "The charts, 1 to 5,000 of them."),
                 Field("price", "integer", "0 (nothing) to 99,999,999 MAX POINT; null: what the client's own table has.", nullable=True)], answer="Changed",
           errors=[(400, "bad_target", "No chart, or more than 5,000."), (404, "target_not_found", "No such chart."), (400, "bad_amount", "A price outside 0 to 99,999,999.")]),

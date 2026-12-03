@@ -224,21 +224,48 @@ function odq_signed_by_own_game(string $body, $calls, string $given): bool
 }
 
 /*
- * A play started by this request's sign-in (game.getPreviewPlayInfo) for player $guid on chart $pattern: its token, new and
- * random, which the game sends back with the play's save, kept with the sign-in until a save pays for it. A sign-in starts
- * one play at a time: a new start takes the place of the last.
+ * A play started by this request's sign-in (game.getPreviewPlayInfo) for player $guid on chart $pattern (0: a start that pays
+ * for no save): its token, new and random, which the game sends back with the play's save, kept with the sign-in until a save
+ * pays for it. A sign-in starts one play at a time: a new start takes the place of the last. In the caller's transaction where
+ * one is handed in ($db), which then keeps nothing when this is not kept.
  */
-function odq_play_start(int $guid, int $pattern): string
+function odq_play_start(int $guid, int $pattern, ?OdqDb $db = null): string
 {
     // 36 hex characters, as the official server's tokens were.
     $token = bin2hex(random_bytes(18));
     $sign_in = odq_request_sign_in();
     if ($sign_in !== null && $sign_in['guid'] === $guid) {
-        // A start the database did not take leaves its save earning nothing, never the reply refused.
-        odq_try_run(odq_db(), 'UPDATE SignIn SET play_token = :t, play_pattern = :p, play_at = :now WHERE access = :a',
-            [':t' => $token, ':p' => $pattern, ':now' => time(), ':a' => $sign_in['access']]);
+        $values = [':t' => $token, ':p' => $pattern, ':now' => time(), ':a' => $sign_in['access']];
+        if ($db !== null) {
+            $db->run('UPDATE SignIn SET play_token = :t, play_pattern = :p, play_at = :now WHERE access = :a', $values);
+        } else {
+            // On its own, a start the database did not take leaves its save earning nothing, never the reply refused.
+            odq_try_run(odq_db(), 'UPDATE SignIn SET play_token = :t, play_pattern = :p, play_at = :now WHERE access = :a', $values);
+        }
     }
     return $token;
+}
+
+// Seconds in which a START on the same chart is the play that is on, asked for again: the game waits a minute for an answer that was
+// lost on the way, then offers to try again. A play that was saved, failed or given up in them is over, and the next one is another.
+const OPENDMTQ_START_AGAIN = 120;
+
+/* In the caller's transaction: the token of the play on chart $pattern this request's sign-in started moments ago and is still at, or null for none. */
+function odq_play_again(OdqDb $db, int $guid, int $pattern): ?string
+{
+    $sign_in = odq_request_sign_in();
+    $row = $sign_in === null || $sign_in['guid'] !== $guid ? null
+        : $db->row('SELECT play_token, play_at FROM SignIn WHERE access = :a AND play_token IS NOT NULL AND play_pattern = :p', [':a' => $sign_in['access'], ':p' => $pattern]);
+    return $row && (int)$row['play_at'] > time() - OPENDMTQ_START_AGAIN ? (string)$row['play_token'] : null;
+}
+
+/* The play of this token failed or was given up: a START on its chart is a new one. The token stays, as no other play has begun. */
+function odq_play_over(int $guid, $token): void
+{
+    $sign_in = odq_request_sign_in();
+    if ($sign_in !== null && $sign_in['guid'] === $guid && is_string($token) && $token !== '') {
+        odq_try_run(odq_db(), 'UPDATE SignIn SET play_at = 0 WHERE access = :a AND play_token = :t', [':a' => $sign_in['access'], ':t' => $token]);
+    }
 }
 
 /*

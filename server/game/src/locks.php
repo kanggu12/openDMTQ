@@ -135,28 +135,96 @@ function odq_worn(?array $member, int $n, int $guid)
     return odq_intval($item) > 0 && odq_is_closed($guid, 'item:' . odq_intval($item)) ? null : $item;
 }
 
-/*
- * What a play of a chart costs, chart => ['song_id', 'point_type' (1 MAX POINT, 2 Q POINT), 'point_value']: the client's own table
- * (the catalog's point_charts), with what the owner set instead (ChartPrice, in MAX POINT; 0 is nothing). Read once a request.
- */
-function odq_chart_prices(): array
+/* What a play of a chart costs by the client's own table (the catalog's point_charts), as odq_chart_prices() has it. */
+function odq_own_prices(): array
 {
-    return OdqOnce::get('chart prices', static function (): array {
+    return OdqOnce::get('own prices', static function (): array {
         $prices = [];
         foreach (odq_catalog()['point_charts'] as $chart) {
             $prices[(int)($chart['pattern_id'] ?? 0)] = ['song_id' => (int)($chart['song_id'] ?? 0), 'point_type' => (int)($chart['point_type'] ?? 0),
                                                          'point_value' => max(0, (int)($chart['point_value'] ?? 0))];
         }
-        foreach (odq_try_rows(odq_db(), 'SELECT pattern_id, point FROM ChartPrice') ?? [] as $row) {
-            $song = odq_song_index()['charts'][(int)$row['pattern_id']][0] ?? 0;
-            unset($prices[(int)$row['pattern_id']]);
+        return $prices;
+    });
+}
+
+/* What the owner set of it, chart => [MAX POINT, or null for the client's own again; the change's number], read once a request. */
+function odq_set_prices(): array
+{
+    return OdqOnce::get('set prices', static function (): array {
+        $set = [];
+        foreach (odq_try_rows(odq_db(), 'SELECT pattern_id, point, changed_at FROM ChartPrice') ?? [] as $row) {
+            $set[(int)$row['pattern_id']] = [$row['point'] === null ? null : (int)$row['point'], (int)$row['changed_at']];
+        }
+        return $set;
+    });
+}
+
+/*
+ * What a play of a chart costs, chart => ['song_id', 'point_type' (1 MAX POINT, 2 Q POINT), 'point_value']: the client's own table,
+ * with what the owner set instead (ChartPrice, in MAX POINT; 0 is nothing).
+ */
+function odq_chart_prices(): array
+{
+    return OdqOnce::get('chart prices', static function (): array {
+        $prices = odq_own_prices();
+        foreach (odq_set_prices() as $chart => [$point, ]) {
+            if ($point === null) {
+                continue;
+            }
+            $song = odq_song_index()['charts'][$chart][0] ?? 0;
+            unset($prices[$chart]);
             // A chart whose song is gone is in no list to have a price.
-            if ($song > 0 && (int)$row['point'] > 0) {
-                $prices[(int)$row['pattern_id']] = ['song_id' => $song, 'point_type' => 1, 'point_value' => (int)$row['point']];
+            if ($song > 0 && $point > 0) {
+                $prices[$chart] = ['song_id' => $song, 'point_type' => 1, 'point_value' => $point];
             }
         }
         return $prices;
     });
+}
+
+/*
+ * The charts' prices go to this request's game (game.getPatternUsePointData): up to which change it has them is kept with its
+ * sign-in, as a play costs what that game shows. Written once after a change; on a server whose owner set none nothing is even asked.
+ */
+function odq_prices_listed(): void
+{
+    $newest = max([0, ...array_column(odq_set_prices(), 1)]);
+    if ($newest === 0) {
+        return;
+    }
+    // The sign-in found for a guarded call beside this one, as the game has one each time; else by the signature as well.
+    $access = odq_request_sign_in()['access'] ?? odq_signing_sign_in(odq_batch_player(), ...odq_request_signature());
+    $told = $access === null ? null : odq_try_rows(odq_db(), 'SELECT prices_at FROM SignIn WHERE access = :a', [':a' => $access])[0]['prices_at'] ?? null;
+    if ($told !== null && (int)$told < $newest) {
+        odq_try_run(odq_db(), 'UPDATE SignIn SET prices_at = :n WHERE access = :a', [':n' => $newest, ':a' => $access]);
+    }
+}
+
+/*
+ * What this request's game shows that a play of a chart costs, [1 MAX POINT or 2 Q POINT, how much], or null for nothing: what was
+ * told to it last, whatever the owner set since. START carries no price, and the game asks for the prices after a play, not
+ * before it. Null too where that is further back than the server keeps: a play takes what was shown, or nothing.
+ */
+function odq_chart_cost(int $chart): ?array
+{
+    $price = odq_chart_prices()[$chart] ?? null;
+    [, $changed] = odq_set_prices()[$chart] ?? [null, 0];
+    if ($changed > 0) {
+        $sign_in = odq_request_sign_in();
+        $told = $sign_in === null ? 0 : (int)(odq_try_rows(odq_db(), 'SELECT prices_at FROM SignIn WHERE access = :a', [':a' => $sign_in['access']])[0]['prices_at'] ?? 0);
+        if ($told < $changed) {
+            // Before its first change it was the client's own.
+            $price = odq_own_prices()[$chart] ?? null;
+            foreach (odq_json_row(odq_try_rows(odq_db(), 'SELECT former FROM ChartPrice WHERE pattern_id = :p', [':p' => $chart])[0]['former'] ?? null) as [$from, $point]) {
+                if ($from <= $told) {
+                    $price = $point === null ? $price : ['point_type' => 1, 'point_value' => $point];
+                    break;
+                }
+            }
+        }
+    }
+    return $price !== null && $price['point_value'] > 0 && in_array($price['point_type'], [1, 2], true) ? [$price['point_type'], $price['point_value']] : null;
 }
 
 /* Settles in the caller's transaction that something is open to a player from now on: $how is paid, quest or mail. Closed by an admin's hand it stays so, and this is there for later. */

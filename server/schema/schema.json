@@ -274,14 +274,15 @@
     },
     {
       "name": "ChartPrice",
-      "about": "What a play of a chart costs in MAX POINT where the owner set it: 0 is nothing, whatever the client's own table asks for it. No row: what that table asks.",
+      "about": "What a play of a chart costs in MAX POINT where the owner set it: 0 is nothing, whatever the client's own table asks for it. No row, or no point in it: what that table asks. changed_at is higher at each change than at any before it. former: what it was before, [[changed_at, point], ...], the newest first, since a game that is on takes a price as it was told it (a play costs no other); a point of -1 stands for all that is older.",
       "backup": true,
       "since": 3,
       "columns": [
         {"name": "pattern_id", "type": "int", "null": false},
-        {"name": "point", "type": "int", "null": false},
+        {"name": "point", "type": "int"},
         {"name": "changed_at", "type": "int", "null": false},
-        {"name": "changed_by", "type": "text", "null": false}
+        {"name": "changed_by", "type": "text", "null": false},
+        {"name": "former", "type": "text"}
       ],
       "primary": ["pattern_id"],
       "indexes": []
@@ -409,7 +410,7 @@
     },
     {
       "name": "SignIn",
-      "about": "The game's sign-ins: the access token each platform login handed out, as its SHA-256 in hex, the key the game's login gave for it, the player, and the play the game started last. An account keeps its newest eight, by time and then rowid.",
+      "about": "The game's sign-ins: the access token each platform login handed out, as its SHA-256 in hex, the key the game's login gave for it, the player, the play the game started last, and up to which change that game has what the charts cost (ChartPrice's changed_at; 0: none of them). An account keeps its newest eight, by time and then rowid.",
       "backup": true,
       "rowid": true,
       "columns": [
@@ -420,7 +421,8 @@
         {"name": "guid", "type": "int", "sqlite": "INTEGER"},
         {"name": "play_token", "type": "key:64", "sqlite": "TEXT"},
         {"name": "play_pattern", "type": "int", "sqlite": "INTEGER"},
-        {"name": "play_at", "type": "int", "sqlite": "INTEGER"}
+        {"name": "play_at", "type": "int", "sqlite": "INTEGER"},
+        {"name": "prices_at", "type": "int", "null": false, "default": "0", "since": 3}
       ],
       "primary": ["access"],
       "sqlite_constraints": [],
@@ -861,7 +863,7 @@
       "version": 3,
       "name": "0.14.0: what is locked and what opens it, quests and mails",
       "steps": [
-        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays, LiveSwitch's mail_at and PlayerDevice's app"},
+        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays, LiveSwitch's mail_at, SignIn's prices_at and PlayerDevice's app"},
         {"do": "php", "name": "play_counts", "about": "how often each player has played each chart (Play's plays), from the plays kept so far"}
       ]
     }
