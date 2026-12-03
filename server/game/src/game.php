@@ -302,7 +302,7 @@ function odq_game_preview_play(array $p)
  * odq_chart_cost()): MAX POINT, or Q; its token. Nothing for any other chart, for a player whose currency is unlimited, or for
  * an id without an account. The song's page lets a play start only with enough: with less (a balance lowered on the admin
  * pages, or spent by the player's other phone) nothing is taken and no play is started, so its token pays for no save. Asked
- * again within the same play it has the same token and costs no more. Never in the way of the reply: a database that does
+ * again for an answer that was lost it has the same token and costs no more (signin.php's odq_play_again()). Never in the way of the reply: a database that does
  * not take it leaves the play free.
  */
 function odq_pay_for_play(int $guid, int $pattern): string
@@ -380,6 +380,7 @@ function odq_game_user_asset(array $p)
     $slot = function ($n) use ($member, $p) {
         return $member ? odq_worn($member, $n, odq_intval($p[0] ?? null)) : 0;
     };
+    odq_play_left(odq_intval($p[0] ?? null));
     $state = odq_player_state(odq_intval($p[0] ?? null));
     [$mpoint, $qpoint] = odq_shown_points($state);
     return [

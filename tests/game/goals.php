@@ -358,29 +358,43 @@ check('GAME-348 and nothing from a game that was never told, beyond the client\'
 // ------------------------------------------------------------------ GAME-349: START asked again
 
 $shown(7);
+// What the player has, read behind the game's back: asking for the balance alone ends a play.
+$has = static fn (): int => (int)$db->value('SELECT mpoint FROM PlayerState WHERE guid = 9571');
+// START as the game sends it, with the balance asked in the same request; its token.
+$press = static fn (int $chart): string => (string)(batch([['game.getPreviewPlayInfo', [9571, $chart]], ['game.getUserAsset', [9571]]])[0]['result']['game_token'] ?? '');
 keep(9571, 1000, 50, 1);
-$token = start(9571, 7);
-check('GAME-349 START asked again for an answer that was lost costs once, and is the same play', $token !== '' && start(9571, 7) === $token && asset(9571)[0] === 300, asset(9571));
+$token = $press(7);
+check('GAME-349 START asked again for an answer that was lost costs once, and is the same play', $token !== '' && $press(7) === $token && $has() === 300, $has());
 $earned = save(9571, 7, $token);
-check('GAME-349 its save earns', is_array($earned) && $earned['mpoint'] === 150 && asset(9571)[0] === 450, $earned);
-keep(9571, 2000, 50, 1);
-check('GAME-349 after it was saved the next START is another play', start(9571, 7) !== $token && asset(9571)[0] === 1300, asset(9571));
-call('game.savePlayResultFailLog', [9571, 7, 'made-up', 0]);
-start(9571, 7);
-check('GAME-349 a failed play of another token ends none', asset(9571)[0] === 1300, asset(9571));
-start(9571, 61);
-$there = asset(9571)[0];
-start(9571, 7);
-check('GAME-349 another chart between them: each is paid for', $there === 950 && asset(9571)[0] === 250, [$there, asset(9571)]);
+check('GAME-349 its save earns', is_array($earned) && $earned['mpoint'] === 150 && $has() === 450, $earned);
+keep(9571, 3000, 50, 1);
+$token = $press(7);
+check('GAME-349 after it was saved the next START is another play', $has() === 2300, $has());
+asset(9571);
+check('GAME-349 begun over from the pause, where the game asks for the balance alone and then for START, it is paid for again', $press(7) !== $token && $has() === 1600, $has());
+call('game.savePlayResultFailLog', [9571, 7, 'made-up', 'GO']);
+$press(7);
+check('GAME-349 a failed play of another token ends none', $has() === 1600, $has());
+// Another phone of the player's, which stands in its menu.
+$first = $KEYS[9571];
+sign_in(9571);
+asset(9571);
+$KEYS[9571] = $first;
+$press(7);
+check('GAME-349 nor does the menu of their other phone', $has() === 1600, $has());
+$press(61);
+$there = $has();
+$press(7);
+check('GAME-349 another chart between them: each is paid for', $there === 1250 && $has() === 550, [$there, $has()]);
 keep(9571, 1000, 50, 1);
 $db->run('UPDATE SignIn SET play_at = play_at - 121 WHERE guid = 9571');
-start(9571, 7);
-check('GAME-349 one that was begun minutes ago is over too', asset(9571)[0] === 300, asset(9571));
+$press(7);
+check('GAME-349 one that was begun minutes ago is over too', $has() === 300, $has());
 keep(9571, 699, 50, 1);
 $db->run('UPDATE SignIn SET play_at = 0');
-$token = start(9571, 7);
+$token = $press(7);
 $kept = save(9571, 7, $token);
-check('GAME-349 with less than it costs nothing is taken, and no play is started that a save could earn for', $token !== '' && is_array($kept) && $kept['mpoint'] === 0 && asset(9571)[0] === 699, [$kept, asset(9571)]);
+check('GAME-349 with less than it costs nothing is taken, and no play is started that a save could earn for', $token !== '' && is_array($kept) && $kept['mpoint'] === 0 && $has() === 699, [$kept, $has()]);
 $db->run('UPDATE PlayerState SET unlimited = 1 WHERE guid = 9571');
 start(9571, 7);
 $db->run('UPDATE PlayerState SET unlimited = 0 WHERE guid = 9571');

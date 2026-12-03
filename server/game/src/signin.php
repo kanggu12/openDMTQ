@@ -247,7 +247,8 @@ function odq_play_start(int $guid, int $pattern, ?OdqDb $db = null): string
 }
 
 // Seconds in which a START on the same chart is the play that is on, asked for again: the game waits a minute for an answer that was
-// lost on the way, then offers to try again. A play that was saved, failed or given up in them is over, and the next one is another.
+// lost on the way, then offers to try again, which sends the same request. A play that was saved, failed, left or begun over in them is
+// over (odq_play_over(), odq_play_left()), and the next START is another.
 const OPENDMTQ_START_AGAIN = 120;
 
 /* In the caller's transaction: the token of the play on chart $pattern this request's sign-in started moments ago and is still at, or null for none. */
@@ -265,6 +266,27 @@ function odq_play_over(int $guid, $token): void
     $sign_in = odq_request_sign_in();
     if ($sign_in !== null && $sign_in['guid'] === $guid && is_string($token) && $token !== '') {
         odq_try_run(odq_db(), 'UPDATE SignIn SET play_at = 0 WHERE access = :a AND play_token = :t', [':a' => $sign_in['access'], ':t' => $token]);
+    }
+}
+
+/*
+ * The player's game asks for the balance alone: it is in a menu again, or the player said yes to what RESTART of the pause's and
+ * GAME OVER's window costs, and START follows. A play of theirs that is on is over with that. START itself asks for the balance in
+ * the same request, also when it is sent again. Only a play that can have cost something is written about.
+ */
+function odq_play_left(int $guid): void
+{
+    [$body, $given] = odq_request_signature();
+    if ($guid <= 0 || $given === '' || stripos($body, 'game.getPreviewPlayInfo') !== false) {
+        return;
+    }
+    foreach (odq_try_rows(odq_db(), 'SELECT access, key, play_pattern FROM SignIn WHERE guid = :g AND play_token IS NOT NULL AND play_at > :since',
+        [':g' => $guid, ':since' => time() - OPENDMTQ_START_AGAIN]) ?? [] as $row) {
+        // Of the phone that asks, not of another one of theirs.
+        $chart = (int)$row['play_pattern'];
+        if (hash_equals(md5($row['key'] . $body), $given) && (isset(odq_own_prices()[$chart]) || isset(odq_set_prices()[$chart]))) {
+            odq_try_run(odq_db(), 'UPDATE SignIn SET play_at = 0 WHERE access = :a', [':a' => $row['access']]);
+        }
     }
 }
 

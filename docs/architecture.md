@@ -223,7 +223,7 @@ What the replies rely on, as the client behaves:
   adds 150 MAX POINT and 10 experience, once, with the percentage a worn partner adds to one of them, rounded up
   (`OPENDMTQ_ITEM_EFFECTS`); `getPreviewPlayInfo` takes a chart's price as its play starts (MAX POINT, or Q for a chart
   priced in it): what that game was told last (`game.getPatternUsePointData`), as START carries no price, once for a START asked
-  again when its answer was lost, and with less than that nothing, and no play that earns. It names the partner, the add-on and the note skin the player wears with what each does, since the
+  again when its answer was lost (a song begun over asks for the balance on its own first), and with less than that nothing, and no play that earns. It names the partner, the add-on and the note skin the player wears with what each does, since the
   game takes off for the song whatever that reply leaves out; the shop takes a product's price from the client's own
   tables (`catalog.json`'s `products`), keeps the item and notes the purchase in `PlayerPurchase`: a MAX POINT price
   through `shop.buyFreeProduct` (the client's call for its free currency), a Q price through `shop.buyProductByQPoint`,
