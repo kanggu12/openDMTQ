@@ -1,38 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 956 486" width="956" height="486" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="4342 automated checks: Tools and admin pages (unit) 1227; All pages in a real browser 834; Command line and repository (unit) 579; The PC client (unit) 466; The server on the real game files 350; The game server's contract 245; An upgrade from the last release 205; Host install on a clean system 191; Windows bundle under Wine 167; Who reaches an exposed server's admin pages 61; Players sharing one server under load 17">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 956 486" width="956" height="486" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="4913 automated checks: Tools and admin pages (unit) 1457; All pages in a real browser 840; Command line and repository (unit) 618; The PC client (unit) 499; The server on the real game files 350; Who reaches an exposed server's admin pages 311; The game server's contract 250; An upgrade from the last release 212; Host install on a clean system 191; Windows bundle under Wine 168; Players sharing one server under load 17">
 <rect x="-28" y="-28" width="956" height="486" rx="16" fill="#11151a"/>
-<text x="0" y="18" font-size="19" font-weight="700" fill="#eef2f6" text-anchor="start" data-box="0,900">4,342 automated checks before a change reaches a server</text>
+<text x="0" y="18" font-size="19" font-weight="700" fill="#eef2f6" text-anchor="start" data-box="0,900">4,913 automated checks before a change reaches a server</text>
 <text x="0" y="42" font-size="13" fill="#aeb8c3" text-anchor="start" data-box="0,900">Run on every change: most on stand-in files, so that nobody needs the game's files to work on the code.</text>
 <text x="0" y="85" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Tools and admin pages (unit)</text>
 <path d="M330.0,70.0 H836.0 Q840.0,70.0 840.0,74.0 V86.0 Q840.0,90.0 836.0,90.0 H330.0 Z" fill="#8cf23d"/>
-<text x="848" y="85" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">1,227</text>
+<text x="848" y="85" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">1,457</text>
 <text x="0" y="119" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">All pages in a real browser</text>
-<path d="M330.0,104.0 H672.7 Q676.7,104.0 676.7,108.0 V120.0 Q676.7,124.0 672.7,124.0 H330.0 Z" fill="#8cf23d"/>
-<text x="684.65" y="119" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">834</text>
+<path d="M330.0,104.0 H620.0 Q624.0,104.0 624.0,108.0 V120.0 Q624.0,124.0 620.0,124.0 H330.0 Z" fill="#8cf23d"/>
+<text x="632.029" y="119" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">840</text>
 <text x="0" y="153" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Command line and repository (unit)</text>
-<path d="M330.0,138.0 H566.7 Q570.7,138.0 570.7,142.0 V154.0 Q570.7,158.0 566.7,158.0 H330.0 Z" fill="#8cf23d"/>
-<text x="578.66" y="153" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">579</text>
+<path d="M330.0,138.0 H542.3 Q546.3,138.0 546.3,142.0 V154.0 Q546.3,158.0 542.3,158.0 H330.0 Z" fill="#8cf23d"/>
+<text x="554.321" y="153" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">618</text>
 <text x="0" y="187" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">The PC client (unit)</text>
-<path d="M330.0,172.0 H519.7 Q523.7,172.0 523.7,176.0 V188.0 Q523.7,192.0 519.7,192.0 H330.0 Z" fill="#8cf23d"/>
-<text x="531.692" y="187" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">466</text>
+<path d="M330.0,172.0 H500.7 Q504.7,172.0 504.7,176.0 V188.0 Q504.7,192.0 500.7,192.0 H330.0 Z" fill="#8cf23d"/>
+<text x="512.667" y="187" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">499</text>
 <text x="0" y="221" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">The server on the real game files</text>
-<path d="M330.0,206.0 H471.5 Q475.5,206.0 475.5,210.0 V222.0 Q475.5,226.0 471.5,226.0 H330.0 Z" fill="#8cf23d"/>
-<text x="483.477" y="221" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">350</text>
-<text x="0" y="255" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">The game server's contract</text>
-<path d="M330.0,240.0 H427.8 Q431.8,240.0 431.8,244.0 V256.0 Q431.8,260.0 427.8,260.0 H330.0 Z" fill="#8cf23d"/>
-<text x="439.834" y="255" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">245</text>
-<text x="0" y="289" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">An upgrade from the last release</text>
-<path d="M330.0,274.0 H411.2 Q415.2,274.0 415.2,278.0 V290.0 Q415.2,294.0 411.2,294.0 H330.0 Z" fill="#8cf23d"/>
-<text x="423.208" y="289" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">205</text>
-<text x="0" y="323" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Host install on a clean system</text>
-<path d="M330.0,308.0 H405.4 Q409.4,308.0 409.4,312.0 V324.0 Q409.4,328.0 405.4,328.0 H330.0 Z" fill="#8cf23d"/>
-<text x="417.389" y="323" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">191</text>
-<text x="0" y="357" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Windows bundle under Wine</text>
-<path d="M330.0,342.0 H395.4 Q399.4,342.0 399.4,346.0 V358.0 Q399.4,362.0 395.4,362.0 H330.0 Z" fill="#8cf23d"/>
-<text x="407.413" y="357" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">167</text>
-<text x="0" y="391" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Who reaches an exposed server's admin pages</text>
-<path d="M330.0,376.0 H351.4 Q355.4,376.0 355.4,380.0 V392.0 Q355.4,396.0 351.4,396.0 H330.0 Z" fill="#8cf23d"/>
-<text x="363.355" y="391" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">61</text>
+<path d="M330.0,206.0 H448.5 Q452.5,206.0 452.5,210.0 V222.0 Q452.5,226.0 448.5,226.0 H330.0 Z" fill="#8cf23d"/>
+<text x="460.512" y="221" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">350</text>
+<text x="0" y="255" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Who reaches an exposed server's admin pages</text>
+<path d="M330.0,240.0 H434.9 Q438.9,240.0 438.9,244.0 V256.0 Q438.9,260.0 434.9,260.0 H330.0 Z" fill="#8cf23d"/>
+<text x="446.861" y="255" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">311</text>
+<text x="0" y="289" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">The game server's contract</text>
+<path d="M330.0,274.0 H413.5 Q417.5,274.0 417.5,278.0 V290.0 Q417.5,294.0 413.5,294.0 H330.0 Z" fill="#8cf23d"/>
+<text x="425.509" y="289" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">250</text>
+<text x="0" y="323" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">An upgrade from the last release</text>
+<path d="M330.0,308.0 H400.2 Q404.2,308.0 404.2,312.0 V324.0 Q404.2,328.0 400.2,328.0 H330.0 Z" fill="#8cf23d"/>
+<text x="412.207" y="323" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">212</text>
+<text x="0" y="357" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Host install on a clean system</text>
+<path d="M330.0,342.0 H392.9 Q396.9,342.0 396.9,346.0 V358.0 Q396.9,362.0 392.9,362.0 H330.0 Z" fill="#8cf23d"/>
+<text x="404.857" y="357" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">191</text>
+<text x="0" y="391" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Windows bundle under Wine</text>
+<path d="M330.0,376.0 H384.8 Q388.8,376.0 388.8,380.0 V392.0 Q388.8,396.0 384.8,396.0 H330.0 Z" fill="#8cf23d"/>
+<text x="396.806" y="391" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">168</text>
 <text x="0" y="425" font-size="13" fill="#eef2f6" text-anchor="start" data-box="0,324">Players sharing one server under load</text>
-<path d="M330.0,410.0 H333.1 Q337.1,410.0 337.1,414.0 V426.0 Q337.1,430.0 333.1,430.0 H330.0 Z" fill="#8cf23d"/>
-<text x="345.066" y="425" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">17</text>
+<path d="M330.0,410.0 H332.0 Q336.0,410.0 336.0,414.0 V426.0 Q336.0,430.0 332.0,430.0 H330.0 Z" fill="#8cf23d"/>
+<text x="343.951" y="425" font-size="12.5" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="330,900">17</text>
 </svg>
