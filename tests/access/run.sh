@@ -47,8 +47,13 @@ mkdir -p "$WORK/echo"
 cat > "$WORK/echo/echo.php" <<'PHP'
 <?php
 header('Content-Type: application/json');
-echo json_encode(['path' => $_SERVER['REQUEST_URI'], 'real_ip' => $_SERVER['HTTP_X_REAL_IP'] ?? null,
-                  'server_pc' => $_SERVER['HTTP_X_SERVER_PC'] ?? null]);
+$seen = ['path' => $_SERVER['REQUEST_URI'], 'real_ip' => $_SERVER['HTTP_X_REAL_IP'] ?? null,
+         'server_pc' => $_SERVER['HTTP_X_SERVER_PC'] ?? null];
+// A sign-in through a sign-in service: the address the browser came to, which decides where it is sent.
+if (str_starts_with($seen['path'], '/opendmtq/sso/')) {
+    $seen += ['host' => $_SERVER['HTTP_X_FORWARDED_HOST'] ?? null, 'proto' => $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? null];
+}
+echo json_encode($seen, isset($seen['host']) ? JSON_UNESCAPED_SLASHES : 0);
 PHP
 chmod -R a+rX "$WORK"
 docker run -d --name "$NAME-echo" --network "$NET" -u 33:33 -v "$WORK/echo:/echo:ro" --entrypoint php \
@@ -101,6 +106,55 @@ expect() {
   if [ "${got%% *}" = "$want" ]; then pass "$what: $want"; else fail "$what: ${got%% *}, expected $want"; fi
 }
 
+# The sign-ins through a sign-in service on both doors, for the visits as the server is set now: from the server PC, with a
+# proxy's header and from elsewhere, the addresses a browser goes through are passed on, with the visitor's address and the
+# one the browser came to; the site's own question (check) and anything else under /opendmtq/sso is not.
+sso() {
+  local what=$1 door from path got proto
+  for door in 8081 8443; do
+    proto=http
+    [ "$door" = 8081 ] || proto=https
+    for from in "$GATEWAY" "$OUTSIDE"; do
+      for path in "/opendmtq/sso/start?door=site" /opendmtq/sso/callback?state=x /opendmtq/sso/open /opendmtq/sso/out; do
+        got=$(visit "$door" "$from" "$path" "X-Real-IP: 198.51.100.7" "X-Server-PC: yes")
+        if [ "$got" = "200 {\"path\":\"$path\",\"real_ip\":\"$from\",\"server_pc\":null,\"host\":\"game.example.com:8790\",\"proto\":\"$proto\"}" ]; then
+          pass "$what: door $door, from $from, $path passed on"
+        else
+          fail "$what: door $door, from $from, $path: $got"
+        fi
+      done
+      for path in /opendmtq/sso/check /opendmtq/sso/%63heck /opendmtq/sso//check /opendmtq/sso/start/../check /opendmtq/sso/open/../check \
+        //opendmtq/sso/check /opendmtq/sso/check/ /opendmtq/sso/start/check /opendmtq/sso/start%2f..%2fcheck /opendmtq/sso/ /opendmtq/admin/../sso/check; do
+        got=$(visit "$door" "$from" "$path")
+        case "$got" in
+          200*|*real_ip*) fail "$what: door $door, from $from, $path reached the admin service or answered: $got" ;;
+          *) pass "$what: door $door, from $from, $path: ${got%% *}, not passed on" ;;
+        esac
+      done
+    done
+  done
+}
+
+# unlogged <what>: the address a sign-in service sends a browser back to holds its one-time code, which is in none of the
+# server's logs; the address before it, with nothing of the kind, is in them.
+unlogged() {
+  local what=$1 logs
+  visit 8443 "$OUTSIDE" "/opendmtq/sso/start?door=seen-in-the-log" >/dev/null
+  visit 8443 "$OUTSIDE" "/opendmtq/sso/callback?state=a-state&code=a-one-time-code" >/dev/null
+  visit 8081 "$OUTSIDE" "/opendmtq/sso/callback?state=a-state&code=a-one-time-code" >/dev/null
+  # The log's copy goes through a program of its own, which writes it a moment later.
+  for _ in $(seq 1 20); do
+    logs=$(docker logs "$NAME-site" 2>&1; docker exec "$NAME-site" cat /data/logs/access.log 2>/dev/null || true)
+    [ "$(grep -c seen-in-the-log <<<"$logs")" -ge "${2:-2}" ] && break
+    sleep 0.5
+  done
+  if [ "$(grep -c seen-in-the-log <<<"$logs")" -ge "${2:-2}" ] && ! grep -q "a-one-time-code" <<<"$logs"; then
+    pass "$what: a service's one-time code is in no log"
+  else
+    fail "$what: the logs have $(grep -c seen-in-the-log <<<"$logs") lines of the way there and $(grep -c a-one-time-code <<<"$logs") with the code"
+  fi
+}
+
 # Each header a proxy in front adds to say whom it passes on.
 FORWARDED=("X-Forwarded-For: 198.51.100.7" "Forwarded: for=198.51.100.7" "X-Real-IP: 198.51.100.7"
            "X-Forwarded-Host: game.example.com:8790" "X-Forwarded-Proto: https" "Via: 1.1 proxy")
@@ -127,6 +181,9 @@ if [ "$seen" = "200 {\"path\":\"\\/opendmtq\\/admin\\/login\",\"real_ip\":\"$GAT
 else
   fail "what the admin service sees: $seen"
 fi
+
+sso "the admin pages kept to the server PC"
+unlogged "the logs as lines"
 
 echo "-- exposed at a router's own port (PUBLIC_HOST=game.example.com:8443, the server's own LISTEN_PORT=8790): the refusals name the server's own"
 site -e ADMIN_ON_PUBLIC_PORT=no -e ADMIN_LOCAL=gateway -e PUBLIC_HOST=game.example.com:8443 -e LISTEN_PORT=8790
@@ -168,11 +225,23 @@ for door in 8081 8443; do
   done
 done
 
+sso "ADMIN_LOCAL=none"
+
+echo "-- the request logs for a collector (LOG_FORMAT=json), at each level"
+for level in info debug; do
+  site -e ADMIN_ON_PUBLIC_PORT=no -e LOG_FORMAT=json -e LOG_LEVEL=$level
+  unlogged "json, $level"
+done
+# Only the requests answered 500 and above, where the admin service is away: the code in none of them either.
+site -e ADMIN_ON_PUBLIC_PORT=no -e LOG_FORMAT=json -e LOG_LEVEL=warning -e ADMIN_URL=http://127.0.0.1:9
+unlogged "json, warning, the admin service away" 1
+
 echo "-- exposed with --admin-public: over HTTPS from anywhere"
 site -e ADMIN_ON_PUBLIC_PORT=yes -e ADMIN_LOCAL=gateway
 expect 200 8443 "$OUTSIDE" /opendmtq/admin/login
 expect 200 8443 "$OUTSIDE" /opendmtq/api/v1/status
 expect 200 8443 "$GATEWAY" /opendmtq/admin/login "X-Forwarded-For: 198.51.100.7"
+sso "--admin-public"
 
 echo "-- a host install on an internet address: its admin settings (apache.py) in the same Apache"
 mkdir -p "$WORK/host"
@@ -223,6 +292,20 @@ for path in /opendmtq/admin/login /opendmtq/api/v1/status; do
   got=$(host_visit elsewhere "$path")
   if [ "$got" = 403 ]; then pass "host install, from elsewhere, $path: 403"; else
     fail "host install, from elsewhere, $path: $got, expected 403"; fi
+done
+# The sign-ins through a sign-in service there: from anywhere, with a proxy's header too, and never the site's own question.
+for where in loopback elsewhere; do
+  for path in /opendmtq/sso/start /opendmtq/sso/callback /opendmtq/sso/open /opendmtq/sso/out; do
+    got="$(host_visit $where $path) $(host_visit $where $path "X-Forwarded-For: 198.51.100.7")"
+    if [ "$got" = "200 200" ]; then pass "host install, $where, $path: passed on"; else fail "host install, $where, $path: $got"; fi
+  done
+  for path in /opendmtq/sso/check /opendmtq/sso/%63heck /opendmtq/sso/start/../check /opendmtq/admin/../sso/check; do
+    got=$(host_visit $where $path)
+    case "$got" in
+      403|404) pass "host install, $where, $path: $got, not passed on" ;;
+      *) fail "host install, $where, $path: $got" ;;
+    esac
+  done
 done
 # The host install's API refusal from elsewhere, in the API's own form as the server's (its type and its words).
 # shellcheck disable=SC2016  # PHP code: its $variables are PHP's.

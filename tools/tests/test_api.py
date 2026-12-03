@@ -2771,6 +2771,9 @@ PAGE_ACTIONS = {
     "setup_database_restarting": "the wait for the server's restart after the setup's move to another database, as the Server page's has it",
     "setup_start": "the one-time link that signs a browser in on the server PC: the API takes a token instead",
     "login": "a browser's sign-in: the API takes a token instead",
+    # A browser's way to a sign-in service and back (sso.py).
+    **{f"sso_{name}": "a browser's sign-in through a service: the API takes a token instead" for name in ("start", "callback", "open", "out")},
+    "sso_check": "the site's own question to the admin service, with the server's signature",
     "logout": "a browser's sign-out: a token is revoked instead",
     "set_lang": "the pages' language: the API answers in English",
     "old_address": "the pages' old address, which leads to the new one",
@@ -2883,6 +2886,9 @@ GET_ARGS = {
     "setup_start?key": "the one-time link that signs a browser in on the server PC: the API takes a token instead",
     "setup_start?step": "the step that one-time link opens, in a browser",
     "login?next": "the page a browser goes back to after signing in: the API has no sign-in",
+    **{key: "a browser's way to a sign-in service and back: the API has no sign-in" for key in (
+        *(f"sso_start?{name}" for name in ("provider", "door", "next", "port", "challenge", "moved", "from", "fit")),
+        "sso_callback?state", "sso_out?door")},
     "look?for": "the page whose frame it is, for which of its sentences shows: the API's status has the server's state itself",
     "set_lang?to": "the pages' language: the API answers in English",
     "set_lang?next": "the page a browser goes back to after the language switch",

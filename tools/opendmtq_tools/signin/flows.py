@@ -1,7 +1,8 @@
 """The sign-ins under way at an OpenID Connect provider (SignInFlow), ten minutes each: begun when the browser leaves for the
 provider, taken once when it is back, by whichever replica it comes back to.
 
-The state that goes to the provider and back is random and kept as a SHA-256 alone, together with the browser's own mark (a
+The state that goes to the provider and back is random (with its door's name after it, for a person whose sign-in ran out: it
+is then known which page they left) and kept as a SHA-256 alone, together with the browser's own mark (a
 cookie of /opendmtq/sso/ with a random value): someone else's finished sign-in, its address sent to a person, signs that
 person in to nothing, as their browser has another mark. The nonce and the PKCE verifier never leave this server but for the
 two places they are for."""
@@ -22,6 +23,7 @@ LIFE = 600
 # two tabs both end.
 COOKIE = "opendmtq_sso"
 MARK = re.compile(r"[A-Za-z0-9_-]{43}\Z")
+STATE = re.compile(r"[A-Za-z0-9_-]{43}\.[a-z]+\Z")
 
 
 class Flow:
@@ -49,6 +51,12 @@ def challenge_of(verifier):
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
 
 
+def door_of(state):
+    """The door a state names, "" for one that is none. It opens nothing: where a sign-in is not known any more, it says which
+    page the person came from."""
+    return state.rpartition(".")[2] if STATE.match(state or "") else ""
+
+
 def new_mark():
     """A browser's mark: 32 random bytes as the cookie holds them."""
     return secrets.token_urlsafe(32)
@@ -62,7 +70,7 @@ def _hash(state, mark):
 def begin(db, provider_id, door, return_url, carry, mark):
     """A sign-in begun for the browser with mark: its Flow, state with it."""
     flow = Flow(str(provider_id), door, secrets.token_urlsafe(32), secrets.token_urlsafe(48), return_url, dict(carry),
-                state=secrets.token_urlsafe(32))
+                state=f"{secrets.token_urlsafe(32)}.{door}")
     now = int(time.time())
 
     def work(tx):

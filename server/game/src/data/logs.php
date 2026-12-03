@@ -153,10 +153,10 @@ final class OdqLogs
         }
         // The requests: info keeps what the log always left out (text: the live view's polls; json: those and the
         // health checks, as the admin pages' copy of the log), debug keeps every one, warning those answered 500 and
-        // above.
+        // above. None of them has a request whose address holds a sign-in's one-time code (unlogged, opendmtq.conf).
         $which = match ($level) {
-            'debug' => '',
-            'warning' => ' "expr=%{REQUEST_STATUS} >= 500"',
+            'debug' => ' env=!unlogged',
+            'warning' => ' "expr=%{REQUEST_STATUS} >= 500 && -z reqenv(\'unlogged\')"',
             default => $format === 'json' ? ' env=!nolog' : ' env=!liveview',
         };
         if ($format === 'json') {

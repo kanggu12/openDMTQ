@@ -2,7 +2,7 @@
 # Signing in through a provider, against real ones in containers: Keycloak (OpenID Connect), OpenLDAP and Samba as an Active
 # Directory domain controller, each with a certificate of a test authority, people, nested groups, and accounts that are
 # switched off, locked or out of date. What none of them can be made to do (a token signed wrong, an answer that never
-# comes) is tools/tests/test_signin_oidc.py's and test_signin_ldap.py's.
+# comes) is tools/tests/test_signin_providers.py's and test_sso.py's.
 #
 # Usage: tests/signin/run.sh [--up | --down]
 #   --up            starts the providers, writes what they are, and leaves them up

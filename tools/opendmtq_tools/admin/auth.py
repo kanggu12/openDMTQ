@@ -323,6 +323,10 @@ def guard():
     # before_request, after this one). No session cookie is read or made for it.
     if core.is_api(request.path):
         return None
+    # The sign-ins through a service (sso.py) are from before anyone is signed in, from players too, and each brings its own
+    # proof: a state of this browser's alone, a key that works once, the site's signature. Nothing of a session is read there.
+    if request.path.startswith(core.SSO + "/"):
+        return None
     # The old address leads to the new one before anything else (old_address()): a redirect, nothing read or shown.
     # The setup's one-time key (it signs in by itself) and its look at which process answers during a restart, too.
     # What runs this service asks its health, readiness and figures with no sign-in (probes.py; the figures have their
@@ -476,6 +480,32 @@ def admin_check(name, password):
     return None
 
 
+def admin_account(name):
+    """(ID, stamp) of an account with admin rights that is on, as admin_check() gives it once its password was right; None for
+    any other. Never the owner's: that one has no row."""
+    row = account_find(name)
+    return (row["name"], account_stamp(row["pass"])) if row and row["admin"] and not row["off"] else None
+
+
+def sign_in_as(account, stamp):
+    """This browser signed in to these pages as account (stamp: what admin_check() or admin_account() gave with it): a new
+    session in place of whatever it had."""
+    session.clear()
+    session.permanent = True
+    sid = session_begin(account)
+    session.update(ok=True, sid=sid, csrf=secrets.token_urlsafe(24), who=account, stamp=stamp)
+    if stamp == "owner":
+        # The owner's: what of the owner's password it was made with, which a new one ends (owner_stamp()).
+        session["pw"] = owner_stamp()
+        return
+    # When an account last came in, for the list of accounts (the owner's is not in it).
+    try:
+        with db() as con:
+            con.execute("UPDATE SiteUser SET signed_in_at = ? WHERE name = ?", (int(time.time()), account))
+    except DB_ERRORS:
+        pass
+
+
 # The owner's account for the players' site too: the site signs people in with the accounts' table, which has no row
 # for the owner (that account lives in .env, here). The server's database gives the site the owner's ID and password as
 # the table would keep them (ServerKey owner, owner.py), so the ID and password the console and .env name open both doors;
@@ -552,20 +582,7 @@ def login():
             changed("login:no_rights", f"{name}, {ip}")
             flash(t("login.no_rights"), "bad")
         elif who:
-            session.clear()
-            session.permanent = True
-            sid = session_begin(who[0])
-            session.update(ok=True, sid=sid, csrf=secrets.token_urlsafe(24), who=who[0], stamp=who[1])
-            # The owner's: what of the owner's password it was made with, which a new one ends (owner_stamp()).
-            if who[1] == "owner":
-                session["pw"] = owner_stamp()
-            # When an account last came in, for the list of accounts (the owner's is not in it).
-            if who[1] != "owner":
-                try:
-                    with db() as con:
-                        con.execute("UPDATE SiteUser SET signed_in_at = ? WHERE name = ?", (int(time.time()), who[0]))
-                except DB_ERRORS:
-                    pass
+            sign_in_as(*who)
             changed("login:ok", f"{who[0]}, {ip}")
             metrics.signin("admin", "ok")
             target = request.args.get("next", "")

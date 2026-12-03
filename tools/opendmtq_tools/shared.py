@@ -179,6 +179,16 @@ def keep_once(db, kind, kept, life=ONCE_LIFE, hashed=""):
     return token
 
 
+def look_once(db, kind, token):
+    """What keep_once kept under token for kind, left where it is for take_once(): None as that says it."""
+    row = db.row("SELECT value FROM ShownOnce WHERE token_hash = ? AND kind = ? AND expires >= ?",
+                 (token_hash(token), kind, int(time.time()))) if token else None
+    try:
+        return json.loads(row[0]) if row is not None else None
+    except ValueError:
+        return None
+
+
 def take_once(db, kind, token):
     """What keep_once kept under token for kind, once: its row goes with this look, and of two looks at the same moment
     (two replicas) only the one whose delete took the row gets it. None for no token, another kind, a value taken already

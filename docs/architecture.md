@@ -75,8 +75,8 @@ OpenDMTQ adds `/` (sends a visitor to the site), `/opendmtq/` (the site and `hea
 the site), `/apk` (the newest app), `/windows` (the PC client's installer, set up for this server; both go on from where
 a broken download stopped), `/updates/` (the PC client's updates this server hands out), `/ca.crt` (the server's own
 certificate authority), `/live/` (the live view's uploads from phones and PCs), `/opendmtq/admin/` (passed to the admin
-pages; the old `/admin/` leads there) and `/opendmtq/api/` (their API, passed on with them). All of it is on the
-server's one port.
+pages; the old `/admin/` leads there), `/opendmtq/api/` (their API, passed on with them) and `/opendmtq/sso/` (a browser's
+way to a sign-in service and back, the admin service's too). All of it is on the server's one port.
 
 The PC client talks to the site through `/opendmtq/client.php`: `?about` says whether the address is an OpenDMTQ server
 (its version, name and address, and whether its app is built; no sign-in), `?signin` signs in with a site ID and
@@ -859,7 +859,7 @@ admin service with the worker inside it. The Helm chart with a database server r
 | site | `/`, `/opendmtq/` but the admin pages, their API and the live media, `/apk`, `/windows`, `/updates/`, `/thumbs`, `/ca.crt` | `ROLE=site` | any |
 | live | `/live/state`, `/live/upload`, `/live/end`, `/opendmtq/live-media.php/` | `ROLE=live` | 1: its window is its own files |
 | assets | `/DMQ/Songs`, `/DMQ/Patterns`, `/viewImg`, `/patch`, `/static` | `ROLE=assets`, which asks no database | any |
-| admin | `/opendmtq/admin`, `/opendmtq/api` | the tools image | any |
+| admin | `/opendmtq/admin`, `/opendmtq/api`, `/opendmtq/sso/` | the tools image | any |
 | worker | The webhooks' messages, the daily backup, the clean-ups, the cache's figures for the admin pages | the tools image: inside the admin service (`WORKER=inside`), or `python3 -m opendmtq_tools.worker` on port 8001 | 1, working only while it holds the `worker` lease |
 | builder | The app, the PC client's installer and its updates | the tools image, at every start or as the chart's Job | one build at a time, by the `build` lease |
 | migrate | The database's versions | the server image's `setup-db.php --migrate-only`, as the chart's Job before an install or upgrade | |
@@ -1201,6 +1201,23 @@ labels, for both languages and the Grafana dashboard (`deploy/grafana/make.py`).
   plain-HTTP request to it is refused (`403 use_https`) and passed on nowhere: its token has gone out in clear already.
   The database keeps a SHA-256 of each token, compared in constant time; a token that works is never throttled, and
   wrong ones count with the sign-in throttle; a token works while its admin can open the pages ([api.md](api.md)).
+- Sign-ins through a sign-in service (OpenID Connect, or a directory over LDAP) are the admin service's work for every
+  door. The addresses a browser goes through (`/opendmtq/sso/start`, `callback`, `open` and `out`) are passed to it from
+  anywhere, also where the admin pages are kept to the server PC, as players use them; nothing else under
+  `/opendmtq/sso/` is. A sign-in begins with a random state, kept as a hash together with a random mark in the browser's
+  cookie, so that the address of someone else's finished sign-in signs nobody in; with a nonce and an S256 challenge; and
+  ends within ten minutes, once. The service's ID token is taken only with a signature of the service's published keys
+  (never `none`, never one made with a shared secret), for this server's client, from that issuer, within 90 seconds of the
+  clock. No token of the service is kept. The services' secrets are kept encrypted in the database (AES-256-GCM, the key in
+  `ServerKey`), and no page, API answer, log or backup shows one. The request logs leave the callback out, whose address
+  has the service's one-time code.
+- What a door gets of it: the admin pages a session, for an account with admin rights; the site a one-time sign-in that a
+  page of this server posts to it; the PC client, which listens on its own PC, a code that only its own verifier turns
+  into a sign-in (PKCE), within a minute. An ID and a password typed at a door go to a directory only where no account here
+  has them: the owner's ID never, an account with a password here not unless it is linked to a directory. The site asks the
+  admin service for that with a signature of the server's internal key over the question, at an address no proxy passes on.
+  A service that does not answer keeps nobody else waiting: three visitors at most wait for one, everyone after them is told
+  at once for ten seconds, and the owner's and the accounts' own passwords are checked before any service is asked.
 - Sign-ins. The admin pages keep theirs in the database (`AdminSession`, by the SHA-256 of the session's id; the cookie
   signed with a key in `ServerKey`), so a restart signs nobody out, every copy of the admin pages takes the same
   sign-ins, and a sign-out ends one everywhere at once. The limits on wrong passwords count in the database too

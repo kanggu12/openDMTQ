@@ -28,7 +28,7 @@
     {"name": "opendmtq_game_call_duration_seconds", "type": "histogram", "help": "How long each of the game's calls took.", "code": "gd", "buckets": "request",
      "labels": [["kind", ["login", "user", "start", "save", "ranking", "shop", "songs", "achievements", "other"]]]},
     {"name": "opendmtq_signins_total", "type": "counter", "help": "Sign-ins at each door, by outcome.", "code": "si",
-     "labels": [["door", ["platform", "game", "site", "launcher", "admin", "api"]], ["outcome", ["ok", "wrong", "throttled", "off", "banned", "not_allowed", "down"]]]},
+     "labels": [["door", ["platform", "game", "site", "launcher", "admin", "api"]], ["outcome", ["ok", "wrong", "throttled", "off", "banned", "not_allowed", "down", "refused"]]]},
     {"name": "opendmtq_saves_total", "type": "counter", "help": "Plays saved, by outcome.", "code": "sv",
      "labels": [["outcome", ["stored", "record", "paid", "unpaid", "refused", "failed"]]]},
     {"name": "opendmtq_purchases_total", "type": "counter", "help": "The shop's purchases, by currency and outcome.", "code": "pu",

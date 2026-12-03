@@ -11,6 +11,7 @@ it came to, and notes it in the record (events.py).
 
 import contextlib
 import hashlib
+import hmac
 import re
 import secrets
 import sqlite3
@@ -33,6 +34,7 @@ SITE_LINK_LIFE = 60
 CODE_KIND = "sso_launcher"
 OPEN_KIND = "sso_open"
 TRIAL_KIND = "sso_trial"
+ADMIN_KIND = "sso_admin"
 # How long the address that links an account works (a message someone reads tomorrow), and a trial's.
 LINK_LIFE = 7 * 86400
 TRIAL_LIFE = 600
@@ -66,7 +68,7 @@ BOOKKEEPING = ("iss", "aud", "azp", "exp", "iat", "nbf", "nonce", "at_hash", "c_
 class Arrived:
     """What a sign-in came to. outcome, why: errors.py's names (ok and ""); door: where it was begun; provider: its id, name:
     its name; who: the person there; account, admin, made: what they are here (mapping.Settled); carry: what the door gave
-    start()."""
+    start(); tried: what a trial sign-in shows (trial_result()'s form), None at every other door."""
 
     def __init__(self, outcome, why="", door="", provider="", name="", who="", account="", admin=False, made=False, carry=None):
         self.outcome = outcome
@@ -79,6 +81,7 @@ class Arrived:
         self.admin = admin
         self.made = made
         self.carry = dict(carry or {})
+        self.tried = None
 
     @property
     def ok(self):
@@ -119,7 +122,13 @@ def start(db, provider_id, door, base, carry=None, mark="", address=""):
     if not flows.MARK.match(mark or ""):
         mark = flows.new_mark()
     # The provider's document first: where it does not answer, nothing was begun.
-    oidc.discover_for_sign_in(provider, db)
+    try:
+        oidc.discover_for_sign_in(provider, db)
+    except SignInError as e:
+        if not getattr(e, "again", False):
+            # Nobody gets as far as signing in there: its record and its tile say why.
+            _quietly(lambda: events.note(db, provider.id, door, e.outcome, e.why, address=address))
+        raise
     flow = flows.begin(db, provider.id, door, return_url(base), carry or {}, mark)
     return oidc.authorize_url(db, provider, flow), mark
 
@@ -150,14 +159,15 @@ def back(db, query, mark, owner="", address=""):
         return Arrived(e.outcome, e.why)
     except DB_ERRORS:
         return Arrived("down", "database")
-    provider, person, account = None, None, ""
+    # again: the answer of a provider that is not asked just now, which was noted when it was.
+    provider, person, account, tried, again = None, None, "", None, False
     try:
         provider = _for_browser(db, flow.provider, flow.door)
         person = _who_is_back(db, provider, flow, query)
         # It sent the browser to this address: that one is registered there.
         _quietly(lambda: providers.note_return(db, provider.id, flow.return_url))
         if flow.door == "test":
-            _keep_trial(db, provider, flow, person, owner)
+            tried = _trial(db, provider, person, owner)
             arrived = _arrived("ok", "", flow, provider, person)
         elif flow.door == "link":
             account = str(flow.carry.get("account") or "")
@@ -173,12 +183,14 @@ def back(db, query, mark, owner="", address=""):
                 account = links.account_of(db, provider.id, person.subject) or ""
         arrived = _arrived(e.outcome, e.why, flow, provider, person, account=account)
         if flow.door == "test":
-            _quietly(lambda: _keep_failed_trial(db, flow, person, e))
-        if getattr(e, "again", False):
-            return arrived
+            tried = _failed_trial(person, e)
+        again = getattr(e, "again", False)
     except DB_ERRORS:
         arrived = _arrived("down", "database", flow, provider, person)
-    if provider is not None:
+    if tried is not None:
+        arrived.tried = tried
+        _quietly(lambda: _keep_result(db, flow.carry, tried))
+    if provider is not None and not again:
         _quietly(lambda: events.note(db, provider.id, flow.door, arrived.outcome, arrived.why, arrived.who, arrived.account, address))
     return arrived
 
@@ -214,30 +226,37 @@ def _who_is_back(db, provider, flow, query):
     return oidc.finish(db, provider, flow, code)
 
 
-def _keep_trial(db, provider, flow, person, owner):
-    """What a trial sign-in shows on the sheet that waits for it: who it was, and what the rules and the accounts here make of
-    them. Nothing of theirs is changed or made."""
+def _trial(db, provider, person, owner):
+    """What a trial sign-in shows, on the sheet that waits for it and in the browser it was made in: who it was, and what the
+    rules and the accounts here make of them. Nothing of theirs is changed or made."""
     role, account = mapping.role_of(provider.rules, person), links.account_of(db, provider.id, person.subject)
     new = account is None and role != "refuse" and provider.make_accounts
     if new:
         taken = lambda name: name.casefold() == owner.casefold() or mapping.is_taken(db, name)
         account = mapping.free_id(mapping.id_base(person), taken)
     why = "rules_refuse" if role == "refuse" else "no_account" if account is None else ""
-    _keep_result(db, flow, {"ok": not why, "why": why, "values": {"login": person.who} if why else {}, "who": person.who,
-                            "email": person.email, "groups": person.groups,
-                            "claims": {k: v for k, v in person.claims.items() if k not in BOOKKEEPING}, "role": role,
-                            "account": account or "", "new": new})
+    return {"ok": not why, "why": why, "values": {"login": person.who} if why else {}, "who": person.who, "email": person.email,
+            "groups": person.groups, "claims": {k: v for k, v in person.claims.items() if k not in BOOKKEEPING}, "role": role,
+            "account": account or "", "new": new}
 
 
-def _keep_failed_trial(db, flow, person, e):
+def _failed_trial(person, e):
     """A trial sign-in that did not go through, with why."""
-    _keep_result(db, flow, {"ok": False, "why": e.why, "values": e.values, "who": person.who if person is not None else "",
-                            "email": "", "groups": [], "claims": {}, "role": "", "account": "", "new": False})
+    return {"ok": False, "why": e.why, "values": e.values, "who": person.who if person is not None else "", "email": "",
+            "groups": [], "claims": {}, "role": "", "account": "", "new": False}
 
 
-def _keep_result(db, flow, result):
+def trial_stopped(db, carry, e):
+    """A trial sign-in that could not even begin (start() raised e), kept for the sheet that waits for it: what trial_result()
+    gives."""
+    result = _failed_trial(None, e)
+    _quietly(lambda: _keep_result(db, carry, result))
+    return result
+
+
+def _keep_result(db, carry, result):
     """A trial's result kept under the token that open_once() handed on."""
-    hashed = str(flow.carry.get("result") or "")
+    hashed = str(carry.get("result") or "")
     if hashed:
         shared.keep_once(db, TRIAL_KIND, result, TRIAL_LIFE, hashed=hashed)
 
@@ -384,10 +403,28 @@ def open_once(db, base, what, provider_id, account=""):
     return {"url": f"{base.rstrip('/')}/opendmtq/sso/open#{key}", "expires": int(time.time()) + life, "result": result}
 
 
-def opened(db, key):
+def opened(db, key, look=False):
     """What a one-time address was made for, taken: {"do": "trial" | "link", "provider", "account", "result"}, or None for a
-    key that is none, was used or ran out. Its way on is start() with the door "test" or "link" and it as carry."""
-    return shared.take_once(db, OPEN_KIND, key)
+    key that is none, was used or ran out. Its way on is start() with the door "test" or "link" and it as carry. look: only
+    looked at, for the page that says what it is before the person goes on."""
+    return (shared.look_once if look else shared.take_once)(db, OPEN_KIND, key)
+
+
+def admin_key(db, account, provider, page, fit):
+    """A one-time key that signs the browser in to the admin pages as account at the address it began at, where that is
+    another than the server's own (the server PC's localhost, to which the admin pages may be kept). fit: the challenge of
+    the mark that browser has there (flows.challenge_of), so that nobody else's key fits it. provider: (its id, its name);
+    page: where it goes on to."""
+    return shared.keep_once(db, ADMIN_KIND, {"account": account, "provider": provider[0], "name": provider[1], "next": page,
+                                             "fit": fit}, CODE_LIFE)
+
+
+def admin_opened(db, key, mark):
+    """admin_key()'s {"account", "provider", "name", "next"}, taken, or None: no such key, used, older than a minute, or for another
+    browser."""
+    kept = shared.take_once(db, ADMIN_KIND, key)
+    fits = kept is not None and flows.MARK.match(mark or "") and hmac.compare_digest(str(kept["fit"]), flows.challenge_of(mark))
+    return kept if fits else None
 
 
 def trial_result(db, token):

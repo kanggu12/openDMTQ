@@ -132,7 +132,9 @@ def log_lines(found, logs):
         # PHP's notices and deprecations out when only the problems are wanted.
         lines.append(f"php_admin_value error_reporting {QUIET_PHP}")
     if form == "json":
-        which = {"debug": "", "warning": ' "expr=%{REQUEST_STATUS} >= 500"'}.get(level, " env=!nolog")
+        # Never a request whose address holds a sign-in's one-time code (unlogged, httpd_conf).
+        which = {"debug": " env=!unlogged",
+                 "warning": ' "expr=%{REQUEST_STATUS} >= 500 && -z reqenv(\'unlogged\')"'}.get(level, " env=!nolog")
         lines += [JSON_FORMAT, f"CustomLog {logs_pipe(found, '--access', 'access.jsonl')} opendmtq-json{which}"]
     return lines
 
@@ -201,6 +203,8 @@ def httpd_conf(values, found, logs=("text", "info")):
         'SetEnvIf Request_URI "^/(?:live/|opendmtq/live-media\\.php)" nolog',
         "SetEnvIfExpr \"%{REQUEST_URI} == '/opendmtq/live.php' && %{QUERY_STRING} =~ /^list=/\" nolog",
         "SetEnvIfExpr \"%{QUERY_STRING} == 'live=1' && %{REQUEST_URI} =~ m#^/opendmtq/(index\\.php)?$#\" nolog",
+        # The way back from a sign-in service: its address has the service's one-time code.
+        'SetEnvIf Request_URI "^/opendmtq/sso/callback$" nolog unlogged',
         f"CustomLog {log_pipe(found, 'access.log')} combined env=!nolog",
         # Every request to the figures' reader, the health checks and the live view's polls too (each a route there).
         METRICS_FORMAT,
@@ -226,10 +230,15 @@ def api_refusal(code, message):
     return '{\\"error\\": {\\"code\\": \\"%s\\", \\"message\\": \\"%s\\"}}' % (code, message)
 
 
+# The addresses a browser goes through on its way to a sign-in service and back (tools/opendmtq_tools/admin/sso.py).
+SSO_PATHS = "^/opendmtq/sso/(?:start|callback|open|out)$"
+
+
 def admin_conf(values):
     """The admin pages (/opendmtq/admin) and their API (/opendmtq/api) on the server's one port, passed to the admin
     service on loopback: from anywhere on a local network address; on an internet one (or with ADMIN_ON_PUBLIC_PORT=no)
-    from the server PC only, as this install has no HTTPS to keep the password and the tokens safe on the way."""
+    from the server PC only, as this install has no HTTPS to keep the password and the tokens safe on the way. The sign-ins
+    through a sign-in service (/opendmtq/sso/) from anywhere, as players go through them too."""
     target = f"http://127.0.0.1:{admin_port(values)}"
     port = listen_port(values)
     lines = [
@@ -245,6 +254,14 @@ def admin_conf(values):
         '<LocationMatch "^/(opendmtq/)?admin/login">',
         "    LimitRequestBody 8192",
         "</LocationMatch>",
+        # The addresses a browser goes through to a sign-in service and back, and no other there: the site's own question to
+        # the admin service (/opendmtq/sso/check) is never passed on. As the server image's (server/entrypoint.sh).
+        f'<LocationMatch "{SSO_PATHS}">',
+        '    RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"',
+        "    RequestHeader unset X-Server-PC",
+        "    LimitRequestBody 8192",
+        "</LocationMatch>",
+        f'ProxyPassMatch "{SSO_PATHS}" "{target}" timeout=40',
         f'ProxyPass "/opendmtq/admin" "{target}/opendmtq/admin" timeout=900',
         f'ProxyPassReverse "/opendmtq/admin" "{target}/opendmtq/admin"',
         # Their address until 2026-11, which the admin service sends on to the new one.
@@ -253,6 +270,8 @@ def admin_conf(values):
         # The API, on the same terms as the pages: its uploads and downloads take as long.
         f'ProxyPass "/opendmtq/api" "{target}/opendmtq/api" timeout=900',
         f'ProxyPassReverse "/opendmtq/api" "{target}/opendmtq/api"',
+        # A sign-in that ended goes on to a page of the site or of the admin pages.
+        f'ProxyPassReverse "/opendmtq" "{target}/opendmtq"',
     ]
     if not (values.get("ADMIN_ON_PUBLIC_PORT", "yes") == "yes" and env.is_lan_only(values["PUBLIC_HOST"])):
         # The server PC only (Apache's "local": loopback), on this same port; anyone else is told where they open. A

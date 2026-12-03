@@ -251,6 +251,9 @@ def json_error(status, code, message, headers=None, extra=None):
 # players, /opendmtq/admin for the owner). Until 2026-11 they were at /admin, which now leads here (old_address()).
 BASE = "/opendmtq/admin"
 
+# The addresses of the sign-ins through a service (sso.py), beside them: they work from anywhere the players' site does.
+SSO = "/opendmtq/sso"
+
 app = Flask(__name__, static_url_path=BASE + "/static")
 
 app.request_class = AdminRequest

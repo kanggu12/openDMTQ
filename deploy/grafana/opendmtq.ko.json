@@ -3101,6 +3101,25 @@
                 "value": "응답 없음"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "refused"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "거부"
+              }
+            ]
           }
         ]
       },

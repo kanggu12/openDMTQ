@@ -16,6 +16,7 @@ FAIL."""
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -128,6 +129,9 @@ def sqlite_case(reader):
           == "/opendmtq/ready" and server["livenessProbe"]["httpGet"]["path"] == "/opendmtq/health")
     admin = container(api, "admin")
     check("SQLite: the admin pages beside the server on 127.0.0.1", admin and "127.0.0.1:8000" in " ".join(admin["command"]))
+    check("SQLite: a sign-in service's way back to the api pod, out of the router's log",
+          re.search(r"location \^~ /opendmtq/sso/ \{\s+access_log off;\s+error_log /dev/stderr crit;\s+proxy_pass http://api;",
+                    named(objects, "ConfigMap", "t-opendmtq-router")["data"]["nginx.conf"]))
     check("SQLite: the router's one upstream for the api", "upstream api" in named(objects, "ConfigMap", "t-opendmtq-router")
           ["data"]["nginx.conf"])
     return objects
@@ -198,6 +202,8 @@ def network_case(reader):
           and "upstream api" not in conf)
     check("MariaDB: the game's paths to the game, the admin pages through the site, uploads to the live view",
           "proxy_pass http://game;" in conf and "location = /live/upload" in conf and "proxy_pass http://live;" in conf)
+    check("MariaDB: a sign-in service's way back to the admin pages through the site, out of the router's log",
+          re.search(r"location \^~ /opendmtq/sso/ \{\s+access_log off;\s+error_log /dev/stderr crit;\s+proxy_pass http://site;", conf))
     pdbs = {o["metadata"]["name"] for o in objects if o["kind"] == "PodDisruptionBudget"}
     check("MariaDB: the game and the site keep a pod through a node's drain", {"t-opendmtq-game", "t-opendmtq-site"} <= pdbs)
     builder = named(objects, "Job", "t-opendmtq-builder")

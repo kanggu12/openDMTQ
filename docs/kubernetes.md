@@ -331,7 +331,8 @@ the cap, as the limit in force is the smaller of the two on storage that enforce
 claim survives `helm uninstall`; delete it yourself when you want the recordings gone.
 
 Requests under `/live/` are left out of the router's logs except for critical errors, as the device ids are in their
-addresses. The media requests are left out of its access log too.
+addresses. The media requests are left out of its access log too, and so are those under `/opendmtq/sso/`, where a browser
+comes back from a sign-in service with the service's one-time code.
 
 ## Measured
 

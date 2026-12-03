@@ -2338,6 +2338,31 @@ class HostAdminConfTest(unittest.TestCase):
             self.assertIn("http://localhost:8790/opendmtq/admin/", conf)
             self.assertNotIn("18791/opendmtq/admin/\"", conf)
 
+    def test_the_sign_ins_through_a_service_from_anywhere(self):
+        # SSO-046: a browser's way to a sign-in service and back is passed on whatever the admin pages are kept to, with no rule
+        # of who may come; the site's own question to the admin service never. The addresses are the server image's and the
+        # admin service's own.
+        passed = '"^/opendmtq/sso/(?:start|callback|open|out)$"'
+        for values in ({"PUBLIC_HOST": "game.example.com:8790"}, {"PUBLIC_HOST": "192.168.0.10:8790"},
+                       {"PUBLIC_HOST": "192.168.0.10:8790", "ADMIN_ON_PUBLIC_PORT": "no"}):
+            with mock.patch.object(self.apache, "admin_port", lambda v: 18791):
+                conf = self.apache.admin_conf(values)
+            self.assertIn(f'ProxyPassMatch {passed} "http://127.0.0.1:18791" timeout=40\n', conf)
+            own = re.search(r'<LocationMatch "\^/opendmtq/sso/.*?</LocationMatch>', conf, re.S).group(0)
+            self.assertNotIn("Require", own)
+            self.assertIn('RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"', own)
+        with open(os.path.join(ROOT, "server", "entrypoint.sh"), encoding="utf-8") as f:
+            self.assertIn("ProxyPassMatch " + passed.replace("$", "\\$"), f.read())
+        with open(os.path.join(ROOT, "tools", "opendmtq_tools", "admin", "sso.py"), encoding="utf-8") as f:
+            routes = set(re.findall(r'@app\.route\(SSO \+ "/(\w+)"', f.read()))
+        self.assertEqual(routes, {"start", "callback", "open", "out", "check"})
+        # On each of the server image's three doors, before the site's own paths.
+        with open(os.path.join(ROOT, "server", "apache", "opendmtq.conf"), encoding="utf-8") as f:
+            doors = f.read().split("<VirtualHost ")[1:]
+        self.assertEqual(len(doors), 3)
+        for door in doors:
+            self.assertLess(door.index("IncludeOptional /var/opendmtq/run/sso-pass.conf"), door.index("Include /etc/apache2/opendmtq/site.conf"))
+
 
 class HostPhpIniTest(unittest.TestCase):
     """The Windows bundle's php.ini (host/opendmtq_host/apache.py, DEP-140): PHP loads its extensions with Windows' ANSI

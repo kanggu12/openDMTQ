@@ -46,6 +46,17 @@ location ~ ^/(?:(?:opendmtq/)?admin|opendmtq/api)(?:/|$) {
   proxy_send_timeout 900s;
 }
 
+# The sign-ins through a sign-in service (/opendmtq/sso/), from anywhere: the api's, beside its admin pages. Out of this log and of nginx's error
+# lines, as the way back has the service's one-time code in its address; a service that is slow to answer is waited for
+# longer than a page.
+location ^~ /opendmtq/sso/ {
+  access_log off;
+  error_log /dev/stderr crit;
+  proxy_pass http://api;
+  proxy_buffering off;
+  proxy_read_timeout 45s;
+}
+
 # Live view (docs/live.md): the api's, on the same terms as "/" below, and out of this access
 # log as out of the server's: a phone polls and uploads constantly, with its device ids in the
 # address, which is also why only critical errors are logged here (a failed request's error line
@@ -125,6 +136,17 @@ location ~ ^/(?:DMQ/rpc(?:\.php)?(?:/.*)?|api/.+|accounts/.+|apps/.+|members(?:/
   proxy_pass http://game;
   proxy_buffering off;
   proxy_read_timeout 30s;
+}
+
+# The sign-ins through a sign-in service (/opendmtq/sso/), from anywhere: the admin pages' pods, through the site's. Out of this log and of nginx's error
+# lines, as the way back has the service's one-time code in its address; a service that is slow to answer is waited for
+# longer than a page.
+location ^~ /opendmtq/sso/ {
+  access_log off;
+  error_log /dev/stderr crit;
+  proxy_pass http://site;
+  proxy_buffering off;
+  proxy_read_timeout 45s;
 }
 
 # Admin pages and their API: through the site's pods, whose Apache passes them on to the admin pages' pods with its

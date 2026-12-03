@@ -127,7 +127,8 @@ CONF
 # the admin service has no port of its own anybody uses.
 PASS=/var/opendmtq/run/admin-pass.conf
 PROXY=/var/opendmtq/run/admin-proxy.conf
-rm -f "$PASS" "$PROXY"
+SSO=/var/opendmtq/run/sso-pass.conf
+rm -f "$PASS" "$PROXY" "$SSO"
 # The server PC itself, as this server sees its visits (compose only): the gateway of the stack's network, through which
 # Docker Engine on Linux passes a visit to localhost. ADMIN_LOCAL=gateway says so (the CLI sets it); Docker Desktop
 # passes every visit, from anywhere, from such an address, so there the CLI sets none and no visit counts as local.
@@ -146,6 +147,21 @@ if [ "${ADMIN_LOCAL:-}" = gateway ] && [ "${EDGE_DOORS:-yes}" = yes ]; then
     fi
 fi
 if [ -n "${ADMIN_URL:-}" ]; then
+    # The sign-ins through a sign-in service (/opendmtq/sso/) are the admin service's too, and players' as well as the
+    # owner's: on every door and from anywhere, also where the admin pages are kept to the server PC. The addresses a browser
+    # goes through and no other: the site's own question to the admin service (/opendmtq/sso/check) is never passed on.
+    cat > "$SSO" <<CONF
+<LocationMatch "^/opendmtq/sso/(?:start|callback|open|out)\$">
+    # The visitor's own address, as on the admin pages' paths.
+    RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"
+    RequestHeader unset X-Server-PC
+    # A one-time key is the most that is sent here.
+    LimitRequestBody 8192
+</LocationMatch>
+# As long as a service is waited for (ten seconds, and the code's exchange after it), not as long as an upload takes.
+ProxyPassMatch "^/opendmtq/sso/(?:start|callback|open|out)\$" "$ADMIN_URL" timeout=40 disablereuse=On
+ProxyPassReverse "/opendmtq" "$ADMIN_URL/opendmtq"
+CONF
     cat > "$PASS" <<CONF
 # The visitor's real address for the admin's sign-in throttle; any client-sent value is replaced. On the paths passed to
 # the admin service alone: the server's own pages take a visit with that header for one a proxy passed on, and the

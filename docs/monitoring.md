@@ -69,7 +69,7 @@ are a version.
 | `opendmtq_http_response_bytes_total` | counter | `part`, `route` | Bytes of the answers' bodies. |
 | `opendmtq_game_calls_total` | counter | `kind` (login, user, start, save, ranking, shop, songs, achievements, other), `outcome` (ok, handled, retry, refused_signature, refused_ban, refused_sign_in, error) | The game's calls in its batches, by kind and outcome. |
 | `opendmtq_game_call_duration_seconds` | histogram | `kind` (login, user, start, save, ranking, shop, songs, achievements, other) | How long each of the game's calls took. |
-| `opendmtq_signins_total` | counter | `door` (platform, game, site, launcher, admin, api), `outcome` (ok, wrong, throttled, off, banned, not_allowed, down) | Sign-ins at each door, by outcome. |
+| `opendmtq_signins_total` | counter | `door` (platform, game, site, launcher, admin, api), `outcome` (ok, wrong, throttled, off, banned, not_allowed, down, refused) | Sign-ins at each door, by outcome. |
 | `opendmtq_saves_total` | counter | `outcome` (stored, record, paid, unpaid, refused, failed) | Plays saved, by outcome. |
 | `opendmtq_purchases_total` | counter | `currency` (max, q, free), `outcome` (bought, unlimited, refused, failed) | The shop's purchases, by currency and outcome. |
 | `opendmtq_refusals_total` | counter | `why` (too_large, signature, ban, throttle, cross_site, csrf, use_https, not_local) | Requests refused before any work, by why. |
