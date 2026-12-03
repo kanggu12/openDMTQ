@@ -57,6 +57,14 @@ const check = (name, ok, detail = '') => {
     await page.type('#password', PASSWORD);
     return leads(page, () => page.click('#kc-login'), where);
   };
+  // Another account there: its form comes with the name of who is signed in, and a button to an empty one.
+  const another = async (page, button, who, where) => {
+    await leads(page, () => page.click(button), '/realms/');
+    check('another account there is asked for', !!(await page.$('#password')), page.url());
+    await leads(page, () => page.click('#reset-login'), '/realms/');
+    await page.waitForSelector('#username', { visible: true, timeout: LONG });
+    return at_keycloak(page, who, where);
+  };
   const with_button = async (page, at, name) => {
     await go(page, at);
     const words = await page.$$eval('.way-button', all => all.map(b => b.innerText.trim()));
@@ -212,10 +220,13 @@ const check = (name, ok, detail = '') => {
     check('MY PAGE says what the account signs in with', (await text(player)).includes('Keycloak'), await text(player, 'main'));
 
     const outsider = await person();
-    await with_button(outsider, '/opendmtq/login.php', 'Keycloak');
+    await with_button(outsider, '/opendmtq/login.php?next=%2Fopendmtq%2Franking.php', 'Keycloak');
     await at_keycloak(outsider, 'mina', '/opendmtq/sso/');
     const why = await text(outsider);
     check('who is in no group that may sign in reads so, with the way back', why.includes('mina of Keycloak may not sign in to this server.') && why.includes('Sign in again'), why);
+    // Keycloak would let the same person in again by itself.
+    const other = await another(outsider, 'main:not([hidden]) .way-button', 'juno', `${HOME}/opendmtq/`);
+    check('and somebody else signs in with it, on the page that was asked for', other.startsWith(`${HOME}/opendmtq/ranking.php`) && (await text(outsider)).includes('juno'), other);
 
     const typed = await person();
     await go(typed, '/opendmtq/login.php');
@@ -243,6 +254,8 @@ const check = (name, ok, detail = '') => {
     const once = asked.length;
     await owner.click(`${S} [data-back]`);
     await pause(200);
+    // (The path is offered where the server reads the server PC's files. The page does the same with it there, so it is asked for here.)
+    await owner.$eval(`${S} .step.on [data-way]`, b => { b.hidden = false; });
     await owner.click(`${S} .step.on [data-way]`);
     await pause(150);
     await next();
@@ -279,9 +292,12 @@ const check = (name, ok, detail = '') => {
     check('and its tile is in use at once', (await owner.$eval(`#way-${id}`, t => t.dataset.state)) === 'on', await tiles());
 
     // ---- an admin, by their group there
-    const admin = await person();
+    const admin = outsider;
     await with_button(admin, '/opendmtq/admin/login', 'Keycloak');
-    await at_keycloak(admin, 'sena', '/opendmtq/admin/');
+    await admin.waitForSelector('[role=alert]', { timeout: LONG });
+    const none = await text(admin);
+    check('who has no admin rights reads so at the form', none.includes('juno') && none.includes('Sign in with another account'), none);
+    await another(admin, '.way-button', 'sena', '/opendmtq/admin/');
     check('who is in the admins\' group is on the admin pages', !!(await admin.$('.bar nav a')) && !admin.url().includes('login'), admin.url());
     await go(admin, '/opendmtq/admin/accounts');
     const rows = await text(admin, 'table.accounts');
