@@ -27,6 +27,9 @@ REST = 10
 AT_ONCE, AT_ONCE_ALL = 3, 6
 # How long one look may take before the next visitor is told that the provider does not answer, when no more may wait.
 SLOW = 1.0
+# The same for a visitor whose wait would take one of the threads the rest of the server is left (AT_ONCE_ALL's others): a few
+# times what the provider needed the last time it answered, and at least this long.
+SHORT = 0.25
 
 
 def within(seconds):
@@ -267,20 +270,31 @@ class _Gate:
         self.began = {}
         self.error = None
         self.rest_until = 0.0
+        # How long its last look that came to an answer took; None until there was one.
+        self.usual = None
 
-    def refusal(self, everyone):
+    def patience(self, last_threads):
+        """How long the oldest look under way may have taken for a visitor to wait for its end. last_threads: this visitor is
+        one more than may be at the providers' altogether, and holds a thread the owner signs in on."""
+        if not last_threads:
+            return SLOW
+        return SLOW / 2 if self.usual is None else min(SLOW, max(SHORT, 3 * self.usual))
+
+    def refusal(self, everyone, last_threads):
         """The reason a new look is refused with now, "wait" for one that may wait for another to end, or None for one that
-        may begin. everyone: every gate's looks under way."""
+        may begin. everyone: every gate's looks under way; last_threads as patience() takes it."""
         now = time.monotonic()
         if self.error is not None and (now < self.rest_until or self.began):
             # It did not answer the last time: one look at a time finds out whether it is back.
             return self.error
         if len(self.began) < AT_ONCE and everyone < AT_ONCE_ALL:
             return None
-        return "slow" if self.began and now - min(self.began.values()) > SLOW else "wait"
+        return "slow" if self.began and now - min(self.began.values()) > self.patience(last_threads) else "wait"
 
 
 _gates = {}
+# The visitors who wait for another's look to end, of all providers.
+_waiting = []
 _changed = threading.Condition()
 
 
@@ -292,29 +306,38 @@ def pass_through(provider, at, until, work):
     began = time.monotonic()
     with _changed:
         here = _gates.setdefault(provider.id, _Gate())
-        while True:
-            refused = here.refusal(sum(len(g.began) for g in _gates.values()))
-            if refused is None:
-                break
-            if isinstance(refused, SignInError):
-                raise _again(refused)
-            rest = until - time.monotonic()
-            if refused == "slow" or rest <= 0:
-                raise _again(SignInError("timeout", address=at, seconds=_whole(time.monotonic() - began)))
-            # Until another is done, or the ones under way have taken too long.
-            _changed.wait(min(rest, SLOW / 4))
+        # In the order they came: the first few of those who wait may wait longest.
+        _waiting.append(me)
+        try:
+            while True:
+                everyone = sum(len(g.began) for g in _gates.values())
+                refused = here.refusal(everyone, everyone + _waiting.index(me) >= AT_ONCE_ALL)
+                if refused is None:
+                    break
+                if isinstance(refused, SignInError):
+                    raise _again(refused)
+                rest = until - time.monotonic()
+                if refused == "slow" or rest <= 0:
+                    raise _again(SignInError("timeout", address=at, seconds=_whole(time.monotonic() - began)))
+                # Until another is done, or the ones under way have taken too long.
+                _changed.wait(min(rest, SHORT / 5))
+        finally:
+            _waiting.remove(me)
         here.began[me] = time.monotonic()
-    failed = None
+    failed, answered = None, True
     try:
         return work()
     except SignInError as e:
+        answered = e.outcome != "down"
         # Only a wait in vain costs the others something: a server that is off refuses at once, and is asked each time, so
         # that people sign in the moment it is back.
         failed = e if e.why in ("timeout", "name_unknown") and time.monotonic() - here.began[me] > SLOW / 2 else None
         raise
     finally:
         with _changed:
-            here.began.pop(me, None)
+            took = time.monotonic() - here.began.pop(me)
+            if answered:
+                here.usual = took
             here.error, here.rest_until = failed, time.monotonic() + REST if failed else 0.0
             _changed.notify_all()
 

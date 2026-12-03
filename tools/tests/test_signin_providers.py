@@ -16,6 +16,7 @@ import struct
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.parse
 from unittest import mock
@@ -746,6 +747,49 @@ class Reaching(SignedIn):
                 self.assertGreater(time.monotonic() - began, 0.9)
             providers.turn(self.lite, p.id, True)
             self.assertEqual(reach._gates, {})
+
+    def test_threads_left_for_the_owner(self):
+        # SSO-049: eight visitors, as many as the service has threads, at one that answered a moment ago and does not now: two
+        # of them are told in a moment, so that the owner's own sign-in finds a thread. While it does answer, slowly, the same
+        # eight are all served in their turn.
+        p, ends = types.SimpleNamespace(id="one"), threading.Event()
+        self.addCleanup(reach.forget, p.id)
+        reach.forget(p.id)
+
+        def visit(seconds, out):
+            """One visitor's look, of so many seconds."""
+            try:
+                reach.pass_through(p, "dc", reach.within(5), lambda: ends.wait(seconds))
+                out.append("")
+            except reach.SignInError as e:
+                out.append(e.why)
+
+        def crowd(seconds):
+            """Eight at once, and what each came to as they are done."""
+            out = []
+            for _ in range(8):
+                threading.Thread(target=visit, args=(seconds, out), daemon=True).start()
+            return out
+
+        def came(out, number, within):
+            """Whether so many are done within so many seconds."""
+            until = time.monotonic() + within
+            while len(out) < number and time.monotonic() < until:
+                time.sleep(0.01)
+            return len(out) >= number
+
+        visit(0.02, [])
+        out = crowd(5)
+        self.assertTrue(came(out, 2, reach.SHORT + 0.25), out)
+        self.assertEqual(out, ["timeout"] * 2)
+        ends.set()
+        self.assertTrue(came(out, 8, 2), out)
+        ends.clear()
+        reach.forget(p.id)
+        visit(0.2, [])
+        out = crowd(0.2)
+        self.assertTrue(came(out, 8, 3), out)
+        self.assertEqual(out, [""] * 8)
 
 
 @unittest.skipUnless(HAVE and providers.library("ldap"), "needs ldap3 and cryptography (the tools image has them)")
