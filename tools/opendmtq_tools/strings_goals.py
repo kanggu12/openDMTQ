@@ -45,6 +45,7 @@ STRINGS = {
         # -------- quests
         "goals.no_place": "The places are weekly, game and level.",
         "goals.no_quest": "There is no such quest.",
+        "goals.bad_own_way": "{goal}: only this quest opens that song, so nobody could do it.",
         "goals.line_full": "One place holds {n} quests.",
         "goals.bad_each": "The next quest comes each day, each week or when the one before is done.",
         "goals.bad_day": "A day of the week is from 1 (Monday) to 7 (Sunday).",
@@ -126,6 +127,7 @@ STRINGS = {
         # -------- quests
         "goals.no_place": "자리는 주간, 게임, 레벨 세 곳입니다.",
         "goals.no_quest": "없는 퀘스트입니다.",
+        "goals.bad_own_way": "{goal}: 이 퀘스트로만 열리는 곡이라 아무도 할 수 없는 목표입니다.",
         "goals.line_full": "한 자리에는 퀘스트를 {n}개까지 둘 수 있습니다.",
         "goals.bad_each": "다음 퀘스트는 매일, 매주, 또는 앞의 퀘스트를 끝냈을 때 나옵니다.",
         "goals.bad_day": "요일은 1(월요일)부터 7(일요일)까지입니다.",

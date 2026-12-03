@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "22f3df28",
+ "commit": "3badfc80",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1266,12 +1266,21 @@
    ]
   },
   {
+   "sqlite": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
+   "mysql": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
+   "mariadb": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
+   "pgsql": "SELECT gift FROM \"Mail\" WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
+   "where": [
+    "server/game/src/mails.php:21"
+   ]
+  },
+  {
    "sqlite": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
    "mysql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
    "mariadb": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
    "pgsql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM \"Mail\"\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM \"PlayerMail\" WHERE \"PlayerMail\".mail_id = \"Mail\".id AND \"PlayerMail\".guid = :g) ORDER BY show_at DESC NULLS LAST, id DESC NULLS LAST",
    "where": [
-    "server/game/src/mails.php:28"
+    "server/game/src/mails.php:39"
    ]
   },
   {
@@ -1280,7 +1289,7 @@
    "mariadb": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "pgsql": "INSERT INTO \"PlayerMail\" (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "where": [
-    "server/game/src/mails.php:97"
+    "server/game/src/mails.php:108"
    ]
   },
   {
@@ -1413,7 +1422,7 @@
    "mariadb": "INSERT INTO GameSetting (name, value) VALUES (:n, :v) ON DUPLICATE KEY UPDATE value = VALUES(value)",
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (:n, :v) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
-    "server/game/src/quests.php:67"
+    "server/game/src/quests.php:79"
    ]
   },
   {
@@ -1422,7 +1431,7 @@
    "mariadb": "SELECT quest_id, round, counts, done_at FROM PlayerQuest WHERE guid = :g AND (round = 0 OR round >= :s)",
    "pgsql": "SELECT quest_id, round, counts, done_at FROM \"PlayerQuest\" WHERE guid = :g AND (round = 0 OR round >= :s)",
    "where": [
-    "server/game/src/quests.php:92"
+    "server/game/src/quests.php:104"
    ]
   },
   {
@@ -1431,7 +1440,7 @@
    "mariadb": "SELECT COUNT(*) FROM Quest WHERE id = :q",
    "pgsql": "SELECT COUNT(*) FROM \"Quest\" WHERE id = :q",
    "where": [
-    "server/game/src/quests.php:218"
+    "server/game/src/quests.php:230"
    ]
   },
   {
@@ -1440,7 +1449,7 @@
    "mariadb": "INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)\n                  ON DUPLICATE KEY UPDATE counts = VALUES(counts), done_at = VALUES(done_at), changed_at = VALUES(changed_at)",
    "pgsql": "INSERT INTO \"PlayerQuest\" (guid, quest_id, round, counts, done_at, changed_at) VALUES (:g, :q, :r, :c, :d, :now)\n                  ON CONFLICT (guid, quest_id, round) DO UPDATE SET counts = excluded.counts, done_at = excluded.done_at, changed_at = excluded.changed_at",
    "where": [
-    "server/game/src/quests.php:221"
+    "server/game/src/quests.php:233"
    ]
   },
   {
@@ -2896,7 +2905,7 @@
    "where": [
     "tools/opendmtq_tools/admin/game.py:535",
     "tools/opendmtq_tools/admin/goals.py:256",
-    "tools/opendmtq_tools/admin/quests.py:210"
+    "tools/opendmtq_tools/admin/quests.py:237"
    ]
   },
   {
@@ -3624,12 +3633,21 @@
    ]
   },
   {
+   "sqlite": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
+   "mysql": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
+   "mariadb": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
+   "pgsql": "SELECT gift FROM \"Mail\" WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
+   "where": [
+    "tools/opendmtq_tools/admin/quests.py:50"
+   ]
+  },
+  {
    "sqlite": "SELECT quest_id, round, COUNT(*) FROM PlayerQuest WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "mysql": "SELECT quest_id, round, COUNT(*) FROM PlayerQuest WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "mariadb": "SELECT quest_id, round, COUNT(*) FROM PlayerQuest WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "pgsql": "SELECT quest_id, round, COUNT(*) FROM \"PlayerQuest\" WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:78"
+    "tools/opendmtq_tools/admin/quests.py:90"
    ]
   },
   {
@@ -3638,7 +3656,7 @@
    "mariadb": "INSERT INTO Quest (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"Quest\" (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:132"
+    "tools/opendmtq_tools/admin/quests.py:159"
    ]
   },
   {
@@ -3647,7 +3665,7 @@
    "mariadb": "UPDATE Quest SET place = ?, pos = ?, set_key = ?, is_on = ?, words = ?, goals = ?, gifts = ?, who = ?, since_guid = ?, players = ?, level = ?,\n                          from_at = ?, until_at = ?, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET place = ?, pos = ?, set_key = ?, is_on = ?, words = ?, goals = ?, gifts = ?, who = ?, since_guid = ?, players = ?, level = ?,\n                          from_at = ?, until_at = ?, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:161"
+    "tools/opendmtq_tools/admin/quests.py:188"
    ]
   },
   {
@@ -3656,7 +3674,7 @@
    "mariadb": "DELETE FROM PlayerQuest WHERE quest_id = ? AND done_at IS NULL",
    "pgsql": "DELETE FROM \"PlayerQuest\" WHERE quest_id = ? AND done_at IS NULL",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:180"
+    "tools/opendmtq_tools/admin/quests.py:207"
    ]
   },
   {
@@ -3665,7 +3683,7 @@
    "mariadb": "DELETE FROM Quest WHERE id = ?",
    "pgsql": "DELETE FROM \"Quest\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:181"
+    "tools/opendmtq_tools/admin/quests.py:208"
    ]
   },
   {
@@ -3674,7 +3692,7 @@
    "mariadb": "UPDATE Quest SET pos = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET pos = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:199"
+    "tools/opendmtq_tools/admin/quests.py:226"
    ]
   },
   {
@@ -3683,7 +3701,7 @@
    "mariadb": "DELETE FROM GameSetting WHERE name = ?",
    "pgsql": "DELETE FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:211"
+    "tools/opendmtq_tools/admin/quests.py:238"
    ]
   },
   {
@@ -3692,7 +3710,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE set_key = ? AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE set_key = ? AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:276"
+    "tools/opendmtq_tools/admin/quests.py:303"
    ]
   },
   {
@@ -3701,7 +3719,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND set_key <> ? AND set_key <> '' AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE place = ? AND set_key <> ? AND set_key <> '' AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:282"
+    "tools/opendmtq_tools/admin/quests.py:309"
    ]
   },
   {
@@ -3710,7 +3728,7 @@
    "mariadb": "UPDATE Quest SET is_on = 1, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET is_on = 1, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:290"
+    "tools/opendmtq_tools/admin/quests.py:317"
    ]
   },
   {
@@ -3719,7 +3737,7 @@
    "mariadb": "SELECT quest_id, round, counts, done_at FROM PlayerQuest WHERE guid = ?",
    "pgsql": "SELECT quest_id, round, counts, done_at FROM \"PlayerQuest\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:309"
+    "tools/opendmtq_tools/admin/quests.py:336"
    ]
   },
   {
@@ -3728,7 +3746,7 @@
    "mariadb": "SELECT guid, round, done_at FROM PlayerQuest WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT ?",
    "pgsql": "SELECT guid, round, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:331"
+    "tools/opendmtq_tools/admin/quests.py:358"
    ]
   },
   {

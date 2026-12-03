@@ -79,6 +79,16 @@ class Rules(unittest.TestCase):
             with self.subTest(case["about"]):
                 self.assertIs(quest_rules.sound({"goals": case["goals"]}, self.names["charts"], fits), case["sound"])
 
+    def test_what_nobody_can_open(self):
+        """A quest whose song nobody can open stands aside: closed for good, or opened by the quest itself alone."""
+        fits = quest_rules.chart_fits(self.names["charts"], set(self.book["hidden"]))
+        for case in self.book["shut"]:
+            with self.subTest(case["about"]):
+                given = {(kind, int(number)) for kind, number in (name.split(":") for name in case["given"])}
+                found = quest_rules.shut_songs({(lock["kind"], lock["target"]): lock for lock in case["locks"]}, {q["id"]: q for q in case["quests"]},
+                                               self.names["charts"], fits, given, self.book["now"])
+                self.assertEqual([q["id"] for q in case["quests"] if q["on"] and quest_rules.sound(q, self.names["charts"], fits, found)], case["can"])
+
     def test_lines(self):
         """The quest a player has in a place."""
         for case in self.book["lines"]:

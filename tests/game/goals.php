@@ -549,5 +549,21 @@ foreach (['Quest', 'PlayerQuest', 'Mail', 'PlayerMail', 'PlayLock', 'PlayerOpen'
     $db->run("DELETE FROM $table");
 }
 
+// ------------------------------------------------------------------ GAME-343: a quest whose song nobody can open
+
+lock('song', 4, [['type' => 'given']]);
+$own = quest('level', 0, [['what' => 'clear', 'song' => 4]], [['type' => 'song', 'value' => 4]]);
+$next = quest('level', 1, [['what' => 'all_combo']], []);
+$has = static fn (): string => (string)(call('game.getOwnQuestList', [9571])['level_quest']['quest_name'] ?? '');
+check('GAME-343 a quest that asks for the very song it gives stands aside, and the line goes on', str_contains($has(), 'ALL COMBO'), $has());
+$mail = mail_to(['line' => ['en' => 'A song']], ['type' => 'song', 'value' => 4], ['who' => 'some', 'players' => [9572]]);
+check('GAME-343 with a mail that gives the song it is there', str_contains($has(), "Clear '"), $has());
+$db->run("DELETE FROM Mail WHERE id = $mail");
+lock('song', 4, [['type' => 'nobody'], ['type' => 'level', 'value' => 99]]);
+check('GAME-343 and where a level opens it', str_contains($has(), "Clear '"), $has());
+foreach (['Quest', 'PlayLock'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+
 echo $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);

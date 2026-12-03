@@ -55,6 +55,13 @@ $fits = odq_chart_fits($book['names']['charts'], array_fill_keys($book['hidden']
 foreach ($book['sound'] as $case) {
     check('can be done: ' . $case['about'], odq_quest_sound(['goals' => $case['goals']], $book['names']['charts'], $fits), $case['sound']);
 }
+foreach ($book['shut'] as $case) {
+    $locks = array_combine(array_map(static fn (array $lock): string => "$lock[kind]:$lock[target]", $case['locks']), $case['locks']);
+    $quests = array_column($case['quests'], null, 'id');
+    $shut = odq_shut($locks, $quests, $book['names']['charts'], $fits, array_fill_keys($case['given'], true), $book['now']);
+    check('nobody can open: ' . $case['about'], array_keys(array_filter($quests, static fn (array $quest): bool => $quest['on']
+        && odq_quest_sound($quest, $book['names']['charts'], $fits, $shut))), $case['can']);
+}
 foreach ($book['detail'] as $case) {
     check('the detail: ' . $case['about'], odq_quest_detail($case['goals'], $case['dates'], $case['text']), $case['shown']);
 }

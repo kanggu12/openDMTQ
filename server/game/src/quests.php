@@ -31,6 +31,17 @@ function odq_quests(): array
     });
 }
 
+/* The songs with something nobody can open now (odq_shut()): none without a lock or a quest. */
+function odq_quests_shut(): array
+{
+    if (!odq_locks() || !odq_quests()) {
+        return [];
+    }
+    ['charts' => $charts, 'fits' => $fits] = odq_song_index();
+    // What a mail gives as well is asked only where something is shut without it.
+    return odq_shut(odq_locks(), odq_quests(), $charts, $fits, [], time()) ? odq_shut(odq_locks(), odq_quests(), $charts, $fits, odq_mails_give(), time()) : [];
+}
+
 /*
  * The lines of the three places, place => ['line' => quests that are on and can be done, 'round' => odq_round() or null, 'turn' =>
  * the id of the round's quest or null]; a place without a quest is not in it. Worked out once a request. The turn of a round is
@@ -41,8 +52,9 @@ function odq_quest_lines(): array
     return OdqOnce::get('quest lines', static function (): array {
         $index = odq_song_index();
         $of = [];
+        $shut = odq_quests_shut();
         foreach (odq_quests() as $quest) {
-            if ($quest['on'] && odq_quest_sound($quest, $index['charts'], $index['fits'])) {
+            if ($quest['on'] && odq_quest_sound($quest, $index['charts'], $index['fits'], $shut)) {
                 $of[$quest['place']][] = $quest;
             }
         }

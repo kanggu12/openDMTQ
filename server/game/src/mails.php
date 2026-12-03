@@ -14,6 +14,17 @@ function odq_mails_any(): bool
         WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now) LIMIT 1', [':now' => time()]) ?? []) !== []);
 }
 
+/* What the mails that are there now give, "song:12" => true, to whomever. */
+function odq_mails_give(): array
+{
+    $out = [];
+    foreach (odq_try_rows(odq_db(), "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)", [':now' => time()]) ?? [] as $row) {
+        $gift = odq_json_row($row['gift']);
+        $out[($gift['type'] ?? '') . ':' . (int)($gift['value'] ?? 0)] = true;
+    }
+    return $out;
+}
+
 /* A mail's row as the rules and the pages take it. */
 function odq_mail_row(array $row): array
 {

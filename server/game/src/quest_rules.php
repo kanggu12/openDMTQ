@@ -149,35 +149,107 @@ function odq_chart_fits(array $charts, array $hidden = []): array
     return array_map('count', $songs);
 }
 
-/* Whether the server has the songs a goal asks for: none of a kind it names, and nobody could ever reach it. */
-function odq_goal_possible(array $goal, array $charts, array $fits): bool
+/*
+ * Whether the server has the songs a goal asks for: none of a kind it names, and nobody could ever reach it. $shut: the songs with
+ * something nobody can open (odq_shut()).
+ */
+function odq_goal_possible(array $goal, array $charts, array $fits, array $shut = []): bool
 {
-    if (isset($goal['song'])) {
-        foreach (isset($fits['song:' . (int)$goal['song']]) ? $charts : [] as $chart) {
-            // Any of that song's charts that is of the kind asked.
+    // Any of those charts that is of the kind asked.
+    $any = static function (array $charts) use ($goal): bool {
+        foreach ($charts as $chart) {
             if (odq_play_meets(['what' => 'play'] + $goal, [0, 'S', 0, 0, true, true], $chart)) {
                 return true;
             }
         }
         return false;
+    };
+    if (isset($goal['song'])) {
+        $song = (int)$goal['song'];
+        return isset($fits["song:$song"]) && $any($shut[$song]['left'] ?? $charts);
     }
     $songs = $fits[($goal['line'] ?? '') . ':' . ($goal['signature'] ?? '') . ':' . (int)($goal['stars'] ?? 0)] ?? 0;
+    // Without the songs whose charts of that kind are all among what nobody can open.
+    foreach ($shut as $song => $of) {
+        $songs -= isset($fits["song:$song"]) && $any($of['all']) && !$any($of['left']) ? 1 : 0;
+    }
     return $songs >= (empty($goal['different']) ? 1 : max(1, (int)($goal['count'] ?? 1)));
 }
 
 /*
- * Whether a quest can be shown and done: one to five goals, each of a kind this version knows and possible with the server's
- * songs. Any other stands aside in its line, which goes on without it: the game ends at a quest of more goals or of none, and
- * a line whose next quest nobody can do would end there for everyone.
+ * The songs with something nobody can open now, song => ['all' => its charts, 'left' => those that are not so]: closed by a lock none
+ * of whose rules can ever hold, and given by nothing. A rule or a gift of a quest is a way only where the quest can be done, so one
+ * that asks for the very song it alone opens shuts it. $locks: odq_locks(); $quests: every quest, by id; $given: "song:12" => true of
+ * what a mail that is there gives. Worked out from nothing that can be done: each quest found to be so may open the song of another.
  */
-function odq_quest_sound(array $quest, array $charts, array $fits): bool
+function odq_shut(array $locks, array $quests, array $charts, array $fits, array $given, int $now): array
+{
+    $tight = [];
+    foreach ($locks as $name => $lock) {
+        $rules = $lock['rules'] ?: [['type' => 'nobody']];
+        // The kinds of rule that can be no way; any other may hold some day.
+        $hard = count(array_filter($rules, static fn (array $rule): bool => in_array($rule['type'] ?? '', ['nobody', 'given', 'quest'], true)));
+        if ($lock['kind'] !== 'item' && ($lock['mode'] === 'all' ? $hard > 0 : $hard === count($rules)) && !isset($given[$name]) && odq_is_time($lock, $now)) {
+            $tight[$name] = ['rules' => $rules] + $lock;
+        }
+    }
+    $gives = [];
+    foreach ($tight ? $quests : [] as $id => $quest) {
+        foreach ($quest['gifts'] as $gift) {
+            $gives[($gift['type'] ?? '') . ':' . (int)($gift['value'] ?? 0)][] = $id;
+        }
+    }
+    // One that is off was on for some, and its turn may come again.
+    $can = array_filter($quests, static fn (array $quest): bool => !$quest['on']);
+    do {
+        $closed = array_filter($tight, static function (array $lock) use ($gives, $can): bool {
+            $by = $gives["$lock[kind]:$lock[target]"] ?? [];
+            if (array_intersect_key(array_flip($by), $can)) {
+                return false;
+            }
+            $ways = count(array_filter($lock['rules'], static fn (array $rule): bool => match ($rule['type'] ?? '') {
+                'nobody' => false,
+                'quest' => isset($can[(int)($rule['value'] ?? 0)]),
+                // With no quest that gives it, the owner does, by name or with a mail to come.
+                'given' => !$by,
+                default => true,
+            }));
+            return $lock['mode'] === 'all' ? $ways < count($lock['rules']) : $ways === 0;
+        });
+        if (!$closed) {
+            return [];
+        }
+        $songs = [];
+        foreach ($closed as $lock) {
+            $songs[$lock['kind'] === 'song' ? $lock['target'] : ($charts[$lock['target']][0] ?? 0)] = ['all' => [], 'left' => []];
+        }
+        foreach ($charts as $id => $chart) {
+            if (isset($songs[$chart[0]])) {
+                $songs[$chart[0]]['all'][] = $chart;
+                if (!isset($closed["song:$chart[0]"]) && !isset($closed["chart:$id"])) {
+                    $songs[$chart[0]]['left'][] = $chart;
+                }
+            }
+        }
+        $more = array_filter(array_diff_key($quests, $can), static fn (array $quest): bool => odq_quest_sound($quest, $charts, $fits, $songs));
+        $can += $more;
+    } while ($more);
+    return $songs;
+}
+
+/*
+ * Whether a quest can be shown and done: one to five goals, each of a kind this version knows and possible with the server's
+ * songs, but for those nobody can open ($shut). Any other stands aside in its line, which goes on without it: the game ends at a
+ * quest of more goals or of none, and a line whose next quest nobody can do would end there for everyone.
+ */
+function odq_quest_sound(array $quest, array $charts, array $fits, array $shut = []): bool
 {
     $asks = odq_goal_book()['goal'];
     if (!is_array($quest['goals']) || count($quest['goals']) < 1 || count($quest['goals']) > $asks['most']) {
         return false;
     }
     foreach ($quest['goals'] as $goal) {
-        if (!is_array($goal) || !in_array($goal['what'] ?? null, $asks['what'], true) || !odq_goal_possible($goal, $charts, $fits)) {
+        if (!is_array($goal) || !in_array($goal['what'] ?? null, $asks['what'], true) || !odq_goal_possible($goal, $charts, $fits, $shut)) {
             return false;
         }
     }

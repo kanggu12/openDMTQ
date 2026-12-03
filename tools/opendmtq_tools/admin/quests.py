@@ -6,8 +6,8 @@ import json
 import time
 
 from .. import conditions, quest_rules
-from . import game, goals
-from .core import Refused, changed, db, t
+from . import game, goals, locks
+from .core import Refused, changed, db, lang, t
 
 # The longest name (a row of the game's list) and text (the room of its detail) of a quest.
 NAME_MOST = 40
@@ -40,23 +40,35 @@ def rule_of(con, place):
     return {"each": about["each"], "day": about["day"], "hour": about["hour"], **(rule if rule.get("each") in ("day", "week", "done") else {})}, turn
 
 
+def shut(con, known, rows=None):
+    """The songs with something nobody can open now (quest_rules.shut_songs()), by every lock, every quest (rows, or as they are kept) and
+    what the mails that are there give."""
+    now, closed = int(time.time()), locks.read(con)
+    if not closed:
+        return {}
+    given = {(gift.get("type"), gift.get("value")) for gift in (goals.load(r[0], {}) for r in con.execute(
+        "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)", (now, now)).fetchall())}
+    return quest_rules.shut_songs(closed, {q["id"]: q for q in (read(con) if rows is None else rows)}, known.charts, known.fits, given, now)
+
+
 def lines(con, known, rows=None):
     """Each place as it stands now: {place: {rule, round (quest_rules.round_of()), turn (the id of the round's quest), line (its quests
-    that are on and can be done), all (every quest of it)}}."""
+    that are on and can be done), all (every quest of it), shut (shut(), the same for all)}}."""
     rows, now, out = read(con) if rows is None else rows, int(time.time()), {}
+    closed = shut(con, known, rows)
     for place in conditions.book()["places"]:
         rule, last = rule_of(con, place)
         every = [q for q in rows if q["place"] == place]
-        line = [q for q in every if q["on"] and quest_rules.sound(q, known.charts, known.fits)]
+        line = [q for q in every if q["on"] and quest_rules.sound(q, known.charts, known.fits, closed)]
         around = quest_rules.round_of(rule, now)
         turn = quest_rules.turn_of(last, [q for q in line if q["who"] == "all" and quest_rules.is_time(q, now)], around["number"]) if around else None
-        out[place] = {"rule": rule, "round": around, "turn": turn, "line": line, "all": every}
+        out[place] = {"rule": rule, "round": around, "turn": turn, "line": line, "all": every, "shut": closed}
     return out
 
 
-def view(con, quest, known, done=None, rule=None):
+def view(con, quest, known, done=None, rule=None, closed=None):
     """One quest as the pages and the API show it. done: how many players have finished it in the round that is on (or once, where it is
-    for good). shown: whether its place's dates and its text fit the game's own detail, with its goals (rule: its place's, read where it is not handed). can: whether it can be shown and done with this server's songs; a quest that cannot stands aside."""
+    for good). shown: whether its place's dates and its text fit the game's own detail, with its goals (rule: its place's, read where it is not handed). can: whether it can be shown and done with this server's songs, but for those nobody can open (closed: shut(), likewise); a quest that cannot stands aside."""
     words = quest_rules.quest_words(quest, known.names)
     dates = (rule or rule_of(con, quest["place"])[0])["each"] != "done"
     return {"id": quest["id"], "place": quest["place"], "pos": quest["pos"], "set": quest["set"] or None, "on": quest["on"],
@@ -64,7 +76,7 @@ def view(con, quest, known, done=None, rule=None):
             "goals": [{**goal, **({"different": True} if goal.get("different") else {}), "says": quest_rules.goal_line(goal, known.names)} for goal in quest["goals"] if isinstance(goal, dict)],
             "gifts": [known.gift(gift) for gift in quest["gifts"]], **goals.who_view(con, quest), "level": quest["level"],
             "from": quest["from_at"], "until": quest["until_at"], "shown": quest_rules.detail(len(quest["goals"]), dates, words["text"]),
-            "can": quest_rules.sound(quest, known.charts, known.fits), "done": done}
+            "can": quest_rules.sound(quest, known.charts, known.fits, shut(con, known) if closed is None else closed), "done": done}
 
 
 def listed():
@@ -79,7 +91,7 @@ def listed():
         places = []
         for place, is_now in stand.items():
             around = is_now["round"]
-            here = [view(con, q, known, done.get((q["id"], around["id"] if around and q["who"] == "all" else 0), 0), is_now["rule"]) for q in is_now["all"]]
+            here = [view(con, q, known, done.get((q["id"], around["id"] if around and q["who"] == "all" else 0), 0), is_now["rule"], is_now["shut"]) for q in is_now["all"]]
             places.append({"place": place, "name": conditions.book()["places"][place]["name"], **is_now["rule"],
                            "round": {"from": around["from"], "until": around["until"]} if around else None, "now": is_now["turn"], "quests": here})
         sets = sets_view(con, stand)
@@ -123,7 +135,22 @@ def checked(con, sent, known, was=None):
         out["level"] = level
     else:
         out["level"] = None
+    if was["goals"] is None or "goals" in sent or "gifts" in sent:
+        own_way(con, out, known)
     return out
+
+
+def own_way(con, quest, known):
+    """Refuses a quest with a goal nobody could do because the quest itself is the only way to its song: done, it would open what it asks
+    to be played."""
+    others = [q for q in read(con) if q["id"] != quest.get("id")]
+    mine = {**quest, "id": quest.get("id", 0), "on": True}
+    closed = shut(con, known, [*others, mine])
+    # The same as if it had been done by someone: what is open then, only this quest opens.
+    done = shut(con, known, [*others, {**mine, "on": False}]) if closed else {}
+    for goal in quest["goals"]:
+        if not quest_rules.goal_possible(goal, known.charts, known.fits, closed) and quest_rules.goal_possible(goal, known.charts, known.fits, done):
+            raise Refused(400, "bad_own_way", t("goals.bad_own_way", goal=quest_rules.goal_line(goal, known.names)[lang()]))
 
 
 def insert(tx, quest, pos, set_key, now):

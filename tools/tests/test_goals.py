@@ -304,6 +304,32 @@ class QuestsTest(unittest.TestCase):
             self.assertEqual([q["can"] for q in found["quests"]], [False, True])
             self.assertEqual(found["now"], after["id"])
 
+    def test_a_quest_that_alone_opens_what_it_asks_for(self):
+        with Server():
+            locks.save(["song:4"], {"rules": [{"type": "given"}]})
+            with self.assertRaises(Refused) as e:
+                quests.save(None, {"goals": [{"what": "clear"}, {"song": 4}], "gifts": [{"type": "song", "value": 4}]})
+            self.assertEqual((e.exception.code, e.exception.sentence()), ("bad_own_way", "Clear 'Made 4': only this quest opens that song, so nobody could do it."))
+            # The owner may give it by name, so a quest that does not give it can ask for it; its gift makes it the only way.
+            quest = quests.save(None, {"goals": [{"song": 4}]})
+            self.assertTrue(quest["can"])
+            with self.assertRaises(Refused):
+                quests.save(quest["id"], {"gifts": [{"type": "song", "value": 4}]})
+            # Another way there is: a quest of two goals that gives it too.
+            other = quests.save(None, {"goals": [{"song": 5}], "gifts": [{"type": "song", "value": 4}]})
+            self.assertTrue(quests.save(quest["id"], {"gifts": [{"type": "song", "value": 4}]})["can"])
+            # With that one deleted nobody can do it: it stands aside, the line goes on, and turning it off and on is as before.
+            quests.delete(other["id"])
+            last = quests.save(None, {"goals": [{"song": 6}]})
+            found = self.place("game")
+            self.assertEqual(([q["can"] for q in found["quests"]], found["now"]), ([False, True], last["id"]))
+            self.assertFalse(quests.save(quest["id"], {"on": True})["can"])
+            # A song closed for everybody afterwards, and open again.
+            locks.save(["song:6"], {"rules": [{"type": "nobody"}]})
+            self.assertEqual([q["can"] for q in self.place("game")["quests"]], [False, False])
+            locks.remove()
+            self.assertEqual([q["can"] for q in self.place("game")["quests"]], [True, True])
+
     def test_order_rule_and_what_they_begin_anew(self):
         with Server() as inst:
             ids = [quests.save(None, {"goals": [{"count": n}]})["id"] for n in (1, 2, 3)]

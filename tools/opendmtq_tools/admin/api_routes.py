@@ -110,6 +110,7 @@ LOCK_BAD = [(400, "bad_target", "No target, more than 5,000, or one that is no s
             (400, "bad_time", "A time that is none."), (400, "bad_time_order", "until is not after from.")]
 QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "No such result of a play; a value outside its range is bad_ and what was asked (bad_score, bad_count)."),
              (400, "bad_no_chart", "The server has fewer songs of that kind than the goal asks for."),
+             (400, "bad_own_way", "A goal on a song that only this quest opens, which nobody could do."),
              (400, "bad_gifts", "More than 3 gifts."), (400, "bad_gift", "No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range."),
              (400, "bad_gift_gone", "The server has no such song, chart or item."), (400, "bad_gift_twice", "The same gift twice."),
              (400, "bad_name", "A name past 40 letters."), (400, "bad_text", "A text past 300 letters."), (400, "bad_players", "some without players, or more than 500."),
