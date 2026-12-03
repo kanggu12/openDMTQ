@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "cbe43019",
+ "commit": "52e3a335",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1972,6 +1972,96 @@
    ]
   },
   {
+   "sqlite": "SELECT target, at, how FROM PlayerOpen WHERE guid = :g AND kind = 'item'",
+   "mysql": "SELECT target, at, how FROM PlayerOpen WHERE guid = :g AND kind = 'item'",
+   "mariadb": "SELECT target, at, how FROM PlayerOpen WHERE guid = :g AND kind = 'item'",
+   "pgsql": "SELECT target, at, how FROM \"PlayerOpen\" WHERE guid = :g AND kind = 'item'",
+   "where": [
+    "server/portal/goals_lib.php:234"
+   ]
+  },
+  {
+   "sqlite": "SELECT quest_id FROM PlayerQuest WHERE guid = :g AND round = 0 AND done_at IS NOT NULL",
+   "mysql": "SELECT quest_id FROM PlayerQuest WHERE guid = :g AND round = 0 AND done_at IS NOT NULL",
+   "mariadb": "SELECT quest_id FROM PlayerQuest WHERE guid = :g AND round = 0 AND done_at IS NOT NULL",
+   "pgsql": "SELECT quest_id FROM \"PlayerQuest\" WHERE guid = :g AND round = 0 AND done_at IS NOT NULL",
+   "where": [
+    "server/portal/goals_lib.php:306"
+   ]
+  },
+  {
+   "sqlite": "SELECT quest_id, done_at FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL ORDER BY done_at DESC, quest_id DESC",
+   "mysql": "SELECT quest_id, done_at FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL ORDER BY done_at DESC, quest_id DESC",
+   "mariadb": "SELECT quest_id, done_at FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL ORDER BY done_at DESC, quest_id DESC",
+   "pgsql": "SELECT quest_id, done_at FROM \"PlayerQuest\" WHERE guid = :g AND done_at IS NOT NULL ORDER BY done_at DESC NULLS LAST, quest_id DESC NULLS LAST",
+   "where": [
+    "server/portal/goals_lib.php:341"
+   ]
+  },
+  {
+   "sqlite": "SELECT d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid = :guid",
+   "mysql": "SELECT d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid = :guid",
+   "mariadb": "SELECT d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid = :guid",
+   "pgsql": "SELECT d.app FROM \"PlayerDevice\" d JOIN \"Member\" m ON m.puid = d.puid WHERE m.guid = :guid",
+   "where": [
+    "server/portal/goals_lib.php:356"
+   ]
+  },
+  {
+   "sqlite": "SELECT mail_id FROM PlayerMail WHERE guid = :g LIMIT 1",
+   "mysql": "SELECT mail_id FROM PlayerMail WHERE guid = :g LIMIT 1",
+   "mariadb": "SELECT mail_id FROM PlayerMail WHERE guid = :g LIMIT 1",
+   "pgsql": "SELECT mail_id FROM \"PlayerMail\" WHERE guid = :g LIMIT 1",
+   "where": [
+    "server/portal/goals_lib.php:371"
+   ]
+  },
+  {
+   "sqlite": "SELECT mail_id, width, height FROM MailPicture WHERE mail_id IN ({implode(',', array_map('intval', $ids))})",
+   "mysql": "SELECT mail_id, width, height FROM MailPicture WHERE mail_id IN ({implode(',', array_map('intval', $ids))})",
+   "mariadb": "SELECT mail_id, width, height FROM MailPicture WHERE mail_id IN ({implode(',', array_map('intval', $ids))})",
+   "pgsql": "SELECT mail_id, width, height FROM \"MailPicture\" WHERE mail_id IN ({implode(',', array_map('intval', $ids))})",
+   "where": [
+    "server/portal/goals_lib.php:378"
+   ]
+  },
+  {
+   "sqlite": "SELECT p.mail_id, p.opened_at, p.how, m.show_at FROM PlayerMail p JOIN Mail m ON m.id = p.mail_id WHERE p.guid = :g",
+   "mysql": "SELECT p.mail_id, p.opened_at, p.how, m.show_at FROM PlayerMail p JOIN Mail m ON m.id = p.mail_id WHERE p.guid = :g",
+   "mariadb": "SELECT p.mail_id, p.opened_at, p.how, m.show_at FROM PlayerMail p JOIN Mail m ON m.id = p.mail_id WHERE p.guid = :g",
+   "pgsql": "SELECT p.mail_id, p.opened_at, p.how, m.show_at FROM \"PlayerMail\" p JOIN \"Mail\" m ON m.id = p.mail_id WHERE p.guid = :g",
+   "where": [
+    "server/portal/goals_lib.php:404"
+   ]
+  },
+  {
+   "sqlite": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id IN ({implode(',', array_keys($here))})",
+   "mysql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id IN ({implode(',', array_keys($here))})",
+   "mariadb": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id IN ({implode(',', array_keys($here))})",
+   "pgsql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM \"Mail\" WHERE id IN ({implode(',', array_keys($here))})",
+   "where": [
+    "server/portal/goals_lib.php:412"
+   ]
+  },
+  {
+   "sqlite": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id = :m",
+   "mysql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id = :m",
+   "mariadb": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id = :m",
+   "pgsql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM \"Mail\" WHERE id = :m",
+   "where": [
+    "server/portal/goals_lib.php:428"
+   ]
+  },
+  {
+   "sqlite": "SELECT opened_at, how FROM PlayerMail WHERE guid = :g AND mail_id = :m",
+   "mysql": "SELECT opened_at, how FROM PlayerMail WHERE guid = :g AND mail_id = :m",
+   "mariadb": "SELECT opened_at, how FROM PlayerMail WHERE guid = :g AND mail_id = :m",
+   "pgsql": "SELECT opened_at, how FROM \"PlayerMail\" WHERE guid = :g AND mail_id = :m",
+   "where": [
+    "server/portal/goals_lib.php:429"
+   ]
+  },
+  {
    "sqlite": "SELECT 1 FROM Member LIMIT 1",
    "mysql": "SELECT 1 FROM Member LIMIT 1",
    "mariadb": "SELECT 1 FROM Member LIMIT 1",
@@ -1986,7 +2076,7 @@
    "mariadb": "SELECT guid, nickname FROM ({PLAYER_ROWS}) AS r",
    "pgsql": "SELECT guid, nickname FROM ({PLAYER_ROWS}) AS r",
    "where": [
-    "server/portal/lib.php:934"
+    "server/portal/lib.php:937"
    ]
   },
   {
@@ -2089,6 +2179,15 @@
    "pgsql": "SELECT l.guid, l.playing, l.pattern_id, l.play_at, m.nickname\n                             FROM \"LiveSwitch\" l JOIN ({PLAYER_ROWS}) m ON m.guid = l.guid\n                            WHERE l.live = 1 ORDER BY l.guid NULLS FIRST",
    "where": [
     "server/portal/live_lib.php:918"
+   ]
+  },
+  {
+   "sqlite": "SELECT type, data FROM MailPicture WHERE mail_id = :m",
+   "mysql": "SELECT type, data FROM MailPicture WHERE mail_id = :m",
+   "mariadb": "SELECT type, data FROM MailPicture WHERE mail_id = :m",
+   "pgsql": "SELECT type, data FROM \"MailPicture\" WHERE mail_id = :m",
+   "where": [
+    "server/portal/mail-picture.php:11"
    ]
   },
   {
@@ -2414,7 +2513,7 @@
    "mariadb": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                         WHERE p.pattern_id IN ({implode(',', $ids)})\n                         GROUP BY p.pattern_id",
    "pgsql": "SELECT p.pattern_id, COUNT(*) AS n FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                         WHERE p.pattern_id IN ({implode(',', $ids)})\n                         GROUP BY p.pattern_id",
    "where": [
-    "server/portal/song.php:21"
+    "server/portal/song.php:22"
    ]
   },
   {
@@ -2423,7 +2522,7 @@
    "mariadb": "SELECT {play_columns('p')}, m.nickname, m.guid AS mid FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n      WHERE p.pattern_id = :pid ORDER BY p.score DESC, p.judgement DESC, p.user_id ASC LIMIT 100",
    "pgsql": "SELECT {play_columns('p')}, m.nickname, m.guid AS mid FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n      WHERE p.pattern_id = :pid ORDER BY p.score DESC NULLS LAST, p.judgement DESC NULLS LAST, p.user_id ASC NULLS FIRST LIMIT 100",
    "where": [
-    "server/portal/song.php:35"
+    "server/portal/song.php:36"
    ]
   },
   {
@@ -2432,7 +2531,7 @@
    "mariadb": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
    "pgsql": "SELECT p.pattern_id, COUNT(*) AS n FROM \"Play\" p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
    "where": [
-    "server/portal/songs.php:16"
+    "server/portal/songs.php:17"
    ]
   },
   {

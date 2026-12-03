@@ -32,7 +32,7 @@ window.layoutAudit = function layoutAudit() {
     return r.width > 0 && r.height > 0;
   };
   // Not drawn for reading, or drawn on purpose as it is: the hidden page title, the wordmark whose letters sit close.
-  const decoration = el => !!el.closest('[aria-hidden="true"], .chart-tip, video, script, style, option, .page-title, .logo, [data-layout-ok]');
+  const decoration = el => !!el.closest('[aria-hidden="true"], .chart-tip, video, script, style, option, .page-title, .unseen, .logo, [data-layout-ok]');
   const short = t => t.replace(/\s+/g, ' ').trim().slice(0, 50);
 
   // Every piece of text on the page and where it really is drawn, line by line.
@@ -275,7 +275,7 @@ window.layoutAudit = function layoutAudit() {
 
   // Too small to press (the least the accessibility guideline allows, on any screen). What a link's ::after stretches counts.
   for (const el of document.querySelectorAll('a[href], button, input:not([type=hidden]), select, summary')) {
-    if (!seen(el) || el.closest('[aria-hidden="true"], .live-ctl, .page-title') || el.closest('p, li, dd, small, .prose')) continue;
+    if (!seen(el) || el.closest('[aria-hidden="true"], .live-ctl, .page-title, .unseen') || el.closest('p, li, dd, small, .prose')) continue;
     // (Folded away in a closed <details>: not on the screen at all, whatever size browsers answer with.)
     if (el.closest('details:not([open])') && !el.closest('summary')) continue;
     const r = el.getBoundingClientRect(), after = getComputedStyle(el, '::after');

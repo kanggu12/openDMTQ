@@ -35,7 +35,7 @@ window.spacingAudit = function spacingAudit() {
   };
   // Not drawn for reading, or laid out as it is on purpose: the hidden page title, the wordmark, a chart's tip, and
   // whatever is marked so.
-  const decoration = el => !!el.closest('[aria-hidden="true"], .chart-tip, script, style, option, .page-title, .logo, [data-spacing-ok]');
+  const decoration = el => !!el.closest('[aria-hidden="true"], .chart-tip, script, style, option, .page-title, .unseen, .logo, [data-spacing-ok]');
 
   // A colour as numbers; null when there is none to read.
   const parse = c => {
@@ -63,6 +63,8 @@ window.spacingAudit = function spacingAudit() {
   // marks focusable one by one). Its parts are drawn as one figure.
   const PICTURE = '[role="img"], [data-tips]';
   const inPicture = el => !!el.parentElement && !!el.parentElement.closest(PICTURE);
+  // Whether a box holds words of its own, beside those drawn on it and said elsewhere (aria-hidden).
+  const spoken = el => el.textContent.trim().length > [...el.querySelectorAll('[aria-hidden="true"]')].reduce((n, x) => n + x.textContent.trim().length, 0);
   // What a person sees as a box, and which of its edges are drawn: null for what is not one.
   const boxCache = new Map();
   const boxOf = el => {
@@ -79,9 +81,10 @@ window.spacingAudit = function spacingAudit() {
       const sides = borderSides(s);
       // A picture, also one a box paints as its background or holds with no words (a jacket's frame): it may run to its
       // box's edge.
+      // (A closed song's jacket too: what the game writes on it is drawn, and said beside it.)
       // (Not a button or a link that shows an icon: that is a control, a box only when it is drawn as one.)
       if (el.matches(MEDIA) || el.matches(PICTURE) || (!inLetters && /url\(/.test(s.backgroundImage))
-        || (el.querySelector(MEDIA) && !el.textContent.trim() && !el.querySelector(CONTROL) && !el.matches(`${CONTROL}, a`))) found = { kind: 'media', sides: ALL };
+        || (el.querySelector(MEDIA) && !spoken(el) && !el.querySelector(CONTROL) && !el.matches(`${CONTROL}, a`))) found = { kind: 'media', sides: ALL };
       else if (el.matches(CONTROL) && (filled || sides.length)) found = { kind: 'control', sides: filled ? ALL : sides };
       else if (filled || sides.length === 4 || outerShadow(s)) found = { kind: 'box', sides: ALL };
     }
@@ -110,8 +113,10 @@ window.spacingAudit = function spacingAudit() {
   // Joined on purpose: the cells of a table, a segmented control's buttons, the tabs on their rule, the language switch's
   // two halves, a menu's or a list's rows with a line between them, as the messages stacked under the admin pages' bar
   // are (their panel's bands, edge to edge of it). Short, and each one a look the game itself has.
+  // The mailbox is the game's screen with the letter's panel against it, its rows with a line between them; a closed song's condition
+  // is a band across the foot of its head, and a quest's gift the end of its bar.
   // A gauge's fill runs from its track's edge, and a strip's or a calendar's cells stand a hair apart: they are drawings.
-  const JOINED = 'td, th, tr, thead, tbody, tfoot, caption, .seg > *, .tabs > *, .tabbar > *, .lang-switch > *, [role=tablist] > *, [role=menu] > *, [role=listbox] > *, .said-stack > *, .meter > *, .tile-meter > *, .strip > *, .daycells > *';
+  const JOINED = 'td, th, tr, thead, tbody, tfoot, caption, .seg > *, .tabs > *, .tabbar > *, .lang-switch > *, [role=tablist] > *, [role=menu] > *, [role=listbox] > *, .said-stack > *, .meter > *, .tile-meter > *, .strip > *, .daycells > *, .mailbox > *, .mail-list li > *, .songhead > .how, .gq-bar > .gq-gift';
   // A drawing's parts: a box with no words and nothing to press in a box with none either (a gauge's track and its fill,
   // a stacked bar's segments) is drawn as one figure.
   const wordless = el => !el.textContent.trim() && !el.querySelector(CONTROL) && !el.matches(CONTROL);

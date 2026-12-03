@@ -6,7 +6,7 @@
 #
 # Usage: tests/ui/run.sh [report folder, default _work/ui-report]
 # ONLY="full flows" runs those stages (the checker's own, self, and the setup always run first); keys is the keyboard's marks,
-# mine MY PAGE, moved the app's states after a move and with a new app.
+# mine MY PAGE, goals the owner's locks, quests and mails on the site, moved the app's states after a move and with a new app.
 # KEEP=1 leaves the stack up afterwards.
 # NO_BUILD=1 uses the images already tagged opendmtq-*:uitest.
 set -euo pipefail
@@ -193,7 +193,7 @@ stage() {
     -e SITE="http://127.0.0.1:$SITE_PORT" -e ADMIN="http://127.0.0.1:$ADMIN_PORT" -e PASSWORD="$PASSWORD" -e OUT=/out \
     -e SWEEP_WORKERS="$SWEEP_WORKERS" \
     -e CHAT="http://$CHAT:8080" -e CHAT_LOCAL="http://127.0.0.1:$CHAT_PORT" -e DONE="http://127.0.0.1:$DONE_PORT" \
-    -e SHOTS_ALL="${SHOTS_ALL:-}" -e MOVED="${MOVED:-}" \
+    -e SHOTS_ALL="${SHOTS_ALL:-}" -e MOVED="${MOVED:-}" -e GOALS="${GOALS:-}" \
     -v "$UI:/usr/src/app/ui:ro" -v "$REPORT:/out" --entrypoint node "$BROWSER_IMAGE" ui/audit.js "$1" 2>&1 \
     | tee "$REPORT/last.txt" >> "$REPORT/results.txt" || status=$?
   if [ "$status" -ne 0 ]; then
@@ -410,6 +410,20 @@ if wanted resets; then
   stage resets
   rm -f "$DATA/apk/base/client.apk" "$DATA/apk/out/build.json"
   docker rm -f "$ADMIN-done" >/dev/null 2>&1 || true
+fi
+# The owner's locks, quests and mails as the players' site shows them, one moment of a server after another (goals.php), each put
+# in place here and looked at in the browser; nothing of them again for the stages after it.
+if wanted goals; then
+  stand_in_catalog
+  for moment in nothing some done plenty gone; do
+    if docker exec -i "$SITE" php -- "$moment" < "$UI/goals.php" > "$REPORT/goals.txt" 2>&1; then
+      GOALS=$moment stage goals
+    else
+      FAILED=1
+      echo "FAIL goals: the moment $moment could not be put in place: $(tail -3 "$REPORT/goals.txt")" | tee -a "$REPORT/results.txt"
+    fi
+  done
+  docker exec -i "$SITE" php -- nothing < "$UI/goals.php" >/dev/null
 fi
 # MY PAGE: the account's own page for an account linked to its player, one that is not and the owner's; its changes.
 # The stand-in catalog again first, with the names its slots are shown by.

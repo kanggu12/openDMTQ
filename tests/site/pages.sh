@@ -53,11 +53,13 @@ chmod -R a+rwX "$DATA"
 docker run --rm -u 33:33 -v "$DATA/content:/content" -v "$ROOT/tests/ui:/ui:ro" --entrypoint php "$IMAGE" /ui/make_content.php /content >/dev/null
 
 # The pages a signed-in player reads, each by its address (the home page, the rankings' tabs, the songs, a song's
-# boards, players' pages, MY PAGE's tabs and its JSON twin, the live page's look, the PC client's records).
+# boards, players' pages, MY PAGE's tabs and its JSON twin, the live page's look, the PC client's records), with the owner's
+# locks, quests and mails of tests/ui/goals.php in place.
 PAGES=(/opendmtq/ /opendmtq/ranking.php "/opendmtq/ranking.php?sort=month" "/opendmtq/ranking.php?sort=s_count" /opendmtq/songs.php
   "/opendmtq/song.php?id=12" "/opendmtq/song.php?id=12&chart=103" "/opendmtq/player.php?id=1" "/opendmtq/player.php?id=4"
   "/opendmtq/player.php?id=9" /opendmtq/me.php "/opendmtq/me.php?tab=plays" "/opendmtq/me.php?tab=records" "/opendmtq/me.php?tab=account"
-  "/opendmtq/me.php?json"
+  "/opendmtq/me.php?json" "/opendmtq/song.php?id=1&chart=3" "/opendmtq/me.php?tab=quests" "/opendmtq/me.php?tab=mail" "/opendmtq/me.php?tab=mail&id=5"
+  "/opendmtq/me.php?json&tab=quests" "/opendmtq/me.php?json&tab=mail" "/opendmtq/me.php?json&tab=locks" "/opendmtq/mail-picture.php?id=3"
   "/opendmtq/live.php?list=1" "/opendmtq/client.php?records" /opendmtq/download.php)
 
 # One database's pages into $DATA/<name>: the server started on it, the rows written, Ann signed in, every page fetched.
@@ -79,6 +81,7 @@ pages_of() {
   # clock); the server's own SQLite file on SQLite.
   docker exec -e "OPENDMTQ_SITE_NOW=$NOW" "$NAME" php /repo/tests/site/seed.php >/dev/null
   docker exec "$NAME" php -r 'require "/opt/opendmtq/portal/lib.php"; site_db()->run("UPDATE LiveSwitch SET stream_at = NULL");'
+  docker exec -i -e "OPENDMTQ_SITE_NOW=$NOW" "$NAME" php -- some 1 < "$ROOT/tests/ui/goals.php" >/dev/null
   # Ann's cookie, as the sign-in page makes it, made at the same moment for every database (MY PAGE's JSON twin says when).
   local cookie
   cookie=$(docker exec -e "OPENDMTQ_SITE_NOW=$NOW" "$NAME" php -r 'require "/opt/opendmtq/portal/lib.php";
@@ -119,7 +122,8 @@ for i in "${!urls[@]}"; do
 done
 # SQLite's own pages: each a whole page (or the JSON twin's object), with no warning in the log.
 for j in "${!PAGES[@]}"; do
-  if grep -q '</html>\|^{' "$DATA/sqlite/$j.html"; then echo "PASS [sqlite] PAGE-304 ${PAGES[$j]} is whole"; else echo "FAIL [sqlite] PAGE-304 ${PAGES[$j]} is whole"; failed=1; fi
+  # A mail's picture is whole by its name (a PNG's end).
+  if grep -qa '</html>\|^{\|IEND' "$DATA/sqlite/$j.html"; then echo "PASS [sqlite] PAGE-304 ${PAGES[$j]} is whole"; else echo "FAIL [sqlite] PAGE-304 ${PAGES[$j]} is whole"; failed=1; fi
 done
 [ ! -s "$DATA/sqlite/errors.txt" ] && echo "PASS [sqlite] PAGE-304 the server's log has no warning" \
   || { echo "FAIL [sqlite] PAGE-304 the server's log:"; head -5 "$DATA/sqlite/errors.txt"; failed=1; }

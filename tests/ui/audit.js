@@ -21,6 +21,9 @@
 //                          that when this says it is ready, through files in OUT): the word and the sentence come and go
 //   node audit.js mine     MY PAGE: for an account linked to its player, one that is not and the owner's, at every width in
 //                          both languages; the account's changes and the other sign-ins; its JSON twin
+//   node audit.js goals    the owner's locks, quests and mails on the site, in the moment run.sh put in place (GOALS, goals.php):
+//                          nothing of them where a server uses none, and otherwise the song list, a song's page, MY PAGE's
+//                          quests and mailbox, held to the JSON twin; a gift taken once, and by its player alone
 //   node audit.js resets   the first run's and the resets' screens of the owner's pages: the questions before the Server
 //                          page's resets, opened and measured alone at a phone's width and a laptop's in both languages;
 //                          the setup's address, its restart's wait, and its last step as it ends (DONE: an admin service
@@ -3870,6 +3873,161 @@ async function sendForm(page, form, fields) {
   await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click(`form[action*="do=${form}"] button:not([type=button])`)]);
 }
 
+// The owner's locks, quests and mails as a player of the site has them, in one moment of a server (GOALS: goals.php says what each
+// is). Every page of them at every width in both languages, and what people do there: run.sh puts the moment in place first.
+async function ownersGoals(contexts) {
+  const moment = process.env.GOALS || 'some';
+  const own = await contexts.browser.createBrowserContext();
+  check(`${moment}: the player signs in to the site`, await siteSignIn(own, MINE.id, MINE.password));
+  const mine = { signed: own, anon: contexts.anon };
+  const me = await own.newPage();
+  await me.setViewport({ width: 1280, height: 900 });
+  await me.setCookie({ name: 'opendmtq_lang', value: 'en', url: P });
+  const go = (page, where) => page.goto(`${P}${where}`, { waitUntil: 'domcontentloaded' });
+  // The JSON twin as a program of the player's reads it, and one of its changes.
+  const asks = (page, query, body) => page.evaluate(async (q, b) => {
+    const r = await fetch(`/opendmtq/me.php?json&${q}`, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : {});
+    return { status: r.status, ...await r.json() };
+  }, query, body);
+  const tabsOf = page => page.$$eval('.tabs a', as => as.map(a => a.firstChild.textContent.trim()).join());
+  await go(me, '/me.php');
+  const tabs = await tabsOf(me);
+  const [quests, mail, locks] = [(await asks(me, 'tab=quests')).quests, (await asks(me, 'tab=mail')).mail, (await asks(me, 'tab=locks')).locks];
+
+  if (moment === 'nothing') {
+    check('a server without any of it: no tab, no number, no key of it', tabs === 'Profile,Plays,Records,Account' && !(await me.$('.who-badge .count')) && !/Locked items/.test(await textOf(me, 'main')), tabs);
+    check('its JSON twin has empty lists', quests.now.length === 0 && quests.finished.total === 0 && mail.total === 0 && locks.length === 0, JSON.stringify([quests, mail, locks]).slice(0, 200));
+    await go(me, '/songs.php');
+    check('its song list is the plain one, counted', !(await me.$('#which')) && !(await me.$('.song.closed')) && /^\d+ songs$/.test(await textOf(me, '#song-count')), await textOf(me, '#song-count'));
+    for (const tab of ['quests', 'mail']) {
+      await go(me, `/me.php?tab=${tab}`);
+      check(`a link to the ${tab} of before leads to the profile`, (await textOf(me, '.tabs a[aria-current]')).trim() === 'Profile');
+    }
+    await own.close();
+    return;
+  }
+
+  // Every page of it, at every width, in both languages. A closed song and a closed chart are found by what the twin says.
+  const keys = locks.map(l => `${l.kind}:${l.id}`);
+  const song = (keys.find(k => k.startsWith('song:')) || 'song:1').slice(5);
+  const chart = (keys.find(k => k.startsWith('chart:')) || 'chart:0').slice(6);
+  const ofChart = chart === '0' ? 1 : await me.evaluate(async c => {
+    for (const a of new DOMParser().parseFromString(await (await fetch('/opendmtq/songs.php')).text(), 'text/html').querySelectorAll('#songs .song')) {
+      if ((await (await fetch(`/opendmtq/${a.getAttribute('href')}`)).text()).includes(`chart=${c}"`)) return a.getAttribute('href').split('=')[1];
+    }
+    return 1;
+  }, chart);
+  const pictured = mail.items.find(m => m.picture), gifted = mail.items.find(m => m.gift && m.opened === null);
+  const pages = [['songs', `${P}/songs.php`], ['a closed song', `${P}/song.php?id=${song}`], ['a closed chart', `${P}/song.php?id=${ofChart}&chart=${chart}`], ['my page', `${P}/me.php`],
+                 ['quests', `${P}/me.php?tab=quests`], ['mailbox', `${P}/me.php?tab=mail`]];
+  if (pictured) pages.push(['a mail with a picture', `${P}/me.php?tab=mail&id=${pictured.id}`]);
+  if (gifted) pages.push(['a mail with a gift', `${P}/me.php?tab=mail&id=${gifted.id}`], ['a gift that could not be given', `${P}/me.php?tab=mail&id=${gifted.id}&failed`]);
+  if (mail.pages > 1) pages.push(['the last mails', `${P}/me.php?tab=mail&page=${mail.pages}`]);
+  if (moment === 'some') pages.push(['a mail that is gone', `${P}/me.php?tab=mail&id=99999`]);
+  await sweep(mine, pages.map(([name, url]) => [`${moment}, ${name}`, url]), ALL_WIDTHS);
+  // In English again: the sweep ends in the other language. What looking opened (a mail without a gift is opened by being read) counts
+  // from here on.
+  await me.setCookie({ name: 'opendmtq_lang', value: 'en', url: P });
+  if (moment === 'gone') {
+    // The seed's locks are on a song, a chart and an item of this number, and on two songs that are there.
+    await go(me, '/me.php');
+    check('a lock on something that is no longer there is nowhere', keys.length === 2 && keys.every(k => k.startsWith('song:')) && !(await me.$('.me-locks')), `${keys}`);
+  }
+  if (moment !== 'some') {
+    await own.close();
+    return;
+  }
+
+  // An account linked to no player: what is closed and what opens it, and nothing of anybody's progress.
+  await sweep(contexts, [['songs, not linked', `${P}/songs.php`], ['a closed song, not linked', `${P}/song.php?id=${song}`]], FEW_WIDTHS);
+  const guest = await contexts.signed.newPage();
+  await guest.setCookie({ name: 'opendmtq_lang', value: 'en', url: P });
+  await go(guest, `/song.php?id=${song}`);
+  const told = await textOf(guest, '.songhead .how');
+  check('an account linked to no player reads what opens a song, and no progress', /\w/.test(told) && !(await guest.$('.songhead .share')), told);
+  check('and has no mailbox and no quests', await (async () => { await go(guest, '/me.php'); return await tabsOf(guest) === 'Profile,Account'; })());
+
+  // The song list: the closed ones dark, with their words; the keys narrow it, a search counts for each of them.
+  await go(me, '/songs.php');
+  const list = await me.evaluate(() => [...document.querySelectorAll('#songs .song')].map(a => [a.getAttribute('href').split('=')[1], a.classList.contains('closed')]));
+  const closed = list.filter(([, is]) => is).map(([id]) => `song:${id}`).sort();
+  check('the songs shown as closed are those the twin says', closed.length > 2 && closed.join() === keys.filter(k => k.startsWith('song:')).sort().join(), `${closed}`);
+  const shown = () => me.evaluate(() => [...document.querySelectorAll('#songs .song')].filter(a => a.offsetWidth).length);
+  const counts = () => me.$$eval('#which i', is => is.map(i => Number(i.textContent)));
+  await me.click('#which label:nth-child(3)');
+  check('the third key leaves the closed ones', await shown() === closed.length, `${await shown()} of ${list.length}`);
+  await me.type('#search', 'glass');
+  const [all, openOnes, closedOnes] = await counts();
+  check('a search says how many it leaves of each', all === openOnes + closedOnes && all > 0 && all < list.length && await shown() === closedOnes, `${all} ${openOnes} ${closedOnes}`);
+  await me.$eval('#search', e => { e.value = ''; e.dispatchEvent(new Event('input')); });
+  await me.focus('#which input:checked');
+  await me.keyboard.press('ArrowLeft');
+  check('the arrow keys go from one key to the next', await shown() === list.length - closed.length, `${await shown()}`);
+  const tips = await me.$$eval('#songs .song.closed', as => as.map(a => a.dataset.tip));
+  check('each closed one says its whole condition', tips.every(tip => tip && tip.length > 8 && !/\[sub\]|undefined|null/.test(tip)), tips.join(' | ').slice(0, 300));
+
+  // A closed chart's key on a phone: the lock under the name, both in the key's middle.
+  await me.setViewport({ width: 360, height: 740, hasTouch: true, isMobile: true });
+  await go(me, `/song.php?id=${ofChart}&chart=${chart}`);
+  const aside = await me.$$eval('.tabs.charts a:has(.ico):not(:has(.cost)) .ico', icons => icons.map(i => { const a = i.getBoundingClientRect(), b = i.closest('a').getBoundingClientRect();
+    return Math.abs(a.x + a.width / 2 - b.x - b.width / 2); }));
+  check('on a phone a closed chart has its lock in the middle of its key', aside.length > 0 && Math.max(...aside) <= 1, `${aside}`);
+  await me.setViewport({ width: 1280, height: 900 });
+
+  // The quests, as the twin has them: the goals' figures and the gifts.
+  await go(me, '/me.php?tab=quests');
+  const drawn = await me.$$eval('.gq', gs => gs.map(g => `${g.querySelector('.gq-name').textContent}: ${[...g.querySelectorAll('.gq-goals i')].map(i => i.textContent).join(' ')}`));
+  const meant = quests.now.map(q => `${q.name}: ${q.goals.map(g => `${g.have.toLocaleString('en')} / ${g.need.toLocaleString('en')}`).join(' ')}`);
+  check('the quests are those the twin says, with how far each goal is', drawn.length > 0 && drawn.join() === meant.join(), `${drawn} / ${meant}`);
+
+  // The mailbox: the number of the unopened ones in the menu and on the tab; one without a gift is opened by being read.
+  const number = async () => [await textOf(me, '.who-badge .count'), await textOf(me, '.tabs .count')].join();
+  const unopened = (await asks(me, 'tab=mail')).mail.unopened;
+  await go(me, '/me.php?tab=mail');
+  check('the menu and the tab have the number of unopened mails', await number() === `${unopened},${unopened}`, `${await number()} ${unopened}`);
+  // The gift: given once, by a press; the mail then says when. Its points are in the game's figures.
+  const before = (await asks(me, '')).game;
+  const points = (await asks(me, 'tab=mail')).mail.items.find(m => m.opened === null && m.gift);
+  await go(me, `/me.php?tab=mail&id=${points.id}`);
+  await Promise.all([me.waitForNavigation({ waitUntil: 'domcontentloaded' }), me.click('.mail-gift button')]);
+  check('a gift is taken by a press, and the mail says when', /Taken/.test(await textOf(me, '.mail-gift.taken')) && !(await me.$('.mail-gift button')), await textOf(me, '.mail-gift'));
+  check('the numbers fall by one', await number() === `${unopened - 1},${unopened - 1}`, await number());
+  const again = await asks(me, 'do=mail', { id: points.id });
+  const after = (await asks(me, '')).game;
+  check('asked again, nothing is given', again.status === 404 && again.error.code === 'mail_not_found'
+    && after.owned - before.owned <= 1 && after.mpoint - before.mpoint <= (points.gift.type === 'max' ? points.gift.value : 0), JSON.stringify([again, before, after]).slice(0, 300));
+  // A change another site sends: refused, the mail as it was.
+  const waits = (await asks(me, 'tab=mail')).mail.items.find(m => m.opened === null);
+  const elsewhere = await own.newPage();
+  await elsewhere.goto(`${A}/login`, { waitUntil: 'domcontentloaded' });
+  await elsewhere.evaluate(async (url, id) => { await fetch(url, { method: 'POST', mode: 'no-cors', credentials: 'include', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}` }).catch(() => null); },
+    `${P}/me.php?tab=mail&do=mail`, waits.id);
+  await elsewhere.close();
+  check('a gift asked for by another site is refused', (await asks(me, 'tab=mail')).mail.items.find(m => m.id === waits.id).opened === null);
+  // What is another player's is not there for this one; nor is anything for a visitor.
+  const none = await asks(me, 'do=mail', { id: 99999 });
+  check('a mail that is not theirs is not there', none.status === 404 && none.error.code === 'mail_not_found', JSON.stringify(none));
+  const picture = await me.evaluate(async src => { const r = await fetch(src); return [r.status, r.headers.get('content-type'), r.headers.get('cache-control')]; }, pictured.picture.src);
+  check("a mail's picture is its player's", picture[0] === 200 && /^image\//.test(picture[1]) && /private/.test(picture[2]), picture.join(' '));
+  const others = await guest.evaluate(async src => (await fetch(src)).status, pictured.picture.src);
+  await guest.close();
+  const stranger = await contexts.anon.newPage();
+  await stranger.goto(`${P}/login.php`, { waitUntil: 'domcontentloaded' });
+  const unknown = await stranger.evaluate(async src => [(await fetch(src)).status, (await fetch('/opendmtq/me.php?json&tab=mail')).status, (await fetch('/opendmtq/goals_lib.php')).status], pictured.picture.src);
+  await stranger.close();
+  check('nobody else has it, and a visitor has nothing of it', others === 404 && unknown.join() === '403,403,403', `${others} ${unknown}`);
+  // The whole of the opening tab's letter on a phone: the list first, a press opens the letter, its link leads back.
+  await me.setViewport({ width: 360, height: 740, isMobile: true, hasTouch: true });
+  await go(me, '/me.php?tab=mail');
+  const listFirst = await me.evaluate(() => [...document.querySelectorAll('.mail-list, .mail-letter')].map(e => e.getBoundingClientRect().height > 0).join());
+  await Promise.all([me.waitForNavigation({ waitUntil: 'domcontentloaded' }), me.tap('.gm')]);
+  const letter = await me.evaluate(() => [...document.querySelectorAll('.mail-list, .mail-letter')].map(e => e.getBoundingClientRect().height > 0).join());
+  await Promise.all([me.waitForNavigation({ waitUntil: 'domcontentloaded' }), me.tap('.mail-back')]);
+  const back = await me.evaluate(() => [...document.querySelectorAll('.mail-list, .mail-letter')].map(e => e.getBoundingClientRect().height > 0).join());
+  check('on a phone the list comes first, then the letter, and the way back', [listFirst, letter, back].join(' ') === 'true,false false,true true,false', [listFirst, letter, back].join(' '));
+  await own.close();
+}
+
 async function myPage(contexts) {
   // The bar's name and badge, for the account every stage signs in with (linked to no player): MY PAGE, which says so.
   const page = await contexts.signed.newPage();
@@ -4134,6 +4292,8 @@ async function myPage(contexts) {
     await setupScreens(contexts);
     await backupMore(contexts);
     await failedBuild(contexts);
+  } else if (stage === 'goals') {
+    await ownersGoals(contexts);
   } else if (stage === 'mine') {
     await myPage(contexts);
   } else if (stage === 'patterns') {
