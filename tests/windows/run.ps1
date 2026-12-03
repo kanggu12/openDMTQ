@@ -89,6 +89,9 @@ else { Write-Output $import; Fail "OpenDMTQ.exe imports the client data and the 
 # A stop the admin pages asked of an earlier run whose window closed before it read it: not this run's to do.
 New-Item -ItemType Directory -Force -Path (Join-Path $bundle ".host\run") | Out-Null
 Set-Content -Path (Join-Path $bundle ".host\run\stop.request") -Value "0"
+# The number of an earlier run that the PC was switched off under, which another program (this one) has had since: no
+# running server, so it starts.
+Set-Content -Path (Join-Path $bundle ".host\run\host.pid") -Value "$PID" -NoNewline -Encoding ascii
 $log = Join-Path $env:RUNNER_TEMP "odq-run.log"
 $err = Join-Path $env:RUNNER_TEMP "odq-run.err"
 $server = Start-Process -FilePath $exe -ArgumentList "run" -WorkingDirectory $bundle -PassThru -NoNewWindow `

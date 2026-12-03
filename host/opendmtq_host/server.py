@@ -627,14 +627,46 @@ def running_pid():
             pid = int(f.read().strip())
     except (OSError, ValueError):
         return None
+    # A process of this program, not whatever got the number since (a PC switched off at the wall leaves the file there).
     if WINDOWS:
-        # tasklist answers for a process that exists; there is no signal 0 on Windows. It answers in Windows' language
-        # and code page, this program reads UTF-8: only the number is looked at, so the rest may come through as it will.
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace").stdout
-        return pid if str(pid) in out else None
-    # A process of this program, not whatever got the number since.
+        return pid if same_folder(windows_program_of(pid), sys.executable) else None
     return pid if "opendmtq_host" in command_of(pid) else None
+
+
+def windows_program_of(pid):
+    """The program a Windows process runs, by its whole path; "" when there is none, or one Windows does not let this user
+    ask (a service's, or another user's: not this install's server)."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    # Handles are 64 bits: see end_with_this_program().
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    # PROCESS_QUERY_LIMITED_INFORMATION: the little that is asked below, which a program of the same user always allows.
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return ""
+    try:
+        code, size = wintypes.DWORD(), wintypes.DWORD(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        # One that has ended is still there while anybody holds it: 259 is what a running one answers.
+        running = k32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value == 259
+        return path.value if running and k32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)) else ""
+    finally:
+        k32.CloseHandle(handle)
+
+
+def same_folder(one, other):
+    """Two programs of the same folder: the bundle's Python with a window and without one, however the folder is written."""
+    if not one or not other:
+        return False
+    try:
+        return os.path.samefile(os.path.dirname(one), os.path.dirname(other))
+    except OSError:
+        return False
 
 
 def setup_logging(to_file):

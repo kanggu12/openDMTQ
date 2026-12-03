@@ -200,6 +200,9 @@ ADMIN=$((PORT + 1))
 printf 'PUBLIC_HOST=127.0.0.1:%s\r\nLISTEN_PORT=%s\r\nADMIN_PORT=%s\r\nADMIN_PASSWORD=winetest\r\n' "$PORT" "$PORT" "$ADMIN" > .env
 # A stop the admin pages asked of an earlier run whose window closed before it read it: not this run's to do.
 mkdir -p .host/run && echo 0 > .host/run/stop.request
+# The number of an earlier run that the PC was switched off under, which another program has had since: no running server.
+taken=$(wine tasklist /NH /FO CSV 2>/dev/null | tr -d '\r' | sed -n 's/^"services.exe","\([0-9]*\)".*/\1/p')
+printf %s "$taken" > .host/run/host.pid
 
 # OpenDMTQ.exe as a double-click starts it: setup, then the server in its window, the setup pages opened for what is
 # left. Its output goes through a pipe (see above). The wait for the first answer is cut to a few seconds, far less than
@@ -215,6 +218,7 @@ if [ "$(code "http://127.0.0.1:$PORT/opendmtq/health.php")" = 503 ]; then
   # Two of the watch's rounds later: the earlier run's stop did not end this one.
   sleep 5
   expect "a stop asked of an earlier run is not this run's" is 503 "http://127.0.0.1:$PORT/opendmtq/health.php"
+  expect "nor is an earlier run's number, another program's by now ($taken)" test -n "$taken" -a "$(cat .host/run/host.pid)" != "$taken"
 else
   tail -n 30 /tmp/run.log data/state/logs/server.log data/state/logs/programs.log 2>/dev/null || true
   fail "a double-click on OpenDMTQ.exe runs the server on the bundle's Apache and PHP, waiting for the game's files"

@@ -580,6 +580,22 @@ class WindowsBundleTest(HostCase):
             self.assertIsNone(apache.log_settings({"PUBLIC_HOST": "192.168.1.10:8791"}, {"php": "/usr/bin/php"}, strict=True))
             self.assertEqual(apache.log_settings({"PUBLIC_HOST": "192.168.1.10:8791"}, {"php": "/usr/bin/php"}), ("text", "info"))
 
+    def test_a_number_an_earlier_run_left_is_not_a_running_server(self):
+        # A PC switched off at the wall leaves host.pid, and Windows may have given its number to any program since.
+        server = self.server
+        python = os.path.join(self.root, "runtime", "python", "python.exe")
+        os.makedirs(os.path.dirname(python))
+        with open(os.path.join(self.root, "host.pid"), "w", encoding="ascii") as f:
+            f.write("4321")
+        for runs, want in ((python, 4321), (os.path.join(self.root, "runtime", "python", "pythonw.exe"), 4321),
+                           (os.path.join(self.root, "notepad.exe"), None), ("C:/Windows/System32/services.exe", None), ("", None)):
+            # (tasklist names the number, whatever program has it.)
+            with self.subTest(runs), mock.patch.multiple(server, WINDOWS=True, RUN=self.root), \
+                    mock.patch.object(server, "windows_program_of", lambda pid, runs=runs: runs, create=True), \
+                    mock.patch.object(server.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "x.exe 4321 Console", "")), \
+                    mock.patch.object(server.sys, "executable", python):
+                self.assertEqual(server.running_pid(), want)
+
     def test_a_change_of_the_log_settings_restarts_apache_gracefully(self):
         # MON-064: the running server looks again every ten seconds: a change writes Apache's configuration again and
         # restarts Apache gracefully (Linux and macOS: its signal; Windows: httpd -k restart); none, nothing.
