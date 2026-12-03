@@ -2953,6 +2953,34 @@ class ServerLookTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
+class VersionByTheWordmarkTest(unittest.TestCase):
+    """ADM-581: the bar of every page shows the server's version under ADMIN once signed in, without the commit of a copy
+    past its release, and nothing of it before the sign-in; ADMIN alone where no version is known."""
+
+    def mark(self, client, path="/opendmtq/admin/server"):
+        page = client.get(path).get_data(as_text=True)
+        return re.search(r'<a class="logo".*?</a>', page).group(0), page
+
+    def test_the_version_once_signed_in_alone(self):
+        for version, shown in (("0.12.0", "v0.12.0"), ("0.12.0-abc1234", "v0.12.0")):
+            with Install() as inst, mock.patch.dict(os.environ, {"OPENDMTQ_VERSION": version}):
+                # The sign-in page: ADMIN, and the version nowhere on it.
+                name, page = self.mark(inst.client, "/opendmtq/admin/login")
+                self.assertIn('<span class="s">ADMIN</span>', name)
+                self.assertNotIn("0.12.0", page)
+                inst.sign_in()
+                name, _ = self.mark(inst.client)
+                self.assertIn(f'<span class="server-ver"><span>ADMIN</span><b>{shown}</b></span></a>', name)
+                self.assertNotIn("abc1234", name)
+                self.assertNotIn('class="s"', name)
+
+    def test_admin_alone_where_no_version_is_known(self):
+        with Install() as inst, mock.patch.dict(os.environ, {"OPENDMTQ_VERSION": ""}):
+            inst.sign_in()
+            name, _ = self.mark(inst.client)
+            self.assertTrue(name.endswith('<span class="s">ADMIN</span></a>'), name)
+
+
 class DashboardTilesTest(unittest.TestCase):
     def page(self, inst):
         inst.sign_in()

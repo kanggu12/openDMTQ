@@ -592,6 +592,8 @@ def template_globals():
             # Who is signed in, for the bar, and the server's patch, for the footer (the health answer has it).
             "who": str(session.get("who", "")) if auth.signed_in() else "", "who_owner": session.get("stamp") == "owner",
             "patch": (health or {}).get("patch") or "",
+            # The version by the wordmark, without the commit after its first dash (the Server page has the whole).
+            "mark_version": (os.environ.get("OPENDMTQ_VERSION") or "").strip().split("-", 1)[0],
             "t": t, "tp": tp, "lang": lang(),
             # On the server PC itself (a host install, the Windows bundle): the pages can import from its folders, through
             # the setup's first step (admin/setup.py).

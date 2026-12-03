@@ -1455,6 +1455,14 @@ async function self(contexts) {
 
 const visible = (page, selector) => page.$eval(selector, e => !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0).catch(() => false);
 const textOf = (page, selector) => page.$eval(selector, e => e.textContent).catch(() => '');
+// In the page: how far the version's line stands from the wordmark's box, in the wordmark's height, and the version's
+// words from that line (2 px wide), in their own.
+const nearMark = () => {
+  const ver = document.querySelector('.server-ver'), number = ver.querySelector('b'), name = document.querySelector('.logo:has(+ .server-ver), .logo:has(.server-ver)');
+  const line = ver.getBoundingClientRect().left;
+  return [(line - name.querySelector('.m').getBoundingClientRect().right) / parseFloat(getComputedStyle(name).fontSize),
+          (number.getBoundingClientRect().left - line - 2) / parseFloat(getComputedStyle(number).fontSize)];
+};
 // An ID typed into a sign-in's field as a person does, over whatever the page put there: the field comes back filled with the
 // ID last used on that browser (forms.js and admin.js, data-remember).
 const typeId = async (page, selector, text) => {
@@ -2316,7 +2324,7 @@ async function portalFlows(contexts) {
   await fresh.setExtraHTTPHeaders({ 'Accept-Language': 'ko-KR,ko;q=0.9' });
   await fresh.goto(`${P}/ranking.php`, { waitUntil: 'domcontentloaded' });
   check('a stranger gets the sign-in page first', new URL(fresh.url()).pathname === '/opendmtq/login.php' && await visible(fresh, '.signin-form'), fresh.url());
-  check('and nothing of what is inside', (await fresh.$$('.nav, .tabbar, .onair, .site-alert, .stage, main .card:not(.signin)')).length === 0);
+  check('and nothing of what is inside', (await fresh.$$('.nav, .tabbar, .onair, .site-alert, .stage, .server-ver, main .card:not(.signin)')).length === 0);
   // English until the visitor picks otherwise, whatever the browser's language.
   check('a browser set to Korean first sees English', await fresh.$eval('html', e => e.lang) === 'en');
   await press(fresh, '.lang-switch a:not(.on)');
@@ -2336,6 +2344,14 @@ async function portalFlows(contexts) {
   // (data-tip: under a pointer, on a press, on the focus).
   check('the home page shows the version beside the logo', /v\d+\.\d+\.\d+$/.test((await textOf(front, '.stage-mark')).trim())
     && await front.$eval('.server-ver', e => e.dataset.tip) === 'abc1234', await textOf(front, '.stage-mark'));
+  // Its line as near the wordmark as the wordmark's own parts are to each other, at every width: their boxes' distance
+  // in the wordmark's height (its box has the room its last letter leans into), and the words' from the line in their own.
+  const near = [];
+  for (const [w, h] of [[360, 740], [768, 1000], [1280, 800], [1920, 1080]]) {
+    await front.setViewport({ width: w, height: h });
+    near.push([w, ...await front.evaluate(nearMark)]);
+  }
+  check('the version stands close to the wordmark at every width', near.every(([, line, words]) => Math.abs(line) <= 0.1 && words <= 0.5), JSON.stringify(near));
   check('the front page offers the app and the broadcasts first',
     await front.$eval('.stage-acts .button', a => new URL(a.href).pathname).catch(() => '') === '/apk' && await visible(front, '#watch-live') && await visible(front, '.stage-meta a[href="download.php"]'));
   // The site's answers, its pages, files and JSON alike, are never shown inside another site's page, never taken for
@@ -2660,21 +2676,30 @@ async function portalFlows(contexts) {
   await linkTo('4');
   const bar = await contexts.signed.newPage();
   const spill = async () => bar.$eval('.bar .nav', n => getComputedStyle(n).display === 'none' ? 0 : n.scrollWidth - n.clientWidth).catch(() => 0);
-  const spilled = [];
+  const spilled = [], byMark = [];
   for (const [w, h] of [[760, 1000], [820, 1100], [900, 1200], [740, 400], [820, 420], [900, 500], [1024, 700], [1099, 760], [1100, 760], [1280, 800]]) {
     await bar.setViewport({ width: w, height: h });
     await bar.goto(`${P}/ranking.php`, { waitUntil: 'domcontentloaded' });
     const over = await spill();
     if (over > 1) spilled.push(`site ${w}x${h} ${over}px`);
   }
-  for (const w of [740, 1024, 1180, 1200, 1240, 1241, 1280, 1600]) {
+  for (const w of [360, 390, 400, 401, 412, 740, 1024, 1180, 1200, 1240, 1241, 1280, 1600]) {
     await bar.setViewport({ width: w, height: 800 });
     await bar.goto(`${A}/`, { waitUntil: 'domcontentloaded' });
     await bar.evaluate(() => document.querySelector('.bar-end').insertAdjacentHTML('afterbegin', '<span class="state down"><i></i>OFFLINE</span>'));
     const over = await spill();
     if (over > 1) spilled.push(`admin ${w} ${over}px`);
+    // The name with the version and the keys in one row, apart from each other.
+    const apart = await bar.evaluate(() => {
+      const name = document.querySelector('.bar .logo').getBoundingClientRect(), keys = document.querySelector('.bar-end').getBoundingClientRect();
+      return keys.top < name.bottom && keys.left - name.right >= 7.5;
+    });
+    if (!apart) spilled.push(`admin ${w} the name and the keys`);
+    // The version by the wordmark there too, as close as on the home page (the commit is on the Server page alone).
+    byMark.push([w, await textOf(bar, '.bar .logo .server-ver'), ...await bar.evaluate(nearMark).catch(() => [9, 9])]);
   }
   check('the bar fits at every width, with the longest name and the OFFLINE light', spilled.length === 0, spilled.join(', '));
+  check('the admin pages show the version by the wordmark at every width', byMark.every(([, said, line, words]) => /^ADMIN\s*v0\.9\.3$/.test(said.trim()) && Math.abs(line) <= 0.1 && words <= 0.5), JSON.stringify(byMark));
   await bar.close();
   await linkTo('');
   await linker.close();

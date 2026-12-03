@@ -200,7 +200,9 @@ class LookTest(unittest.TestCase):
             # OPEN with its line, then the four rows of DMTQ, the version beside the last.
             self.assertEqual(len(lines), 5)
             self.assertIn("O P E N", lines[0])
-            self.assertTrue(lines[-1].rstrip().endswith("v0.11.0"))
+            # The version one blank from the Q, as OPEN is from its line (before: two).
+            self.assertRegex(lines[-1], r"[^ ] v0\.11\.0$")
+            self.assertRegex(lines[0], r"O P E N [^ ]")
             # The lean: each row starts one column left of the one above.
             starts = [len(line) - len(line.lstrip()) for line in lines[1:]]
             self.assertEqual(starts, [starts[0] - i for i in range(4)])

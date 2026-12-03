@@ -847,10 +847,10 @@ table.sortable :is(th.r, th.rank)[data-sort]::after { position: absolute; margin
 
 /* The console's bar has ten pages and, while the game server is down, its OFFLINE light: the profile is its badge
    alone at every width (the account and its role in the badge's title, and for screen readers), or the pages would
-   scroll sideways (35 px at 1280 with the light on). On a narrow phone (360 px) not even the badge: the logo with its
-   ADMIN word, both languages and Sign out fill the row; from 391 px (412 on a Galaxy) it fits. */
+   scroll sideways (35 px at 1280 with the light on). On a narrow phone (360 px) not even the badge: the logo with ADMIN
+   and the version, both languages and Sign out fill the row; from 401 px (412 on a Galaxy) it fits. */
 .bar .auth-who .who-text { display: none; }
-@media (max-width: 390px) { .auth-who { display: none; } }
+@media (max-width: 400px) { .auth-who { display: none; } }
 /* The pages' strip a little tighter below 860 px, so that the row fits the bar whole and never scrolls sideways down
    to 721 px: the ten were 31 px wider than the screen at 744 px in English with 9 px each side. */
 @media (max-width: 860px) { .nav.pages > a { padding: 0 5px; } .nav.pages > a.on::after { inset: auto 2px 0; } }

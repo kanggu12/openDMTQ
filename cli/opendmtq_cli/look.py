@@ -225,9 +225,9 @@ def wordmark(version="", stream=None):
             glyph = font[c][row]
             parts.append(_code((LIME if c == "Q" else METAL)[row]) + glyph + "\033[0m" if colour else glyph)
         line = INDENT + " " * (LEAN - row) + GAP.join(parts)
-        # The version beside the last row, as the site's logo carries it.
+        # The version beside the last row, as the site's logo carries it: one blank from the Q, as OPEN is from its line.
         if row == 3 and version:
-            line += "  " + paint("v" + version.lstrip("v"), "ash", stream)
+            line += " " + paint("v" + version.lstrip("v"), "ash", stream)
         lines.append(line)
     return lines
 

@@ -29,9 +29,10 @@
                 ('backups_page', 'nav.backups'), ('maintenance_page', 'nav.notices'), ('server_page', 'nav.server'), ('logs_page', 'nav.logs')] %}
 <header class="bar">
   <div class="wrap bar-in">
-    {# One name, DMTQ and ADMIN together, and at the bar's right end, only when the game server is not answering, one word
-       with a light. A sentence stands above the page too then. #}
-    <a class="logo" href="{{ url_for('dashboard') }}"><span class="o">OPEN</span><span class="m">DMT<b>Q</b></span><span class="s">ADMIN</span></a>
+    {# One name, DMTQ and ADMIN together, with the server's version under ADMIN once signed in, as the site's home page and
+       the launcher have theirs by the wordmark (nothing of the server before the sign-in); and at the bar's right end,
+       only when the game server is not answering, one word with a light. A sentence stands above the page too then. #}
+    <a class="logo" href="{{ url_for('dashboard') }}"><span class="o">OPEN</span><span class="m">DMT<b>Q</b></span>{% if is_signed_in and mark_version %}<span class="server-ver"><span>ADMIN</span><b>v{{ mark_version }}</b></span>{% else %}<span class="s">ADMIN</span>{% endif %}</a>
     {# The console's pages in one row, in the page's language. #}
     <nav class="nav pages" aria-label="{{ t('nav.aria') }}">
       {% if is_signed_in and not final %}{% for e, label in pages %}<a href="{{ url_for(e) }}"{% if ep == e %} class="on" aria-current="true"{% endif %}>{{ t(label) }}</a>{% endfor %}{% endif %}

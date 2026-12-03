@@ -195,7 +195,7 @@ img { max-width: 100%; }
 
 /* The wordmark, one piece at any size (--mark sets it): wide chrome letters leaning forward with the Q lit in the section's
    colour, and over them OPEN in the same lean and face, its line running on to the Q's end as the piece's top edge. */
-.logo { --mark: 25px; display: inline-grid; grid-template-columns: auto auto; justify-content: start; align-content: center; align-items: end; column-gap: 8px; flex: none; color: var(--chalk); text-decoration: none; font-size: var(--mark); }
+.logo { --mark: 25px; display: inline-grid; grid-template-columns: auto; justify-content: start; align-content: center; align-items: end; column-gap: 0.14em; flex: none; color: var(--chalk); text-decoration: none; font-size: var(--mark); }
 .logo .o {
   grid-column: 1;
   display: flex;
@@ -957,16 +957,21 @@ td.actions { width: 1%; text-align: right; }
 /* The words, at the left. The wordmark is the page's one big thing. */
 .stage-copy { min-width: 0; max-width: 640px; }
 /* Big, the wordmark has the server's version at its side, on the same lean, standing on the same line. */
-.stage-mark { display: flex; align-items: flex-end; gap: clamp(10px, 2.2vw, 26px); margin: 0 0 18px; }
-.stage-mark .logo { --mark: clamp(52px, 12vw, 136px); }
+.stage-mark { --mark: clamp(52px, 12vw, 136px); display: flex; align-items: flex-end; margin: 0 0 18px; }
+.stage-mark .logo { --mark: inherit; }
 .stage-mark .logo .m { filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55)); }
 .stage-mark .logo .m b { background: linear-gradient(180deg, #f1ffe4 0%, var(--accent) 58%, #58c31b 100%); -webkit-background-clip: text; background-clip: text; }
-.server-ver { flex: none; display: grid; gap: 3px; padding: 0 0 clamp(4px, 1vw, 14px) clamp(10px, 1.6vw, 16px); position: relative; color: #fff; }
-.server-ver::before { content: ""; position: absolute; left: 0; top: 2px; bottom: clamp(4px, 1vw, 14px); width: 2px; background: var(--accent); transform: skewX(-14deg); }
+/* A line, then what this is over its number (--num its size: a display figure, the scale's heading size on a phone, then
+   growing with the wordmark from 20 px). Close to the wordmark, as its own parts are to each other: the line as far from
+   the Q as OPEN is from its line (0.42 of OPEN's size, 0.14 of the mark's), standing in the room the Q's lean takes, and
+   the words from the line by 0.42 of theirs. The launcher and the installer have it the same (client art.py brand()). */
+.server-ver { --num: var(--t-xl); --foot: clamp(4px, 1vw, 14px); position: relative; flex: none; display: grid; gap: 3px; margin-left: calc(var(--mark) * -0.09); padding: 0 0 var(--foot) calc(var(--num) * 0.42 + 2px); color: #fff; }
+.server-ver::before { content: ""; position: absolute; left: 0; top: 2px; bottom: var(--foot); width: 2px; background: var(--accent); transform: skewX(-14deg); }
 .server-ver span { font: italic 800 var(--t-2xs)/1 var(--wide); letter-spacing: 0.08em; color: #d7dde4; }
-/* A display figure: the scale's heading size on a phone, then growing with the wordmark from 20 px. */
-.server-ver b { font: 800 var(--t-xl)/1.05 var(--display); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
-@media (min-width: 870px) { .server-ver b { font-size: clamp(20px, 2.3vw, 26px); } }
+.server-ver b { font: 800 var(--num)/1.05 var(--display); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+@media (min-width: 870px) { .server-ver { --num: clamp(20px, 2.3vw, 26px); } }
+/* By the small wordmark of the admin pages' bar, as by the launcher's. */
+.logo .server-ver { --num: 16px; --foot: 1px; grid-column: 2; grid-row: 1 / 3; gap: 2px; }
 /* The site's name over the lead: the scale's heading size on a phone, then growing with the stage from 20 px. */
 .stage h2 { display: block; margin: 0 0 6px; font-size: var(--t-xl); letter-spacing: -0.02em; }
 @media (min-width: 834px) { .stage h2 { font-size: clamp(20px, 2.4vw, 25px); } }
