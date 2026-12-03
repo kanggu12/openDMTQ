@@ -68,7 +68,8 @@ words can be written in both, or in one of them, which then stands in both.
 ## Older apps
 
 The apps and the PC client of 0.14.0 show all of it. One of before has the songs, charts and items closed as well, without the
-words on them, and no quests and mails; at its start it says that there is a new app.
+words on them, and no quests and mails; at its start it says that there is a new app. A LINE in which a chart has a price or
+a lock shows three charts there, without EASY; the new ones show all four.
 
 ## On the command line
 

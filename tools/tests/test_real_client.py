@@ -135,6 +135,33 @@ class RealClientTest(unittest.TestCase):
                 changed = [patch_apk.mail_words(raw.decode("utf-8-sig"))[1] for raw in tables if raw.startswith(b"\xef\xbb\xbf") or raw.isascii()]
                 self.assertEqual(sum(changed), len(patch_apk.MAIL_WORDS))
 
+    def test_the_chart_pages_buttons_are_where_the_price_boxes_go(self):
+        # The added code has eight places of price boxes at its end, sideways: those of the page with three buttons, where the game has
+        # them (EASY's never shows there), then those under the four buttons of the page that has EASY.
+        codes = [new for parts in dict(patch_apk.goal_edits.GOAL_EDITS)[patch_apk.goal_edits.GOALS].values() for _, old, new in parts if len(old) > 4]
+        # The same numbers in both versions, and in no other piece.
+        ends = [struct.unpack("<8f", code[-32:]) for code in codes if len(code) > 32]
+        places = [end for end in ends if all(abs(x) < 2000 and x == round(x) for x in end) and end[4:] == tuple(sorted(end[4:])) and end[4] < -600]
+        self.assertEqual((len(places), len(set(places))), (2, 1))
+        three, four = places[0][1:4], places[0][4:]
+        for path, apk in self.apks.items():
+            with self.subTest(client=os.path.basename(path)):
+                found = []
+                for name in patch_apk.ASSET_EDITS:
+                    asset = unity_assets.SerializedFile(apk.read(f"{patch_apk.ASSET_DIR}/{name}"))
+                    groups = {}
+                    for at, place in asset._position_at.items():
+                        if place is not None and asset._active_at.get(at) is not None:
+                            x, y, _ = asset.position(at)
+                            groups.setdefault(at.rpartition("/")[0], {}).setdefault(round(y), []).append(round(x))
+                    for group, rows in groups.items():
+                        # The priced page is this much higher than the others, and its boxes are this far down in it.
+                        if rows.get(-442) and sorted(rows[-442]) == list(three):
+                            found.append(("three", asset.position(group)[1]))
+                        elif set(rows.get(-240, [])) == set(four):
+                            found.append(("four", asset.position(group)[1]))
+                self.assertEqual(sorted(found), [("four", 0), ("three", 38)])
+
     def test_what_is_hidden_is_not_already_hidden(self):
         for path, apk in self.apks.items():
             with self.subTest(client=os.path.basename(path)):

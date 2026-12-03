@@ -399,6 +399,56 @@ PARTS = [
              bytes.fromhex("bb59e9eb")),
         ],
     }),
+    # As soon as any chart of a LINE had a price the client put up its page with price boxes, which has three buttons, and EASY was
+    # not to be chosen. Four charts keep the page of four buttons, with the boxes under them and one more for EASY.
+    ("a LINE with EASY keeps its four buttons beside a price or a lock", {
+        "1.3.4": [
+            (0x8CCE54, Was(264, "d6e902422668f4c5b5a5834c4ac5f76b"),
+             bytes.fromhex(
+                "f0472de908d04de2304090e50c1094e5030051e33900001a085094e5105095e50500a0e10010a0e3b1d705eb0060a0e10010a0e3141086e5"
+                "080095e571520aeb0010a0e3e36c1beb0020a0e10000a0e300008de5081095e50030a0e318f118eb080086e50c70a0e3070095e70010a0e3"
+                "587e0feb0080a0e10090a0e3080095e50010a0e35f520aeb0910a0e10020a0e3a5701beb080050e101908912f6ffff1a080096e50010a0e3"
+                "56520aeb0910a0e10020a0e39c701beb0080a0e1070095e70010a0e3129b05eb0010a0e10800a0e10020a0e362830feb070086e7047087e2"
+                "140057e3dfffff1a003094e504308de508204de20400a0e10610a0e1ed9ceaeb08d08de2f087bde8")),
+            (0x8CCF5C, Was(16, "fb181b59bab6ac694d26a26eafa933f9"),
+             bytes.fromhex("0f502de9bbffffeb0f50bde8ea5d11ea")),
+            (0x8CCF6C, Was(284, "f5e7c88e898b72210e532eff0fb9b504"),
+             bytes.fromhex(
+                "ff412de908d04de20040a0e10050a0e3010051e32900001ab2ffffeb10209de5000052e30400000a0c2092e5040052e30150a0030030a003"
+                "0c308d050060a0e30c0094e5010055e31c009005200090150010a0e325520aeb0070a0e1300094e5080090e5060180e0108090e5080098e5"
+                "0010a0e31d520aeb0710a0e10070a0e10020a0e30030a0e31e6d1beb141098e5051181e060208fe2011192e7002000e3dd234ce30030a0e3"
+                "00308de50700a0e1f86a1beb016086e2040056e3dfffff1a0c0094e51c0090e50010a0e307520aeb0010a0e30020a0e3010055e318224403"
+                "0030a0e300308de5ea6a1beb08d08de2ff41bde800482de93b5811ea004005c4004005c4000000000040054400002dc4000061c300007243"
+                "00803144")),
+            (0xBD0374, bytes.fromhex("e75005eb"),
+             bytes.fromhex("f8f2f3eb")),
+            (0xD23154, bytes.fromhex("00482de9"),
+             bytes.fromhex("84a7eeea")),
+        ],
+        "1.3.5": [
+            (0x994840, Was(264, "630fece4bb23bc8f46b88bef7652bd88"),
+             bytes.fromhex(
+                "f0472de908d04de2304090e50c1094e5030051e33900001a085094e5105095e50500a0e10010a0e30a0a03eb0060a0e10010a0e3141086e5"
+                "080095e5002e08eb0010a0e35b5d19eb0020a0e10000a0e300008de5081095e50030a0e32ae816eb080086e50c70a0e3070095e70010a0e3"
+                "42730eeb0080a0e10090a0e3080095e50010a0e3ee2d08eb0910a0e10020a0e31d6119eb080050e101908912f6ffff1a080096e50010a0e3"
+                "e52d08eb0910a0e10020a0e3146119eb0080a0e1070095e70010a0e36bcd02eb0010a0e10800a0e10020a0e34c780eeb070086e7047087e2"
+                "140057e3dfffff1a003094e504308de508204de20400a0e10610a0e16d7fe7eb08d08de2f087bde8")),
+            (0x994948, Was(16, "fb181b59bab6ac694d26a26eafa933f9"),
+             bytes.fromhex("0f502de9bbffffeb0f50bde81e1f0aea")),
+            (0x994958, Was(284, "3df4416aacee8298c3a1da86f6b369d9"),
+             bytes.fromhex(
+                "ff412de908d04de20040a0e10050a0e3010051e32900001ab2ffffeb10209de5000052e30400000a0c2092e5040052e30150a0030030a003"
+                "0c308d050060a0e30c0094e5010055e31c009005200090150010a0e3b42d08eb0070a0e1300094e5080090e5060180e0108090e5080098e5"
+                "0010a0e3ac2d08eb0710a0e10070a0e10020a0e30030a0e3965d19eb141098e5051181e060208fe2011192e7002000e3dd234ce30030a0e3"
+                "00308de50700a0e1705b19eb016086e2040056e3dfffff1a0c0094e51c0090e50010a0e3962d08eb0010a0e30020a0e3010055e318224403"
+                "0030a0e300308de5625b19eb08d08de2ff41bde800482de972140aea004005c4004005c4000000000040054400002dc4000061c300007243"
+                "00803144")),
+            (0xC1C4F8, bytes.fromhex("350000eb"),
+             bytes.fromhex("12e1f5eb")),
+            (0xC19C1C, bytes.fromhex("00482de9"),
+             bytes.fromhex("4debf5ea")),
+        ],
+    }),
 ]
 
 # What the edit is called, in the build's log and by what goes with it.
