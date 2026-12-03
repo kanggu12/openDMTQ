@@ -371,6 +371,50 @@ _LIST_FLAG_135 = bytes.fromhex("0140a0e3")
 _LIST_END_135 = bytes.fromhex("0010a0e3 010050e3 011000b3 010094e1 0100000a")
 
 
+# What a partner does for the life gauge (IL2CPP_EDITS), in the song's start where it has begun to look the add-on up. The
+# parts between the calls, whose places differ by version: the item table, and go on without it when there is none (its
+# items, at 8, stay in r6, where the add-on's own look-up reads them); the player, their items, the partner's number, kept
+# in the add-on kind's field (0x28 of the coroutine, sb) meanwhile; whether the table has it; the item and what it does
+# (its buff, at 0x2c: the kind at 8, the figure at 0x10); kind 3, a longer gauge: the figure as it is into the song's "life
+# plus" (0x20); kind 2, a faster refill: its hundredth into "recover plus" (0x24); the add-on's kind back at none.
+def _partner_gauge(at, done, addon, table, my, worn, partner, has, has_info, item, item_info):
+    """That code at `at`: `done` where the song's start goes on without a table, `addon` where the add-on's look-up starts;
+    the five methods it calls on the way, then the dictionary's two with the GOT's entries of their descriptions."""
+    code = b""
+
+    def put(words):
+        nonlocal code
+        code += bytes.fromhex(words)
+
+    def call(to):
+        nonlocal code
+        code += arm_branch(at + len(code), to, link=True)
+
+    def info(slot):
+        # movw r2, movt r2: the way from the load two instructions on (it reads the program counter 8 ahead) to the slot.
+        way = slot - (at + len(code) + 16)
+        for half, op in ((way & 0xFFFF, 0xE3002000), (way >> 16, 0xE3402000)):
+            put((op | (half & 0xF000) << 4 | half & 0xFFF).to_bytes(4, "little").hex())
+        # ldr r2, [pc, r2]; ldr r2, [r2]: the slot's pointer, and the description it points at.
+        put("02209fe7 002092e5")
+
+    def unless(to):
+        # beq to
+        nonlocal code
+        code += arm_branch(at + len(code), to)[:3] + b"\x0a"
+
+    # The end of the partner's part, where the add-on's kind goes back to none.
+    end = at + 0xB0
+    put("0000a0e3 0010a0e3"), call(table), put("000050e3 08609015 00005613"), unless(done)
+    put("0000a0e3 0010a0e3"), call(my), put("0010a0e3"), call(worn), put("0010a0e3"), call(partner)
+    put("280089e5 0010a0e1 0600a0e1"), info(has_info), call(has), put("000050e3"), unless(end)
+    put("281099e5 0600a0e1"), info(item_info), call(item), put("2c0090e5 000050e3"), unless(end)
+    # The kind and the figure; kind 3; kind 2, times 0.01 (0x3c23d70a).
+    put("081090e5 040a90ed 030051e3 080a890d 020051e3 0a270d03 232c4303 102a010e 010a200e 090a890d")
+    put("0000e0e3 280089e5")
+    return code + arm_branch(at + len(code), addon)
+
+
 # Code edits in the game's libil2cpp.so: (what it does, {client version: [(offset, bytes there now, bytes to write)]}).
 # All the parts of an edit apply together, in the first version whose bytes are all there; a client whose bytes differ in
 # every version keeps that screen as it was. A client changed for another server has the code of its version: the address
@@ -452,6 +496,26 @@ IL2CPP_EDITS = [
     ("the music list stays at its page after a download", {
         "1.3.4": [(0xD290D4, _LIST_END, _LIST_END_KEPT)],
         "1.3.5": [(0xC2612C, _LIST_FLAG_135, _LIST_FLAG_135), (0xC262F8, _LIST_END_135, _LIST_END_135)],
+    }),
+    # Half of the shop's partners did nothing: those for a longer life gauge and those for a faster refill. The part of the
+    # game that runs the gauge takes both figures, but the song's start, which works out what the player wears, gave it 0
+    # for both and looked the add-on up alone. That look-up begins with checks of things its own last lines have just used
+    # (the player, their items); in the room of those the partner is looked up the same way (_partner_gauge).
+    ("a partner's life gauge and recovery count in a song", {
+        "1.3.4": [(0xBAC68C, bytes.fromhex(
+                   "0000a0e3 e98ff8eb 000050e3 9100000a 00089fe5 00008fe0 00009ae7 000090e5 b210d0e5 010011e3 0300000a 601090e5 "
+                   "000051e3 0000001a 3e3912eb 0000a0e3 0010a0e3 d98ff8eb 000050e3 d301000a 0010a0e3 98a7faeb 000050e3 7d00000a "
+                   "b4079fe5 00008fe0 00009ae7 000090e5 b210d0e5 010011e3 0300000a 601090e5 000051e3 0000001a 2a3912eb 0000a0e3 "
+                   "0010a0e3 138ff8eb 000050e3 6d00000a 78079fe5 00008fe0 00009ae7 000090e5 b210d0e5 010011e3 0300000a"),
+                   _partner_gauge(0xBAC68C, 0xBAC8E4, 0xBAC7C8, 0x9D0374, 0x9D063C, 0xA56548, 0xA58B50,
+                                  0x2F44C8, 0x144DFB8, 0x2F2D54, 0x145DC74))],
+        "1.3.5": [(0xCB8614, bytes.fromhex(
+                   "0000a0e3 dda7f9eb 000050e3 8a00000a ec079fe5 00008fe0 00009ae7 000090e5 b210d0e5 010011e3 0300000a 601090e5 "
+                   "000051e3 0000001a fd230feb 0000a0e3 0010a0e3 cda7f9eb 000050e3 ce01000a 0010a0e3 bc14f9eb 000050e3 7600000a "
+                   "a0079fe5 00008fe0 00009ae7 000090e5 b210d0e5 010011e3 0300000a 601090e5 000051e3 0000001a e9230feb 0000a0e3 "
+                   "0010a0e3 6a32faeb 000050e3 6600000a 64079fe5 00008fe0 00009ae7 000090e5 b210d0e5 010011e3 0300000a"),
+                   _partner_gauge(0xCB8614, 0xCB8850, 0xCB8744, 0xB45058, 0xB22594, 0xAFD960, 0xB00174,
+                                  0x2F48B4, 0x145DEB0, 0x2F3140, 0x146DBB8))],
     }),
 ]
 

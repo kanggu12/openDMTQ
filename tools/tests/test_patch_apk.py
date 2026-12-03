@@ -746,6 +746,127 @@ class CodeEditTest(unittest.TestCase):
         for _, read, written in versions["1.3.5"]:
             self.assertEqual(read, written)
 
+    def test_a_partners_gauge_and_recovery_reach_the_song(self):
+        # The song's start in both versions, run word by word with the game's own methods answered: what it leaves in the
+        # coroutine for the gauge (longer by 0x20, faster by 0x24) and for the add-on's look-up, which goes on after it.
+        for version, parts in dict(patch_apk.IL2CPP_EDITS)["a partner's life gauge and recovery count in a song"].items():
+            (at, old, new), = parts
+            self.assertEqual(len(old), len(new), version)
+            for kind, figure, longer, faster in ((3, 10.0, 10.0, 0.0), (2, 25.0, 0.0, 0.25), (0, 15.0, 0.0, 0.0), (1, 3.0, 0.0, 0.0)):
+                # A worn partner that does this much of that: its kind and its figure as the item table has them.
+                song = PartnerSong(new, at, worn=30007, items={30007: (kind, figure), 40001: (8, 1.0)})
+                self.assertAlmostEqual(song.float(song.SONG + 0x20), longer, 5, f"{version}, kind {kind}")
+                self.assertAlmostEqual(song.float(song.SONG + 0x24), faster, 5, f"{version}, kind {kind}")
+                # The add-on's kind is none again, the items are in r6, and the add-on's look-up comes next.
+                self.assertEqual((song.word(song.SONG + 0x28), song.r[6]), (0xFFFFFFFF, song.ITEMS), version)
+                addon = song.left
+                self.assertGreaterEqual(addon, at + len(new), version)
+            # Nothing worn, and an item the table does not have: nothing for the gauge, and on to the add-on.
+            for worn in (0, 39101):
+                song = PartnerSong(new, at, worn=worn, items={40001: (8, 1.0)})
+                self.assertEqual((song.float(song.SONG + 0x20), song.float(song.SONG + 0x24), song.left), (0.0, 0.0, addon), version)
+            # An item with nothing it does: the same.
+            song = PartnerSong(new, at, worn=30007, items={30007: None})
+            self.assertEqual((song.float(song.SONG + 0x20), song.float(song.SONG + 0x24), song.left), (0.0, 0.0, addon), version)
+            # No item table at all: past the add-on's look-up too, as the game does.
+            song = PartnerSong(new, at, worn=30007, items=None)
+            self.assertGreater(song.left, addon, version)
+
+
+class PartnerSong:
+    """The ARM words of the partner's edit run one by one: the few instructions it uses, on registers and a memory of words,
+    its calls answered here in the order it makes them. `left` is the address it goes on at, outside its own words."""
+
+    # Made-up addresses: the coroutine (sb), the item table, its items, the player, their items, an item and what it does.
+    SONG, TABLE, ITEMS, MY, WORN, ITEM, BUFF = (0x10000 * n for n in range(0x4001, 0x4008))
+
+    def __init__(self, code, at, worn, items):
+        self.items, self.worn = items, worn
+        # The coroutine starts with no figure for the gauge and no add-on; the table holds its items at 8.
+        self.mem = {self.SONG + 0x20: 0, self.SONG + 0x24: 0, self.SONG + 0x28: 0xFFFFFFFF, self.TABLE + 8: self.ITEMS}
+        self.r, self.s, self.equal = [0] * 16, {}, False
+        self.r[9] = self.SONG
+        self.calls = [self.table, self.my, self.own, self.partner, self.has, self.item]
+        words, pc = arm_words(code), at
+        while at <= pc < at + len(code):
+            pc = self.step(words[(pc - at) // 4], pc)
+        self.left = pc
+
+    # The game's methods, in the order the edit calls them; each gets what the game's has and leaves its answer in r0.
+    def table(self):
+        return self.TABLE if self.items is not None else 0
+
+    def my(self):
+        return self.MY
+
+    def own(self):
+        return self.WORN if self.r[0] == self.MY else 0
+
+    def partner(self):
+        return self.worn if self.r[0] == self.WORN else 0
+
+    def has(self):
+        # The dictionary and the number, as Dictionary<int, ItemInfo>.ContainsKey takes them, with its description.
+        assert self.r[0] == self.ITEMS and self.r[2], "ContainsKey on something else"
+        return int(self.r[1] in self.items)
+
+    def item(self):
+        assert self.r[0] == self.ITEMS and self.r[1] in self.items and self.r[2], "get_Item of something else"
+        does = self.items[self.r[1]]
+        self.mem[self.ITEM + 0x2C] = self.BUFF if does else 0
+        if does:
+            self.mem[self.BUFF + 8], self.mem[self.BUFF + 0x10] = does[0], struct.unpack("<I", struct.pack("<f", does[1]))[0]
+        return self.ITEM
+
+    def word(self, address):
+        return self.mem[address]
+
+    def float(self, address):
+        return struct.unpack("<f", struct.pack("<I", self.mem[address]))[0]
+
+    def step(self, w, pc):
+        """One instruction: the next one's address."""
+        # Its condition: always, equal or not equal, the three the edit uses.
+        if not {14: True, 0: self.equal, 1: not self.equal}[w >> 28]:
+            return pc + 4
+        rd, rn, imm = w >> 12 & 15, w >> 16 & 15, w & 0xFFF
+        if w >> 24 & 15 in (10, 11):
+            to = pc + 8 + ((w & 0xFFFFFF) - ((w & 0x800000) << 1)) * 4
+            if w >> 24 & 15 == 10:
+                return to
+            # A call: its answer, and the registers a call may change changed, so that nothing is kept in them.
+            answer = self.calls.pop(0)()
+            self.r[:4], self.s = [answer, 0xBAD, 0xBAD, 0xBAD], {}
+        elif w & 0x0FF00000 == 0x03A00000:
+            self.r[rd] = imm
+        elif w & 0x0FF00000 == 0x03E00000:
+            self.r[rd] = ~imm & 0xFFFFFFFF
+        elif w & 0x0FF00FF0 == 0x01A00000:
+            self.r[rd] = self.r[w & 15]
+        elif w & 0x0FF0F000 == 0x03500000:
+            self.equal = self.r[rn] == imm
+        elif w & 0x0FB00000 == 0x03000000:
+            half = rn << 12 | imm
+            self.r[rd] = self.r[rd] & 0xFFFF | half << 16 if w & 0x00400000 else half
+        elif w & 0x0FF00000 == 0x05900000:
+            # The GOT and what it points at are no words of this memory: any address there answers a description.
+            self.r[rd] = self.mem.get(self.r[rn] + imm, 1)
+        elif w & 0x0FFF0FF0 == 0x079F0000:
+            self.r[rd] = self.mem.get(pc + 8 + self.r[w & 15], 1)
+        elif w & 0x0FF00000 == 0x05800000:
+            self.mem[self.r[rn] + imm] = self.r[rd]
+        elif w & 0x0FB00F00 == 0x0D900A00:
+            self.s[rd << 1 | w >> 22 & 1] = self.float(self.r[rn] + (w & 0xFF) * 4)
+        elif w & 0x0FB00F00 == 0x0D800A00:
+            self.mem[self.r[rn] + (w & 0xFF) * 4] = struct.unpack("<I", struct.pack("<f", self.s[rd << 1 | w >> 22 & 1]))[0]
+        elif w & 0x0FF00F7F == 0x0E000A10:
+            self.s[rn << 1 | w >> 7 & 1] = struct.unpack("<f", struct.pack("<I", self.r[rd]))[0]
+        elif w & 0x0FB00FD0 == 0x0E200A00:
+            self.s[rd << 1 | w >> 22 & 1] = self.s[rn << 1 | w >> 7 & 1] * self.s[(w & 15) << 1 | w >> 5 & 1]
+        else:
+            raise AssertionError(f"an instruction the edit is not known to use: {w:08x}")
+        return pc + 4
+
 
 # Registers by number, as an ARM instruction names them, and mov r1, #0 as the processor reads it.
 SP, SL = 13, 10

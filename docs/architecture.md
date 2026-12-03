@@ -354,8 +354,10 @@ fetches the images of its screens from the server), so the server reports itself
   opens on its MAX tab, as its Q tab is gone. A menu left alone keeps its frame rate instead of stepping down to 18 fps.
   The game draws at the panel's own resolution. After songs are downloaded from the music list, the list stays at the
   page it was on: 1.3.4 built it again at that page, then turned it to its first page; 1.3.5 keeps the page in its own
-  code, which its part only checks. In a client of another version an edit whose bytes differ is left out whole, with
-  the screen edits that go with it (`ASSET_NEEDS`: the shop keeps its Q tab while it opens on it).
+  code, which its part only checks. The partners for a longer life gauge and a faster refill do what they say: the
+  song's start looked the add-on up and gave the gauge 0 for both. In a client of another version an edit whose bytes
+  differ is left out whole, with the screen edits that go with it (`ASSET_NEEDS`: the shop keeps its Q tab while it
+  opens on it).
 - **Project settings** (`assets/bin/Data/globalgamemanagers`, `SETTING_EDITS`): a 32-bit screen in place of a 16-bit
   one, and textures at full size in place of half, each found in its object (PlayerSettings, QualitySettings) wherever
   the file has it.
