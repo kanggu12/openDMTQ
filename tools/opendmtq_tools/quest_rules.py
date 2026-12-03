@@ -91,6 +91,43 @@ def goal_count(kept):
     return len(kept) if isinstance(kept, list) else int(kept)
 
 
+def chart_fits(charts, hidden=()):
+    """How many songs the server has for each chart a goal can ask for: {"<line>:<difficulty>:<stars>": songs}, each part as a goal
+    has it, "" for any line or difficulty and 0 for any stars, and "song:<id>" for each song. hidden: the songs the list hides,
+    which nobody finds to play."""
+    songs = {}
+    for song, line, signature, stars in charts.values():
+        if song in hidden:
+            continue
+        songs.setdefault(f"song:{song}", set()).add(song)
+        # Every goal this chart fulfils: its own line or any, its own difficulty or any, its stars and all below.
+        for l in (line, ""):
+            for s in (signature, ""):
+                for n in range(stars + 1):
+                    songs.setdefault(f"{l}:{s}:{n}", set()).add(song)
+    return {kind: len(of) for kind, of in songs.items()}
+
+
+def goal_possible(goal, charts, fits):
+    """Whether the server has the songs a goal asks for: none of a kind it names, and nobody could ever reach it."""
+    if goal.get("song") is not None:
+        # Any of that song's charts that is of the kind asked.
+        asked, best = {**goal, "what": "play"}, (0, "S", 0, 0, True, True)
+        return f"song:{goal['song']}" in fits and any(play_meets(asked, best, chart) for chart in charts.values())
+    part = [goal.get("line"), goal.get("signature"), goal.get("stars") or 0]
+    songs = fits.get(":".join("" if one is None else str(one) for one in part), 0)
+    return songs >= (max(1, goal.get("count", 1)) if goal.get("different") else 1)
+
+
+def sound(quest, charts, fits):
+    """Whether a quest can be shown and done: one to five goals, each of a kind this version knows and possible with the server's
+    songs. Any other stands aside in its line, which goes on without it: the game ends at a quest of more goals or of none, and a
+    line whose next quest nobody can do would end there for everyone."""
+    asks, goals = book()["goal"], quest["goals"]
+    return (isinstance(goals, list) and 1 <= len(goals) <= asks["most"]
+            and all(isinstance(goal, dict) and goal.get("what") in asks["what"] and goal_possible(goal, charts, fits) for goal in goals))
+
+
 def counted(goals, counts, play, chart):
     """A play counted into a quest: (the counts after it, whether any goal went on, whether all are reached). play: as a best's
     row, with the longest combo at its end; chart: (song, line, signature, stars)."""

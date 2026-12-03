@@ -86,6 +86,9 @@
   }
  },
  "now": 1796382000,
+ "hidden": [
+  2
+ ],
  "rounds": [
   {"about": "the day's hour", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1796356800, "round": {"id": 20261204, "number": 20791, "from": 1796356800, "until": 1796443200}},
   {"about": "a minute before it, yesterday's goes on", "rule": {"each": "day", "day": 1, "hour": 5}, "now": 1796356740, "round": {"id": 20261203, "number": 20790, "from": 1796270400, "until": 1796356800}},
@@ -145,6 +148,26 @@
   {"about": "an accuracy and a score", "goals": [{"what": "accuracy", "value": 81}, {"what": "accuracy", "value": 82}, {"what": "score", "value": 70000}], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [1, 0, 1], "moved": true, "reached": false},
   {"about": "ALL COMBO and PERFECT PLAY", "goals": [{"what": "all_combo"}, {"what": "perfect"}], "counts": [], "play": [301, "S", 139000, 1000, 1, 1, 700], "after": [1, 1], "moved": true, "reached": true},
   {"about": "no goal is never done", "goals": [], "counts": [], "play": [101, "B", 70000, 812, 0, 0, 80], "after": [], "moved": false, "reached": false}
+ ],
+ "sound": [
+  {"about": "any clear", "goals": [{"what": "clear"}], "sound": true},
+  {"about": "no goal", "goals": [], "sound": false},
+  {"about": "six goals", "goals": [{"what": "clear"}, {"what": "clear"}, {"what": "clear"}, {"what": "clear"}, {"what": "clear"}, {"what": "clear"}], "sound": false},
+  {"about": "five", "goals": [{"what": "clear", "count": 1}, {"what": "clear", "count": 2}, {"what": "clear", "count": 3}, {"what": "clear", "count": 4}, {"what": "clear", "count": 5}], "sound": true},
+  {"about": "a kind of a later version", "goals": [{"what": "later"}], "sound": false},
+  {"about": "not a goal", "goals": ["clear"], "sound": false},
+  {"about": "a chart there is", "goals": [{"what": "clear", "line": 5, "signature": 3}], "sound": true},
+  {"about": "a chart there is none of", "goals": [{"what": "clear", "line": 5, "signature": 0}], "sound": false},
+  {"about": "stars there are", "goals": [{"what": "clear", "stars": 1}], "sound": true},
+  {"about": "more stars than any chart has", "goals": [{"what": "clear", "stars": 11}], "sound": false},
+  {"about": "so many plays of one song", "goals": [{"what": "clear", "count": 1000}], "sound": true},
+  {"about": "as many different songs as there are", "goals": [{"what": "clear", "different": 1, "count": 3}], "sound": true},
+  {"about": "one more", "goals": [{"what": "clear", "different": 1, "count": 4}], "sound": false},
+  {"about": "a song", "goals": [{"what": "clear", "song": 1}], "sound": true},
+  {"about": "a song that is gone", "goals": [{"what": "clear", "song": 99}], "sound": false},
+  {"about": "a hidden song", "goals": [{"what": "clear", "song": 2}], "sound": false},
+  {"about": "a song without that chart", "goals": [{"what": "clear", "song": 1, "line": 5, "signature": 0}], "sound": false},
+  {"about": "one of two goals impossible", "goals": [{"what": "clear"}, {"what": "clear", "song": 99}], "sound": false}
  ],
  "words": [
   {"quest": {"id": 1, "pos": 1, "words": {}, "goals": [{"what": "play"}], "gifts": [], "who": "all", "since_guid": 0, "players": [], "level": null, "from_at": null, "until_at": null}, "says": {"name": {"ko": "한 곡 플레이", "en": "Play one song"}, "text": {"ko": "", "en": ""}}, "goals": [{"ko": "한 곡 플레이", "en": "Play one song"}]},

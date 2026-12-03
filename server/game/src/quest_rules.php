@@ -125,6 +125,66 @@ function odq_goal_count($kept): int
 }
 
 /*
+ * How many songs the server has for each chart a goal can ask for: ["<line>:<difficulty>:<stars>" => songs], each part as a
+ * goal has it, '' for any line or difficulty and 0 for any stars, and "song:<id>" for each song. $hidden: [song id => true], the
+ * songs the list hides, which nobody finds to play. Kept with the song list's index (content.php).
+ */
+function odq_chart_fits(array $charts, array $hidden = []): array
+{
+    $songs = [];
+    foreach ($charts as [$song, $line, $signature, $stars]) {
+        if (isset($hidden[$song])) {
+            continue;
+        }
+        $songs["song:$song"][$song] = true;
+        // Every goal this chart fulfils: its own line or any, its own difficulty or any, its stars and all below.
+        foreach ([$line, ''] as $l) {
+            foreach ([$signature, ''] as $s) {
+                for ($n = 0; $n <= $stars; $n++) {
+                    $songs["$l:$s:$n"][$song] = true;
+                }
+            }
+        }
+    }
+    return array_map('count', $songs);
+}
+
+/* Whether the server has the songs a goal asks for: none of a kind it names, and nobody could ever reach it. */
+function odq_goal_possible(array $goal, array $charts, array $fits): bool
+{
+    if (isset($goal['song'])) {
+        foreach (isset($fits['song:' . (int)$goal['song']]) ? $charts : [] as $chart) {
+            // Any of that song's charts that is of the kind asked.
+            if (odq_play_meets(['what' => 'play'] + $goal, [0, 'S', 0, 0, true, true], $chart)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    $songs = $fits[($goal['line'] ?? '') . ':' . ($goal['signature'] ?? '') . ':' . (int)($goal['stars'] ?? 0)] ?? 0;
+    return $songs >= (empty($goal['different']) ? 1 : max(1, (int)($goal['count'] ?? 1)));
+}
+
+/*
+ * Whether a quest can be shown and done: one to five goals, each of a kind this version knows and possible with the server's
+ * songs. Any other stands aside in its line, which goes on without it: the game ends at a quest of more goals or of none, and
+ * a line whose next quest nobody can do would end there for everyone.
+ */
+function odq_quest_sound(array $quest, array $charts, array $fits): bool
+{
+    $asks = odq_goal_book()['goal'];
+    if (!is_array($quest['goals']) || count($quest['goals']) < 1 || count($quest['goals']) > $asks['most']) {
+        return false;
+    }
+    foreach ($quest['goals'] as $goal) {
+        if (!is_array($goal) || !in_array($goal['what'] ?? null, $asks['what'], true) || !odq_goal_possible($goal, $charts, $fits)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
  * A play counted into a quest: [the counts after it, whether any goal went on, whether all are reached]. $play: as a best's
  * row, with the longest combo at its end (conditions.php); $chart: [song, line, signature, stars].
  */

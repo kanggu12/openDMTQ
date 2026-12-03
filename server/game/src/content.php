@@ -12,6 +12,7 @@
  */
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/quest_rules.php';
 
 /*
  * The song list, decoded once per request: a list of the game's song objects (song_id, name, full_name, ...,
@@ -39,9 +40,10 @@ function odq_songs_from(string $raw): array
 /*
  * What most requests need of the song list without decoding its 200 KB each time: every chart's line and difficulty
  * ('kinds': pattern id => [line, signature]), the charts of each line ('lines': line => [pattern ids]) and of each song's
- * line ('songs': song id => line => [pattern ids]), each in the list's order, the highest song id ('max'), and the song a
- * phone downloads first ('first': [song id, name], or null; odq_first_song(), asked in the batch after every sign-in). Worked out
- * from the list once and kept as a PHP file in the run folder, named after the list file's identity (its inode, size
+ * line ('songs': song id => line => [pattern ids]), each in the list's order, the highest song id ('max'), the song a phone downloads first ('first':
+ * [song id, name], or null; odq_first_song(), asked in the batch after every sign-in), and for the locks and quests what each
+ * chart is ('charts': pattern id => [song id, line, signature, stars]), the songs' titles ('titles') and how many songs there
+ * are of each kind of chart ('fits': quest_rules.php). Worked out from the list once and kept as a PHP file in the run folder, named after the list file's identity (its inode, size
  * and time: the tools put a whole new file in its place, so a changed list is another file), which PHP's opcache keeps
  * compiled: a save or a ranking then reads it in microseconds where decoding the list took one to three milliseconds.
  * Without a run folder to write to, it is worked out from the list each time.
@@ -61,9 +63,10 @@ function odq_song_index(): array
     $file = $stat ? odq_run_dir() . '/songs/index-' . $stat['ino'] . '-' . $stat['size'] . '-' . $stat['mtime'] . '.php' : null;
     if ($file !== null && is_file($file)) {
         // The file this very code wrote (below): an array of whole numbers and the first song's name, nothing else. One
-        // kept before the first song was in it is made again.
+        // kept before the first song was in it is made again, as is one from before the locks and quests.
         $kept = @include $file;
-        if (is_array($kept) && isset($kept['kinds'], $kept['lines'], $kept['songs'], $kept['max']) && array_key_exists('first', $kept)) {
+        if (is_array($kept) && isset($kept['kinds'], $kept['lines'], $kept['songs'], $kept['max'], $kept['charts'], $kept['titles'], $kept['fits'])
+            && array_key_exists('first', $kept)) {
             fclose($list);
             return $index = $kept;
         }
@@ -73,7 +76,8 @@ function odq_song_index(): array
     if ($list) {
         fclose($list);
     }
-    $index = ['kinds' => [], 'lines' => [], 'songs' => [], 'max' => 0, 'first' => null];
+    $index = ['kinds' => [], 'lines' => [], 'songs' => [], 'max' => 0, 'first' => null, 'charts' => [], 'titles' => []];
+    $hidden = [];
     foreach ($songs as $song) {
         $id = (int)($song['song_id'] ?? 0);
         $index['max'] = max($index['max'], $id);
@@ -82,16 +86,24 @@ function odq_song_index(): array
         if ($id > 0 && ($song['hidden_yn'] ?? 'N') !== 'Y' && ($index['first'] === null || $id < $index['first'][0])) {
             $index['first'] = [$id, (string)($song['name'] ?? '')];
         }
+        if (($song['hidden_yn'] ?? 'N') === 'Y') {
+            $hidden[$id] = true;
+        }
+        // The title as the sentences say it: the whole one, else the short name.
+        $title = trim((string)($song['full_name'] ?? ''));
+        $index['titles'][$id] = $title !== '' ? $title : trim((string)($song['name'] ?? ''));
         foreach ($song['song_patterns'] ?? [] as $pattern) {
             $chart = (int)($pattern['pattern_id'] ?? 0);
             $line = (int)($pattern['line'] ?? 0);
             // A chart the list leaves undescribed counts as no line and no difficulty.
             $index['kinds'][$chart] = [$line, (int)($pattern['signature'] ?? -1)];
+            $index['charts'][$chart] = [$id, $line, (int)($pattern['signature'] ?? -1), (int)($pattern['difficulty'] ?? 0)];
             $index['lines'][$line][] = $chart;
             // By the id the song has in the list, -1 for one without: no request asks for that one.
             $index['songs'][(int)($song['song_id'] ?? -1)][$line][] = $chart;
         }
     }
+    $index['fits'] = odq_chart_fits($index['charts'], $hidden);
     if ($file !== null) {
         // Written whole under another name, then put in place: a request that includes it never reads half of it.
         @mkdir(dirname($file), 0700, true);

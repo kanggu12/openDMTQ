@@ -46,6 +46,10 @@ foreach ($book['counted'] as $case) {
     check('play: ' . $case['about'], odq_quest_counted($case['goals'], $case['counts'], $case['play'], $book['names']['charts'][$case['play'][0]]),
         [$case['after'], $case['moved'], $case['reached']]);
 }
+$fits = odq_chart_fits($book['names']['charts'], array_fill_keys($book['hidden'], true));
+foreach ($book['sound'] as $case) {
+    check('can be done: ' . $case['about'], odq_quest_sound(['goals' => $case['goals']], $book['names']['charts'], $fits), $case['sound']);
+}
 foreach ($book['words'] as $case) {
     check('words: ' . $case['says']['name']['en'], odq_quest_words($case['quest'], $book['names']), $case['says']);
     check('lines: ' . $case['says']['name']['en'], array_map(static fn (array $goal): array => odq_goal_line($goal, $book['names']), $case['quest']['goals']), $case['goals']);

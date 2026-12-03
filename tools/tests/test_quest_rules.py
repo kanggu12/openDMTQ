@@ -72,6 +72,13 @@ class Rules(unittest.TestCase):
             with self.subTest(case["about"]):
                 self.assertEqual(quest_rules.turn_of(case["last"], case["quests"], case["number"]), case["turn"])
 
+    def test_what_can_be_done(self):
+        """A quest of a form the game takes and that the server's songs allow, and every other, which its line goes on without."""
+        fits = quest_rules.chart_fits(self.names["charts"], set(self.book["hidden"]))
+        for case in self.book["sound"]:
+            with self.subTest(case["about"]):
+                self.assertIs(quest_rules.sound({"goals": case["goals"]}, self.names["charts"], fits), case["sound"])
+
     def test_lines(self):
         """The quest a player has in a place."""
         for case in self.book["lines"]:
