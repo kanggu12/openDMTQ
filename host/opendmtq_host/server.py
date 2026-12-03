@@ -32,6 +32,10 @@ from .database import damaged_words, database_problem, keeper_file, kept_before_
 # within it, as the image's watcher (server/game/src/data/logs.php --watch) has it.
 LOGS_EVERY = 10
 
+# How old a request of the admin pages (stop, restart, uninstall) is before it is done, in seconds: a page writes it and
+# answers then, and an answer cut off by the stop it asked for is an empty page.
+ANSWER_FIRST = 1.5
+
 # The PHP program that keeps one database handle open while the server runs (server/entrypoint.sh says why: a save
 # then waits for the disk once instead of twice). odq:sqlite: it runs only while the data is in a SQLite file.
 KEEPER = ('$db = new SQLite3($argv[1]); $db->busyTimeout(5000); '
@@ -382,6 +386,18 @@ def announce_when_up(server, open_the_setup):
                             os.path.join(LOGS, "server.log"))
 
 
+def asked(name):
+    """The path of the request of that name in the run folder once its page has had the time to answer, else None."""
+    path = os.path.join(RUN, name)
+    try:
+        # Either way: a clock set back meanwhile holds a request no longer than that.
+        young = abs(time.time() - os.path.getmtime(path)) < ANSWER_FIRST
+    except OSError:
+        # Nothing is asked.
+        return None
+    return None if young else path
+
+
 class Server:
     """The running server: Apache with PHP, the admin pages and the database keeper, watched and started again when one
     of them stops by itself."""
@@ -514,8 +530,8 @@ class Server:
         restarts = []
         while not self.stopping.wait(2):
             # Stop, asked on the admin pages (the Server page): as Ctrl+C or the window's closing would.
-            stop = os.path.join(RUN, "stop.request")
-            if os.path.exists(stop):
+            stop = asked("stop.request")
+            if stop:
                 try:
                     os.remove(stop)
                 except OSError:
@@ -525,8 +541,8 @@ class Server:
                 self.stopping.set()
                 break
             # Uninstall, asked on the Server page: a stop as above, and then the removal (cmd_run).
-            removal = os.path.join(RUN, "uninstall.request")
-            if os.path.exists(removal):
+            removal = asked("uninstall.request")
+            if removal:
                 try:
                     with open(removal, encoding="utf-8") as f:
                         self.uninstall_asked = json.load(f)
@@ -540,9 +556,9 @@ class Server:
                 self.stopped_by_page = True
                 self.stopping.set()
                 break
-            asked = os.path.join(RUN, "restart.request")
-            if os.path.exists(asked):
-                os.remove(asked)
+            again = asked("restart.request")
+            if again:
+                os.remove(again)
                 self.restart()
                 continue
             # The logs' form and detail, which the admin pages may have changed since.

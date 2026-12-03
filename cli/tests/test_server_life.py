@@ -219,6 +219,66 @@ class UninstallTest(unittest.TestCase):
             self.assertFalse([s for s in sb.scripts if "RunAs" in s])
 
 
+class HostRequestTest(unittest.TestCase):
+    """What the admin pages ask of a host install's running program: stop, restart, uninstall (DEP-383)."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(REPO, "host"))
+        cls.server = importlib.import_module("opendmtq_host.server")
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.run_folder = folder.name
+        patched = mock.patch.object(self.server, "RUN", folder.name)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def write(self, name, age):
+        """A request written that many seconds ago."""
+        path = os.path.join(self.run_folder, name)
+        with open(path, "w", encoding="ascii") as f:
+            f.write("1")
+        then = self.server.time.time() - age
+        os.utime(path, (then, then))
+        return path
+
+    def test_a_request_waits_until_its_page_has_answered(self):
+        for name in ("stop.request", "restart.request", "uninstall.request"):
+            self.assertIsNone(self.server.asked(name))
+            self.write(name, 0)
+            self.assertIsNone(self.server.asked(name), name)
+            path = self.write(name, self.server.ANSWER_FIRST + 0.5)
+            self.assertEqual(self.server.asked(name), path)
+            # A clock set back by an hour after the page wrote it.
+            self.write(name, -3600)
+            self.assertEqual(self.server.asked(name), path)
+
+    def test_the_running_program_takes_it_at_a_later_look(self):
+        # A server's watch with its looks counted: the request is made right before one, and is done at the next.
+        looks = []
+
+        class Stopping:
+            """The event watch() waits on: each wait is one look, two seconds later by the request's own time."""
+
+            def wait(inner, seconds):
+                looks.append(seconds)
+                if len(looks) == 1:
+                    self.write("restart.request", 0)
+                elif len(looks) == 2:
+                    self.write("restart.request", seconds)
+                return len(looks) > 2
+
+        server = mock.Mock(spec=self.server.Server, stopping=Stopping(), logs_look=self.server.time.time() + 60)
+        server.commands.return_value = {}
+        restarted_at = []
+        server.restart.side_effect = lambda: restarted_at.append(len(looks))
+        self.server.Server.watch(server)
+        self.assertEqual(restarted_at, [2])
+        self.assertFalse(os.path.exists(os.path.join(self.run_folder, "restart.request")))
+
+
 class HostRemoveTest(unittest.TestCase):
     """host/opendmtq_host/remove.py: the host install's removal of itself (DEP-48)."""
 

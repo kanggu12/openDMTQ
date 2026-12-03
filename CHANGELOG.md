@@ -73,6 +73,8 @@ directory. In the game, keyboard play works in both versions of the client, and 
 - A database that refuses the client certificate was said to have no TLS on a busy server PC.
 - A file with a password or token for the command line (`--password-file`, `--token-file`) is read as Notepad and Windows
   PowerShell write it. Before, what they put at its start became part of the password.
+- **Restart**, **Stop the server** and **Uninstall** of a host install and the Windows zip could end in the browser's error
+  page: now and then the server stopped before the page had answered.
 - Ctrl+C at a question of the command line ended with lines of Python, and so did a host install's output piped into `head`.
 
 ## [0.12.0] - 2026-12-03
