@@ -1,8 +1,10 @@
 {% extends "base.html" %}{% block title %}{{ t('login.title') }}{% endblock %}
 {% block body %}
+{% from "signin_macros.html" import other_ways with context %}
 <section class="card signin">
   <h2>{{ t('login.heading') }}</h2>
-  <p class="signin-lead">{{ t('login.lead') }}</p>
+  {# Whose ID and password these are; a directory's work in the same form. #}
+  <p class="signin-lead">{{ t('login.lead') }}{% if ways and ways.ldap %} {{ t('sso.ldap_too', names=ways.ldap) }}{% endif %}</p>
   {% if disabled %}
     <p class="warn">{{ t('login.off') }}</p>
   {% else %}
@@ -26,6 +28,7 @@
       </div>
       <button class="button" type="submit">{{ t('login.button') }}</button>
     </form>
+    {% if ways %}{{ other_ways(ways, 'admin', request.args.get('next', '')) }}{% endif %}
   {% endif %}
 </section>
 {% endblock %}

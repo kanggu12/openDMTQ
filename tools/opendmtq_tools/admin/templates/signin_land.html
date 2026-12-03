@@ -1,0 +1,40 @@
+{# The page a browser lands on between a sign-in service and this server (admin/signin_page.py: landing()): on the way to the
+   site, a one-time link being opened, a sign-in that did not go through, what a trial sign-in came to, and an account's link to
+   a service before and after. Players see it, so it has the players' site's look and nothing of the admin pages; it asks for no script but the
+   one line that goes on by itself. Its two marks say what the state is: the service's and this server's, with what came of
+   it between them. #}
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11151a">
+<meta name="referrer" content="no-referrer">
+<title>{{ land.title }} · OpenDMTQ</title>
+<link rel="icon" href="/opendmtq/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/opendmtq/style.css">
+{% for font in ['dmtq-text-2-latin', 'dmtq-wide-italic-800', 'dmtq-wide-700'] + (['dmtq-text-2-hangul'] if lang == 'ko' else []) %}<link rel="preload" href="/opendmtq/fonts/{{ font }}.woff2" as="font" type="font/woff2" crossorigin>
+{% endfor %}
+</head>
+<body data-section="" class="signed-out landing">
+<div class="facets" aria-hidden="true"></div>
+<main class="wrap">
+  <h1 class="page-title">{{ land.title }}</h1>
+  <section class="card signin land">
+    {# A link that is no more names no service: this server's mark alone. #}
+    {% if land.mark is none %}<div class="land-pair alone" aria-hidden="true"><span class="way-mark own"><img src="/opendmtq/favicon.svg" alt="" width="32" height="32"></span></div>
+    {% else %}<div class="land-pair {{ land.tone }}" aria-hidden="true"><span class="way-mark{% if land.mark|length > 1 %} n{{ land.mark|length }}{% endif %}">{{ land.mark }}</span><span class="land-line"><i></i></span><span class="way-mark own"><img src="/opendmtq/favicon.svg" alt="" width="32" height="32"></span></div>{% endif %}
+    <h2>{{ land.title }}</h2>
+    {% if land.line %}<p class="{{ 'land-why' if land.tone == 'bad' else 'signin-lead' }}"{% if land.tone == 'bad' %} role="alert"{% endif %}>{{ land.line }}</p>{% endif %}
+    {% if land.fix %}<p class="land-after">{{ land.fix }}</p>{% endif %}
+    {% if land.rows %}<dl class="land-rows">{% for label, value in land.rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+    {% if land.form is not none %}<form method="post" action="{{ land.to }}" id="land-go">{% for field, value in land.form.items() %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}<button class="button">{{ land.go }}</button></form>
+    {# By itself: at once, or with the key from behind the address's #, which the server never sees. #}
+    {% if land.auto %}<script>(function (f) { if (f.key) f.key.value = location.hash.slice(1); if (!f.key || f.key.value) f.submit(); })(document.getElementById("land-go"))</script>{% endif %}
+    {% if land.auto and 'key' in land.form %}<noscript><p class="land-after">{{ t('sso.land_open_script') }}</p></noscript>{% endif %}
+    {% elif land.to %}<a class="button" href="{{ land.to }}">{{ land.go }}</a>{% endif %}
+    {% if land.after %}<p class="land-after">{{ land.after }}</p>{% endif %}
+  </section>
+</main>
+</body>
+</html>

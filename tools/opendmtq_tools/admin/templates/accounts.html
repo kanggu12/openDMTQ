@@ -1,5 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ t('acc.title') }}{% endblock %}
 {% block body %}
+{% from "settings_macros.html" import sprite with context %}
+{% from "signin_macros.html" import sso_sprite, small_mark, copy_address with context %}
+{% if services %}{{ sprite() }}{{ sso_sprite() }}{% endif %}
 {# Just made, or a new password: what to send, once. The page after this one no longer has it. Brought into view with the
    focus wherever the form was sent from (data-once, admin.js): at the foot of a long list it would be off the screen. #}
 {% if shown %}
@@ -27,6 +30,14 @@
   </dl>
   {# Plain, as the message's copy button above: the page's one primary button is Make an account's. #}
   <div class="btn-line"><button type="button" class="btn" data-copy="#token-secret" data-done="{{ t('copy.done') }}" data-fail="{{ t('copy.failed') }}">{{ t('tok.copy') }}</button></div>
+</section>
+{% endif %}
+{# The link that connects an account to a sign-in service, just made: shown once, as a new password is. #}
+{% if shown_link %}
+<section class="card account-made" data-once tabindex="-1" aria-labelledby="link-title">
+  <h2 id="link-title">{{ t('sso.link_made', account=shown_link.account, name=shown_link.service) }}</h2>
+  <p class="meta">{{ t('sso.link_made_line', when=shown_link.until|rec_date) }}</p>
+  {{ copy_address(shown_link.url) }}
 </section>
 {% endif %}
 <section class="card">
@@ -67,7 +78,7 @@
       <tr id="acc-{{ a.name }}" data-region>
         {# The ID never split; whom it is for under it, and when it was made beside the ID under a pointer, on a finger's press
            and on the keyboard's focus (admin.js). #}
-        <td class="primary"><span class="account-id" data-tip="{{ t('acc.made_on', when=a.created_at|rec_date) }}" tabindex="0">{{ a.name }}</span>{% if a.note %}<span class="runtime">{{ a.note }}</span>{% endif %}</td>
+        <td class="primary"><span class="account-id" data-tip="{{ t('acc.made_on', when=a.created_at|rec_date) }}" tabindex="0">{{ a.name }}</span>{% if a.note %}<span class="runtime">{{ a.note }}</span>{% endif %}{% for l in links.get(a.name|lower, []) %}<span class="runtime linked" data-tip="{{ l.service }}: {{ l.who }}" tabindex="0">{{ small_mark(l.mark) }}{{ l.who }}</span>{% endfor %}</td>
         {# The player it is, changed here at any time: the list comes from the template above. One that is no player now
            (deleted since) reads as none, as before. #}
         <td data-label="{{ t('acc.player') }}" class="account-player"><form method="post" class="account-link" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="link"><input type="hidden" name="name" value="{{ a.name }}"><select class="input" name="player" data-choice="player-choice" data-details aria-label="{{ t('acc.player') }}: {{ a.name }}">{% if a.guid in names %}<option value="{{ a.guid }}" selected>{{ names[a.guid] }}</option>{% else %}<option value="" selected>{{ t('acc.player_none') }}</option>{% endif %}</select><button class="btn btn-sm">{{ t('acc.link') }}</button></form></td>
@@ -84,6 +95,9 @@
           <form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'on' if a.off else 'off' }}"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm twin" data-twin="{{ t('acc.turn_off') if a.off else t('acc.turn_on') }}">{{ t('acc.turn_on') if a.off else t('acc.turn_off') }}</button></form>
           <form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'player' if a.admin else 'admin' }}"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm twin" data-twin="{{ t('acc.make_admin') if a.admin else t('acc.drop_admin') }}">{{ t('acc.drop_admin') if a.admin else t('acc.make_admin') }}</button></form>
           <form method="post" data-ask="{{ tp('acc.ask_delete', name=a.name) }}" data-yes="{{ tp('btn.delete') }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ a.name }}"><button class="btn btn-sm btn-danger">{{ t('btn.delete') }}</button></form>
+          {# Who it is at the sign-in services: linked to one more, or taken off one. #}
+          {% if services %}<a class="btn btn-sm across" href="{{ url_for('accounts_page', link=a.name) }}#sheet-link" role="button" data-sheet="sheet-link" data-account="{{ a.name }}" aria-haspopup="dialog">{{ t('sso.link') }}</a>{% endif %}
+          {% for l in links.get(a.name|lower, []) %}<form method="post" class="across" data-ask="{{ tp('sso.unlink_ask', name=l.service, account=a.name) }}" data-yes="{{ tp('sso.unlink', name=l.service) }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="sso_unlink"><input type="hidden" name="name" value="{{ a.name }}"><input type="hidden" name="service" value="{{ l.id }}"><button class="btn btn-sm">{{ t('sso.unlink', name=l.service) }}</button></form>{% endfor %}
         </div></div></details></td>
       </tr>
     {% endfor %}
@@ -130,4 +144,5 @@
   </table></div>
   {% endif %}
 </section>
+{% if services %}{% include "accounts_link.html" %}{% endif %}
 {% endblock %}

@@ -1,0 +1,41 @@
+{# The sheet that links an account of the Accounts page to a sign-in service: which service, where there are several; then, for
+   a directory, the person's ID there, looked up before they are linked; for a service people sign in at themselves, the
+   one-time link they get. One sheet for the whole list: the button that opens it says whose account it is (data-account,
+   admin.js), or the page's address does (link). #}
+{% from "settings_macros.html" import icon, head, foot, steps, checklist with context %}
+{% from "signin_macros.html" import mark with context %}
+{% set one = services|length == 1 %}
+{% set ldap = services|selectattr('kind', 'equalto', 'ldap')|map(attribute='id')|join(',') %}
+{% set oidc = services|selectattr('kind', 'equalto', 'oidc')|map(attribute='id')|join(',') %}
+<dialog class="sheet" id="sheet-link" aria-labelledby="sheet-link-title">
+  <div class="sheet-head"><h2 id="sheet-link-title" data-title="{{ tp('sso.link_title', name='{name}') }}">{{ t('sso.link_title', name=link_to) }}</h2><button type="button" class="sheet-close" data-close aria-label="{{ t('set.close') }}">{{ icon('close') }}</button></div>
+  {{ steps(([] if one else [('service', t('sso.at_service'))]) + ([('login', t('sso.at_link_who')), ('found', t('db.page_check'))] if ldap else []) + ([('once', t('sso.at_link_once'))] if oidc else [])) }}
+  <div class="sheet-body">
+    <form class="flow" id="link-form" method="post" action="{{ url_for('accounts_page') }}" novalidate data-flow-form="link">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="sso_link"><input type="hidden" name="name" value="{{ link_to }}">
+      {% if one %}<input type="hidden" name="service" value="{{ services[0].id }}">
+      {% else %}<fieldset class="step" data-page="service" data-path="link">
+        <legend class="step-title">{{ t('sso.link_pick') }}</legend>
+        <div class="services-grid field" role="radiogroup" aria-label="{{ t('sso.link_pick') }}">{% for s in services %}<label class="pick-card small{% if loop.last and loop.index % 2 %} across{% endif %}"><input type="radio" name="service" value="{{ s.id }}"{% if loop.first %} checked{% endif %}>{{ mark(s.mark) }}<b>{{ s.name }}</b></label>{% endfor %}</div>
+      </fieldset>{% endif %}
+      {% if ldap %}<fieldset class="step" data-page="login" data-path="link"{% if not one %} data-when="service={{ ldap }}"{% endif %}>
+        <legend class="step-title">{{ t('sso.link_login_title') }}</legend>
+        <div class="field"><label for="link-login">{{ t('sso.link_login') }}</label><input class="input" id="link-login" name="login" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" data-bad="{{ tp('sso.bad_empty') }}"></div>
+      </fieldset>
+      {# Found by the service account, and said who it is before anything is linked. #}
+      <fieldset class="step sign-in-check" data-page="found" data-path="link" data-check data-go="{{ t('sso.link_go') }}"{% if not one %} data-when="service={{ ldap }}"{% endif %}>
+        <legend class="step-title">{{ t('sso.link_found_title') }}</legend>
+        {{ checklist('link-check', [t('sso.step_base')]) }}
+        <div class="check-acts"><button class="btn btn-sm" formnovalidate data-inplace data-run name="step" value="check">{{ t('set.check_again') }}</button></div>
+        <div class="go-inline"><button class="btn btn-primary">{{ t('sso.link_go') }}</button></div>
+      </fieldset>{% endif %}
+      {% if oidc %}<fieldset class="step" data-page="once" data-path="link" data-go="{{ t('sso.link_make') }}"{% if not one %} data-when="service={{ oidc }}"{% endif %}>
+        <legend class="step-title">{{ t('sso.link_once_title') }}</legend>
+        {% for s in services if s.kind == 'oidc' %}<div class="land-pair link"{% if not one %} data-show="service={{ s.id }}"{% if not loop.first %} hidden{% endif %}{% endif %} aria-hidden="true"><span class="way-mark{% if s.mark|length > 1 %} n{{ s.mark|length }}{% endif %}">{{ s.mark }}</span><span class="land-line"><i></i></span><span class="way-mark own"><img src="/opendmtq/favicon.svg" alt="" width="32" height="32"></span></div>{% endfor %}
+        <p class="step-line">{{ t('sso.link_once_line') }}</p>
+        <div class="go-inline"><button class="btn btn-primary">{{ t('sso.link_make') }}</button></div>
+      </fieldset>{% endif %}
+    </form>
+  </div>
+  {{ foot() }}
+</dialog>

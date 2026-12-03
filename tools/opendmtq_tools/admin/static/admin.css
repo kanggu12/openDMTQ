@@ -1378,15 +1378,26 @@ dialog.sheet:target:not([open]) { display: flex; flex-direction: column; z-index
 /* Where the names do not fit on the line (admin.js: tight), the step now's alone; its name wraps rather than leave the
    sheet ("Use this database" on a phone). */
 .sheet-steps.tight li:not(.is-now) .name { display: none; }
+.sheet-steps.tight li:not(.is-now) { flex: none; }
+.sheet-steps.tighter, .sheet-steps.tighter li { gap: 4px; }
+/* The lines between them take what room is left. */
+.sheet-steps.tighter li:not(.is-now) { flex: 0 1 auto; min-width: 18px; }
+.sheet-steps.tighter li + li:not(.is-now) { min-width: 26px; }
+.sheet-steps.tighter li.is-now { flex-shrink: 0.001; }
+.sheet-steps.tighter li + li::before { flex: 0 1 14px; min-width: 4px; }
+.sheet-steps.tighter li:not(.is-now) .n { width: 18px; height: 18px; font-size: 10px; background-size: 10px 10px; }
 .sheet-steps li.is-now { flex: 0 1 auto; white-space: normal; }
 /* The step: its title, then its parts one under the other, in a body that scrolls between the head and the foot. */
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px 24px 26px; }
 .flow { display: contents; }
 .step { min-width: 0; margin: 0; padding: 0; border: 0; }
 .step + .step { margin-top: 30px; }
+/* One step at a time in a sheet: each begins where the first does. */
+dialog.sheet[open] .step.on { margin-top: 0; }
 dialog.sheet[open] .step:not(.on), dialog.sheet[open] .page:not(.on) { display: none; }
 .step-title { float: left; width: 100%; margin: 0 0 16px; padding: 0; font-size: var(--t-lg); font-weight: 700; color: #fff; }
-.step-title + * { clear: both; }
+/* Under the title whichever part is shown: the first ones may be another choice's, hidden. */
+.step-title ~ * { clear: both; }
 /* A step's title takes the keyboard's place as the step comes, for a screen reader to say it; it is no control, so no ring. */
 .step-title:focus { outline: none; }
 .step > * + * { margin-top: 18px; }
@@ -1472,9 +1483,9 @@ dialog.sheet[open] .step:not(.on), dialog.sheet[open] .page:not(.on) { display: 
 .switch input { position: absolute; opacity: 0; pointer-events: none; }
 .switch .track { position: relative; flex: none; width: 48px; height: 26px; border-radius: 13px; background: #0b0f13; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.05); transition: background-color var(--quick); }
 .switch .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(180deg, #dfe5ea 0%, #aeb8c3 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 0, 0, 0.5); transition: transform var(--quick); }
-.switch input:checked + .track { background: var(--accent); box-shadow: inset 1px 1px 3px rgba(122, 64, 0, 0.55); }
-.switch input:checked + .track::after { transform: translateX(22px); }
-.switch input:focus-visible + .track { outline: 2px solid var(--chalk); outline-offset: 2px; }
+.switch input:checked ~ .track { background: var(--accent); box-shadow: inset 1px 1px 3px rgba(122, 64, 0, 0.55); }
+.switch input:checked ~ .track::after { transform: translateX(22px); }
+.switch input:focus-visible ~ .track { outline: 2px solid var(--chalk); outline-offset: 2px; }
 /* Fields in a step: as wide as what they hold; an address and its port side by side. */
 .fields { display: grid; gap: 16px; }
 .field-pair { display: flex; gap: 12px; min-width: 0; }
@@ -1669,3 +1680,120 @@ dialog.sheet[open] .go-inline { display: none; }
   .set-rows td.set-from:empty { display: none; }
   .tile-foot .btn { flex: 1 1 auto; }
 }
+
+/* The Sign-in page (signin.html): the settings' tiles again, one for each thing people sign in with. A service's mark is its
+   letters in the pages' own face, smaller the more there are, in the same socket as the settings' drawn marks. */
+.tile-ico.letters { font: 800 21px/1 var(--display); letter-spacing: 0.01em; color: #fff; }
+.tile-ico.letters.n2 { font-size: 19px; }
+.tile-ico.letters.n3 { font-size: 17px; }
+/* Where it signs people in: each place its drawn mark and its name, quiet, in the same order on every tile. */
+.doors { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; color: var(--ash); font-size: var(--t-sm); line-height: 1.4; }
+.doors li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.doors .ico { width: 16px; height: 16px; stroke-width: 1.9; }
+/* A check's facts and reasons as they are: an address or an ID begins some of them. */
+.sign-in-check .checks .note::first-letter { text-transform: none; }
+/* Why it does not answer, in the red the settings' rows have for it. */
+.tile-sum.why { color: #ffc4cb; }
+/* The way to add one, in the tiles' last place: not a plate of its own but the card's own ground a little sunk, with a few of
+   the services' marks in a row where the others have theirs. */
+.add-way { background: rgba(0, 0, 0, 0.2); box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.035); }
+.add-marks { display: flex; gap: 8px; }
+.add-marks .tile-ico { color: var(--ash); }
+.add-way .tile-name { gap: 6px; }
+.add-way .tile-sum { color: var(--ash); }
+/* Alone in its row, one line: the marks, the words, the button at its end. */
+@media (min-width: 761px) {
+  .add-way.across { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 24px; padding-block: 18px; }
+  .add-way.across .tile-name { flex: 1; }
+  .add-way.across .tile-foot { margin: 0; padding: 0; }
+}
+/* A service's details: its facts, beside them its last sign-ins; one under the other where there is no room. */
+.way-details { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 6px 36px; align-items: start; }
+@media (max-width: 1000px) { .way-details { grid-template-columns: minmax(0, 1fr); } }
+.sign-in-ways { --set-names: 11.5em; }
+/* The facts begin where the panel's name and its buttons do. */
+.way-details .set-rows td:first-child { padding-left: 0; }
+.sign-ins h4 { margin: 14px 0 4px; font-size: var(--t-sm); font-weight: 600; color: var(--ash); }
+.sign-ins ol { margin: 0; padding: 0; list-style: none; }
+/* A sign-in: its lamp, who and what came of it, where and when at the line's end; why under them. */
+.sign-ins li { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.075); color: var(--ash); font-size: var(--t-sm); line-height: 1.45; }
+.sign-ins li:last-child { border-bottom: 0; }
+.sign-ins .who { overflow-wrap: anywhere; }
+.sign-ins .who b { margin-right: 6px; font-weight: 600; color: #fff; }
+.sign-ins .when { text-align: right; white-space: nowrap; }
+.sign-ins .why { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.set-acts .grow { flex: 1; }
+/* The services to choose from: two columns of small cards under what each kind means for the person who signs in; the last
+   of each, any other of its make, across both. */
+.services { display: grid; gap: 10px; font-weight: 400; }
+.services-of { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ash); }
+.services-grid + .services-of { margin-top: 14px; }
+.services-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pick-card.small { grid-template-columns: 38px minmax(0, 1fr); align-items: center; column-gap: 12px; padding: 10px 24px 10px 12px; }
+.pick-card.small .tile-ico { grid-row: auto; width: 38px; height: 38px; font-size: 18px; }
+.pick-card.small .tile-ico.n2 { font-size: 16px; }
+.pick-card.small .tile-ico.n3 { font-size: 14px; }
+.pick-card.small .tile-ico .ico { width: 20px; height: 20px; }
+.pick-card.small.across { grid-column: 1 / -1; }
+/* Parts of a step that go with a choice made in it: laid out as the step's own. */
+.part { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 18px; }
+.part-cards { display: contents; }
+.switches + .part { margin-top: 18px; }
+.part[hidden], .part-cards[hidden], .step [data-show][hidden] { display: none; }
+/* The answer a card asks for, under it, in line with the card's words. */
+.under-card { padding: 0 0 6px 78px; }
+/* The return address, what the service's own screens call its field, and what it takes where this one does not fit. */
+.field-name { font-size: var(--t-sm); font-weight: 600; color: var(--ash); }
+.fact-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-top: 6px; padding: 12px 16px; font-weight: 400; background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07); }
+.fact-box p { flex: 1 1 100%; margin: 0; font-size: var(--t-sm); line-height: 1.5; color: #fff; }
+.linkish[href] { text-decoration: none; }
+/* One person to look up, once the directory's check passed. */
+.try-one { display: flex; align-items: flex-end; gap: 10px; }
+.try-one > .grow { flex: 1 1 0; min-width: 0; }
+.try-one[hidden] { display: none; }
+/* The places, a switch each on a line. */
+.switches { display: grid; gap: 0; font-weight: 400; background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.switches .switch { position: relative; min-height: 50px; padding: 0 16px; }
+.switches .switch + .switch { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.switch-name { display: inline-flex; align-items: center; gap: 12px; }
+.switch-name .ico { width: 20px; height: 20px; color: var(--ash); }
+.switches .field-error { padding: 0 16px 12px; }
+/* The summary: each choice with its name and the word that goes back to change it. */
+.recap-rows { margin: 0; }
+.recap-rows > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto; gap: 0 14px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.075); }
+.recap-rows > div[hidden] { display: none; }
+.recap-rows dt { font-size: var(--t-sm); color: var(--ash); }
+.recap-rows dd { margin: 0; font-size: var(--t-md); line-height: 1.5; color: #fff; overflow-wrap: anywhere; }
+/* Its name on the sign-in pages beside how it looks there: the same button, at rest. */
+.preview { display: grid; gap: 10px; padding: 16px; background: #0f1317; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.5), inset -1px -1px 0 rgba(255, 255, 255, 0.04); }
+.preview-of { font-size: var(--t-xs); color: var(--ash); }
+.preview-line { margin: 0; font-size: var(--t-sm); line-height: 1.5; color: var(--chalk); }
+@media (max-width: 520px) {
+  .services-grid { gap: 8px; }
+  .pick-card.small { column-gap: 10px; padding: 10px 14px 10px 10px; }
+  .pick-card.small b { font-size: var(--t-sm); }
+  .under-card { padding-left: 0; }
+  /* A button in a form of its own as wide as one that is a link; the details' actions two by two, Remove across under them. */
+  .sign-in-ways .tile-foot > form { display: flex; flex: 1 1 auto; }
+  .sign-in-ways .set-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sign-in-ways .set-acts .grow { display: none; }
+  .sign-in-ways .set-acts .btn { width: 100%; }
+  .sign-in-ways .set-acts > form:last-child { grid-column: 1 / -1; }
+  /* Where and when under who. */
+  .sign-ins .when { grid-column: 2 / -1; text-align: left; }
+  .recap-rows > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .recap-rows dt { grid-column: 1; }
+  .recap-rows dd { grid-column: 1; }
+  .recap-rows dd.to { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+}
+/* Who an account is at a sign-in service, under its ID: the service's mark small, then the name they have there. */
+.runtime.linked { display: flex; align-items: center; overflow-wrap: anywhere; }
+.small-mark { display: grid; place-items: center; flex: none; width: 24px; height: 18px; margin-right: 8px; font: 800 11px/1 var(--display); color: #dfe5ea; background: #0f1418; box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.6); }
+/* A wide one across the panel's two columns, as a form's button too (the form itself is no box there). */
+.row-more-in .btns > .across, .row-more-in .btns > form.across .btn { grid-column: 1 / -1; }
+/* The link just made, under its words; in the sheet that makes it, the two it connects, where the step begins. */
+.account-made .copy-box { margin-top: 14px; }
+.step .land-pair { justify-content: start; margin: 4px 0 18px; }
+.step .land-pair[hidden] { display: none; }
+/* A step's one sentence of what its button does. */
+.step-line { margin: 0; font-size: var(--t-md); line-height: 1.6; color: var(--chalk); text-wrap: pretty; }

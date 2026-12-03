@@ -25,7 +25,7 @@
 {# The last pages of a server that stops or removes itself: nothing behind the menu, the sign-out or the language's switch
    answers once it has, so the bar keeps its name alone there. #}
 {% set final = ep in ('server_stop', 'server_uninstall') %}
-{% set pages = [('dashboard', 'nav.status'), ('app_page', 'nav.app'), ('songs_page', 'nav.songs'), ('players_page', 'nav.players'), ('accounts_page', 'nav.accounts'), ('recordings_page', 'nav.recordings'),
+{% set pages = [('dashboard', 'nav.status'), ('app_page', 'nav.app'), ('songs_page', 'nav.songs'), ('players_page', 'nav.players'), ('accounts_page', 'nav.accounts'), ('signin_page', 'nav.signin'), ('recordings_page', 'nav.recordings'),
                 ('backups_page', 'nav.backups'), ('maintenance_page', 'nav.notices'), ('server_page', 'nav.server'), ('logs_page', 'nav.logs')] %}
 <header class="bar">
   <div class="wrap bar-in">

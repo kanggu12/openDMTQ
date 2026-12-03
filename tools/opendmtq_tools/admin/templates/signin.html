@@ -1,0 +1,72 @@
+{% extends "base.html" %}{% block title %}{{ t('sso.title') }}{% endblock %}
+{# What people sign in with (admin/signin_page.py): a tile for this server's own accounts and one for each sign-in service, in
+   their order, in the form of the Server page's settings: the mark, the name and lamp, one sentence of what a person does (or
+   of what stops it), where it signs in, its last sign-in, and the one button its state asks for. Its facts, its last
+   sign-ins and the rest of its actions wait behind Details, under the tile's row. The last place is the way to add one. #}
+{% block body %}
+{% from "settings_macros.html" import icon, sprite with context %}
+{% from "signin_macros.html" import sso_sprite, mark, chips, copy_address with context %}
+{# A form of one button, sent in place: what it does and to which service. #}
+{% macro act(s, action, words, cls='btn btn-sm', ask='', yes='') %}<form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}"{% if ask %} data-ask="{{ ask }}" data-yes="{{ yes }}"{% endif %}>{{ words }}</button></form>{% endmacro %}
+{# A sign-in of the owner's own through the service, in a window of its own: the page it ends on says what came of it. #}
+{% macro try(s, cls='btn') %}<form method="post" target="_blank" rel="noopener"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="try"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}">{{ t('sso.go_try') }}</button></form>{% endmacro %}
+<section class="card settings sign-in-ways" id="sign-in-ways">
+  <h2>{{ t('sso.title') }}</h2>
+  {{ sprite() }}{{ sso_sprite() }}
+  <div class="set-tiles">
+    {# This server's own accounts: always there, always first, changed on their own page. #}
+    <article class="set-tile" id="way-local" aria-labelledby="way-local-title" data-region>
+      <div class="tile-head"><span class="tile-ico">{{ icon('server') }}</span><div class="tile-name"><h3 id="way-local-title">{{ t('sso.local') }}</h3><p class="set-state"><span class="lamp on"></span><span>{{ t('sso.local_on') }}</span></p></div></div>
+      <p class="tile-sum">{{ t('sso.local_sum') }}</p>
+      {% if page.local %}<ul class="tile-facts"><li>{{ t('sso.local_count', n=page.local.accounts) }}{% if page.local.admins %} · {{ t('sso.local_admins', n=page.local.admins) }}{% endif %}</li></ul>{% endif %}
+      {{ chips(page.doors) }}
+      <div class="tile-foot"><a class="btn" href="{{ url_for('accounts_page') }}">{{ t('sso.local_go') }}</a></div>
+    </article>
+    {% for s in page.services %}
+    <article class="set-tile" id="way-{{ s.id }}" aria-labelledby="way-{{ s.id }}-title" data-region>
+      <div class="tile-head">{{ mark(s.mark) }}<div class="tile-name"><h3 id="way-{{ s.id }}-title">{{ s.name }}</h3><p class="set-state"><span class="lamp {{ s.state.lamp }}"></span><span>{{ s.state.words }}</span></p></div></div>
+      <p class="tile-sum{% if s.state.key == 'down' %} why{% endif %}">{{ s.state.sum }}</p>
+      {% if s.state.key == 'address' %}{{ copy_address(s.return_url) }}
+      {% else %}<ul class="tile-facts"><li>{% if s.state.since %}{{ s.state.since }} · {% endif %}{{ s.last }}</li></ul>{% endif %}
+      {{ chips(s.doors) }}
+      <div class="tile-foot">
+        {% if s.state.go == 'on' %}{{ act(s, 'on', t('sso.turn_on'), 'btn') }}
+        {% elif s.state.go == 'test' %}{{ act(s, 'test', t('db.test'), 'btn') }}
+        {% elif s.state.go == 'try' %}{{ try(s) }}
+        {% elif s.state.go == 'secret' %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" data-at="{{ 'account' if s.kind == 'ldap' else 'client' }}" aria-haspopup="dialog">{{ t('sso.go_password') if s.kind == 'ldap' else t('sso.go_secret') }}</a>
+        {% else %}<a class="btn" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('set.change') }}</a>{% endif %}
+        <button type="button" class="tile-more" aria-expanded="false" aria-controls="way-{{ s.id }}-more-wrap">{{ t('set.details') }}{{ icon('down') }}</button>
+      </div>
+    </article>
+    <div class="set-more" id="way-{{ s.id }}-more-wrap" hidden><p class="set-more-title">{{ s.name }}</p><div id="way-{{ s.id }}-more" data-region>
+      <div class="way-details">
+        <table class="kv set-rows">{% for label, value, code in s.facts %}<tr><td>{{ label }}</td><td>{% if code %}<code>{{ value }}</code>{% else %}{{ value }}{% endif %}</td></tr>{% endfor %}
+          {% for label, c in s.certs %}<tr><td>{{ label }}</td><td>{{ c.words }}{% if c.fingerprint %}<span class="set-note">{{ c.fingerprint }}</span>{% endif %}</td></tr>{% endfor %}
+          {% if s.kind == 'oidc' and s.state.key != 'address' %}<tr class="across"><td>{{ t('sso.redirect') }}</td><td>{{ copy_address(s.return_url) }}</td></tr>{% endif %}
+        </table>
+        <section class="sign-ins" aria-labelledby="way-{{ s.id }}-last"><h4 id="way-{{ s.id }}-last">{{ t('sso.events') }}</h4>
+          {% if s.events %}<ol>{% for e in s.events %}<li><span class="lamp {{ e.lamp }}"></span><span class="who"><b>{{ e.who }}</b> {{ e.words }}</span><span class="when" data-tip="{{ e.at }}" tabindex="0">{{ e.door.words ~ ' · ' if e.door else '' }}{{ e.ago }}</span>{% if e.why %}<span class="why">{{ e.why }}</span>{% endif %}</li>{% endfor %}</ol>
+          {% else %}<p class="meta">{{ t('sso.events_none') }}</p>{% endif %}
+        </section>
+      </div>
+      <div class="set-acts">
+        {% if s.state.go != 'test' and s.state.key != 'secret' %}{{ act(s, 'test', t('sso.test')) }}{% endif %}
+        {% if s.kind == 'oidc' and s.state.go not in ('try', 'on') and s.state.key != 'secret' %}{{ try(s, 'btn btn-sm') }}{% endif %}
+        {% if s.state.go != 'change' %}<a class="btn btn-sm" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('set.change') }}</a>{% endif %}
+        {% if s.on %}{{ act(s, 'off', t('sso.turn_off')) }}{% endif %}
+        {% if not s.first %}{{ act(s, 'up', t('sso.move_up')) }}{% endif %}
+        {% if not s.last_place %}{{ act(s, 'down', t('sso.move_down')) }}{% endif %}
+        <span class="grow"></span>{{ act(s, 'remove', t('sso.remove'), 'btn btn-sm btn-danger', tp('sso.remove_ask', name=s.name), tp('sso.remove')) }}
+      </div>
+    </div></div>
+    {% endfor %}
+    {# The way to add one, in the last place: across the row where no tile stands beside it. #}
+    <article class="set-tile add-way{% if page.services|length % 2 %} across{% endif %}" id="way-add" aria-labelledby="way-add-title">
+      <div class="add-marks" aria-hidden="true">{% for c in page.choices if c.key in ('keycloak', 'entra', 'google', 'ad', 'openldap') %}{{ mark(c.mark) }}{% endfor %}</div>
+      <div class="tile-name"><h3 id="way-add-title">{{ t('sso.add_title') }}</h3><p class="tile-sum">{{ t('sso.add_sum') }}</p></div>
+      <div class="tile-foot"><a class="btn btn-primary" href="#sheet-add" role="button" data-sheet="sheet-add" aria-haspopup="dialog">{{ t('sso.add') }}</a></div>
+    </article>
+  </div>
+</section>
+{% include "signin_sheets.html" %}
+{% endblock %}

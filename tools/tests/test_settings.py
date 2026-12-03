@@ -1489,7 +1489,9 @@ class Parts(unittest.TestCase):
     # A job's stages and its log behind Details look alike wherever a job is followed (an import, a build, a move).
     SHARED = {"btn", "btn-primary", "card", "check", "field", "flash", "input", "kv", "lamp", "lead", "log",
               "set-tile", "tile-head", "tile-ico", "ico", "tile-name", "set-state", "tile-sum", "moving", "job-log", "job-more"}
-    CARD = ("settings_card.html", "settings_sheets.html", "settings_cert.html", "settings_macros.html")
+    # The Sign-in page is made of the card's parts by intent (its tiles, its sheets' steps), its own ones beside them.
+    CARD = ("settings_card.html", "settings_sheets.html", "settings_cert.html", "settings_macros.html",
+            "signin.html", "signin_sheets.html", "signin_macros.html")
 
     @staticmethod
     def classes(text):

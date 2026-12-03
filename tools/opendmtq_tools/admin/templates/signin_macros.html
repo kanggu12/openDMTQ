@@ -1,0 +1,157 @@
+{# The parts of the Sign-in page, its steps and the sign-in pages themselves: a service's mark, the chips of where it signs
+   in, its button, and the steps that add a service or change one, inside the form of the sheet that sends them. Imported
+   with the page's context (t, tp, url_for, csrf, check). #}
+{% from "settings_macros.html" import icon, seg, drop, checklist with context %}
+{# The marks this page has of its own, drawn once a page beside the settings' (settings_macros.html: sprite). #}
+{% macro sso_sprite() %}<svg class="set-sprite" aria-hidden="true" focusable="false">
+    <symbol id="set-ico-window" viewBox="0 0 24 24"><path d="M3 5h15l3 3v11H3z"/><path d="M3 9.5h18M6 7.2h1.5"/></symbol>
+    <symbol id="set-ico-screen" viewBox="0 0 24 24"><path d="M3 4h15l3 3v9H3z"/><path d="M12 16v4M8 20h8"/></symbol>
+    <symbol id="set-ico-shield" viewBox="0 0 24 24"><path d="M5 5.5 12 3l7 2.5V12l-3 5-4 4-4-4-3-5z"/><path d="M9 11.5l2.2 2.3L15.2 9"/></symbol>
+    <symbol id="set-ico-people" viewBox="0 0 24 24"><path d="M9 4h4l2 2v3l-2 2H9L7 9V6z"/><path d="M3 20v-3l3-3h10l3 3v3z"/></symbol>
+    <symbol id="set-ico-group" viewBox="0 0 24 24"><path d="M7 4h3l1.5 1.5V8L10 9.5H7L5.500 8V5.500z"/><path d="M15 6h2.500L19 7.500V9.500L17.500 11H15"/><path d="M3 19v-3l2.500-2.500h6L14 16v3z"/><path d="M15.500 14h2.500l3 2.500V19h-4"/></symbol>
+    <symbol id="set-ico-link" viewBox="0 0 24 24"><path d="M10 7H6l-3 3v4l3 3h4M14 7h4l3 3v4l-3 3h-4M8.500 12h7"/></symbol>
+    <symbol id="set-ico-tree" viewBox="0 0 24 24"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6z"/><path d="M12 8v4M6 16v-4h12v4"/></symbol>
+    <symbol id="set-ico-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  </svg>{% endmacro %}
+{# A service's mark in its socket: its letters in the pages' own face, or the tree of a directory of any other make. #}
+{% macro mark(letters) %}<span class="tile-ico letters{% if letters|length > 1 %} n{{ letters|length }}{% endif %}" aria-hidden="true">{% if letters %}{{ letters }}{% else %}{{ icon('tree') }}{% endif %}</span>{% endmacro %}
+{# The same small, in a line of text. #}
+{% macro small_mark(letters) %}<span class="small-mark" aria-hidden="true">{{ letters or 'ID' }}</span>{% endmacro %}
+{# Where it signs people in, always in the same order, each with its mark. #}
+{% macro chips(list) %}<ul class="doors" aria-label="{{ t('sso.doors') }}">{% for d in list %}<li>{{ icon(d.mark) }}{{ d.words }}</li>{% endfor %}</ul>{% endmacro %}
+{# A service's button as the sign-in pages have it: its mark and its name in words. #}
+{% macro way_button(name, letters, href='') %}<a class="way-button"{% if href %} href="{{ href }}"{% endif %}><span class="way-mark{% if letters|length > 1 %} n{{ letters|length }}{% endif %}" aria-hidden="true">{{ letters }}</span><span class="way-name">{{ name }}</span></a>{% endmacro %}
+
+{# The other ways to sign in, under a sign-in page's form: nothing where there are none. ways: signin_page.ways(). Up to
+   three, each in a sentence of its own; from four on, by their names alone, two side by side, under the words they share. #}
+{% macro other_ways(ways, door, next='') %}{% if ways.buttons %}{% set many = ways.buttons|length > 3 %}<p class="or-rule" id="ways-of">{{ t('sso.others') if many else t('sso.or') }}</p>
+    <ul class="ways{% if many %} many{% endif %}"{% if many %} aria-labelledby="ways-of"{% endif %}>{% for b in ways.buttons %}<li>{{ way_button(b.name if many else t('sso.button', name=b.name), b.mark, '/opendmtq/sso/start?provider=' ~ (b.id|urlencode) ~ '&door=' ~ door ~ ('&next=' ~ (next|urlencode) if next else '')) }}</li>{% endfor %}</ul>{% endif %}{% endmacro %}
+
+{# An address to copy, which breaks only after its slashes where the line ends before it does. #}
+{% macro copy_address(text) %}<div class="copy-box"><code class="line">{% for part in text.split('/') %}{{ part }}{% if not loop.last %}/<wbr>{% endif %}{% endfor %}</code><button type="button" class="btn btn-sm" data-copy data-done="{{ t('copy.done') }}" data-fail="{{ t('copy.failed') }}">{{ t('set.copy') }}</button></div>{% endmacro %}
+
+{# One answer of the step "Address", named for its preset, so that another preset's hidden answer never takes its place. #}
+{% macro ask(p, c, f, value='') %}<div class="field"><label for="{{ p }}-{{ c.key }}-{{ f.name }}">{{ f.label }}</label><input class="input" id="{{ p }}-{{ c.key }}-{{ f.name }}" name="{{ c.key }}_{{ f.name }}" value="{{ value }}" required maxlength="{{ f.max }}"{% if f.url %} type="url" inputmode="url" pattern="https?://.+"{% endif %} autocomplete="off" autocapitalize="none" spellcheck="false"{% if f.example %} placeholder="{{ f.example }}"{% endif %} data-bad="{{ tp('sso.bad_url') if f.url else tp('sso.bad_empty') }}"></div>{% endmacro %}
+
+{# The return address to register, with Copy, the field of the service's own screens it goes into, and, where the service
+   does not take it, what it takes and where that is changed. #}
+{% macro return_address(c, address) %}<div class="field"><span class="field-name">{{ t('sso.redirect') }}</span>{{ copy_address(address) }}<p class="field-fact">{{ c.register }}</p>
+  {% if c.fit %}<div class="fact-box"><p>{{ c.fit }}</p>{% if c.fit_why in ('https', 'both') %}<a class="linkish" href="{{ url_for('server_page') }}#set-https">{{ t('sso.fit_go_https') }}</a>{% endif %}{% if c.fit_why in ('domain', 'both') %}<a class="linkish" href="{{ url_for('setup_page', step='address') }}">{{ t('sso.fit_go_address') }}</a>{% endif %}</div>{% endif %}
+</div>{% endmacro %}
+
+{# The steps that say where a service is, its client or service account, its certificates and its check. p, its fields'
+   ids' prefix; path, the change they belong to; list, the presets they are for (one, where a service is changed); v, the
+   values they start with; checks, each kind's check as it waits; keep, whether an empty secret keeps the one set now. A part for one preset alone goes with the
+   card chosen (data-show). #}
+{% macro connection_steps(p, path, list, v, address, checks, keep=False) %}
+      {% set one = list|length == 1 %}
+      {% set oidc = list|selectattr('kind', 'equalto', 'oidc')|list %}
+      {% set ldap = list|selectattr('kind', 'equalto', 'ldap')|list %}
+      {% set oidc_keys = oidc|map(attribute='key')|join(',') %}
+      {% set ldap_keys = ldap|map(attribute='key')|join(',') %}
+      {% if oidc %}
+      <fieldset class="step" data-page="where" data-path="{{ path }}"{% if not one %} data-when="preset={{ oidc_keys }}" data-when-unset{% endif %}>
+        <legend class="step-title">{% for c in oidc if c.key == 'google' %}<span{% if not one %} data-show="preset=google" hidden{% endif %}>{{ t('sso.where_google') }}</span>{% endfor %}{% if not (one and oidc[0].key == 'google') %}<span{% if not one %} data-show="preset!=google"{% endif %}>{{ t('sso.where_title') }}</span>{% endif %}</legend>
+        {% for c in oidc %}<fieldset class="part"{% if not one %} data-show="preset={{ c.key }}" hidden disabled{% endif %}>
+          {% for f in c.fields %}{{ ask(p, c, f, v[f.name] or '') }}{% endfor %}
+          {{ return_address(c, address) }}
+        </fieldset>{% endfor %}
+      </fieldset>
+      <fieldset class="step" data-page="client" data-path="{{ path }}"{% if not one %} data-when="preset={{ oidc_keys }}" data-when-unset{% endif %}>
+        <legend class="step-title">{{ t('sso.client_title') }}</legend>
+        {# Microsoft's own screens call the two by other names: the same fields, its words. #}
+        {% set entra = oidc|selectattr('key', 'equalto', 'entra')|list %}
+        <div class="field"><label for="{{ p }}-client">{% if entra and one %}{{ t('sso.client_id_entra') }}{% elif one %}{{ t('sso.client_id') }}{% else %}<span data-show="preset!=entra">{{ t('sso.client_id') }}</span><span data-show="preset=entra" hidden>{{ t('sso.client_id_entra') }}</span>{% endif %}</label><input class="input" id="{{ p }}-client" name="client_id" value="{{ v.client_id or '' }}" required maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" data-bad="{{ tp('sso.bad_empty') }}"></div>
+        <div class="field"><label for="{{ p }}-secret">{% if entra and one %}{{ t('sso.client_secret_entra') }}{% elif one %}{{ t('sso.client_secret') }}{% else %}<span data-show="preset!=entra">{{ t('sso.client_secret') }}</span><span data-show="preset=entra" hidden>{{ t('sso.client_secret_entra') }}</span>{% endif %}</label><input class="input" id="{{ p }}-secret" name="client_secret" type="password" autocomplete="new-password" maxlength="1000"{% if keep %} placeholder="{{ t('set.secret_keep') }}"{% else %} required data-bad="{{ tp('sso.bad_empty') }}"{% endif %}></div>
+        <details class="more-settings"><summary>{{ t('set.more') }}{{ icon('down') }}</summary><div class="fields">
+          <div class="field"><label for="{{ p }}-scopes">{{ t('sso.scopes') }}</label><input class="input" id="{{ p }}-scopes" name="scopes" value="{{ v.scopes or '' }}" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="openid profile email"></div>
+          <div class="field"><label for="{{ p }}-claim-login">{{ t('sso.claim_name') }}</label><input class="input" id="{{ p }}-claim-login" name="claim_login" value="{{ v.claim_login or '' }}" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="preferred_username"></div>
+          <div class="field"><label for="{{ p }}-claim-groups">{{ t('sso.claim_groups') }}</label><input class="input" id="{{ p }}-claim-groups" name="claim_groups" value="{{ v.claim_groups or '' }}" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="groups"></div>
+          <label class="check"><input type="checkbox" name="sign_out_there" value="1"{% if v.sign_out_there %} checked{% endif %}><span>{{ t('sso.sign_out_there') }}</span></label>
+        </div></details>
+      </fieldset>
+      {% endif %}
+      {% if ldap %}
+      <fieldset class="step" data-page="where_ldap" data-path="{{ path }}"{% if not one %} data-when="preset={{ ldap_keys }}"{% endif %}>
+        <legend class="step-title">{{ t('sso.where_ldap') }}</legend>
+        {# The address and its port side by side, as the database's; the port goes with the encryption until another is typed. #}
+        <div class="field-pair"><div class="field grow"><label for="{{ p }}-host">{{ t('db.field_host') }}</label><input class="input" id="{{ p }}-host" name="host" value="{{ v.host or '' }}" required maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ldap.corp.example" data-bad="{{ tp('db.bad_host') }}"></div><div class="field port"><label for="{{ p }}-port">{{ t('db.field_port') }}</label><input class="input" id="{{ p }}-port" name="port" type="number" min="1" max="65535" inputmode="numeric" value="{{ v.port or 636 }}" required data-port-of="directory_tls" data-ldaps="636" data-starttls="389" data-bad="{{ tp('port.bad') }}"></div></div>
+        {{ seg('directory_tls', t('db.field_tls'), [('ldaps', 'LDAPS'), ('starttls', 'StartTLS')], v.tls or 'ldaps', 'ldaps') }}
+      </fieldset>
+      <fieldset class="step" data-page="account" data-path="{{ path }}"{% if not one %} data-when="preset={{ ldap_keys }}"{% endif %}>
+        <legend class="step-title">{{ t('sso.account_title') }}</legend>
+        <div class="field"><label for="{{ p }}-account">{{ t('sso.account') }}</label><input class="input" id="{{ p }}-account" name="bind_dn" value="{{ v.bind_dn or '' }}" required maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ ldap[0].account }}"{% if not one %} data-hints="{% for c in ldap %}{{ c.key }}|{{ c.account }}{% if not loop.last %} ;; {% endif %}{% endfor %}"{% endif %} data-bad="{{ tp('sso.bad_empty') }}"></div>
+        <div class="field"><label for="{{ p }}-password">{{ t('db.field_password') }}</label><input class="input" id="{{ p }}-password" name="bind_password" type="password" autocomplete="new-password" maxlength="1000"{% if keep %} placeholder="{{ t('set.secret_keep') }}"{% else %} required data-bad="{{ tp('sso.bad_empty') }}"{% endif %}></div>
+        <details class="more-settings"{% if not one %} data-open="preset=ldap"{% endif %}><summary>{{ t('set.more') }}{{ icon('down') }}</summary><div class="fields">
+          <div class="field"><label for="{{ p }}-base">{{ t('sso.base') }}</label><input class="input" id="{{ p }}-base" name="base" value="{{ v.base or '' }}" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('sso.base_auto') }}"></div>
+          <div class="field"><label for="{{ p }}-filter">{{ t('sso.filter') }}</label><input class="input" id="{{ p }}-filter" name="filter" value="{{ v.filter or '' }}" maxlength="500" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ ldap[0].filter }}"{% if not one %} data-hints="{% for c in ldap %}{{ c.key }}|{{ c.filter }}{% if not loop.last %} ;; {% endif %}{% endfor %}"{% endif %}></div>
+          <div class="field"><label for="{{ p }}-groups-base">{{ t('sso.groups_base') }}</label><input class="input" id="{{ p }}-groups-base" name="groups_base" value="{{ v.groups_base or '' }}" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('sso.base_auto') }}"></div>
+          {% for name, words in [('attr_login', t('sso.attr_login')), ('attr_id', t('sso.attr_id'))] %}{% set i = loop.index0 %}<div class="field"><label for="{{ p }}-{{ name }}">{{ words }}</label><input class="input" id="{{ p }}-{{ name }}" name="{{ name }}" value="{{ v[name] or '' }}" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ ldap[0].attrs[i] }}"{% if not one %} data-hints="{% for c in ldap %}{{ c.key }}|{{ c.attrs[i] }}{% if not loop.last %} ;; {% endif %}{% endfor %}"{% endif %}></div>
+          {% endfor %}        </div></details>
+      </fieldset>
+      {% endif %}
+      {# Asked for where the check stopped at a certificate: the authority that signed the service's own, and, where it asks
+         for one, a certificate of this server's. #}
+      <fieldset class="step" data-page="certs" data-path="{{ path }}" data-optional{% if v.ca or v.cert %} data-added{% endif %}>
+        <legend class="step-title">{{ t('sso.certs_title') }}</legend>
+        {{ drop(p ~ '-ca', 'ca', t('db.field_ca'), v.ca or '') }}
+        <details class="more-settings"{% if v.cert %} open{% endif %}><summary>{{ t('db.field_cert') }}{{ icon('down') }}</summary><div class="fields">
+          {{ drop(p ~ '-cert', 'client_cert', t('set.file_cert'), v.cert or '') }}
+          {{ drop(p ~ '-key', 'client_key', t('set.file_key'), v.key or '') }}
+          <div class="field short"><label for="{{ p }}-kpw">{{ t('db.field_key_password') }}</label><input class="input" id="{{ p }}-kpw" name="client_key_password" type="password" autocomplete="new-password"></div>
+        </div></details>
+      </fieldset>
+      {% if oidc %}
+      <fieldset class="step sign-in-check" data-page="check" data-path="{{ path }}" data-check{% if not one %} data-when="preset={{ oidc_keys }}" data-when-unset{% endif %}>
+        <legend class="step-title">{{ t('db.check_title') }}</legend>
+        {{ checklist(p ~ '-check', checks.oidc) }}
+        <div class="check-acts"><button class="btn btn-sm" formnovalidate data-inplace data-run name="step" value="check">{{ t('set.check_again') }}</button><button type="button" class="linkish" data-add="certs" data-certs-only hidden>{{ t('set.give_certs') }}</button></div>
+      </fieldset>
+      {% endif %}
+      {% if ldap %}
+      <fieldset class="step sign-in-check" data-page="check_ldap" data-path="{{ path }}" data-check{% if not one %} data-when="preset={{ ldap_keys }}"{% endif %}>
+        <legend class="step-title">{{ t('db.check_title') }}</legend>
+        {{ checklist(p ~ '-check-ldap', checks.ldap) }}
+        <div class="check-acts"><button class="btn btn-sm" formnovalidate data-inplace data-run name="step" value="check">{{ t('set.check_again') }}</button><button type="button" class="linkish" data-add="certs" data-certs-only hidden>{{ t('set.give_certs') }}</button></div>
+        {# One person looked up by the service account, to see that the filter finds them and which groups they are in: not
+           their password. #}
+        <div class="try-one" data-after-check hidden><div class="field grow"><label for="{{ p }}-try">{{ t('sso.try_title') }}</label><input class="input" id="{{ p }}-try" name="try_login" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('login.id') }}"></div><button class="btn" formnovalidate data-inplace data-run name="step" value="check">{{ t('sso.try_go') }}</button></div>
+      </fieldset>
+      {% endif %}
+{% endmacro %}
+
+{# Who may sign in, and where: the people as three cards, their group or domain asked for under the one that needs it, then
+   the places, and the group that gets admin rights where the admin pages are one of them. #}
+{% macro who_step(p, path, list, v, places) %}
+      {% set one = list|length == 1 %}
+      {% set google = list|selectattr('key', 'equalto', 'google')|list %}
+      <fieldset class="step" data-page="who" data-path="{{ path }}">
+        <legend class="step-title">{{ t('sso.who_title') }}</legend>
+        <div class="picks" role="radiogroup" aria-label="{{ t('sso.who_title') }}">
+          <label class="pick-card"><input type="radio" name="who" value="all"{% if v.who == 'all' %} checked{% endif %} data-short="{{ t('sso.who_all_short') }}"><span class="tile-ico">{{ icon('people') }}</span><b>{{ t('sso.who_all') }}</b><span>{{ t('sso.who_all_fact') }}</span></label>
+          {% if not (one and google) %}<fieldset class="part-cards"{% if google %} data-show="preset!=google"{% endif %}>
+            <label class="pick-card"><input type="radio" name="who" value="groups"{% if v.who == 'groups' %} checked{% endif %} data-short="{{ t('sso.who_groups_short', groups='{groups}') }}"><span class="tile-ico">{{ icon('group') }}</span><b>{{ t('sso.who_groups') }}</b><span>{{ t('sso.who_groups_fact') }}</span></label>
+            <fieldset class="part under-card" data-show="who=groups"{% if v.who != 'groups' %} hidden disabled{% endif %}><div class="field"><label for="{{ p }}-groups">{{ t('sso.groups') }}</label><input class="input" id="{{ p }}-groups" name="groups" value="{{ v.groups or '' }}" required maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="dmtq-players" data-bad="{{ tp('sso.bad_empty') }}"></div></fieldset>
+          </fieldset>{% endif %}
+          {% if google %}<fieldset class="part-cards"{% if not one %} data-show="preset=google" hidden disabled{% endif %}>
+            <label class="pick-card"><input type="radio" name="who" value="domain"{% if v.who == 'domain' %} checked{% endif %} data-short="{{ t('sso.who_domain_short', domain='{domain}') }}"><span class="tile-ico">{{ icon('group') }}</span><b>{{ t('sso.who_domain') }}</b><span>{{ t('sso.who_domain_fact') }}</span></label>
+            <fieldset class="part under-card" data-show="who=domain"{% if v.who != 'domain' %} hidden disabled{% endif %}><div class="field"><label for="{{ p }}-domain">{{ t('sso.domain') }}</label><input class="input" id="{{ p }}-domain" name="domain" value="{{ v.domain or '' }}" required maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="corp.example" data-bad="{{ tp('sso.bad_empty') }}"></div></fieldset>
+          </fieldset>{% endif %}
+          <label class="pick-card"><input type="radio" name="who" value="linked"{% if v.who == 'linked' %} checked{% endif %}{% if not one %} data-start="preset={{ list|selectattr('anyone')|map(attribute='key')|join(',') }}"{% endif %} data-short="{{ t('sso.who_linked_short') }}"><span class="tile-ico">{{ icon('link') }}</span><b>{{ t('sso.who_linked') }}</b><span>{{ t('sso.who_linked_fact') }}</span></label>
+        </div>
+        <h3 class="group-title">{{ t('sso.where_in') }}</h3>
+        {# A field of the form's own: that none is chosen is said under the last (admin.js: data-one-of). #}
+        <div class="switches field" data-one-of="{{ tp('sso.bad_doors') }}">{% for d in places %}<label class="switch"><input type="checkbox" name="door" value="{{ d.key }}"{% if d.key in v.doors %} checked{% endif %}><span class="switch-name">{{ icon(d.mark) }}<span data-word>{{ d.words }}</span></span><span class="track" aria-hidden="true"></span></label>{% endfor %}</div>
+        {% if not (one and google) %}<fieldset class="part" data-show="door=admin{% if google %}&amp;preset!=google{% endif %}"{% if 'admin' not in v.doors %} hidden disabled{% endif %}><div class="field"><label for="{{ p }}-admins">{{ t('sso.admins') }}</label><input class="input" id="{{ p }}-admins" name="admins" value="{{ v.admins or '' }}" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('sso.admins_hint') }}"></div></fieldset>{% endif %}
+      </fieldset>
+{% endmacro %}
+
+{# Its name on the sign-in pages, beside the button or the line people then see there. titled: the step's own title names it. #}
+{% macro name_field(p, v, list, titled=False) %}
+        {% set one = list|length == 1 %}
+        <div class="field">{% if not titled %}<label for="{{ p }}-name">{{ t('sso.name') }}</label>{% endif %}<input class="input" id="{{ p }}-name"{% if titled %} aria-label="{{ t('sso.name') }}"{% endif %} name="name" value="{{ v.name or '' }}" required maxlength="40" autocomplete="off" data-bad="{{ tp('sso.bad_empty') }}" data-service-name></div>
+        <div class="preview" aria-hidden="true"><span class="preview-of">{{ t('sso.preview') }}</span>
+          {% if not one or list[0].kind == 'oidc' %}<div{% if not one %} data-show="preset={{ list|selectattr('kind', 'equalto', 'oidc')|map(attribute='key')|join(',') }}"{% endif %}><span class="way-button"><span class="way-mark{% if one and list[0].mark|length > 1 %} n{{ list[0].mark|length }}{% endif %}" data-preview-mark>{{ list[0].mark if one else '' }}</span><span class="way-name" data-preview="{{ tp('sso.button', name='{name}') }}">{{ t('sso.button', name=v.name or '') }}</span></span></div>{% endif %}
+          {% if not one or list[0].kind == 'ldap' %}<p class="preview-line"{% if not one %} data-show="preset={{ list|selectattr('kind', 'equalto', 'ldap')|map(attribute='key')|join(',') }}" hidden{% endif %} data-preview="{{ tp('sso.ldap_too', names='{name}') }}">{{ t('sso.ldap_too', names=v.name or '') }}</p>{% endif %}
+        </div>
+{% endmacro %}

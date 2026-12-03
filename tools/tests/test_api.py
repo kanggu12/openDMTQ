@@ -2603,6 +2603,9 @@ class DocumentTest(unittest.TestCase):
 
 # ------------------------------------------------------------------------------ nothing of the pages without its route
 
+# Why the sign-in services' actions have no routes: a server has none of them to change.
+NO_SERVICES_YET = "the sign-in services' routes come with the services themselves"
+
 # Every admin page's data, and every action of its forms, with the API routes that give the same or do the same. A key is
 # an endpoint (the page, or a form's address), endpoint:action for a form's action, or endpoint?name=value for a page's
 # own variants (a tab, a file). What has no route says why.
@@ -2708,6 +2711,11 @@ PAGE_ACTIONS = {
     "accounts_page:player": ["account_make_player"],
     "accounts_page:link": ["account_link"],
     "accounts_page:delete": ["account_delete"],
+    # The sign-in services: the page shows them, and its forms have nothing to change until there are some.
+    "signin_page": NO_SERVICES_YET, "signin_page:add": NO_SERVICES_YET, "signin_page:connect": NO_SERVICES_YET, "signin_page:who": NO_SERVICES_YET,
+    "signin_page:on": NO_SERVICES_YET, "signin_page:off": NO_SERVICES_YET, "signin_page:test": NO_SERVICES_YET, "signin_page:try": NO_SERVICES_YET,
+    "signin_page:up": NO_SERVICES_YET, "signin_page:down": NO_SERVICES_YET, "signin_page:remove": NO_SERVICES_YET,
+    "accounts_page:sso_link": NO_SERVICES_YET, "accounts_page:sso_unlink": NO_SERVICES_YET,
     "accounts_page:token": ["tokens_create"],
     "accounts_page:revoke": ["token_revoke"],
     "recordings_page": ["recordings_list", "recordings_limits", "broadcasts_get"],
@@ -2812,7 +2820,8 @@ SITE_LIBRARIES = {"lib.php", "live_lib.php", "ranking_lib.php", "auth.php", "str
 TEMPLATE_PAGES = {"accounts.html": "accounts_page", "app.html": "app_page", "backups.html": "backups_page", "dashboard.html": "dashboard",
                   "logs.html": "logs_page", "maintenance.html": "maintenance_page", "players.html": "players_page",
                   "recordings.html": "recordings_page", "setup.html": "setup_page", "songs.html": "songs_page", "login.html": "login",
-                  "server.html": "server_page", "look.html": "look"}
+                  "server.html": "server_page", "look.html": "look", "signin.html": "signin_page", "signin_sheets.html": "signin_page",
+                  "accounts_link.html": "accounts_page"}
 
 # The arguments of an address that make a page show another of its views (a tab, a step, a file), or follow a job.
 VARIANTS = ("tab", "step", "csv", "watch", "dir", "page", "player", "built", "job", "host", "here")
@@ -2822,6 +2831,7 @@ VARIANTS = ("tab", "step", "csv", "watch", "dir", "page", "player", "built", "jo
 # why there is none. The keys: the fields of the pages' GET forms and what the pages' code reads of their address
 # (endpoint?name, endpoint?tab=x&name inside a tab), and what the players' site reads (file?name).
 GET_ARGS = {
+    "accounts_page?link": "the account the page's sheet is opened for where a browser runs no scripts: its routes name the account themselves",
     # The App page: a build to follow or just ended, and the address field kept after a refused build.
     "app_page?job": ("path", "job_get", "job"),
     "app_page?built": ("path", "job_get", "job"),
@@ -2941,13 +2951,16 @@ def page_actions():
         # The forms that send something: their address, and every action their buttons and fields name.
         for form in re.finditer(r"<form\b([^>]*)>(.*?)</form>", text, re.S):
             head, body = form.group(1), form.group(2)
-            if 'method="post"' not in head:
+            # The page between a sign-in service and this server posts to the address it is given: no action of a page's.
+            if 'method="post"' not in head or 'action="{{ land.to }}"' in head:
                 continue
             target = re.search(r"url_for\('(\w+)'", head)
             endpoint = target.group(1) if target else TEMPLATE_PAGES.get(name)
             if endpoint is None:
                 raise AssertionError(f"{name}: a form that posts to its page, which TEMPLATE_PAGES does not name")
             found |= {f"{endpoint}:{a}" for a in actions_in(body)} or {endpoint}
+        # A form of one button made by a macro, with its action given (signin.html's act): by its calls.
+        found |= {f"{TEMPLATE_PAGES.get(name)}:{a}" for a in re.findall(r"\{\{ act\(s, '(\w+)'", text)}
         # A button that sends a form to an address of its own (formaction), wherever it is: the Players page's switches,
         # each in its row, all of them the page's one form.
         for button in re.finditer(r"<button\b[^>]*\bformaction=\"\{\{ url_for\('(\w+)'[^>]*>", text):

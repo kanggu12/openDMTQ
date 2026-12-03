@@ -9,7 +9,7 @@ import time
 from flask import flash, redirect, render_template, request, session, url_for
 
 from .. import shared, strings
-from . import apps, auth, core, tokens
+from . import apps, auth, core, signin_page, tokens
 from .core import DB_ERRORS, Refused, ago, app, BASE, changed, db, t, tp, why
 
 # A new account's password, or a new password, shown on the next page only: never in the session's cookie (the browser
@@ -127,8 +127,9 @@ def accounts_page():
     if request.method == "POST":
         return accounts_action()
     shown = take_once()
-    # A token just made: shown here once, as a new password is.
+    # A token just made: shown here once, as a new password is. So is the link that connects an account to a service.
     shown_token = take_once("shown_token")
+    shown_link = take_once("shown_link")
     rows, broken, players, listed_tokens = [], False, [], []
     try:
         with db() as con:
@@ -146,7 +147,11 @@ def accounts_page():
     # Each player's name by their number, for the player a row is linked to now.
     return render_template("accounts.html", accounts=rows, broken=broken, shown=shown, message=message, owner=core.ADMIN_USER, players=players,
                            names={p["id"]: p["name"] for p in players}, tokens=listed_tokens, shown_token=shown_token, scopes=tokens.SCOPES,
-                           scope_words=tokens.SCOPE_WORDS)
+                           scope_words=tokens.SCOPE_WORDS, shown_link=shown_link,
+                           # The sign-in services an account can be linked to, and whom each account is at them; the check
+                           # of a person looked up in a directory, in the sheet that asked for it.
+                           services=signin_page.linkable(), links=signin_page.account_links(), check=session.pop("settings_check", None),
+                           link_to=request.args.get("link", "")[:40])
 
 
 def accounts_action():

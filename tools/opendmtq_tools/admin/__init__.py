@@ -18,6 +18,8 @@ from . import core, auth, assets, jobs, apps, players, recordings, song_pages, s
 # A player's game state, after the Players page whose rows it reads.
 from . import game
 from . import charts, insights, setup, lifecycle, this_pc
+# What people sign in with: this server's accounts and the sign-in services.
+from . import signin_page
 # The Notices page and its cards beside the maintenance one (song_pages): the notice on the site, Discord and Slack.
 from . import notices, notice, webhooks
 # The API last: its routes call every page's actions, and its token check comes after the pages' sign-in gate.
@@ -42,4 +44,4 @@ worker.start_following_logging()
 
 __all__ = ["app", "songs", "strings", "charts", "insights", "setup", "core", "auth", "assets", "jobs", "apps", "players", "recordings", "song_pages",
            "status", "backups", "accounts", "logs", "tokens", "site", "api_routes", "api", "lifecycle", "this_pc",
-           "game", "notices", "notice", "webhooks", "probes"]
+           "game", "notices", "notice", "webhooks", "probes", "signin_page"]

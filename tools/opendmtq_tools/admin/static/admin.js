@@ -1284,7 +1284,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     if (!sheet || !sheet.openSheet) return;
     e.preventDefault();
     opener = a;
-    sheet.openSheet();
+    // Some buttons name the step they are about (a service's secret to type again: data-at).
+    sheet.openSheet(a.dataset.at, a);
   });
   const named = location.hash.length > 1 && sheets.find(s => `#${s.id}` === location.hash);
   const moving = sheets.find(s => s.dataset.openAt);
@@ -1368,6 +1369,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       back.hidden = i <= 0;
       next.textContent = at.dataset.go || (i === steps.length - 1 ? (at.dataset.doneWords || closeWords) : nextWords);
       next.disabled = at.hasAttribute('data-check') && !passed(at);
+      // What a check offers once it passed (a person to look up in a directory).
+      for (const part of at.querySelectorAll('[data-after-check]')) part.hidden = !passed(at);
       // What happens, by what the check found and the choice made for it on the page before: another server's data
       // there used as it is, or replaced; else the plain lines.
       const form = sheet.querySelector('[data-happens]') && sheet.querySelector('[data-happens]').closest('form');
@@ -1378,19 +1381,21 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       }
     };
     // The steps' names where they fit on the sheet's one line; else the step now's alone, the others by their numbers
-    // (a long last step, "Use this database", in a sheet as narrow as a laptop's gives it).
+    // (a long last step, "Use this database", in a sheet as narrow as a laptop's gives it); and where seven steps leave no
+    // room even so (a phone), the numbers smaller and closer.
     const fit = () => {
       if (!list || list.hidden) return;
-      list.classList.remove('tight');
+      list.classList.remove('tight', 'tighter');
       const shown = [...list.children].filter(li => !li.hidden);
       // A name past its step's own box (the steps squeezed together), or the last step past the line's room.
       const room = list.getBoundingClientRect().right - parseFloat(getComputedStyle(list).paddingRight);
       const past = el => el && el.getBoundingClientRect().right > room + 1;
-      const squeezed = shown.some(li => {
+      const squeezed = () => past(shown[shown.length - 1]) || shown.some(li => {
         const name = li.querySelector('.name');
         return name && name.getBoundingClientRect().right > li.getBoundingClientRect().right + 1;
       });
-      if (squeezed || past(shown[shown.length - 1])) list.classList.add('tight');
+      if (squeezed()) list.classList.add('tight');
+      if (squeezed()) list.classList.add('tighter');
     };
     addEventListener('resize', () => { if (sheet.open) fit(); });
     // The steps' list for the path as it is now, page the one under way: each numbered, done, under way or to come.
@@ -1437,6 +1442,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       // What was chosen, on the last page: the kind and the address (or the file), from the form's fields.
       const recap = page.querySelector('[data-recap]');
       if (recap) recap.textContent = chosen(formOf(page));
+      // A step that reads what the others hold fills it in as it comes (followChoices).
+      sheet.dispatchEvent(new CustomEvent('odq:step', { detail: { page } }));
     };
     const chosen = form => {
       const kind = form.querySelector('input[name=kind]:checked');
@@ -1668,10 +1675,150 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       new MutationObserver(follow).observe(log, { childList: true, characterData: true, subtree: true, attributes: true });
       follow();
     }
-    sheet.openSheet = () => {
+    sheet.openSheet = (where, from) => {
+      // One sheet for every account of the list: whose it is now, from the button that opened it.
+      const account = from && from.dataset.account;
+      if (account) {
+        const form = sheet.querySelector('form');
+        if (form.elements.name.value !== account) dirty.set(form, true);
+        form.elements.name.value = account;
+        const title = sheet.querySelector('[data-title]');
+        title.textContent = title.dataset.title.replace('{name}', account);
+        at = null;
+      }
       if (!sheet.open) sheet.showModal();
+      // The step asked for, with the change it belongs to chosen on the first page.
+      const asked = where && pages.find(p => p.dataset.page === where);
+      const flow = asked && sheet.querySelector(`input[data-flow][value="${asked.dataset.path}"]`);
+      if (flow) flow.checked = true;
       const steps = route();
-      show(at && steps.includes(at) ? at : steps[0]);
+      show(asked && steps.includes(asked) ? asked : at && steps.includes(at) ? at : steps[0]);
     };
+    // The rest is for the sheets whose steps follow a choice made in them (the Sign-in page's, the Accounts page's).
+    if (!sheet.querySelector('[data-show], [data-fill]')) return;
+    followChoices(sheet);
+    // Enter in a field goes on as Next does (the browser's own choice would be the form's first button, a check's); in the
+    // check's own field, its button.
+    sheet.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input:not([type=file])')) return;
+      e.preventDefault();
+      const own = e.target.closest('[data-after-check]');
+      if (own) own.querySelector('button').click();
+      else if (!next.disabled) next.click();
+    });
+  }
+
+  // The parts of a sheet's steps that go with a choice made in its form (the Sign-in page's: signin_macros.html), and what
+  // its last step says of the choices made:
+  //   data-show="preset=keycloak,okta", "who=groups", "door=admin&preset!=google": the part shown while that is chosen;
+  //     the fields of a set (fieldset) that is not are neither sent nor checked;
+  //   data-hints="ad|an example ;; openldap|another": a field's example, the chosen preset's;
+  //   data-open="preset=ldap": More open from the start for that preset;
+  //   data-port-of: a port that follows its encryption until another is typed;
+  //   data-one-of: boxes of which one at least is ticked, with the words for none;
+  //   data-service-name, data-preview, data-preview-mark: the name on the sign-in pages, and how it looks there;
+  //   data-fill: what was chosen, in the summary.
+  function followChoices(sheet) {
+    const values = (form, name) => [...form.querySelectorAll(`[name="${name}"]`)]
+      .filter(f => !['radio', 'checkbox'].includes(f.type) || f.checked).map(f => f.value);
+    const holds = (form, rule) => rule.split('&').every(part => {
+      const [, name, not, wanted] = part.match(/^([\w-]+)(!?)=(.*)$/);
+      const hit = values(form, name).some(v => wanted.split(',').includes(v));
+      return not ? !hit : hit;
+    });
+    const follow = form => {
+      for (const part of form.querySelectorAll('[data-show]')) {
+        const shown = holds(form, part.dataset.show);
+        part.hidden = !shown;
+        if (part.tagName === 'FIELDSET') part.disabled = !shown;
+      }
+      // A choice made on a card that is not offered now (a group's, then Google): the first of those that are.
+      const gone = form.querySelector('[data-show][hidden] .pick-card input[name=who]:checked');
+      if (gone) {
+        const first = [...form.querySelectorAll('input[name=who]')].find(f => !f.closest('[data-show][hidden]'));
+        if (first) { first.checked = true; follow(form); }
+      }
+      for (const group of form.querySelectorAll('[data-one-of]')) {
+        const boxes = [...group.querySelectorAll('input[type=checkbox]')];
+        boxes[0].setCustomValidity(boxes.some(b => b.checked) ? '' : group.dataset.oneOf);
+        if (boxes[0].validity.valid) unmark(boxes[0]);
+      }
+    };
+    const preview = form => {
+      const field = form.querySelector('[data-service-name]');
+      if (!field) return;
+      for (const el of form.querySelectorAll('[data-preview]')) el.textContent = el.dataset.preview.replace('{name}', field.value.trim());
+    };
+    // Another preset: its own examples, More as it needs it, its name and mark until the owner types a name.
+    const another = radio => {
+      const form = radio.form;
+      for (const f of form.querySelectorAll('[data-hints]')) {
+        const mine = f.dataset.hints.split(' ;; ').find(h => h.startsWith(`${radio.value}|`));
+        if (mine) f.placeholder = mine.slice(radio.value.length + 1);
+      }
+      for (const more of form.querySelectorAll('[data-open]')) more.open = holds(form, more.dataset.open);
+      const name = form.querySelector('[data-service-name]');
+      if (name && !name.dataset.typed) name.value = radio.dataset.button || '';
+      // Who may sign in starts as fits the service, until the owner chooses (a service the whole world has accounts at makes
+      // no accounts of its own).
+      const who = [...form.querySelectorAll('input[name=who]')];
+      if (who.length && !who.some(f => f.dataset.touched)) (who.find(f => f.dataset.start && holds(form, f.dataset.start)) || who[0]).checked = true;
+      const mark = form.querySelector('[data-preview-mark]');
+      if (mark) {
+        mark.textContent = radio.dataset.mark || '';
+        mark.className = `way-mark${mark.textContent.length > 1 ? ` n${mark.textContent.length}` : ''}`;
+      }
+      preview(form);
+    };
+    // What was chosen, for the summary: a card's name, a step's fields, one field, the people's short line, the boxes.
+    const filled = (form, what) => {
+      const [kind, name] = what.split(':');
+      if (kind === 'card') {
+        const f = form.querySelector(`[name="${name}"]:checked`);
+        return f ? f.closest('.pick-card').querySelector('b').textContent : '';
+      }
+      if (kind === 'value') return form.elements[name] ? form.elements[name].value.trim() : '';
+      if (kind === 'short') {
+        const f = form.querySelector(`[name="${name}"]:checked`);
+        return f ? f.dataset.short.replace(/\{(\w+)\}/g, (_, n) => (form.elements[n] ? form.elements[n].value.trim() : '')) : '';
+      }
+      if (kind === 'boxes') return [...form.querySelectorAll(`[name="${name}"]:checked`)].map(f => f.closest('label').querySelector('[data-word]').textContent).join(', ');
+      const step = form.querySelector(`[data-page="${name}"]`);
+      const typed = [...step.querySelectorAll('input.input')].filter(f => !f.closest('[data-show][hidden], details, .seg-field') && f.value.trim());
+      // A host and its port are one address.
+      return typed.map(f => f.value.trim()).join(typed.some(f => f.closest('.port')) ? ':' : ' · ');
+    };
+    for (const form of sheet.querySelectorAll('form')) {
+      form.addEventListener('change', e => {
+        if (e.target.matches('input[name=preset]')) another(e.target);
+        if (e.target.matches('input[name=who]')) e.target.dataset.touched = '1';
+        for (const port of form.querySelectorAll(`[data-port-of="${e.target.name}"]`)) {
+          const own = [port.dataset.ldaps, port.dataset.starttls];
+          if (!port.value || own.includes(port.value)) port.value = port.dataset[e.target.value];
+        }
+        follow(form);
+      });
+      form.addEventListener('input', e => {
+        if (!e.target.matches('[data-service-name]')) return;
+        // Emptied, the preset's own name comes back with the next preset chosen.
+        if (e.target.value) e.target.dataset.typed = '1'; else delete e.target.dataset.typed;
+        preview(form);
+      });
+      // As the page came (a browser may bring a form's choices back by itself).
+      follow(form);
+      const chosen = form.querySelector('input[type=radio][name=preset]:checked');
+      if (chosen) another(chosen);
+    }
+    sheet.addEventListener('odq:step', e => {
+      const form = e.detail.page.closest('form');
+      if (!form) return;
+      for (const el of e.detail.page.querySelectorAll('[data-fill]')) {
+        el.textContent = filled(form, el.dataset.fill);
+        // Nothing to say of it (Google's address is always the same): no row.
+        const row = el.closest('div');
+        if (!el.textContent) row.hidden = true;
+        else if (!row.dataset.show) row.hidden = false;
+      }
+    });
   }
 })();

@@ -576,7 +576,9 @@ def login():
             note_failure(ip)
             changed("login:failed", f"{name}, {ip}" if name else ip)
             flash(t("login.wrong"), "bad")
-    return render_template("login.html", disabled=False, name=name)
+    # The sign-in services that serve these pages, under the form.
+    from . import signin_page
+    return render_template("login.html", disabled=False, name=name, ways=signin_page.ways("admin"))
 
 
 @app.route(BASE + "/logout", methods=["POST"])

@@ -3794,9 +3794,11 @@ class FormChecksTest(unittest.TestCase):
         # password twice, the site's notice with its end, and a new webhook's address; a player's currency, level,
         # experience and ban reason, and what a new player starts with; the Settings card's time limits, its database's and
         # cache's ports, the cache's database number, the move's kind and its tick that replaces another server's data there;
-        # the setup's other database's kind, port and that tick (the move's steps, as the card has them): none of them left
-        # out.
-        self.assertEqual(checked, 39)
+        # the setup's other database's kind, port and that tick (the move's steps, as the card has them); a sign-in service's
+        # steps where one is added and where one is changed (which one, its address, its client or its service account with
+        # the directory's address and port, the groups or the domain, its name), and the person an account is linked to in a
+        # directory: none of them left out.
+        self.assertEqual(checked, 59)
 
     def test_the_sign_in_and_the_password_fields_are_labelled_with_show_and_the_kept_id(self):
         with Install() as inst:
@@ -3967,4 +3969,6 @@ class PageScriptTest(unittest.TestCase):
             inline += [(name, body.strip()[:60]) for body in re.findall(r"<script\b[^>]*>(.*?)</script>", text, re.S) if body.strip()]
             inline += [(name, handler) for handler in re.findall(r"\son[a-z]+=\"", text)]
         # Only the line that marks a page as arriving, which must be on before the page is first drawn.
-        self.assertEqual(inline, [("base.html", 'document.documentElement.classList.add("arriving");setTimeou')])
+        # And the page between a sign-in service and this server, none of the admin pages': its one line sends its form on.
+        self.assertEqual(inline, [("base.html", 'document.documentElement.classList.add("arriving");setTimeou'),
+                                  ("signin_land.html", '(function (f) { if (f.key) f.key.value = location.hash.slice')])

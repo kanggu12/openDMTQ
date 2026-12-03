@@ -2785,7 +2785,9 @@ from .strings_settings import STRINGS as _SETTINGS_LINES  # noqa: E402
 for _lang, _lines in _SETTINGS_LINES.items():
     STRINGS[_lang].update(_lines)
 
-# Signing in through a provider: why one stopped, the test's steps, what a person at a form reads (signin/errors.py's names).
+# Signing in through a sign-in service: the lines more than one place shows (strings_signin.py), then the Sign-in page's own.
 from .strings_signin import STRINGS as _SIGNIN_LINES  # noqa: E402
-for _lang, _lines in _SIGNIN_LINES.items():
-    STRINGS[_lang].update(_lines)
+from .strings_signin_page import STRINGS as _SIGNIN_PAGE_LINES  # noqa: E402
+for _more in (_SIGNIN_LINES, _SIGNIN_PAGE_LINES):
+    for _lang, _lines in _more.items():
+        STRINGS[_lang].update(_lines)

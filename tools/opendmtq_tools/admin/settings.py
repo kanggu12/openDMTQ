@@ -537,8 +537,12 @@ def fingerprint_words(fp):
 
 def cert_line(path):
     """A certificate file's line on the card: "CN=x, valid until 2027-01-01" (or ended), its fingerprint, and whether it
-    has ended; the words that it cannot be read otherwise. {"words", "fingerprint", "ended", "bad"}."""
-    text = read_pem(path)
+    has ended; the words that it cannot be read otherwise. {"words", "fingerprint", "ended", "bad"}. path may be the
+    certificate's own text, as a sign-in service keeps one that was uploaded."""
+    kept = "-----BEGIN " in path
+    text = path if kept else read_pem(path)
+    # A text has no file's name to call it by.
+    path = "" if kept else path
     if text is None:
         return {"words": t("set.cert_unreadable", path=path), "fingerprint": "", "ended": False, "bad": True}
     c = describe_cert(text)
