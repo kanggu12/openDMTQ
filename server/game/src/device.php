@@ -39,5 +39,17 @@ function odq_device_note(OdqDb $db, string $puid, string $agent): void
     if ($kind === '') {
         return;
     }
-    $db->soft('INSERT OR REPLACE INTO PlayerDevice (puid, kind, at) VALUES (:p, :k, :now)', [':p' => $puid, ':k' => $kind, ':now' => time()]);
+    // What the app can show stays as its last sign-in to the game said it: the game's login, which comes next, says it anew.
+    $db->soft('INSERT INTO PlayerDevice (puid, kind, at) VALUES (:p, :k, :now) ON CONFLICT (puid) DO UPDATE SET kind = excluded.kind, at = excluded.at',
+        [':p' => $puid, ':k' => $kind, ':now' => time()]);
+}
+
+/*
+ * Notes which of the server's words the app of the account $puid can show ($app: the number in the address it asks,
+ * odq_app()), at the game's own login (user.php): for the owner's Game page, which says how many players have an app that
+ * shows locks and mails. Written only when it changed; never in the way of the login.
+ */
+function odq_device_app(string $puid, int $app): void
+{
+    odq_try_run(odq_db(), 'UPDATE PlayerDevice SET app = :a WHERE puid = :p AND app <> :a', [':a' => $app, ':p' => $puid]);
 }

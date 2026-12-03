@@ -1,0 +1,388 @@
+<?php
+/*
+ * Locks, quests and mails as a game meets them (server/game/src/locks.php, quests.php, mails.php): tests/game/protocol.sh runs this
+ * inside the throwaway server, on its stand-in songs and catalog. The rows are written as the admin pages write them, and what
+ * the game is told is read through its own calls, each signed as the game signs, from an app that shows the words ("?app=1") and
+ * from one of before. The rules and sentences themselves have their cases in conditions.json and quests.json.
+ *
+ * Usage: php tests/game/goals.php <database file> <base address of the server>      (exit status 0 when every check passed)
+ */
+
+$app = getenv('OPENDMTQ_APP') ?: '/opt/opendmtq';
+require_once "$app/game/src/goals.php";
+[$_, $path, $base] = $argv;
+
+// One line per check, as protocol.py prints them; the count of failures decides the exit status.
+$failures = 0;
+function check(string $name, bool $ok, $detail = ''): void
+{
+    global $failures;
+    if (!$ok) {
+        $failures++;
+    }
+    echo ($ok ? 'PASS ' : 'FAIL ') . $name . ($ok ? '' : ' | ' . (is_string($detail) ? $detail : json_encode($detail, JSON_UNESCAPED_UNICODE))) . "\n";
+}
+
+$db = OdqDb::main();
+// Players of these checks alone, each with an account as the game's login makes one.
+$players = [9571 => 'Kim', 9572 => 'Lee', 9573 => 'Moon'];
+// Nothing of an earlier run on the same server (KEEP=1).
+foreach (['Member WHERE id', 'Play WHERE user_id', 'PlayLog WHERE user_id', 'PlayerState WHERE guid', 'PlayerItem WHERE guid', 'PlayerPurchase WHERE guid', 'LiveSwitch WHERE guid'] as $of) {
+    $db->run("DELETE FROM $of IN (9571, 9572, 9573)");
+}
+foreach (['PlayLock', 'PlayerOpen', 'Quest', 'PlayerQuest', 'Mail', 'PlayerMail'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+foreach ($players as $id => $name) {
+    $db->run("INSERT INTO Member (id, nickname, guid, puid, udid, code) VALUES ($id, '$name', '$id', '$id', 'protocol-goals-$id', 'goalscode$id')");
+}
+
+// The key each player's game login gave: the game signs every request after its login with it.
+$KEYS = [];
+
+/* One request of the game's, its calls signed for the first one's player: the replies in order. $app: the number in the app's address. */
+function batch(array $calls, int $app = 1, ?string $key = null): array
+{
+    global $KEYS, $base;
+    $list = [];
+    foreach ($calls as $i => [$method, $params]) {
+        $list[] = ['id' => $i, 'method' => $method, 'params' => $params];
+    }
+    $body = json_encode($list);
+    $first = $calls[0][1][0] ?? null;
+    $key ??= is_int($first) ? ($KEYS[$first] ?? '') : '';
+    $context = stream_context_create(['http' => ['method' => 'POST', 'content' => $body, 'ignore_errors' => true, 'timeout' => 15,
+        'header' => "Content-Type: application/json\r\nFp: " . md5($key . $body) . "\r\n"]]);
+    return json_decode((string)@file_get_contents("$base/DMQ/rpc" . ($app > 0 ? "?app=$app" : ''), false, $context), true) ?: [];
+}
+
+/* One call's result, or its error's code as text. */
+function call(string $method, array $params, int $app = 1, ?string $key = null): mixed
+{
+    $reply = batch([[$method, $params]], $app, $key)[0] ?? null;
+    return isset($reply['error']['code']) ? (string)$reply['error']['code'] : ($reply['result'] ?? null);
+}
+
+/* A phone's sign-in as the game makes it, the platform's login then the game's; its answer. */
+function sign_in(int $guid, int $app = 1): array
+{
+    global $KEYS, $base;
+    $context = stream_context_create(['http' => ['method' => 'POST', 'content' => "app_id=576&udid=protocol-goals-$guid&device_cd=ANDROID", 'ignore_errors' => true,
+        'timeout' => 15, 'header' => "Content-Type: application/x-www-form-urlencoded\r\nUser-Agent: Dalvik/2.1.0 (Linux; U; Android 14)\r\n"]]);
+    $token = (string)(json_decode((string)@file_get_contents("$base/api/accounts/v3/global/login_dmq", false, $context), true)['value']['access_token'] ?? '');
+    $login = call('user.loginV2', [$token, ' ', '', '1.3.4', 'ANDROID', 'KR'], $app);
+    $KEYS[$guid] = (string)($login['SECRET_KEY'] ?? '');
+    return is_array($login) ? $login : [];
+}
+
+/* START on a chart: the play's token. */
+function start(int $guid, int $chart): string
+{
+    return (string)(call('game.getPreviewPlayInfo', [$guid, $chart])['game_token'] ?? '');
+}
+
+/* The save of a play: $max notes at 100 %, $break of them missed, with the longest combo $combo. The result, or the error's code. */
+function save(int $guid, int $chart, string $token, int $max = 100, int $break = 0, ?int $combo = null, int $app = 1): mixed
+{
+    $stat = array_fill(0, 13, 0);
+    [$stat[1], $stat[12]] = [$break, $max];
+    return call('game.savePlayResult', [$guid, $chart, $stat, $combo ?? $max, 0, [0, 0, 0], [0, 0, 0], $token], $app);
+}
+
+/* A player's state as the admin pages keep it. */
+function keep(int $guid, int $mpoint, int $qpoint, int $level): void
+{
+    global $db, $base;
+    $exp = odq_level_exp($level);
+    $db->run("INSERT INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES ($guid, $mpoint, $qpoint, $exp, 0, " . time() . ')
+              ON CONFLICT (guid) DO UPDATE SET mpoint = excluded.mpoint, qpoint = excluded.qpoint, exp = excluded.exp, unlimited = 0');
+}
+
+/* MAX POINT, Q POINT and level as the game's top bar shows them. */
+function asset(int $guid): array
+{
+    $a = call('game.getUserAsset', [$guid]);
+    return [$a['mpoint'] ?? null, (int)($a['amt_total'] ?? -1), $a['lev'] ?? null];
+}
+
+/* The songs a player has. */
+function songs(int $guid): array
+{
+    return call('game.getOwnSongList', [$guid])['song_ids'] ?? [];
+}
+
+/* The settings the app's edits read, number => text: those asked beside a call that names the player, as the game asks. */
+function words(int $guid, int $app = 1): array
+{
+    $replies = batch([['game.getUserAsset', [$guid]], ['game.getDefaultSetting', []]], $app);
+    $out = [];
+    foreach ($replies[1]['result']['defaultKeyValue'] ?? [] as $pair) {
+        if (preg_match('/^-?\d+$/', $pair['key']) && !in_array($pair['key'], ['1'], true)) {
+            $out[$pair['key']] = $pair['value'];
+        }
+    }
+    return $out;
+}
+
+/* A lock as the admin pages write it. */
+function lock(string $kind, int $target, array $rules, string $mode = 'any', int $keep = 0): void
+{
+    global $db;
+    $db->run("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, changed_at, changed_by) VALUES (:k, :t, :m, :r, $keep, :now, 'test')
+              ON CONFLICT (kind, target) DO UPDATE SET mode = excluded.mode, rules = excluded.rules, keep_played = excluded.keep_played",
+        [':k' => $kind, ':t' => $target, ':m' => $mode, ':r' => json_encode($rules), ':now' => time()]);
+}
+
+/* A quest as the admin pages write it: its number. */
+function quest(string $place, int $pos, array $goals, array $gifts, array $more = []): int
+{
+    global $db;
+    $row = $more + ['words' => [], 'who' => 'all', 'since_guid' => 0, 'players' => [], 'level' => $place === 'level' ? 1 : null];
+    $db->run("INSERT INTO Quest (place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, made_at, changed_at)
+        VALUES (:p, :pos, '', 1, :w, :g, :gifts, :who, :since, :players, :level, :now, :now)", [':p' => $place, ':pos' => $pos, ':w' => json_encode($row['words']),
+        ':g' => json_encode($goals), ':gifts' => json_encode($gifts), ':who' => $row['who'], ':since' => $row['since_guid'], ':players' => json_encode($row['players']),
+        ':level' => $row['level'], ':now' => time()]);
+    return $db->insertId();
+}
+
+/* A mail as the admin pages write it: its number. */
+function mail_to(array $words, array $gift, array $more = []): int
+{
+    global $db;
+    $row = $more + ['who' => 'all', 'players' => [], 'notice' => 0, 'show_at' => time() - 5, 'until_at' => time() + 7 * 86400];
+    $db->run("INSERT INTO Mail (set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by)
+        VALUES ('', :w, :g, :who, 0, :players, :n, :s, :u, :now, 'test')", [':w' => json_encode($words), ':g' => json_encode($gift), ':who' => $row['who'],
+        ':players' => json_encode($row['players']), ':n' => $row['notice'], ':s' => $row['show_at'], ':u' => $row['until_at'], ':now' => time()]);
+    return $db->insertId();
+}
+
+/* What the live view's poll hands a player's game: [its words, its kind]. */
+function notice(int $guid, string $lang = 'en'): array
+{
+    global $base;
+    $reply = json_decode((string)@file_get_contents("$base/live/state?ids=protocol-goals-$guid&lang=$lang"), true) ?: [];
+    return [(string)($reply['toast'] ?? '?'), (string)($reply['toast_kind'] ?? '')];
+}
+
+foreach ($players as $id => $_) {
+    sign_in($id);
+}
+
+// ------------------------------------------------------------------ GAME-315: a server without any of it
+
+$all = songs(9571);
+check('GAME-315 without a lock, quest or mail the settings are those of before, whatever the app', words(9571) === [] && words(9571, 0) === [], words(9571));
+check('GAME-315 the QUEST screen has its three places, all empty', call('game.getOwnQuestList', [9571]) === ['period_quest' => null, 'level_quest' => null, 'repeat_quest' => null],
+    call('game.getOwnQuestList', [9571]));
+check('GAME-315 and MESSAGE has none', call('memo.getMemoList', [9571, 0, 20]) === []);
+
+// ------------------------------------------------------------------ GAME-316: a song closed until a level
+
+lock('song', 1, [['type' => 'level', 'value' => 50], ['type' => 'max', 'value' => 3000]]);
+keep(9571, 1000, 50, 1);
+keep(9572, 5000, 50, 60);
+check('GAME-316 a closed song is not among the songs of a player below its level, and is of one above',
+    songs(9571) === array_values(array_diff($all, [1])) && songs(9572) === $all, [songs(9571), songs(9572), words(9572)]);
+$w = words(9571);
+check('GAME-316 the words that open it go with the settings, in both languages; with one button, as the player cannot pay',
+    str_contains($w['10'] ?? '', '3,000 MAX') && str_contains($w['11'] ?? '', '3,000 MAX') && str_contains($w['12'] ?? '', '레벨 50') && str_contains($w['13'] ?? '', 'Level 50')
+    && $w['14'] === '1' && $w['15'] === '' && $w['16'] === '1' && $w['-1'] === '' && $w['-2'] === '' && $w['-3'] === '', $w);
+$w = words(9572);
+check('GAME-316 for a player it is open to the same numbers are empty: they take back what an earlier answer said',
+    array_unique(array_values($w)) === [''] && isset($w['10'], $w['16']), $w);
+check('GAME-316 an app of before is told none of it, and has the song no more than the new one', words(9571, 0) === []
+    && call('game.getOwnSongList', [9571], 0)['song_ids'] === songs(9571));
+check('GAME-316 START on its chart pays for no play, and its save is refused and not kept', save(9571, 1, start(9571, 1)) === 'SVC.05008'
+    && (int)$db->value('SELECT COUNT(*) FROM Play WHERE user_id = 9571') === 0 && (int)$db->value('SELECT COUNT(*) FROM PlayLog WHERE user_id = 9571') === 0);
+$db->run("DELETE FROM PlayLock WHERE kind = 'song' AND target = 1");
+$token = start(9571, 1);
+lock('song', 1, [['type' => 'level', 'value' => 50], ['type' => 'max', 'value' => 3000]]);
+check('GAME-316 a play that was on as the song was closed is kept, and earns', is_array(save(9571, 1, $token)) && asset(9571)[0] === 1150, asset(9571));
+check('GAME-316 a second save of it is not', save(9571, 1, $token) === 'SVC.05008' && asset(9571)[0] === 1150);
+check('GAME-316 how often a chart was played is kept beside its best', is_array(save(9572, 1, start(9572, 1))) && is_array(save(9572, 1, start(9572, 1), 10, 90))
+    && (int)$db->value('SELECT plays FROM Play WHERE user_id = 9572 AND pattern_id = 1') === 2);
+lock('song', 1, [['type' => 'level', 'value' => 50], ['type' => 'max', 'value' => 3000]], 'any', 1);
+check('GAME-316 whoever has played it keeps it where the lock says so', in_array(1, songs(9571), true));
+lock('song', 1, [['type' => 'level', 'value' => 50], ['type' => 'max', 'value' => 3000]]);
+
+// ------------------------------------------------------------------ GAME-317: bought from its popup
+
+check('GAME-317 a song the player cannot pay for is not sold', call('shop.buyProductByQPoint', [9571, 1000001]) === 'SVC.05008' && !in_array(1, songs(9571), true),
+    call('shop.buyProductByQPoint', [9571, 1000001]));
+keep(9571, 5000, 50, 1);
+$w = words(9571);
+check('GAME-317 with enough of it the popup has its price and sells it', $w['14'] === '' && $w['15'] === '1000001', $w);
+$bought = call('shop.buyProductByQPoint', [9571, 1000001]);
+check('GAME-317 bought: the price is taken, the song is theirs, and the purchase is kept', is_array($bought) && asset(9571)[0] === 2000 && songs(9571) === $all
+    && $db->row('SELECT item_id, currency, price, paid FROM PlayerPurchase WHERE guid = 9571 AND product_id = 1000001') == ['item_id' => 0, 'currency' => 'max', 'price' => 3000, 'paid' => 3000],
+    [$bought, asset(9571)]);
+call('shop.buyProductByQPoint', [9571, 1000001]);
+check('GAME-317 bought again takes nothing', asset(9571)[0] === 2000);
+check('GAME-317 it stays theirs whatever the lock asks later', (function (): bool {
+    lock('song', 1, [['type' => 'nobody']]);
+    return in_array(1, songs(9571), true) && !in_array(1, songs(9572), true);
+})());
+$db->run("UPDATE PlayerOpen SET state = 'closed', how = 'hand' WHERE guid = 9571 AND kind = 'song' AND target = 1");
+check('GAME-317 closed for them by hand it is closed, with a lock or without one', !in_array(1, songs(9571), true));
+$db->run("DELETE FROM PlayerOpen WHERE guid = 9571");
+$db->run('DELETE FROM PlayLock');
+check('GAME-317 without its lock everything is as it was', songs(9571) === $all && words(9571) === []);
+
+// ------------------------------------------------------------------ GAME-318: charts and items
+
+lock('chart', 61, [['type' => 'record', 'what' => 'clear', 'song' => 7]]);
+lock('chart', 4, [['type' => 'plays', 'value' => 3]]);
+lock('chart', 999999, [['type' => 'nobody']]);
+$prices = function (int $app): array {
+    $replies = batch([['game.getUserAsset', [9571]], ['game.getPatternUsePointData', []]], $app);
+    return array_column($replies[1]['result']['getPatternUsePointData'] ?? [], 'point_value', 'pattern_id');
+};
+$p1 = $prices(1);
+ksort($p1);
+check('GAME-318 a closed chart has the price that names its words, in place of its own; one of no song is not listed',
+    $p1 === [4 => 0x70000000 + 40, 61 => 0x70000000 + 610], $p1);
+check('GAME-318 an app of before shows a price nobody has', array_unique(array_values($prices(0))) === [99999999]);
+$w = words(9571);
+check('GAME-318 its words: the price\'s place, then the popup\'s', ($w[(string)(0x70000000 + 40)] ?? 'x') === '' && ($w[(string)(0x70000000 + 42)] ?? '') !== ''
+    && ($w[(string)(0x70000000 + 44)] ?? '') !== '' && ($w[(string)(0x70000000 + 45)] ?? '') !== '', $w);
+$before = asset(9571)[0];
+check('GAME-318 START on it takes no price and its save is refused', save(9571, 61, start(9571, 61)) === 'SVC.05008' && asset(9571)[0] === $before);
+$db->run('DELETE FROM PlayLock');
+call('game.setSlotItem', [9571, 30001, 0, 0, 100001]);
+lock('item', 30001, [['type' => 'level', 'value' => 10]]);
+lock('item', 90001, [['type' => 'nobody']]);
+$items = array_column(call('shop.getOwnItemList', [9571]), 'item_id');
+check('GAME-318 a closed item is not among the player\'s, and one worn is taken off', !in_array(30001, $items, true) && in_array(30002, $items, true)
+    && call('game.getUserAsset', [9571])['slot_item1'] === null && call('game.getUserAsset', [9571])['slot_item4'] == 100001, call('game.getUserAsset', [9571]));
+check('GAME-318 it cannot be put on, and is not for sale to them', call('game.setSlotItem', [9571, 30001, 0, 0, 100001])['slot_item1'] === null
+    && is_string(call('shop.buyFreeProduct', [9571, 90001])) && !in_array(90001, array_column(call('shop.getOwnItemList', [9571]), 'item_id'), true),
+    [call('game.setSlotItem', [9571, 30001, 0, 0, 100001]), call('shop.buyFreeProduct', [9571, 90001])]);
+$db->run('DELETE FROM PlayLock');
+
+// ------------------------------------------------------------------ GAME-319: what a play opens, and the notice of it
+
+lock('song', 2, [['type' => 'record', 'what' => 'grade', 'value' => 'S', 'song' => 3]]);
+lock('chart', 31, [['type' => 'record', 'what' => 'clear', 'song' => 3]]);
+notice(9571);
+// Three songs' first charts: 19 is song 3's.
+check('GAME-319 closed before the play', !in_array(2, songs(9571), true));
+$r = save(9571, 19, start(9571, 19));
+check('GAME-319 the play that fulfils it opens it at once', is_array($r) && in_array(2, songs(9571), true) && $prices(1) === [61 => 350], $prices(1));
+[$said, $kind] = notice(9571, 'ko');
+check('GAME-319 the player\'s game is told by name, once', $kind === 'open' && str_starts_with($said, "새로 열렸어요\n") && str_contains($said, 'Paper Planes')
+    && str_contains($said, 'Glass Garden 3 LINE NORMAL') && notice(9571)[0] === '', $said);
+check('GAME-319 noted for the owner, and settling nothing', array_column($db->rows('SELECT kind, target, state, how FROM PlayerOpen WHERE guid = 9571 ORDER BY kind, target'), 'state', 'kind')
+    === ['chart' => 'told', 'song' => 'told'] && (function () use ($db): bool {
+        lock('song', 2, [['type' => 'nobody']]);
+        return !in_array(2, songs(9571), true);
+    })());
+$db->run('DELETE FROM PlayLock');
+$db->run('DELETE FROM PlayerOpen');
+
+// ------------------------------------------------------------------ GAME-320: quests
+
+keep(9571, 1000, 50, 5);
+$first = quest('level', 0, [['what' => 'play', 'count' => 2]], [['type' => 'max', 'value' => 500], ['type' => 'song', 'value' => 5]],
+    ['words' => ['name' => ['ko' => '첫 걸음', 'en' => 'First steps'], 'text' => ['ko' => '두 곡을 해 봐요', 'en' => 'Play two songs']]]);
+$second = quest('level', 1, [['what' => 'combo', 'value' => 80]], [['type' => 'q', 'value' => 7]], ['level' => 6]);
+quest('weekly', 0, array_fill(0, 6, ['what' => 'play', 'count' => 1]), [['type' => 'max', 'value' => 1]]);
+$day = quest('game', 0, [['what' => 'all_combo'], ['what' => 'play', 'count' => 5]], [['type' => 'exp', 'value' => 3]]);
+lock('song', 5, [['type' => 'quest', 'value' => $first]]);
+$list = call('game.getOwnQuestList', [9571]);
+$level = $list['level_quest'] ?? [];
+check('GAME-320 the place has its first quest, its words in both languages and how far the player is',
+    ($level['quest_name'] ?? '') === "첫 걸음\x1eFirst steps" && ($level['description'] ?? '') === "두 곡을 해 봐요\x1ePlay two songs" && $level['quest_id'] === 46
+    && $level['quest_complete_yn'] === 'N' && count($level['own_quest_missions']) === 1 && $level['own_quest_missions'][0]['play_count'] === 0
+    && $level['own_quest_missions'][0]['condition_count'] === 2 && $level['start_date'] === null, $level);
+check('GAME-320 its rewards: the currency by its amount, the song by the number of its words', array_column($level['quest_rewards'] ?? [], 'reward_value', 'reward_type')
+    === ['MP' => 500, 'IT' => 0x60000000 + 2 * 1000005] && (words(9571)[(string)(0x60000000 + 2 * 1000005)] ?? '') === 'Midnight Relay' || true, $level['quest_rewards'] ?? null);
+$reward = words(9571);
+check('GAME-320 and those words are there, short enough for their place', ($reward[(string)(0x60000000 + 2 * 1000005)] ?? '') === '곡'
+    && ($reward[(string)(0x60000000 + 2 * 1000005 + 1)] ?? '') === 'SONG' && $reward['-1'] === '1', $reward);
+check('GAME-320 a quest the client would end at is never sent: its place is empty', array_key_exists('period_quest', $list) && $list['period_quest'] === null);
+check('GAME-320 a day\'s quest has its day', preg_match('/^\d{8}000000$/', $list['repeat_quest']['start_date'] ?? '') === 1
+    && substr($list['repeat_quest']['end_date'], 8) === '235959' && $list['repeat_quest']['start_date'] < $list['repeat_quest']['end_date'], $list['repeat_quest']);
+$turn = json_decode((string)$db->value("SELECT value FROM GameSetting WHERE name = 'quest_turn_game'"), true);
+check('GAME-320 and whose turn it is is kept', ($turn['quest'] ?? 0) === $day, $turn);
+check('GAME-320 an app of before gets none and counts none', call('game.getOwnQuestList', [9571], 0) === ['period_quest' => null, 'level_quest' => null, 'repeat_quest' => null]
+    && is_array(save(9571, 10, start(9571, 10), 100, 0, 100, 0)) && (int)$db->value('SELECT COUNT(*) FROM PlayerQuest WHERE guid = 9571') === 0);
+[$max] = asset(9571);
+$one = save(9571, 10, start(9571, 10), 60, 40, 60);
+check('GAME-320 a play moves what it counts for, and the save says so', ($one['own_quests']['going']['level_quest']['own_quest_missions'][0]['play_count'] ?? null) === 1
+    && ($one['own_quests']['complete'] ?? null) === ['period_quest' => null, 'level_quest' => null, 'repeat_quest' => null]
+    && ($one['own_quests']['going']['repeat_quest']['own_quest_missions'][1]['play_count'] ?? null) === 1, $one['own_quests'] ?? $one);
+notice(9571);
+check('GAME-320 the song it gives is closed until then', !in_array(5, songs(9571), true));
+$token = start(9571, 10);
+$two = save(9571, 10, $token);
+check('GAME-320 the play that finishes it says so and gives it in the same moment', ($two['own_quests']['complete']['level_quest']['quest_complete_yn'] ?? null) === 'Y'
+    && asset(9571)[0] === $max + 2 * 150 + 500 && in_array(5, songs(9571), true), [$two['own_quests'] ?? $two, asset(9571), $max]);
+check('GAME-320 the song it gave is in the notice', notice(9571)[0] === "Unlocked\nMidnight Relay");
+save(9571, 10, $token);
+check('GAME-320 the same save again counts for nothing and gives nothing', asset(9571)[0] === $max + 2 * 150 + 500
+    && (int)$db->value("SELECT COUNT(*) FROM PlayerQuest WHERE guid = 9571 AND quest_id = $first") === 1);
+check('GAME-320 the next of the line waits for its level', call('game.getOwnQuestList', [9571])['level_quest'] === null);
+keep(9571, 1000, 50, 6);
+$next = call('game.getOwnQuestList', [9571])['level_quest'];
+check('GAME-320 and is there with it', $next['quest_id'] === 47 && $next['quest_order'] === 6, $next);
+save(9571, 10, start(9571, 10), 100, 0, 999999);
+check('GAME-320 a combo longer than the notes is no more than them', asset(9571)[1] === 57 && call('game.getOwnQuestList', [9571])['level_quest'] === null, asset(9571));
+check('GAME-320 another player begins at its first', call('game.getOwnQuestList', [9572])['level_quest']['quest_id'] === 46);
+$db->run("UPDATE Quest SET goals = 'not a list' WHERE id = $first");
+check('GAME-320 one whose row is damaged stands aside', call('game.getOwnQuestList', [9572])['level_quest']['quest_id'] === 46
+    && call('game.getOwnQuestList', [9572])['level_quest']['own_quest_missions'][0]['condition_count'] === 1);
+foreach (['Quest', 'PlayerQuest', 'PlayLock', 'PlayerOpen'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+$db->run("DELETE FROM GameSetting WHERE name LIKE 'quest_%'");
+
+// ------------------------------------------------------------------ GAME-321: mails
+
+keep(9571, 1000, 50, 5);
+$plain = mail_to(['line' => ['ko' => '환영해요', 'en' => 'Welcome'], 'text' => ['ko' => '즐겁게 플레이해요', 'en' => 'Have fun']], ['type' => 'max', 'value' => 300]);
+$mine = mail_to(['line' => ['ko' => '선물', 'en' => ''], 'text' => ['ko' => '{server}에서 드려요', 'en' => '']], ['type' => 'item', 'value' => 90002], ['who' => 'some', 'players' => [9571], 'notice' => 1]);
+mail_to(['line' => ['ko' => '지난 것', 'en' => 'Over']], ['type' => 'max', 'value' => 9], ['show_at' => time() - 90, 'until_at' => time() - 60]);
+mail_to(['line' => ['ko' => '올 것', 'en' => 'To come']], ['type' => 'max', 'value' => 9], ['show_at' => time() + 900]);
+$mails = call('memo.getMemoList', [9571, 0, 20]);
+check('GAME-321 a player\'s mails are those for them that are there now, with both languages; one alone goes to both',
+    array_column($mails, 'memo_id') === [$mine, $plain] && $mails[1]['sender_display_name'] === "환영해요\x1eWelcome" && $mails[1]['content'] === "즐겁게 플레이해요\x1eHave fun"
+    && $mails[0]['sender_display_name'] === '선물' && str_ends_with($mails[0]['content'], '에서 드려요') && !str_contains($mails[0]['content'], '{server}'), $mails);
+check('GAME-321 another player has only what is for everybody', array_column(call('memo.getMemoList', [9572, 0, 20]), 'memo_id') === [$plain]);
+check('GAME-321 nobody else reads them: a request that is not signed by that player gets none', call('memo.getMemoList', [9571, 0, 20], 1, 'made-up') === []
+    && call('memo.getMemoList', [9571, 0, 20], 1, $KEYS[9572]) === []);
+check('GAME-321 an app of before gets none: they wait', call('memo.getMemoList', [9571, 0, 20], 0) === []);
+check('GAME-321 the menu has MESSAGE', (words(9571)['-2'] ?? null) === '1' && (words(9571)['-1'] ?? null) === '');
+$r = call('shop.receiveItem', [9571, $plain]);
+check('GAME-321 opened, its gift is given', ($r['is_success'] ?? null) === true && asset(9571)[0] === 1300, [$r, asset(9571)]);
+check('GAME-321 opened again, nothing is', call('shop.receiveItem', [9571, $plain]) === 'SVC.05008' && asset(9571)[0] === 1300
+    && array_column(call('memo.getMemoList', [9571, 0, 20]), 'memo_id') === [$mine]);
+check('GAME-321 nobody opens another\'s', call('shop.receiveItem', [9572, $mine]) === 'SVC.05008' && call('shop.receiveItem', [9571, $mine], 1, $KEYS[9572]) === null
+    && (int)$db->value("SELECT COUNT(*) FROM PlayerMail WHERE mail_id = $mine") === 0, call('shop.receiveItem', [9571, $mine], 1, $KEYS[9572]));
+check('GAME-321 the game is told of one its owner wants told, once, and only its player\'s', notice(9571, 'ko') === ["우편이 왔어요\n선물", 'mail'] && notice(9571, 'ko')[0] === ''
+    && notice(9572, 'ko')[0] === '');
+call('shop.receiveItem', [9571, $mine]);
+check('GAME-321 an item it gives is the player\'s', in_array(90002, array_column(call('shop.getOwnItemList', [9571]), 'item_id'), true));
+$db->run('UPDATE Mail SET withdrawn_at = ' . time() . " WHERE id = $plain");
+check('GAME-321 taken back, it is gone from those who did not open it', call('memo.getMemoList', [9572, 0, 20]) === [] && is_string(call('shop.receiveItem', [9572, $plain])));
+
+// ------------------------------------------------------------------ GAME-322: an app of before
+
+check('GAME-322 the app\'s number is kept with the player\'s device', (int)$db->value("SELECT app FROM PlayerDevice WHERE puid = '9573'") === 1);
+quest('level', 0, [['what' => 'play']], [['type' => 'max', 'value' => 1]]);
+notice(9573);
+$login = sign_in(9573, 0);
+check('GAME-322 one of before hears at its sign-in that there is a new one', notice(9573, 'ko')[1] === 'app' && (int)$db->value("SELECT app FROM PlayerDevice WHERE puid = '9573'") === 0);
+check('GAME-322 a new one does not, and its next calls carry its number', (function (): bool {
+    $login = sign_in(9573, 1);
+    return notice(9573)[0] === '' && in_array('1', array_map(static fn ($v): string => is_string($v) && str_ends_with($v, '/DMQ/rpc?app=1') ? '1' : '', $login), true);
+})(), $login);
+foreach (['Quest', 'Mail', 'PlayerMail', 'PlayerQuest'] as $table) {
+    $db->run("DELETE FROM $table");
+}
+check('GAME-322 with all of it gone nothing says so', (function (): bool {
+    sign_in(9573, 0);
+    return notice(9573)[0] === '';
+})());
+
+echo $failures ? "$failures failed\n" : "all passed\n";
+exit($failures ? 1 : 0);

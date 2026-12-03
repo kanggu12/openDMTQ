@@ -231,7 +231,7 @@ function live_player(OdqDb $db, array $ids): ?array
         $row = $db->row("SELECT CAST(m.guid AS INTEGER) AS guid, COALESCE(l.live, 0) AS live, l.token,
                                COALESCE(l.toast, '') AS toast, COALESCE(l.toast_id, 0) AS toast_id, COALESCE(l.maint_seen, 0) AS maint_seen,
                                COALESCE(l.playing, 0) AS playing, l.play_at,
-                               l.pattern_id
+                               l.pattern_id, COALESCE(l.mail_at, 0) AS mail_at
                           FROM Member m LEFT JOIN LiveSwitch l ON l.guid = CAST(m.guid AS INTEGER)
                          WHERE m.udid IN (" . implode(',', $marks) . ") AND m.udid IS NOT :check AND m.guid IS NOT NULL
                          ORDER BY COALESCE(l.live, 0) DESC, COALESCE(l.toast, '') <> '' DESC,

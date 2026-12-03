@@ -9,6 +9,8 @@ require __DIR__ . '/../../portal/live_lib.php';
 // The live view's own writes of a player's row (src/live.php): the maintenance's mark and a new player's switch.
 require_once __DIR__ . '/../src/live.php';
 require_once __DIR__ . '/../src/data/metrics.php';
+// The mails' notice, and the names in the notice of what a play opened.
+require_once __DIR__ . '/../src/goals.php';
 // Monitoring counts this request from here (nothing with METRICS off).
 OdqMetrics::begin();
 
@@ -111,6 +113,13 @@ function live_take_toast(array $row, ?array $ban = null): array
     if ($row['toast'] === 'ban') {
         return [sprintf(BAN_TOAST[$lang], live_ban_line($ban, $lang)), (int)$row['toast_id'], 'ban'];
     }
+    // What a play opened, by name, and that there is a new app (goals.php): their words are with the locks' own (goals.json).
+    if (str_starts_with($row['toast'], 'open:')) {
+        return [rtrim(implode("\n", odq_opened_words(substr($row['toast'], 5), $lang))), (int)$row['toast_id'], 'open'];
+    }
+    if ($row['toast'] === 'app') {
+        return [odq_goal_book()['notices']['app'][$lang], (int)$row['toast_id'], 'app'];
+    }
     if (!isset(TOASTS[$lang][$row['toast']])) {
         return ['', 0, ''];
     }
@@ -156,6 +165,37 @@ function live_take_maintenance(array $row): array
     return [sprintf(MAINT_TOASTS[$lang][$kind], $message), $number, $kind];
 }
 
+/*
+ * Tells a player once of a mail that came for them and that its owner wants told, as [words, number, kind]: not in a song, and only
+ * to one whose app shows mails. Marked in the same write as the player's notice number goes up (LiveSwitch.mail_at, up to when they
+ * were told), so two polls that cross tell it once; several that came meanwhile are told by the newest.
+ */
+function live_take_mail(array $row): array
+{
+    if (live_in_song($row)) {
+        return ['', 0, ''];
+    }
+    $db = odq_db();
+    $guid = (int)$row['guid'];
+    $now = time();
+    // By the index on when each is there: nothing but this one look for a player who was told of all.
+    $new = odq_try_rows($db, 'SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE show_at > :told AND show_at <= :now AND notice = 1
+        AND withdrawn_at IS NULL AND (until_at IS NULL OR until_at > :now) ORDER BY show_at DESC, id DESC', [':told' => (int)$row['mail_at'], ':now' => $now]) ?? [];
+    $new = array_values(array_filter(array_map('odq_mail_row', $new), static fn (array $mail): bool => odq_for_player($mail, $guid)));
+    if (!$new) {
+        return ['', 0, ''];
+    }
+    $app = odq_try_rows($db, 'SELECT 1 AS one FROM Member JOIN PlayerDevice ON PlayerDevice.puid = Member.puid WHERE Member.guid = :g AND PlayerDevice.app > 0 LIMIT 1', [':g' => (string)$guid]) ?? [];
+    $opened = $app ? odq_try_rows($db, 'SELECT 1 AS one FROM PlayerMail WHERE guid = :g AND mail_id = :m', [':g' => $guid, ':m' => $new[0]['id']]) ?? [] : [];
+    if (!$app || $opened || !odq_try_run($db, 'UPDATE LiveSwitch SET mail_at = :now, toast_id = toast_id + 1 WHERE guid = :g AND mail_at = :told',
+        [':now' => $now, ':g' => $guid, ':told' => (int)$row['mail_at']]) || $db->changes() !== 1) {
+        return ['', 0, ''];
+    }
+    $number = (int)((odq_try_rows($db, 'SELECT toast_id FROM LiveSwitch WHERE guid = :g', [':g' => $guid]) ?? [])[0]['toast_id'] ?? 0);
+    $lang = ($_GET['lang'] ?? '') === 'ko' ? 'ko' : 'en';
+    return [odq_goal_fill(odq_goal_book()['notices']['mail'], ['line' => odq_mail_words($new[0], 'line')])[$lang], $number, 'mail'];
+}
+
 $db = live_db();
 $row = $db ? live_player($db, live_ids((string)($_GET['ids'] ?? ''))) : null;
 // A banned player (src/player.php): never on air, and their switch left as it is for when the ban ends.
@@ -182,6 +222,9 @@ if ($row) {
     [$reply['toast'], $reply['toast_id'], $reply['toast_kind']] = live_take_toast($row, $ban);
     if ($reply['toast'] === '') {
         [$reply['toast'], $reply['toast_id'], $reply['toast_kind']] = live_take_maintenance($row);
+    }
+    if ($reply['toast'] === '' && $ban === null) {
+        [$reply['toast'], $reply['toast_id'], $reply['toast_kind']] = live_take_mail($row);
     }
     // The ban's notice in every answer while the ban lasts, in the phone's language, and "" while there is none: the PC
     // player keeps its card over the game for as long as this says so and takes it down at the first answer without it.

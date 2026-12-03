@@ -261,6 +261,8 @@ function odq_rpc(string $body): array
         return [200, json_encode([['result' => null, 'error' => odq_unknown_method(null)->error, 'id' => null]])];
     }
     $out = [];
+    // What the locks, quests and mails keep for one request is read anew for this one (goals.php).
+    OdqOnce::forget();
     // Whose game it is, for the calls that do not say (the settings, the charts' prices).
     odq_batch_player($data);
     // By position: a JSON object instead of a list has no call at position 0, 1, ..., and each of its places
@@ -287,7 +289,8 @@ function odq_rpc(string $body): array
  */
 function odq_json_list(array $out): string
 {
-    $json = json_encode($out, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    // Letters as they are: an escape is twice a Korean letter's size, and a server's locks are said in both languages.
+    $json = json_encode($out, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
     // Said once per batch: what JSON could not hold, for the owner to find in the server's log.
     if (json_last_error() !== JSON_ERROR_NONE) {
         error_log('opendmtq: rpc: part of a reply could not be written as JSON: ' . json_last_error_msg());

@@ -16,6 +16,7 @@ require_once __DIR__ . '/util.php';
 require_once __DIR__ . '/achievement.php';
 require_once __DIR__ . '/player.php';
 require_once __DIR__ . '/signin.php';
+require_once __DIR__ . '/goals.php';
 
 /*
  * A call's result and error, for the replies that are not a plain result: an error (result null, error with its
@@ -110,7 +111,7 @@ function odq_game_default_setting(array $p)
         // The key "1" must stay text: PHP turns a numeric array key into a number.
         $list[] = ['key' => (string)$key, 'value' => $value];
     }
-    // What the app's own edits read beside them: the words of what is locked for this player (goals.php).
+    // What the app's own edits read beside them: the words of what is closed for this player (goals.php).
     foreach (odq_goal_words(odq_batch_player()) as $key => $value) {
         $list[] = ['key' => (string)$key, 'value' => $value];
     }
@@ -175,12 +176,18 @@ function odq_game_old_rank_range(array $p)
 function odq_game_point_charts(array $p)
 {
     $charts = odq_catalog()['point_charts'];
-    // A locked chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own.
-    foreach (odq_locked_of(odq_batch_player(), 'chart') as $pattern => $_) {
-        $charts = array_filter($charts, fn (array $chart): bool => (int)($chart['pattern_id'] ?? 0) !== $pattern);
-        // An app that cannot say the words shows the price itself: a round one.
-        $charts[] = ['pattern_id' => $pattern, 'song_id' => odq_chart_song($pattern), 'point_type' => 1,
-                     'point_value' => odq_app() > 0 ? OPENDMTQ_CHART_WORDS + 10 * $pattern : 99999999];
+    $closed = odq_closed_of(odq_batch_player(), 'chart');
+    if ($closed) {
+        // A closed chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own.
+        $charts = array_filter($charts, static fn (array $chart): bool => !isset($closed[(int)($chart['pattern_id'] ?? 0)]));
+        $known = odq_song_index()['charts'];
+        foreach ($closed as $pattern => $_) {
+            // A chart whose song is gone is in no list to have a price. An app that cannot say the words shows the price itself.
+            if (isset($known[$pattern])) {
+                $charts[] = ['pattern_id' => $pattern, 'song_id' => $known[$pattern][0], 'point_type' => 1,
+                             'point_value' => odq_app() > 0 ? OPENDMTQ_CHART_WORDS + 10 * $pattern : 99999999];
+            }
+        }
     }
     return ['getPatternUsePointData' => array_values($charts)];
 }
@@ -219,10 +226,7 @@ function odq_game_own_pattern_scores(array $p)
     return $rows;
 }
 
-/*
- * game.getOwnQuestList [guid]: the player's quests (weekly and repeated missions). This server runs none: the
- * quests and their texts were the official server's, and nothing would ever complete them.
- */
+/* game.getOwnQuestList [guid]: the player's quests, one in each of the three places the owner has a line for (quests.php). */
 function odq_game_own_quests(array $p)
 {
     return odq_quest_list(odq_intval($p[0] ?? null));
@@ -235,9 +239,9 @@ function odq_game_own_quests(array $p)
 function odq_game_own_songs(array $p)
 {
     $songs = range(1, max(1, odq_max_song_id()));
-    // Without what is locked for this player; the game shows those after the others, with what opens them.
-    $locked = odq_locked_of(odq_intval($p[0] ?? null), 'song');
-    return ['song_ids' => $locked ? array_values(array_diff($songs, array_keys($locked))) : $songs];
+    // Without what is closed for this player; the game shows those after the others, with what opens them.
+    $closed = odq_closed_of(odq_intval($p[0] ?? null), 'song');
+    return ['song_ids' => $closed ? array_values(array_diff($songs, array_keys($closed))) : $songs];
 }
 
 /* game.getPatternUrl [guid, patternId, earphoneMode, deviceType]: where a chart's file is. "e" asks for the earphone timing. */
@@ -256,15 +260,21 @@ function odq_game_preview_play(array $p)
 {
     $guid = odq_intval($p[0] ?? null);
     $pattern = odq_intval($p[1] ?? null);
+    // A chart closed for the player starts no play: the game offers none, and one asked all the same costs nothing and has a
+    // token that pays for no save (below).
+    $closed = odq_chart_closed($guid, $pattern);
     // A chart that costs MAX POINT (game.getPatternUsePointData, which the song's page shows by its button) is paid for as
     // its play starts, as the game asks for the player's balance right after this to show it.
-    odq_pay_for_chart($guid, $pattern);
+    if (!$closed) {
+        odq_pay_for_chart($guid, $pattern);
+    }
     // The partner, the add-on and the note skin the player wears, each as the list of its effects. The game takes off, for
     // this song and until it asks for the player's items again, whatever this reply has null for: what is worn must be in
     // it, or an Anti Gameover does nothing. An empty slot is null; so is every slot of a player the server does not know.
     $member = odq_member_by('guid', $p[0] ?? null);
-    $worn = static function (int $n) use ($member): ?array {
-        $item = $member ? odq_intval($member["slot_item$n"] ?? null) : 0;
+    $worn = static function (int $n) use ($member, $guid): ?array {
+        // An item that was closed since it was put on does nothing.
+        $item = odq_intval(odq_worn($member, $n, $guid));
         if ($item <= 0) {
             return null;
         }
@@ -284,7 +294,7 @@ function odq_game_preview_play(array $p)
                                 'item_effects' => [['item_id' => 70010, 'effect_type' => 'A', 'effect_point' => 12, 'effect_count' => 10, 'effect_special' => 'JUDGEMENT_MAX100']]],
         ],
         // 36 hex characters, like the official server's tokens: the play's own, kept with its sign-in until its save.
-        'game_token' => odq_play_start($guid, $pattern),
+        'game_token' => odq_play_start($guid, $closed ? 0 : $pattern),
         'freepass' => false,
     ];
 }
@@ -353,9 +363,9 @@ function odq_game_song_url(array $p)
 function odq_game_user_asset(array $p)
 {
     $member = odq_member_by('guid', $p[0] ?? null);
-    // A stored NULL stays null; no account at all reads as nothing equipped.
-    $slot = function ($n) use ($member) {
-        return $member ? $member["slot_item$n"] : 0;
+    // A stored NULL stays null, and an item closed since it was put on is an empty slot; no account reads as nothing equipped.
+    $slot = function ($n) use ($member, $p) {
+        return $member ? odq_worn($member, $n, odq_intval($p[0] ?? null)) : 0;
     };
     $state = odq_player_state(odq_intval($p[0] ?? null));
     [$mpoint, $qpoint] = odq_shown_points($state);
@@ -491,18 +501,33 @@ function odq_game_save_play(array $p)
     // What may be stored: the client reads 32-bit numbers, and an accuracy is at most 100 %.
     $total = odq_clamp_score($total);
     $ratio = odq_clamp($ratio, 0, 1000);
+    // The longest combo the game says, never more than the notes it judged.
+    $longest = odq_clamp($p[3] ?? null, 0, array_sum(array_slice($s, 1, 12)));
     // What the player held before this play, to tell what it earns.
     $had = odq_achievement_ids($guid);
     // Whether this play was made with the keyboard, as the request says: 1 or 0, the column's values.
     $keys = odq_save_by_keys() ? 1 : 0;
     // What the play earns, with what the partner the player wears adds to it.
-    [$play_mpoint, $play_exp] = odq_play_earns(odq_intval(odq_member_by('guid', $p[0] ?? null)['slot_item1'] ?? null));
+    [$play_mpoint, $play_exp] = odq_play_earns(odq_intval(odq_worn(odq_member_by('guid', $p[0] ?? null), 1, $guid)));
+    // What is closed for the player before this play, to tell what it opens (locks.php), and whether its chart is: such a play is
+    // kept only when it was open as the play started (its token says so, below).
+    $closed_before = odq_closed($guid);
+    $closed = odq_chart_closed($guid, $pattern);
+    // The places' lines, with the turn of a round first met kept: before the player's transaction, as it is everybody's.
+    odq_quest_lines();
 
     // The best row, the log row and what the play earns together or not at all, behind the player's guard (their bests and
     // currency), waiting out other writers (SQLite's busy timeout, a lock's wait elsewhere). The work runs again whole on a
     // deadlock, so what it found comes back as its result, never through a variable of the request.
     try {
-        [$first, $record, $earned, $took, $quests] = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p, $play_mpoint, $play_exp) {
+        $kept = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p, $play_mpoint, $play_exp, $closed, $longest) {
+            // Whether it is the play this sign-in started (its token, the save's last parameter: signin.php), not paid for yet: only
+            // that one earns. A save of no play started, or of one paid for already, is kept as a play and earns nothing; on a chart
+            // that is closed for the player it is not kept either.
+            $took = odq_play_take($db, $guid, $pattern, $p[7] ?? null);
+            if ($closed && !$took) {
+                return null;
+            }
             // The player's best on this chart so far.
             $row = $db->row('SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g', [':p' => $pattern, ':g' => $guid]);
             $last = $row ? $row['score'] : null;
@@ -513,8 +538,8 @@ function odq_game_save_play(array $p)
             if ($first) {
                 // The first play on the chart is its best: its keyboard mark with it. A second save of the same first play at
                 // the same moment is refused by the index Play_one, and nothing of it kept.
-                $db->run('INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys)
-                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys)', $values);
+                $db->run('INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, keys, plays)
+                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)', $values);
             } else {
                 // Every expression sees the old row: the score and the accuracy keep their best, the grade follows the best
                 // accuracy, and the two marks only ever turn on. The keyboard's mark follows the best score: the mark of the
@@ -526,7 +551,7 @@ function odq_game_save_play(array $p)
                           grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,
                           isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,
                           isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,
-                          score = max(score, :score), judgement = max(judgement, :ratio)
+                          score = max(score, :score), judgement = max(judgement, :ratio), plays = plays + 1
                           WHERE pattern_id = :p AND user_id = :g", $values);
             }
             // Every play is logged, for the monthly rankings and the achievements' dates; a failure here loses no score (a
@@ -540,15 +565,12 @@ function odq_game_save_play(array $p)
             // What the play earns, kept with it (player.php): MAX POINT and experience, the level following the experience.
             // The state before it too, for the reply's figures of what was earned (none past the most the game shows).
             $before = odq_player_state($guid, $db);
-            // Earned once for the play this sign-in started (its token, the save's last parameter: signin.php); a save of no
-            // play started, or of one paid for already, is kept as a play and earns nothing. The play is not kept without
-            // what it earned: a failure here throws, and the client offers to retry, which sends the same result again.
-            $took = odq_play_take($db, $guid, $pattern, $p[7] ?? null);
+            // The play is not kept without what it earned: a failure here throws, and the client offers to retry, which sends the
+            // same result again.
             $after = $took ? odq_state_add($db, $guid, $play_mpoint, 0, $play_exp) : $before;
-            // The player's quests this play counts for, and what one it finishes gives (goals.php); their figures above are the
-            // play's own. A play that earns nothing counts for none.
-            $quests = $took ? odq_quests_play($db, $guid, ['pattern' => $pattern, 'song' => odq_chart_song($pattern), 'line' => (int)odq_chart_kinds()[$pattern][0],
-                'signature' => (int)odq_chart_kinds()[$pattern][1], 'grade' => $grade, 'combo' => odq_intval($p[3] ?? null), 'all_combo' => $allCombo, 'perfect' => $perfect])
+            // The player's quests this play counts for, and what one it finishes gives (quests.php); the figures above are the play's
+            // own. A play that earns nothing counts for none. Its longest combo is at most its notes, as any game can send any.
+            $quests = $took ? odq_quests_play($db, $guid, $before['level'], [$pattern, $grade, $total, $ratio, $allCombo, $perfect, $longest])
                 : ['complete' => odq_quest_places([]), 'going' => odq_quest_places([])];
             return [$first, $record, [$before, $after], $took, $quests];
         });
@@ -558,6 +580,15 @@ function odq_game_save_play(array $p)
         odq_count_error($e);
         return odq_save_failed();
     }
+    if ($kept === null) {
+        // A play on what is closed for the player, which was closed as it started: handled as a chart the server does not have.
+        OdqMetrics::save('refused');
+        return odq_error('SVC.05008', 'OpenDMTQ: this chart is closed for this player; the result is not stored');
+    }
+    [$first, $record, $earned, $took, $quests] = $kept;
+    // The achievements it earned, kept with their date; then what it opened, which an achievement can be the reason for.
+    $achievements = odq_new_achievements($guid, $had);
+    odq_opened_now($guid, $closed_before);
     // Monitoring: one outcome a save, the first that applies: no reward (its play paid for already, or never started),
     // a new best, else kept; and a reward given counted apart, once more.
     OdqMetrics::save(!$took ? 'unpaid' : ($record ? 'record' : 'stored'));
@@ -585,7 +616,7 @@ function odq_game_save_play(array $p)
         'total_mpoint' => odq_shown_points($earned[1])[0],
         'lev' => $earned[1]['level'],
         // What this play earned, shown by the game at once; always a list.
-        'new_achievements' => odq_new_achievements($guid, $had),
+        'new_achievements' => $achievements,
         // The quests this play finished, and those it moved on.
         'own_quests' => $quests,
     ];
@@ -607,8 +638,8 @@ function odq_game_save_fail_log(array $p)
  */
 function odq_game_set_slots(array $p)
 {
-    // The player's items by number, looked up once for the four slots.
-    $owned = array_flip(odq_owned_items(odq_intval($p[0] ?? null)));
+    // The player's items by number, looked up once for the four slots, without those closed for them (locks.php).
+    $owned = array_diff_key(array_flip(odq_owned_items(odq_intval($p[0] ?? null))), odq_closed_of(odq_intval($p[0] ?? null), 'item'));
     $kept = [];
     for ($n = 1; $n <= 4; $n++) {
         $value = $p[$n] ?? null;

@@ -36,9 +36,9 @@
   "32": ["TOTAL_SCORE", 7500000, 1], "33": ["TOTAL_SCORE", 10000000, 1], "34": ["TOTAL_SCORE", 15000000, 1], "35": ["TOTAL_SCORE", 30000000, 1]
  },
  "places": {
-  "weekly": {"reply": "period_quest", "first": 129, "many": 25, "each": "week", "day": 1, "hour": 5, "name": {"ko": "주간", "en": "Weekly"}},
-  "game": {"reply": "repeat_quest", "first": 14, "many": 30, "each": "day", "day": 1, "hour": 5, "name": {"ko": "게임", "en": "Game"}},
-  "level": {"reply": "level_quest", "first": 46, "many": 10, "each": "done", "day": 1, "hour": 5, "name": {"ko": "레벨", "en": "Level"}}
+  "weekly": {"reply": "period_quest", "text_goals": 2, "first": 129, "many": 25, "each": "week", "day": 1, "hour": 5, "name": {"ko": "주간", "en": "Weekly"}},
+  "game": {"reply": "repeat_quest", "text_goals": 3, "first": 14, "many": 30, "each": "day", "day": 1, "hour": 5, "name": {"ko": "게임", "en": "Game"}},
+  "level": {"reply": "level_quest", "text_goals": 3, "first": 46, "many": 10, "each": "done", "day": 1, "hour": 5, "name": {"ko": "레벨", "en": "Level"}}
  },
  "goal": {
   "what": ["play", "clear", "grade", "all_combo", "perfect", "score", "accuracy", "combo"],
@@ -273,6 +273,16 @@
  "mails": {
   "welcome": {"who": "new", "gift": {"type": "max", "value": 5000},
    "words": {"line": {"ko": "환영합니다", "en": "Welcome"}, "text": {"ko": "{server}에 오신 것을 환영합니다.\nMAX POINT 5,000을 선물로 드립니다.", "en": "Welcome to {server}.\nHere are 5,000 MAX POINT as a gift."}}}
+ },
+ "rewards": {
+  "song": {"ko": "곡", "en": "SONG"},
+  "chart": {"ko": "채보", "en": "CHART"}
+ },
+ "notices": {
+  "open": {"ko": "새로 열렸어요\n{names}", "en": "Unlocked\n{names}"},
+  "open_more": {"ko": "새로 열렸어요\n{names} 외 {n}개", "en": "Unlocked\n{names} and {n} more"},
+  "mail": {"ko": "우편이 왔어요\n{line}", "en": "You have a mail\n{line}"},
+  "app": {"ko": "새 앱이 나왔어요\n설치하면 퀘스트와 우편, 잠긴 곡을 여는 조건이 게임에 나와요", "en": "There is a new app\nWith it the game shows quests, mails and what opens a closed song"}
  },
  "chart": {"ko": "{chart} ", "en": " in {chart}"},
  "stars": {"ko": "별 {n}개 이상 ", "en": ", {n} stars or more"},

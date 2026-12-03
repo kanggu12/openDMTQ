@@ -35,10 +35,13 @@ function odq_shop_buy_free(array $p)
  */
 function odq_shop_buy_with_points(array $p)
 {
-    // A locked song bought from its popup (goals.php); null for anything that is not one.
+    // A closed song bought from its popup (locks.php); null for anything that is not one.
     $song = odq_buy_song(odq_intval($p[0] ?? null), odq_intval($p[1] ?? null));
     if ($song !== null) {
-        return $song ? ['status' => true, 'product_id' => $p[1] ?? null, 'message' => 'SUCCESS']
+        // Monitoring counts it as the shop's purchases are: its currency and what came of it.
+        [$outcome, $currency] = $song;
+        OdqMetrics::purchase($currency, $outcome);
+        return $outcome === 'bought' || $outcome === 'unlimited' ? ['status' => true, 'product_id' => $p[1] ?? null, 'message' => 'SUCCESS']
             : odq_error('SVC.05008', 'OpenDMTQ: this purchase is not possible on this server; nothing was bought');
     }
     if (!odq_shop_buy(odq_intval($p[0] ?? null), odq_intval($p[1] ?? null), $p[2] ?? null)) {
@@ -64,8 +67,8 @@ function odq_shop_buy(int $guid, int $product_id, $extra): bool
     $cash = max(0, (int)($product['cash'] ?? 0));
     $currency = $point > 0 ? 'max' : ($cash > 0 ? 'q' : 'free');
     $price = $point > 0 ? $point : $cash;
-    // An item locked for this player is not for sale, whatever a game asks (goals.php).
-    if (!is_array($product) || $guid <= 0 || odq_account_known($guid) !== true || isset(odq_locked_of($guid, 'item')[(int)($product['item'] ?? 0)])) {
+    // An item closed for this player is not for sale, whatever a game asks (locks.php).
+    if (!is_array($product) || $guid <= 0 || odq_account_known($guid) !== true || isset(odq_closed($guid)['item:' . (int)($product['item'] ?? 0)])) {
         // Monitoring counts every purchase asked, by its currency and what came of it.
         OdqMetrics::purchase($currency, 'refused');
         return false;
@@ -154,10 +157,10 @@ function odq_shop_unlock_product(array $p)
 function odq_shop_own_items(array $p)
 {
     $items = [];
-    $locked = odq_locked_of(odq_intval($p[0] ?? null), 'item');
+    $closed = odq_closed_of(odq_intval($p[0] ?? null), 'item');
     foreach (odq_owned_items(odq_intval($p[0] ?? null)) as $id) {
-        // An item locked for this player is in the shop, with what opens it.
-        if (isset($locked[(int)$id])) {
+        // An item closed for this player is in the shop, with what opens it.
+        if (isset($closed[(int)$id])) {
             continue;
         }
         $items[] = ['item_id' => (int)$id, 'own_count' => 99, 'repeat_count' => 999, 'using_yn' => 'Y',
@@ -177,15 +180,15 @@ function odq_shop_unlocked(array $p)
     foreach (odq_try_rows(odq_db(), 'SELECT product_id FROM PlayerUnlock WHERE guid = :g ORDER BY product_id', [':g' => odq_intval($p[0] ?? null)]) ?? [] as $row) {
         $ids[] = (int)$row['product_id'];
     }
-    // An item the server locks says the server's words alone: without the client's own level lock over them (goals.php).
-    $locked = odq_locked_of(odq_intval($p[0] ?? null), 'item');
+    // An item the server closes says the server's words alone: without the client's own level lock over them (locks.php).
+    $closed = odq_closed_of(odq_intval($p[0] ?? null), 'item');
     // Every product of such an item: the tables have one for each store, and the shop shows its own store's.
-    foreach ($locked === [] ? [] : odq_catalog()['products'] as $id => $product) {
-        if (isset($locked[(int)($product['item'] ?? 0)])) {
+    foreach ($closed === [] ? [] : odq_catalog()['products'] as $id => $product) {
+        if (isset($closed[(int)($product['item'] ?? 0)])) {
             $ids[] = (int)$id;
         }
     }
-    // One the player unlocked and the server locks is in it once.
+    // One the player unlocked and the server closes is in it once.
     return array_values(array_unique($ids));
 }
 

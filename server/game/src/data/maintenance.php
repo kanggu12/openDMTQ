@@ -11,10 +11,11 @@ require_once __DIR__ . '/db.php';
 
 final class OdqMaintenance
 {
-    // What is kept: a year of plays and purchases, half an hour of sign-in tries (the longest any door looks back), twenty ended jobs, 5,000 changes, the
+    // What is kept: a year of plays and purchases, a month of quests left undone, half an hour of sign-in tries (the longest any door looks back), twenty ended jobs, 5,000 changes, the
     // newest eight sign-ins of an account (src/signin.php's OPENDMTQ_SIGN_INS), thirty days of each sign-in provider's
     // sign-ins and at most its newest 1,000 (tools/opendmtq_tools/signin/events.py's KEEP_DAYS and KEEP_ROWS).
     public const YEAR = 365 * 86400;
+    public const MONTH = 31 * 86400;
     public const TRIES = 1800;
     public const JOBS = 20;
     public const CHANGES = 5000;
@@ -34,6 +35,9 @@ final class OdqMaintenance
             // A year of plays and of purchases (the rankings, the pages and the shop's history read no further back).
             'plays' => ['PlayLog', 'DELETE FROM PlayLog WHERE played_at < :t', [':t' => $now - self::YEAR]],
             'purchases' => ['PlayerPurchase', 'DELETE FROM PlayerPurchase WHERE at < :t', [':t' => $now - self::YEAR]],
+            // How far players were with a day's or a week's quest they did not finish: a month of them. One that was done stays, as a
+            // lock can ask for it.
+            'quests left undone' => ['PlayerQuest', 'DELETE FROM PlayerQuest WHERE round > 0 AND done_at IS NULL AND changed_at < :t', [':t' => $now - self::MONTH]],
             // What has run out.
             'admin sign-ins' => ['AdminSession', 'DELETE FROM AdminSession WHERE until < :t', [':t' => $now]],
             'one-time links' => ['OneTimeLink', 'DELETE FROM OneTimeLink WHERE expires < :t', [':t' => $now]],

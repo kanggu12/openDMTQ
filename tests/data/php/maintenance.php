@@ -63,8 +63,14 @@ for ($i = 1; $i <= 11; $i++) {
 for ($i = 1; $i <= 3; $i++) {
     $db->run('INSERT INTO SignIn (access, puid, at) VALUES (:a, :p, :t)', [':a' => "b$i", ':p' => '8', ':t' => 100]);
 }
+// Quests of a day: one left undone for more than a month, one for less, one done long ago; and one done once for good, left undone.
+foreach ([[1, 20260901, null, $now - OdqMaintenance::MONTH - 60], [2, 20261120, null, $now - OdqMaintenance::MONTH + 60], [3, 20260901, 900, 900], [4, 0, null, 900]] as [$q, $round, $at, $changed]) {
+    $db->run("INSERT INTO PlayerQuest (guid, quest_id, round, counts, done_at, changed_at) VALUES (1, :q, :r, '[1]', :d, :c)", [':q' => $q, ':r' => $round, ':d' => $at, ':c' => $changed]);
+}
 
 $done = OdqMaintenance::run($db, $now);
+check_same('DB-200 a quest of a round left undone for a month goes; one done, and one for good, stay', [2, 3, 4],
+    array_map('intval', array_column($db->rows('SELECT quest_id FROM PlayerQuest ORDER BY quest_id'), 'quest_id')));
 check_same('DB-047 the plays a day past the year go, the ones inside it stay', [$now - $year + 86400, $now],
     array_map('intval', array_column($db->rows('SELECT played_at FROM PlayLog ORDER BY played_at'), 'played_at')));
 check_same('DB-047 the purchases the same', [$now - $year + 86400, $now],
@@ -84,7 +90,7 @@ check_same("DB-191 a provider's newest 1,000 sign-ins of the month, another's al
 check_same("DB-049 an account's newest eight sign-ins, by time and then by row", array_merge(['a04', 'a05', 'a06'], array_map(fn($i) => sprintf('a%02d', $i), range(7, 11))),
     array_column($db->rows("SELECT access FROM SignIn WHERE puid = '7' ORDER BY access"), 'access'));
 check_same("DB-049 another account's three kept", 3, (int)$db->value("SELECT COUNT(*) FROM SignIn WHERE puid = '8'"));
-check_same('DB-049 what each clean-up deleted', ['plays' => 1, 'purchases' => 1, 'admin sign-ins' => 1, 'one-time links' => 1,
+check_same('DB-049 what each clean-up deleted', ['plays' => 1, 'purchases' => 1, 'quests left undone' => 1, 'admin sign-ins' => 1, 'one-time links' => 1,
     'values shown once' => 1, 'sign-in tries' => 1, 'provider sign-ins under way' => 1, 'old provider sign-ins' => 1,
     'provider sign-ins' => 2, 'leases' => 1, 'jobs' => 5, 'game sign-ins' => 3, 'changes' => 3], $done);
 $again = OdqMaintenance::run($db, $now);

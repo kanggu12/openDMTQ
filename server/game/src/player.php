@@ -79,7 +79,8 @@ function odq_play_earns(int $partner): array
 /*
  * The server's game settings (GameSetting, a name and its value per row, which the admin pages write): unlimited currency
  * for every player (off until the owner turns it on), and what a player starts with: MAX POINT, Q and the level, the values
- * every player had before the server kept any (999,999, 999,999 and 99) until the owner sets others. Once per request.
+ * every player had before the server kept any (999,999, 999,999 and 99) until the owner sets others. And for each place of the QUEST screen how its line turns ('rule') and
+ * where it stands ('turn'), as they were kept: 'quests' => [place => ['rule' => .., 'turn' => ..]] (quests.php). Once per request.
  */
 function odq_game_settings(?OdqDb $db = null): array
 {
@@ -87,7 +88,7 @@ function odq_game_settings(?OdqDb $db = null): array
     if ($settings !== null && $db === null) {
         return $settings;
     }
-    $out = ['unlimited' => false, 'start_mpoint' => 999999, 'start_qpoint' => 999999, 'start_level' => OPENDMTQ_LEVEL_TOP];
+    $out = ['unlimited' => false, 'start_mpoint' => 999999, 'start_qpoint' => 999999, 'start_level' => OPENDMTQ_LEVEL_TOP, 'quests' => []];
     // A database that cannot be read gives the start values every player had before (none of the rows below).
     foreach (odq_try_rows($db ?? odq_db(), 'SELECT name, value FROM GameSetting') ?? [] as $row) {
         $name = (string)$row['name'];
@@ -99,6 +100,14 @@ function odq_game_settings(?OdqDb $db = null): array
             $out['start_level'] = odq_clamp($value, 1, OPENDMTQ_LEVEL_TOP);
         } elseif ($name === 'start_mpoint' || $name === 'start_qpoint') {
             $out[$name] = odq_clamp($value, 0, OPENDMTQ_POINTS_MAX);
+        } elseif (preg_match('/^quest_(rule|turn)_([a-z]+)$/', $name, $m)) {
+            // Anything but what the server writes there is as if nothing were kept.
+            $kept = json_decode($value, true);
+            $good = is_array($kept) && ($m[1] === 'rule' ? in_array($kept['each'] ?? null, ['day', 'week', 'done'], true)
+                : is_int($kept['number'] ?? null) && is_int($kept['quest'] ?? null) && is_int($kept['pos'] ?? null));
+            if ($good) {
+                $out['quests'][$m[2]][$m[1]] = $kept;
+            }
         }
     }
     // Kept for the rest of the request, unless read through another handle (a transaction's own).

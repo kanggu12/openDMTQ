@@ -282,6 +282,33 @@ logins and the start batch.
   <img src="images/fig-play-saved.svg" alt="A play is saved: at the start the phone or the PC asks for the items' effects and the chart, and a chart with a price takes it (nothing while the player's currency is unlimited); at the end it sends the result with a signature; a wrong signature gets a 403 and nothing is kept; otherwise the game server works out the score and grade and keeps the best, the play, the 150 MAX POINT and 10 EXP it earned and its achievements in one transaction, or answers SVC.05099 and the client offers to retry" width="100%">
 </p>
 
+### Locks, quests and mails
+
+A song, a chart or an item can be closed until a condition holds, the QUEST screen has a line of quests in each of its three
+places, and MESSAGE has mails. All of it is the owner's; a server whose owner made none of it answers as one without.
+
+| What | Where its rows are | What the game server makes of them |
+|---|---|---|
+| A lock | `PlayLock`: rules of which one or all have to hold, a time it counts from and to, and whether whoever played it keeps it | Judged for the player who asks, at each question (`src/locks.php`). Closed, a song is not among the player's songs, a chart has a price nobody has, and an item is not among theirs, not worn and not for sale; a play on it is not kept, unless it was on as it was closed |
+| What is settled for one player | `PlayerOpen`: opened by a payment, a quest, a mail or the owner's hand, or closed by hand | Comes before the lock's rules, and stays when the lock changes |
+| A quest | `Quest` in its place's order; `PlayerQuest` has how far a player is, a row a quest and round | A place has one quest at a time (`src/quests.php`): the day's or the week's, whose turn goes round, or one after the other. A saved play counts in its own transaction, which gives what a finished quest gives |
+| A mail | `Mail`, to everybody, to new players or by name; `PlayerMail` has who opened it | Listed to its own player's game alone, and opened once, with its gift, in the game or on the site (`src/mails.php`) |
+
+The rules and every sentence about them, in both languages, are in one file (`server/schema/goals.json`), read by the game server
+(`src/conditions.php`, `src/quest_rules.php`) and by the admin pages (`conditions.py` and `quest_rules.py` in `tools/opendmtq_tools`).
+Both work out the same from what they are handed alone, and are tested with the same cases (`tests/game/conditions.json`,
+`tests/game/quests.json`).
+
+The client has no words of its own for any of this, and its screens for it were the official server's: its patch makes it read them from
+the server (`tools/opendmtq_tools/goal_edits.py`). They come as settings with a number for a name, beside the game's own ones: for
+each lock what its jacket, its popup and its price say to this player, and which buttons the menu has. Such an app asks with
+`?app=1`; one of before gets no quests and no mails, as it would show them without their words, has the locks all the same, and
+its player hears at each sign-in that there is a new app. What a play opened, a new app and a mail whose owner wants it told are
+notices over the game ([Live](live.md)).
+
+The client ends at a reply it does not expect: a quest of more than five goals, an error or an empty list for the quests. So a quest
+the client could not show, or no song of the server could finish, stands aside in its line, and the three places are always answered.
+
 ## The content
 
 OpenDMTQ ships none of the game's files. `./opendmtq import` takes them from the owner's

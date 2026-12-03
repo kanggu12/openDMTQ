@@ -1,7 +1,8 @@
 <?php
 /*
  * The user.* methods (logging in, nicknames, the transfer code that moves a player to another phone), and the
- * three small services the client asks at its start: board (news), memo (mail) and service (where everything is).
+ * two small services the client asks at its start: board (news) and service (where everything is). The third, memo, is
+ * the mails' (mails.php).
  */
 
 require_once __DIR__ . '/config.php';
@@ -9,6 +10,8 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/game.php';
 require_once __DIR__ . '/signin.php';
 require_once __DIR__ . '/account.php';
+require_once __DIR__ . '/device.php';
+require_once __DIR__ . '/goals.php';
 
 /*
  * user.loginV2 [accessToken, nickName, profileImg, version, os, area]: the game's own login, right after the
@@ -49,6 +52,12 @@ function odq_user_login(array $p)
         return odq_error('SVC.05099', 'OpenDMTQ: the sign-in could not be kept; try again');
     }
     OdqMetrics::signin('game', 'ok');
+    // Which of the server's words this player's app can show, for the owner's Game page. One that can show none hears of the new
+    // app, at each start, while there is something it would show.
+    odq_device_app($puid, odq_app());
+    if (odq_app() === 0 && (odq_locks() || odq_quest_lines() || odq_mails_any())) {
+        odq_notice(odq_intval($guid), 'app');
+    }
     return [
         // Made from the token, as the official server made it; the game sends it back in a header nothing reads (proxies
         // drop a header named with an underscore): the signature's key tells a sign-in.
@@ -161,12 +170,6 @@ function odq_user_use_transfer_code(array $p)
 function odq_board_news(array $p)
 {
     return [['news_id' => 1, 'link_url' => '', 'image_url' => '', 'content' => '0', 'news_type' => 'N']];
-}
-
-/* memo.getMemoList [guid, fromMemoId, limit]: the mails waiting for the player (goals.php). */
-function odq_memo_list(array $p)
-{
-    return odq_mail_list(odq_intval($p[0] ?? null));
 }
 
 /*
