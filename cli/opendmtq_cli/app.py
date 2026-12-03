@@ -408,7 +408,10 @@ def cmd_up(args):
     owner = system.data_owner_problem()
     if owner:
         die(owner)
-    system.build("server", "builder", "admin")
+    system.note_images()
+    # The two images, once each: the app builder and the admin pages run the tools image. (Built for each of them, the same programs
+    # became three images, two of which gave up their name at once, at every start.)
+    system.build("server", "tools", profile="tools")
     # A network database (DATABASE_URL) that does not answer is said in the Database group's words before anything
     # starts on it; SQLite's file the server's start makes or upgrades itself.
     problem = database_problem()
@@ -484,6 +487,8 @@ def cmd_up(args):
     problem = env.owner_id_problem(values)
     if problem:
         warn(problem)
+    # Every part runs on this version's images, the app builder too: those of the one before go.
+    system.drop_old_images()
     wait_builder(since)
     if checks.app_lacks_runtime():
         warn(checks.no_runtime_notice())
@@ -536,16 +541,17 @@ def cmd_down(args):
     # snapshot that fails (a large database, a full disk) cannot keep the server from stopping.
     # The parts that write stop; a database of this PC's own (the mariadb or postgres service) answers
     # until its backup is made, and everything goes after it, the backup made or not.
+    system.note_images()
     system.compose("stop", "server", "admin", "builder", "edge")
     try:
+        # Nothing has the database open now: its log goes into it.
+        backup.one_file()
         path = backup.create("stop")
         if path:
             ok(f"backup {os.path.relpath(path, ROOT)}")
     finally:
         system.compose("down")
 
-        # Nothing has the database open now: its log goes into it.
-        backup.one_file()
 
 def cmd_restart(args):
     cmd_down(args)
@@ -995,7 +1001,8 @@ def cmd_repair(args):
              " (git checkout -- <file> puts one back)")
     elif changed == []:
         ok("program files as the commit has them")
-    system.build("server", "builder", "admin")
+    system.note_images()
+    system.build("server", "tools", profile="tools")
     ok("images built from this folder")
     ensure_https(host)
     # The owner's certificate held to its check again before the edge starts with it.
@@ -1024,6 +1031,7 @@ def cmd_repair(args):
     if not wait_healthy():
         not_healthy()
     ok("the server runs again")
+    system.drop_old_images()
     wait_builder(since)
     return status
 
@@ -1098,7 +1106,10 @@ def cmd_uninstall(args):
     if not args.yes and not typed_yes("uninstall", f"Remove {what} from this computer?"):
         die("nothing was removed")
     values = env.load(ENV_FILE)
+    system.note_images()
     images = system.image_names()
+    # The others it fetched, named while compose.yaml is here to say them, and the one the phones' runtime was built in, where it was.
+    fetched = system.service_images() + (["opendmtq-arm32-dev:local"] if os.path.isdir(os.path.join(ROOT, "_work", "arm32")) else [])
     # The containers and their network: stopped and gone.
     system.compose("--profile", "tools", "down", "--volumes", "--remove-orphans", check=False)
     ok("containers removed")
@@ -1110,10 +1121,12 @@ def cmd_uninstall(args):
             subprocess.run(["docker", "run", "--rm", "-u", "0", "-v", f"{DATA}:/d", "--entrypoint", "sh", images[0], "-c",
                             "rm -rf /d/* /d/.[!.]*"], capture_output=True)
             shutil.rmtree(DATA, ignore_errors=True)
-    for image in images:
+    for image in dict.fromkeys(images + fetched):
         # An image another copy still uses stays: docker refuses it.
-        if subprocess.run(["docker", "image", "rm", image], capture_output=True).returncode == 0:
+        if system.remove_images([image]):
             ok(f"removed the image {image}")
+    # And whatever is left of the versions before.
+    system.drop_old_images()
     # The Windows firewall rule the setup made under WSL, when there is one: Windows asks for permission to remove it.
     if env.is_wsl() and values.get("PUBLIC_HOST") and system.firewall_rule_exists(env.listen_port(values)):
         problem = system.run_firewall_script(port=env.listen_port(values), remove=True)
@@ -1357,7 +1370,7 @@ def cmd_deploy(args):
         ok("CI and the local quality gate passed on this commit")
     # The images first: it takes minutes, and whoever starts a song meanwhile counts. A failure here stops the deploy, or the
     # old code would go on running under this commit's name.
-    system.build("server", "builder", "admin", strict=True)
+    system.build("server", "tools", profile="tools", strict=True)
     if system.container_state() == "running":
         playing = players_now()
         if playing and not args.now:

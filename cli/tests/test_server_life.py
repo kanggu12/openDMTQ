@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opendmtq_cli import app
+from opendmtq_cli import app, system
 
 from .sandbox import Sandbox, done
 
@@ -170,6 +170,94 @@ class RepairTest(unittest.TestCase):
             self.assertEqual(sb.state, "running")
 
 
+class Images:
+    """Docker's images and the containers made from them, as far as an update and an uninstall ask: images {one: its names}, ran
+    {a container: (its image, the name it was made by)}, labelled: those that Compose built for this copy."""
+
+    def __init__(self, sb, images, ran, labelled=(), elsewhere=()):
+        self.images, self.ran, self.labelled, self.elsewhere = images, ran, set(labelled), set(elsewhere)
+        sb.programs[("docker", "ps", "-aq")] = lambda cmd, **k: done(0, "\n".join(self.ran) + "\n")
+        sb.programs[("docker", "inspect", "-f", "{{.Image}} {{.Config.Image}}")] = (
+            lambda cmd, **k: done(0, "".join(f"{' '.join(self.ran[c])}\n" for c in cmd[4:])))
+        sb.programs[("docker", "image", "inspect", "-f", "{{json .RepoTags}}")] = (
+            lambda cmd, **k: done(0, json.dumps(self.images[cmd[-1]]) + "\n") if cmd[-1] in self.images else done(1))
+        sb.programs[("docker", "image", "ls")] = (
+            lambda cmd, **k: done(0, "".join(f"{one}\n" for one in self.labelled if self.images.get(one) == [])))
+        sb.programs[("docker", "image", "rm")] = self.remove
+        sb.programs[("docker", "image", "inspect")] = done(0)
+
+    def remove(self, cmd, **kwargs):
+        said, code = "", 0
+        for asked in cmd[3:]:
+            one = next((i for i, names in self.images.items() if asked in (i, *names)), None)
+            if one is None or one in self.elsewhere or one in [image for image, _ in self.ran.values()]:
+                code = 1
+                continue
+            if asked in self.images[one]:
+                self.images[one].remove(asked)
+                said += f"Untagged: {asked}\n"
+            if not self.images[one]:
+                del self.images[one]
+                said += f"Deleted: {one}\nDeleted: sha256:alayer\n"
+        return done(code, said)
+
+
+class OldImagesTest(unittest.TestCase):
+    """CLI-342: an update takes the images it replaced away, this copy's alone, once the new version runs."""
+
+    BUILT = {"sha256:s1": [], "sha256:t1": [], "sha256:t0": [], "sha256:s2": ["opendmtq-server:local"], "sha256:t2": ["opendmtq-tools:local"],
+             "sha256:other": [], "sha256:edge": ["nginx:1"]}
+    BEFORE = {"server": ("sha256:s1", "opendmtq-server:local"), "admin": ("sha256:t1", "opendmtq-tools:local"), "edge": ("sha256:edge", "nginx:1")}
+    AFTER = {"server": ("sha256:s2", "opendmtq-server:local"), "admin": ("sha256:t2", "opendmtq-tools:local"), "edge": ("sha256:edge", "nginx:1")}
+
+    def test_those_built_here(self):
+        with Sandbox() as sb:
+            docker = Images(sb, {i: list(n) for i, n in self.BUILT.items()}, dict(self.BEFORE), labelled=("sha256:t0", "sha256:t1"))
+            system.note_images()
+            # Not while the version before still runs: nothing of it goes.
+            self.assertEqual(system.old_images(), ["sha256:t0"])
+            docker.ran = dict(self.AFTER)
+            system.drop_old_images()
+            # Both that ran, and one that a build before gave up the name of; the edge's is still run, and another program's
+            # image without a name is nobody's here.
+            self.assertEqual(sorted(docker.images), ["sha256:edge", "sha256:other", "sha256:s2", "sha256:t2"])
+            self.assertIn("removed 3 images this server ran before", sb.output())
+            system.drop_old_images()
+            self.assertEqual(sb.output().count("removed"), 1)
+
+    def test_a_releases_by_name(self):
+        with Sandbox() as sb:
+            images = {"sha256:s1": ["ghcr.io/x/server:1"], "sha256:t1": ["ghcr.io/x/tools:1", "mine:kept"], "sha256:m1": ["mariadb:1"],
+                      "sha256:s2": ["ghcr.io/x/server:2"], "sha256:t2": ["ghcr.io/x/tools:2"], "sha256:m2": ["mariadb:2"]}
+            ran = lambda n: {"server": (f"sha256:s{n}", f"ghcr.io/x/server:{n}"), "admin": (f"sha256:t{n}", f"ghcr.io/x/tools:{n}"),
+                             "mariadb": (f"sha256:m{n}", f"mariadb:{n}")}
+            docker = Images(sb, images, ran(1), elsewhere=("sha256:m1",))
+            system.note_images()
+            docker.ran = ran(2)
+            system.drop_old_images()
+            # The name somebody gave one stays with them, and so does the one another server's container is made from.
+            self.assertEqual(docker.images, {"sha256:t1": ["mine:kept"], "sha256:m1": ["mariadb:1"], "sha256:s2": ["ghcr.io/x/server:2"],
+                                             "sha256:t2": ["ghcr.io/x/tools:2"], "sha256:m2": ["mariadb:2"]})
+
+    def test_up_does_it_once_the_server_answers_and_a_failed_one_not(self):
+        for healthy in (True, False):
+            with Sandbox() as sb, mock.patch.object(app, "wait_builder"):
+                sb.write("data/content/mobile/patch.txt", "x")
+                sb.state = "running"
+                docker = Images(sb, {i: list(n) for i, n in self.BUILT.items()}, dict(self.BEFORE))
+                real = sb._compose
+
+                def compose(*args, **kwargs):
+                    if args[0] == "up":
+                        docker.ran = dict(self.AFTER)
+                    return real(*args, **kwargs)
+                with mock.patch.object(system, "compose", compose), mock.patch.object(app, "have_game_data", return_value=True), \
+                        mock.patch.object(app, "song_list", return_value=True), mock.patch.object(app, "database_problem", return_value=""), \
+                        mock.patch.object(app, "wait_healthy", return_value={"songs": 1, "players": 0} if healthy else None):
+                    status = sb.call(app.cmd_up)
+                self.assertEqual((status, "sha256:s1" in docker.images), (0, False) if healthy else (1, True), sb.output())
+
+
 class UninstallTest(unittest.TestCase):
     """./opendmtq uninstall (DEP-49)."""
 
@@ -181,7 +269,10 @@ class UninstallTest(unittest.TestCase):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
                 f.write("x")
-        sb.programs[("docker", "image", "rm")] = done(0)
+        # (An update before images were taken away left one without a name.)
+        self.docker = Images(sb, {"sha256:s1": ["opendmtq-server:local"], "sha256:t1": ["opendmtq-tools:local"], "sha256:t0": [],
+                                  "sha256:e1": ["nginx:1"], "sha256:other": ["nginx:2"]},
+                             {"server": ("sha256:s1", "opendmtq-server:local"), "edge": ("sha256:e1", "nginx:1")}, labelled=("sha256:t0",))
         return root, mock.patch.multiple(app, ROOT=root, DATA=os.path.join(root, "data"))
 
     def test_without_a_terminal_to_answer_nothing_goes(self):
@@ -195,8 +286,17 @@ class UninstallTest(unittest.TestCase):
     def test_keeping_the_data_the_folder_keeps_data_and_env(self):
         with Sandbox() as sb:
             root, paths = self.server(sb)
-            with paths:
+            real = sb._compose
+
+            def compose(*args, **kwargs):
+                if "down" in args:
+                    self.docker.ran = {}
+                # Compose's own list, of the services .env asks for.
+                return done(0, "nginx:1\nopendmtq-server:local\nopendmtq-tools:local\n") if "config" in args else real(*args, **kwargs)
+            with paths, mock.patch.object(system, "compose", compose):
                 self.assertEqual(sb.call(app.cmd_uninstall, keep_data=True, yes=True), 0, sb.output())
+            # Every image built or downloaded for it, and nobody else's.
+            self.assertEqual(self.docker.images, {"sha256:other": ["nginx:2"]})
             self.assertEqual(sorted(os.listdir(root)), [".env", "data"])
             self.assertTrue(os.path.isfile(os.path.join(root, "data", "state", "dmtq.db3")))
             self.assertIn(("--profile", "tools", "down", "--volumes", "--remove-orphans"), sb.compose_calls)

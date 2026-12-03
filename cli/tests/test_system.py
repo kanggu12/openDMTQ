@@ -128,7 +128,7 @@ class NoInternetBuildTest(unittest.TestCase):
         names = "OPENDMTQ_SERVER_IMAGE=ghcr.io/x/server:1\nOPENDMTQ_TOOLS_IMAGE=ghcr.io/x/tools:1\n"
         with Sandbox(env_text=names), mock.patch.object(system, "compose") as compose, \
                 mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
-            system.build("server", "builder", "admin")
+            system.build("server", "tools", profile="tools")
             system.build("tools", profile="tools")
         compose.assert_not_called()
         self.assertIn(["docker", "image", "inspect", "ghcr.io/x/server:1"], [c.args[0] for c in run.call_args_list])
@@ -152,11 +152,11 @@ class NoInternetBuildTest(unittest.TestCase):
                 mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1)), \
                 mock.patch.object(system, "_first_build_said", False), contextlib.redirect_stdout(out):
             system.build("tools", profile="tools")
-            system.build("server", "builder", "admin")
+            system.build("server", "tools", profile="tools")
         self.assertEqual(out.getvalue().count("First run: building"), 1, out.getvalue())
         # Both builds still show their output, as a first build does (no --quiet).
         self.assertEqual([c.args for c in compose.call_args_list],
-                         [("--profile", "tools", "build", "tools"), ("build", "server", "builder", "admin")])
+                         [("--profile", "tools", "build", "tools"), ("--profile", "tools", "build", "server", "tools")])
 
     def test_no_images_is_a_failure_that_names_the_internet(self):
         with mock.patch("sys.stderr", io.StringIO()) as err, self.assertRaises(SystemExit):

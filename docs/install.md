@@ -144,7 +144,7 @@ own on this PC, in a container beside the server, and `./opendmtq db move <url>`
 ([the database](database.md)); `./opendmtq cache use valkey` adds a cache the same way ([the cache](cache.md)).
 
 The clone is of one release. To update, take the newer release's tag (this guide names its own) and start again;
-`.env` and `data` stay:
+`.env` and `data` stay, and the images of the release before go once the server runs:
 
 ```sh
 git fetch origin tag v0.13.0 && git checkout -q v0.13.0
@@ -191,7 +191,7 @@ Everything else is on the admin pages: the app, songs, players, accounts, broadc
 On Windows that is the folder, the firewall rules Windows made for its programs (Windows asks for permission once) and
 its shortcuts; on Linux and macOS its start with the computer and the `opendmtq` command on the PATH (the system
 packages `host/install.sh` brought stay, as other programs may use them); with Docker its containers and their network
-and the images built for it. `delete-data` without parts lists them with their size: `database` (players, scores,
+and every image built or downloaded for it. `delete-data` without parts lists them with their size: `database` (players, scores,
 accounts), `recordings`, `songs` (added ones), `apps`, `backups`, `logs`, `game` (the imported game files); a backup
 comes first. `database` starts a season over: what the owner set up stays (locks, quests, prices, settings, mails for new
 players, webhooks, API tokens, sign-in services).

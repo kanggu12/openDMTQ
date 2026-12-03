@@ -48,7 +48,7 @@ class DeployTest(unittest.TestCase):
         options = {"now": False, "no_gates": False, **flags}
         with mock.patch.object(app, "players_now", return_value=playing), \
                 mock.patch.object(app.backup, "create", side_effect=lambda why: sb.steps.append(f"backup {why}") or "x/backup.tar.gz"), \
-                mock.patch.object(app.system, "build", side_effect=lambda *services, strict=False: sb.steps.append(f"build strict={strict}")), \
+                mock.patch.object(app.system, "build", side_effect=lambda *services, profile=None, strict=False: sb.steps.append(f"build strict={strict}")), \
                 mock.patch.object(app, "cmd_up", side_effect=lambda args: sb.steps.append("up")), \
                 mock.patch.object(app.checks, "end_to_end", side_effect=lambda: sb.steps.append("check") or sb.check_failures):
             return sb.call(app.cmd_deploy, **options)

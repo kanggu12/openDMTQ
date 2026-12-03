@@ -1,6 +1,7 @@
 """Running things: docker compose, Windows PowerShell (from WSL), and console output."""
 
 import base64
+import json
 import os
 import re
 import shutil
@@ -315,6 +316,71 @@ def image_names():
             values.get("OPENDMTQ_TOOLS_IMAGE") or f"{project()}-tools:local"]
 
 
+# What this copy's containers were made from when this command began to change them (note_images): {the image: its name}.
+_ran = {}
+
+
+def images_run():
+    """{an image, by what it is: the name a container of this copy was made from it by}, of every container there is, running or not."""
+    ensure_own_project()
+    r = subprocess.run(["docker", "ps", "-aq", "--no-trunc", "--filter", f"label=com.docker.compose.project={project()}"],
+                       capture_output=True, text=True)
+    containers = r.stdout.split()
+    if r.returncode != 0 or not containers:
+        return {}
+    r = subprocess.run(["docker", "inspect", "-f", "{{.Image}} {{.Config.Image}}", *containers], capture_output=True, text=True)
+    return dict(line.split(" ", 1) for line in r.stdout.splitlines() if " " in line)
+
+
+def note_images():
+    """Before an update (or a stop, whose containers go) changes what runs: what it ran until now, for old_images."""
+    _ran.update(images_run())
+
+
+def old_images():
+    """What this copy ran before this command and runs no more, and what it built and gave up the name of to a newer build: the
+    names of those that have one, the images themselves of the others. (Compose writes the project on each image it builds. One
+    that was given another name by someone is theirs.)"""
+    now = images_run()
+    found = []
+    for image, name in _ran.items():
+        if image in now:
+            continue
+        r = subprocess.run(["docker", "image", "inspect", "-f", "{{json .RepoTags}}", image], capture_output=True, text=True)
+        if r.returncode != 0:
+            continue
+        names = json.loads(r.stdout.strip() or "null") or []
+        if name in names or not names:
+            found.append(name if names else image)
+    r = subprocess.run(["docker", "image", "ls", "-q", "--no-trunc", "--filter", "dangling=true", "--filter",
+                        f"label=com.docker.compose.project={project()}"], capture_output=True, text=True)
+    return found + [image for image in dict.fromkeys(r.stdout.split()) if image not in now and image not in found]
+
+
+def remove_images(images):
+    """Takes images away, all in one call; how many went. Docker keeps one that a container still uses, another copy's say."""
+    if not images:
+        return 0
+    r = subprocess.run(["docker", "image", "rm", *images], capture_output=True, text=True)
+    # An image's lines: "Untagged: <its name>" where it had one, "Deleted: <the image>" and one for each layer that went with it.
+    gone = r.stdout.split()
+    return sum(1 for image in images if image in gone)
+
+
+def drop_old_images():
+    """Once the server runs: the images it replaced go (old_images). The release before is built or fetched again by who goes back to it."""
+    count = remove_images(old_images())
+    if count:
+        ok(f"removed {count} image{'s' if count > 1 else ''} this server ran before")
+
+
+def service_images():
+    """The images compose.yaml names for what .env asks for (the edge's, a database's or a cache's on this PC), besides this copy's two."""
+    r = compose("--profile", "tools", *[word for s in backing_services() for word in ("--profile", s)], "config", "--images",
+                check=False, capture=True)
+    return [name for name in dict.fromkeys((r.stdout or "").split()) if name not in image_names()] if r.returncode == 0 else []
+
+
 _first_build_said = False
 
 
@@ -409,8 +475,7 @@ def compose(*args, extra_env=None, check=True, capture=False, send=None):
 
 
 # The setting in .env that names the image a service runs in place of the one built here.
-NAMED_IMAGES = {"server": "OPENDMTQ_SERVER_IMAGE", "builder": "OPENDMTQ_TOOLS_IMAGE", "admin": "OPENDMTQ_TOOLS_IMAGE",
-                "tools": "OPENDMTQ_TOOLS_IMAGE"}
+NAMED_IMAGES = {"server": "OPENDMTQ_SERVER_IMAGE", "tools": "OPENDMTQ_TOOLS_IMAGE"}
 
 
 def build(*services, profile=None, strict=False):
