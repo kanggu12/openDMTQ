@@ -8,7 +8,7 @@ the server as it does on a phone.
 <p align="center">
   <img src="images/game-pc-live.jpg" alt="The game on a Windows PC through the player: notes and the judgment line over
   the song's video, blurred in this picture; the bar of frosted glass down across the top with the OpenDMTQ wordmark and
-  its buttons, Sound, minimise, full screen and the X; under it the broadcast notice, a red LIVE tag with Broadcasting
+  its buttons, Picture, Sound, minimise, full screen and the X; under it the broadcast notice, a red LIVE tag with Broadcasting
   your play, Watch it now or later under LIVE on 192.168.1.10:8791; the FPS counter at 240 at the bottom right"
   width="100%">
 </p>
@@ -238,8 +238,8 @@ applied, so one the launcher does not take changes none of them:
 
 <p align="center">
   <img src="images/overlay-bar.webp" alt="The handle at the game's top centre lights under the pointer, and the bar of
-  frosted glass slides down out of the game's top edge with the wordmark, Sound, minimise, full screen and the X, stays,
-  then slides back up" width="100%">
+  frosted glass slides down out of the game's top edge with the wordmark, Picture, Sound, minimise, full screen and the X,
+  stays, then slides back up" width="100%">
 </p>
 
 ### The bar
@@ -286,6 +286,12 @@ A notice shown meanwhile stands beside the panel, and an FPS counter it would co
 [The sound](#the-sound) says what each control changes.
 
 ### The picture panel
+
+<p align="center">
+  <img src="images/game-pc-picture.jpg" alt="The picture panel open under the bar during a song, its Picture button pressed
+  in: HD textures with Off and On, On chosen; under it Colour with Reset, and Brightness, Contrast, Saturation and Gamma as
+  sliders with a mark at their middle, at +12, +18, +24 and -10" width="100%">
+</p>
 
 **Picture**, left of Sound on the bar, opens the same kind of card for what the launcher's **Screen** page sets of the
 picture: **HD textures** off or on, and the **Colour**'s four sliders, Brightness, Contrast, Saturation and Gamma, from
