@@ -28,6 +28,13 @@ def dump_text(d):
     return out.getvalue()
 
 
+def put_provider(d, provider_id, name, secret="v1:a-made-up-sealed-secret", off=0):
+    """A sign-in provider's row as the pages keep one."""
+    d.execute("INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, "
+              "made_at, changed_at) VALUES (?, 'oidc', ?, 1, ?, '[\"site\"]', '{}', ?, 1, '{}', 1, 1)",
+              (provider_id, name, off, '{"client_secret":"' + secret + '"}'))
+
+
 def seed(d, plays=60, start=1700000000):
     """Made-up data with the values a move must keep exactly: Korean and trailing-space names, a second phone's row with
     no id, a NULL score and the 32-bit cap, reals, case-free names that MySQL's own order puts otherwise (a_b, a-b), a
@@ -51,6 +58,15 @@ def seed(d, plays=60, start=1700000000):
     d.execute("INSERT INTO SignIn (access, puid, at, key, guid) VALUES ('a1', '1', 10, 'k', 1), ('a2', '2', 11, NULL, NULL)")
     d.execute("INSERT INTO ServerState (name, value, changed_at) VALUES ('notice', ?, 1), ('db_id', ?, 2)",
               ('{"text": "hello"}', '"made-up-id"'))
+    # A sign-in provider with its encrypted secret, the accounts of its people (one with a subject as long as they come), a
+    # sign-in under way and the record of one.
+    put_provider(d, "idp1", "사내 로그인")
+    d.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at) VALUES ('idp1', ?, 'Ann', 'ann@example.com', 3), "
+              "('idp1', 'short', 'a_b', '', 4)", ("s" * 255,))
+    d.execute("INSERT INTO SignInFlow (state_hash, provider, door, nonce, verifier, return_url, carry, expires) VALUES "
+              "('f1', 'idp1', 'site', 'n', 'v', 'https://dmtq.example.com/opendmtq/sso/callback', '{}', 5)")
+    d.execute("INSERT INTO SignInEvent (at, provider, door, who, account, outcome, why, address) VALUES "
+              "(6, 'idp1', 'site', 'ann@example.com', 'Ann', 'ok', '', '192.168.1.20')")
 
 
 class Dumps(FreshDatabases):
@@ -85,6 +101,8 @@ class Dumps(FreshDatabases):
         # them as it is, in a file offered for support).
         secrets = ("a-made-up-cookie-key-0123456789", "a-made-up-session-hash", "a-made-up-token-hash", "p1",
                    "a-made-up-access-hash", "a-made-up-sign-in-key", "https://chat.example/hooks/1", "a-made-up-link-token")
+        # DB-190: nor a sign-in provider's secret, encrypted as it is; the provider itself is in it.
+        sealed = "v1:a-made-up-sealed-secret"
         hidden_token = move.hidden(secrets[2])
         for d in self.dbs:
             seed(d)
@@ -97,6 +115,8 @@ class Dumps(FreshDatabases):
             text = dump_text(d)
             for secret in secrets:
                 self.assertNotIn(f'"{secret}"', text, (d.dialect, secret))
+            self.assertNotIn(sealed, text, d.dialect)
+            self.assertIn('"사내 로그인"', text)
             # Each secret by its digest, the same value's the same on every database (a dump for support still compares).
             self.assertIn(f'"{hidden_token}"', text)
             self.assertRegex(text, r'\{"table": "ServerKey", "columns": \[[^\]]*\], "rows": 1, "sha256": "[0-9a-f]{64}"\}')
@@ -153,6 +173,20 @@ class Moves(FreshDatabases):
     difference named by its table; the next ids past the copied ones."""
 
     network = True
+
+    def test_the_sign_in_providers_go_with_a_move(self):
+        # DB-187: a move carries the providers whole: the rows with their encrypted secrets and the key that opens them, whose
+        # person each account is, a sign-in under way and the record, the same on the database it goes to.
+        seed(self.lite, plays=1)
+        self.lite.execute("INSERT INTO ServerKey (name, secret, made_at) VALUES ('secrets', ?, 1)", ("ab" * 32,))
+        move.copy(self.lite, self.net, work=self.folder)
+        for table in ("IdentityProvider", "IdentityLink", "SignInFlow", "SignInEvent", "ServerKey"):
+            rows = [sorted(map(tuple, d.rows(f"SELECT * FROM {d.q(table)}"))) for d in (self.lite, self.net)]
+            self.assertTrue(rows[0], table)
+            self.assertEqual(rows[1], rows[0], table)
+        # The record's next line gets an id past the copied one's.
+        self.net.execute("INSERT INTO SignInEvent (at, provider, door, outcome) VALUES (7, 'idp1', 'site', 'ok')")
+        self.assertEqual(self.net.value("SELECT COUNT(*) FROM SignInEvent"), 2)
 
     def test_there_and_back(self):
         seed(self.lite, plays=move.READ_BATCH * 2 + 3)
@@ -310,6 +344,10 @@ class Checks(FreshDatabases):
                 self.assertEqual(move.forget_place(d), 3)
                 self.assertEqual(sorted(r[0] for r in d.rows("SELECT name FROM ServerState")), ["db_id", "notice"])
                 self.assertEqual(d.value("SELECT COUNT(*) FROM PlayLog"), 3)
+                # DB-188: and the sign-ins that left for a provider from the other server's address, which come back there;
+                # the providers themselves and whose person each account is are the data's, and stay.
+                self.assertEqual([d.value(f"SELECT COUNT(*) FROM {t}") for t in ("SignInFlow", "IdentityProvider", "IdentityLink")],
+                                 [0, 1, 2])
                 self.assertEqual(move.forget_place(d), 0)
 
     def test_this_servers_own_database_with_its_lease_is_no_other_servers(self):
@@ -462,6 +500,11 @@ def keep_fixture(live, backup):
     live.execute("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t1', 'now', 'read', 'h1', "
                  "'Ann', 0, 5)")
     live.execute("INSERT INTO SiteUser (name, pass, admin, created_at) VALUES ('Ann', 'new-pass', 1, 1)")
+    put_provider(live, "p1", "Today's", "v1:today", off=1)
+    live.execute("INSERT INTO IdentityLink (provider, subject, account, made_at) VALUES ('p1', 'ann', 'Ann', 5)")
+    live.execute("INSERT INTO SignInFlow (state_hash, provider, door, nonce, verifier, return_url, carry, expires) VALUES "
+                 "('f1', 'p1', 'site', 'n', 'v', 'u', '{}', 5)")
+    live.execute("INSERT INTO SignInEvent (at, provider, door, outcome) VALUES (5, 'p1', 'site', 'ok')")
     live.execute("INSERT INTO Webhook (url, kind, lang, events, made_at) VALUES ('https://chat.example/today', 'slack', "
                  "'en', '[]', 1)")
     live.execute("INSERT INTO SignIn (access, puid, at, key, guid) VALUES ('s1', 'p1', 10, 'k1', 1), ('s2', 'p9', 11, 'k2', 9), "
@@ -479,6 +522,11 @@ def keep_fixture(live, backup):
     backup.execute("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t0', 'old', 'write', "
                    "'h0', 'Ann', 0, 1)")
     backup.execute("INSERT INTO SiteUser (name, pass, admin, created_at) VALUES ('Ann', 'old-pass', 1, 1), ('bob', 'x', 0, 2)")
+    # The same provider as it was then (on, with another secret), one removed since; and whose each account was.
+    put_provider(backup, "p1", "Then", "v1:then")
+    put_provider(backup, "p0", "Removed since", "v1:gone")
+    backup.execute("INSERT INTO IdentityLink (provider, subject, account, made_at) VALUES ('p1', 'someone else', 'Ann', 1), "
+                   "('p0', 'bob', 'BOB', 1), ('p9', 'nobody', 'bob', 1), ('p1', 'gone', 'carol', 1)")
     backup.execute("INSERT INTO Webhook (url, kind, lang, events, made_at) VALUES ('https://chat.example/old', 'discord', "
                    "'en', '[]', 1)")
     backup.execute("INSERT INTO WebhookMessage (hook, key, kind, event, made_at, next_at) VALUES (1, 'k', 'd', 'e', 1, 1.5)")
@@ -495,6 +543,11 @@ def check_kept(test, d, private=True):
     rows = lambda text: [tuple(r) for r in d.rows(text)]
     test.assertEqual(rows("SELECT id, name FROM ApiToken"), [("t1", "now")])
     test.assertEqual(rows("SELECT name, pass FROM SiteUser"), [("Ann", "new-pass")])
+    # DB-183: the sign-in providers today's (one switched off since stays off, one removed since stays removed), and whose
+    # person each of today's accounts is.
+    test.assertEqual(rows("SELECT id, name, off, secrets FROM IdentityProvider"),
+                     [("p1", "Today's", 1, '{"client_secret":"v1:today"}')])
+    test.assertEqual(rows("SELECT provider, subject, account FROM IdentityLink"), [("p1", "ann", "Ann")])
     test.assertEqual(rows("SELECT url FROM Webhook"), [("https://chat.example/today",)])
     test.assertEqual(rows("SELECT COUNT(*) FROM WebhookMessage"), [(0,)])
     test.assertEqual(rows("SELECT access FROM SignIn ORDER BY access"), [("s1",), ("s3",)])
@@ -508,6 +561,8 @@ def check_kept(test, d, private=True):
     if private:
         test.assertEqual(rows("SELECT secret FROM ServerKey"), [("today-key",)])
         test.assertEqual(rows("SELECT who FROM AdminSession"), [("Ann",)])
+    # What a backup never has of the providers: a sign-in under way and the record, today's as they were.
+    test.assertEqual(rows("SELECT (SELECT COUNT(*) FROM SignInFlow), (SELECT COUNT(*) FROM SignInEvent)"), [(1, 1)])
 
 
 def backup_kept(test, d):
@@ -515,6 +570,10 @@ def backup_kept(test, d):
     nothing of its own keeps them."""
     rows = lambda text: [tuple(r) for r in d.rows(text)]
     test.assertEqual(rows("SELECT id, name FROM ApiToken"), [("t0", "old")])
+    # DB-184: its sign-in providers and whose its accounts are, but no link whose provider or account it does not have.
+    test.assertEqual(rows("SELECT id, name FROM IdentityProvider ORDER BY id"), [("p0", "Removed since"), ("p1", "Then")])
+    test.assertEqual(rows("SELECT provider, subject, account FROM IdentityLink ORDER BY provider"),
+                     [("p0", "bob", "BOB"), ("p1", "someone else", "Ann")])
     test.assertEqual(rows("SELECT access, puid FROM SignIn"), [("old", "p2")])
     test.assertEqual(rows("SELECT guid, live FROM LiveSwitch"), [(2, 1)])
     test.assertEqual(rows("SELECT value FROM LiveSetting WHERE name = 'on'"), [("1",)])
@@ -586,6 +645,38 @@ class KeepRules(FreshDatabases):
         restored.write("restore", lambda tx: move.put_kept(tx, kept))
         self.assertEqual([tuple(r) for r in restored.rows("SELECT id, name FROM ApiToken ORDER BY id")],
                          [("t0", "old"), ("t9", "move")])
+
+    def test_a_new_server_keeps_a_provider_set_up_on_it_beside_the_backups(self):
+        # DB-185: an owner who set up a sign-in provider on the new server before the restore signs in through it after;
+        # one of the backup's own id is the server's own, with the secret that opens here. The accounts are the backup's.
+        restored = dbm.Database.connect(sqlite_settings(self.folder, "fresh3.db3"), "test", schema=self.schema, create=True)
+        self.addCleanup(restored.close)
+        make_schema(restored, self.schema)
+        keep_fixture(self._scratch(), restored)
+        put_provider(self.lite, "p1", "Typed here again", "v1:here")
+        put_provider(self.lite, "p5", "Set up here", "v1:here too")
+        kept = move.read_kept(self.lite)
+        self.assertTrue(kept["empty"])
+        restored.write("restore", lambda tx: move.put_kept(tx, kept))
+        self.assertEqual([tuple(r) for r in restored.rows("SELECT id, name FROM IdentityProvider ORDER BY id")],
+                         [("p0", "Removed since"), ("p1", "Typed here again"), ("p5", "Set up here")])
+        self.assertEqual([tuple(r) for r in restored.rows("SELECT provider, account FROM IdentityLink ORDER BY provider")],
+                         [("p0", "BOB"), ("p1", "Ann")])
+
+    def test_a_server_with_no_account_takes_the_backups_with_its_own_providers(self):
+        # DB-186: a server with players and no account (its providers and webhooks today's) takes the backup's accounts, and
+        # of whose they were at a provider what is there still.
+        restored = dbm.Database.connect(sqlite_settings(self.folder, "fresh4.db3"), "test", schema=self.schema, create=True)
+        self.addCleanup(restored.close)
+        make_schema(restored, self.schema)
+        keep_fixture(self._scratch(), restored)
+        put_provider(self.lite, "p1", "Today's", "v1:today")
+        self.lite.execute("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (1, 'one', '1', 'p1', 'u1')")
+        kept = move.read_kept(self.lite)
+        self.assertFalse(kept["empty"])
+        restored.write("restore", lambda tx: move.put_kept(tx, kept))
+        self.assertEqual([tuple(r) for r in restored.rows("SELECT id, name FROM IdentityProvider")], [("p1", "Today's")])
+        self.assertEqual([tuple(r) for r in restored.rows("SELECT provider, account FROM IdentityLink")], [("p1", "Ann")])
 
     def _scratch(self):
         """A database the fixture's today's rows go into when today's server is meant to be empty."""

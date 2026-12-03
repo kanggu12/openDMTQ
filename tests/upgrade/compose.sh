@@ -165,7 +165,7 @@ expect "this tree's command line restores the release's backup" grep -q "restore
 expect "the server answers after the restore" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
 cli db > "$WORK/db.log" 2>&1 || true
 expect "db names SQLite's file at this release's schema, connected" sh -c \
-  "grep -q 'SQLite, a file on this PC' '$WORK/db.log' && grep -q 'Connected' '$WORK/db.log' && grep -Eq 'Schema +version 1' '$WORK/db.log'"
+  "grep -q 'SQLite, a file on this PC' '$WORK/db.log' && grep -q 'Connected' '$WORK/db.log' && grep -Eq 'Schema +version 2' '$WORK/db.log'"
 expect "db dump writes the canonical dump here" sh -c "cd '$SRV' && OPENDMTQ_NO_FIREWALL=1 ./opendmtq db dump '$WORK/dump.jsonl' >/dev/null \
   && head -c 20 '$WORK/dump.jsonl' | grep -q 'opendmtq-dump'"
 owner_signs_in "after the restore"

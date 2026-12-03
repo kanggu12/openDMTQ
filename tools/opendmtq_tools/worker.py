@@ -102,6 +102,12 @@ def cleanup_python(con):
     con.execute("DELETE FROM ShownOnce WHERE expires < ?", (now,))
     con.execute("DELETE FROM SignInTry WHERE at < ?", (now - 600,))
     con.execute("DELETE FROM Lease WHERE until < ?", (now,))
+    # The sign-ins that left for a provider and did not come back, and the record of the ones that did: a month of it, each
+    # provider's newest 1,000 (maintenance.php's PROVIDER_DAYS and PROVIDER_ROWS).
+    con.execute("DELETE FROM SignInFlow WHERE expires < ?", (now,))
+    con.execute("DELETE FROM SignInEvent WHERE at < ?", (now - 30 * 86400,))
+    con.execute("DELETE FROM SignInEvent WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY provider "
+                "ORDER BY id DESC) AS n FROM SignInEvent) AS ranked WHERE n > 1000)")
     # The jobs: every running one and the newest twenty ended, as the runner keeps them (through a derived table: MySQL
     # reads its own table in a subquery no other way).
     con.execute("DELETE FROM Job WHERE ended IS NOT NULL AND id NOT IN (SELECT id FROM (SELECT id FROM Job "

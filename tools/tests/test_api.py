@@ -1408,8 +1408,13 @@ class TokenTest(unittest.TestCase):
                 self.assertFalse(next(t for t in inst.ask("GET", "/tokens").get_json()["items"] if t["name"] == "helper")["works"])
                 self.assertEqual(inst.ask("POST", f"/accounts/helper/{back}").status_code, 200)
                 self.assertEqual(inst.ask("GET", "/status", token="helper").status_code, 200, back)
-            # Deleted: its tokens go with it, and an account made again under the same ID gets none of them.
+            # Deleted: its tokens go with it, and an account made again under the same ID gets none of them. SSO-053: nor
+            # does whoever signed in to it through a provider; another account's person stays.
+            for subject, account in (("s1", "helper"), ("s2", "friend")):
+                admin_db.run(admin.core.DB, "INSERT INTO IdentityLink (provider, subject, account, name, made_at) VALUES ('p', ?, ?, '', 1)",
+                             (subject, account))
             self.assertEqual(inst.ask("DELETE", "/accounts/helper").status_code, 200)
+            self.assertEqual(admin_db.rows(admin.core.DB, "SELECT account FROM IdentityLink"), [("friend",)])
             self.assertEqual(inst.ask("GET", "/status", token="helper").get_json()["error"]["code"], "bad_token")
             self.assertEqual({t["name"] for t in inst.ask("GET", "/tokens").get_json()["items"]}, {"reader", "owner"})
 

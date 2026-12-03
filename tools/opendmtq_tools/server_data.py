@@ -40,6 +40,10 @@ PARTS = ("database", "recordings", "songs", "apps", "backups", "logs", "game")
 # one-time links and values, the record of changes (the logs' part empties it), the jobs and leases of the running server.
 KEPT_TABLES = ("BoardStamp", "ApiToken", "OdqSchema", "ServerState", "ServerKey", "AdminSession", "SignInTry",
                "OneTimeLink", "ShownOnce", "AuditLog", "Job", "Lease", "OdqLock",
+               # The sign-in providers are the server's setup, as its API's tokens are (an owner who signs in through one is
+               # not left outside by a deletion), and a sign-in under way is a throttle's kin. Whose person each account is
+               # goes with the accounts.
+               "IdentityProvider", "SignInFlow",
                # The highest player number ever handed out: emptied, the next new phone would take a deleted player's
                # number, and the recordings kept under that number would show under the newcomer's name.
                "MemberNumber")

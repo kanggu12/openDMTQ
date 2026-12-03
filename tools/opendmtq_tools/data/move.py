@@ -1,7 +1,8 @@
 """Backups, restores and moves are one path: a backup's database is always a SQLite snapshot at the schema's
 version, made here from any database; a restore loads a snapshot into whichever database the server uses, keeping what
-the live server keeps (its tokens, accounts, webhooks, sign-ins, broadcast switches and settings, its own state); a move
-is a snapshot of every table, a load into the new database, and the two canonical dumps compared byte for byte.
+the live server keeps (its tokens, sign-in providers, accounts, webhooks, sign-ins, broadcast switches and settings, its
+own state); a move is a snapshot of every table, a load into the new database, and the two canonical dumps compared byte
+for byte.
 
     snapshot(db, path)           a SQLite file of the backup's tables (every table but the process' own with whole=True)
     load(db, path)               a snapshot's rows into db, every other row of those tables gone (a move's copy)
@@ -52,9 +53,10 @@ DUMP_FORMAT = 2
 # data still hold the same bytes and none holds a secret. The tables a backup leaves out (the keys, the admin pages'
 # sessions, the throttles, the one-time links and values shown once) as one line of their rows' count and digest; and
 # these columns of the others, value by value: a site account's password hash, an API token's, a game sign-in's token,
-# key and play token, a webhook's address (a chat's own token is in it). A move compares the whole rows (digests()).
+# key and play token, a webhook's address (a chat's own token is in it), a sign-in provider's secrets (encrypted, and still
+# no one else's). A move compares the whole rows (digests()).
 SECRET_COLUMNS = {"ApiToken": ("hash",), "SiteUser": ("pass",), "SignIn": ("access", "key", "play_token"),
-                  "Webhook": ("url",)}
+                  "Webhook": ("url",), "IdentityProvider": ("secrets",)}
 
 
 class MoveError(Exception):
@@ -490,12 +492,13 @@ def sign_ins_of(rows, players):
 
 
 def read_kept(live):
-    """What of the live server a restored database keeps, read from live (admin/backups.py's rules): the
-    API's tokens, the accounts (None when there is none: the backup's then stay), the webhooks, whether the server has
-    nothing of its own yet (no webhook, account, player or play: it keeps the backup's webhooks, API tokens, game sign-ins and
-    broadcast switches and settings then), the game's sign-ins in
-    their order, the broadcast switches and settings, ServerState's rows but the notice, the highest player number handed
-    out, the change number, and every table a backup leaves out (the keys, the sessions: a restore signs nobody out)."""
+    """What of the live server a restored database keeps, read from live (admin/backups.py's rules): the API's tokens, the
+    sign-in providers, the accounts (None when there is none: the backup's then stay) with whose person each is at a
+    provider, the webhooks, whether the server has nothing of its own yet (no webhook, account, player or play: it keeps the
+    backup's webhooks, API tokens, sign-in providers, game sign-ins and broadcast switches and settings then), the game's
+    sign-ins in their order, the broadcast switches and settings, ServerState's rows but the notice, the highest player
+    number handed out, the change number, and every table a backup leaves out (the keys, the sessions: a restore signs
+    nobody out)."""
     schema = schema_of(live)
     tokens = table_rows(live, "ApiToken")
     accounts = table_rows(live, "SiteUser") or None
@@ -504,7 +507,9 @@ def read_kept(live):
                if not t.backup and t.name not in schema_module.PROCESS_TABLES and t.on(live.dialect)}
     return {
         "tokens": tokens,
+        "providers": table_rows(live, "IdentityProvider"),
         "accounts": accounts,
+        "links": table_rows(live, "IdentityLink"),
         "webhooks": hooks,
         "empty": not hooks and accounts is None and not has_players(live) and not has_plays(live),
         "sign_ins": table_rows(live, "SignIn", order="rowid" if live.dialect == "sqlite" else live.q("rowid")),
@@ -517,10 +522,10 @@ def read_kept(live):
     }
 
 
-# What a damaged live database (set aside) leaves to keep: nothing; the backup's accounts, webhooks, tokens, sign-ins and
-# broadcast switches then stay.
-KEPT_NOTHING = {"tokens": [], "accounts": None, "webhooks": [], "empty": True, "sign_ins": [], "switches": [],
-                "settings": [], "state": [], "number": 0, "stamp": 0, "private": {}}
+# What a damaged live database (set aside) leaves to keep: nothing; the backup's accounts, webhooks, tokens, sign-in
+# providers, sign-ins and broadcast switches then stay.
+KEPT_NOTHING = {"tokens": [], "providers": [], "accounts": None, "links": [], "webhooks": [], "empty": True, "sign_ins": [],
+                "switches": [], "settings": [], "state": [], "number": 0, "stamp": 0, "private": {}}
 
 
 def put_tokens(db, kept):
@@ -540,6 +545,30 @@ def put_accounts(db, kept):
     server with none (a new PC, a damaged database set aside) keeps the backup's, or a move would leave every player out."""
     if kept["accounts"]:
         put_rows(db, "SiteUser", kept["accounts"])
+
+
+def put_providers(db, kept):
+    """The sign-in providers today's, as the API's tokens are: an old backup brings back no provider removed since, and turns
+    none on again that was switched off since. A server with nothing of its own yet keeps the backup's, with any made here
+    beside them (an owner who set one up before the restore signs in through it still). The backup's secrets are encrypted
+    with its server's key, which no backup holds: on another server they are typed again (signin/secrets.py)."""
+    if kept["empty"]:
+        made_here = {r["id"] for r in kept["providers"]}
+        put_rows(db, "IdentityProvider",
+                 [r for r in table_rows(db, "IdentityProvider") if r["id"] not in made_here] + kept["providers"])
+        return
+    put_rows(db, "IdentityProvider", kept["providers"])
+
+
+def put_links(db, kept):
+    """Whose person each account is at a provider: the accounts' own, so today's with today's accounts and the backup's with
+    the backup's (put_accounts' rule). Only where the restored database has both the provider and the account: a link to a
+    provider that is gone names nobody, and one to an account that is gone would give it to whoever takes that ID next."""
+    rows = kept["links"] if kept["accounts"] else table_rows(db, "IdentityLink")
+    providers = {r["id"] for r in table_rows(db, "IdentityProvider")}
+    # A site account's ID is the same in any letter case, as its column compares it.
+    accounts = {str(r["name"]).lower() for r in table_rows(db, "SiteUser")}
+    put_rows(db, "IdentityLink", [r for r in rows if r["provider"] in providers and str(r["account"]).lower() in accounts])
 
 
 def put_webhooks(db, kept):
@@ -615,7 +644,10 @@ def put_kept(db, kept, in_place=False):
     live database itself (a network database's restore), whose tables a backup leaves out were never touched."""
     # Each rule on its own (the SQLite path calls some of them again at its swap's lock: backups.py's last look).
     put_tokens(db, kept)
+    put_providers(db, kept)
     put_accounts(db, kept)
+    # After both: a link stays only with its provider and its account.
+    put_links(db, kept)
     put_webhooks(db, kept)
     # After the accounts and before the numbers: the sign-ins kept are those of the restored database's players.
     put_sign_ins(db, kept)
@@ -866,7 +898,8 @@ def start_of(values):
 def holdings(db):
     """What of a server's own db holds: its game players (the server's own check aside), plays, site accounts and
     webhooks, each a count (0 for a table it does not have). A database that holds none of them holds no server's data:
-    what the migrations make with it (its keys, its id, the settings' first rows) is no one's yet."""
+    what the migrations make with it (its keys, its id, the settings' first rows) is no one's yet, and a sign-in provider
+    nobody has signed in through is setup, as an API token is (whoever signs in through one has an account here)."""
     out = {}
     for key, statement, params in (
             ("players", "SELECT COUNT(*) FROM Member WHERE udid IS NOT ? AND guid IS NOT NULL", (CHECK_UDID,)),
@@ -896,9 +929,15 @@ SERVER_PLACE = ("address", "address_moved", "port_moved")
 
 
 def forget_place(db):
-    """The rows of SERVER_PLACE taken out of db (another server's data, which this server now takes as it is), and the
-    leases its server's processes left (forget_leases). Returns how many rows of SERVER_PLACE there were."""
+    """The rows of SERVER_PLACE taken out of db (another server's data, which this server now takes as it is), the leases
+    its server's processes left (forget_leases), and the sign-ins under way that left for a provider from the other server's
+    address: their people come back there, not here. Returns how many rows of SERVER_PLACE there were."""
     forget_leases(db)
+    try:
+        db.execute("DELETE FROM SignInFlow")
+    except DbError:
+        # A database of before that table: nobody left for a provider from it.
+        pass
     marks = ", ".join("?" for _ in SERVER_PLACE)
     db.execute(f"DELETE FROM ServerState WHERE name IN ({marks})", SERVER_PLACE)
     return db.changes()

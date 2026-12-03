@@ -263,6 +263,8 @@ def change(name, action, acting):
             tx.execute("DELETE FROM SiteUser WHERE name = ?", (name,))
             # Its API tokens with it: the ID may go to someone else later.
             tokens.drop_for(tx, name)
+            # And who it was at the sign-in providers, for the same reason.
+            tx.execute("DELETE FROM IdentityLink WHERE account = ?", (name,))
         elif action in ("admin", "player"):
             tx.execute("UPDATE SiteUser SET admin = ? WHERE name = ?", (1 if action == "admin" else 0, name))
         else:

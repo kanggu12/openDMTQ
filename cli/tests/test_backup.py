@@ -105,28 +105,29 @@ class CreateTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), 0o700)
 
 
-# The tables 0.12.0 adds: a backup of 0.11.x and older has none of them, and the restore's migrations
-# make them in the restored copy before the keep rules write there.
+# The tables 0.12.0 and 0.13.0 add: a backup of an earlier release has none of them, and the restore's migrations make
+# them in the restored copy before the keep rules write there.
 NEW_IN_0_12 = ("OdqSchema", "ServerState", "ServerKey", "AdminSession", "SignInTry", "OneTimeLink", "ShownOnce", "AuditLog",
                "Job", "Lease", "OdqLock")
+NEW_IN_0_13 = ("IdentityProvider", "IdentityLink", "SignInFlow", "SignInEvent")
 
 
-def made(path, release="0.12", without=()):
+def made(path, release="now", without=()):
     """A game database as a release's server leaves it (the data layer's SQLite rendering of the schema, which is the
-    server's own statements word for word): 0.12's whole, at the schema's version, or 0.11's (none of NEW_IN_0_12), each
-    without the tables named; the connection left open, in write-ahead mode as the server has it."""
+    server's own statements word for word): this release's whole, at the schema's version, 0.12's (none of NEW_IN_0_13, at
+    version 1) or 0.11's (none of NEW_IN_0_12 either), each without the tables named; the connection left open, in
+    write-ahead mode as the server has it."""
     from opendmtq_tools.data import schema as data_schema
     s = data_schema.Schema.load()
-    skip = set(without) | (set() if release == "0.12" else set(NEW_IN_0_12))
+    skip = set(without) | {"now": set(), "0.12": set(NEW_IN_0_13), "0.11": set(NEW_IN_0_12 + NEW_IN_0_13)}[release]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     con = sqlite3.connect(path)
     con.execute("PRAGMA journal_mode = WAL")
     con.execute("PRAGMA wal_autocheckpoint = 0")
     for statement in s.create("sqlite", tables=[t.name for t in s.tables if t.name not in skip]):
         con.execute(statement)
-    if release == "0.12":
-        con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) VALUES (?, '0.12.0', 1, 'test')",
-                    (s.version,))
+    for version in {"now": range(1, s.version + 1), "0.12": (1,), "0.11": ()}[release]:
+        con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) VALUES (?, 'a release', 1, 'test')", (version,))
     con.commit()
     return con
 
@@ -246,8 +247,8 @@ class RealDatabaseTest(unittest.TestCase):
             # The schema this copy has, which the image's data layer reads (the install's folder is the sandbox's here).
             self.assertIn(f"{sb.root}/server/schema:/opt/opendmtq-schema:ro", lines[keep])
             self.assertEqual(sb.prepared, [os.path.join(sb.data, "state", ".restoring.db3")])
-            # The restored file is at this release's schema, with the tables 0.12.0 adds.
-            self.assertEqual(self.rows_in(backup.DB, "SELECT version FROM OdqSchema"), [(1,)])
+            # The restored file is at this release's schema, with the tables later releases add.
+            self.assertEqual(self.rows_in(backup.DB, "SELECT MAX(version) FROM OdqSchema"), [(sb.schema_version(),)])
 
     def test_a_backup_the_runner_cannot_prepare_changes_nothing(self):
         # CLI-217: a backup of a newer release (the runner's exit 4), or one it cannot read: said, the copy gone, the
@@ -602,7 +603,7 @@ class NetworkDatabaseTest(unittest.TestCase):
                 with open(os.path.join(tmp, "old.db3"), "rb") as f:
                     name = sb.archive("data/backups/opendmtq-20260101-120000-manual.tar.gz", {"dmtq.db3": f.read()})
             self.assertEqual(sb.call(app.cmd_restore, name=name, with_key=False), 0, sb.output())
-            self.assertEqual(loaded["version"], [(1,)])
+            self.assertEqual(loaded["version"], [(sb.schema_version(),)])
             self.assertEqual(sb.db_steps[-1]["args"][1], "/data/state/.restoring.db3")
             self.assertEqual(sb.db_steps[-1]["args"][0]["DATABASE_URL"], "postgres://opendmtq@192.168.1.20/opendmtq")
             # Nothing of the job beside the state folder's own; no SQLite file swapped in.

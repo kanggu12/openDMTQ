@@ -807,8 +807,9 @@ type.
     place of each bad byte), and picks the journal mode the disk allows.
   - On every database it then applies the versions of `server/schema/schema.json` the database lacks, each recorded in
     `OdqSchema`: version 1 (0.12.0) makes every table the schema has that is missing, on a database server all of them,
-    and on SQLite takes in the files earlier releases kept beside the database ([Data](#data)). A database a newer
-    release prepared is left as it is, and the part does not start.
+    and on SQLite takes in the files earlier releases kept beside the database ([Data](#data)); version 2 (0.13.0) adds
+    the sign-in providers' tables and the key their secrets are encrypted with. A database a newer release prepared is
+    left as it is, and the part does not start.
   - On SQLite it then runs the clean-ups: plays and purchases older than a year, and the sign-ins, links, tries,
     leases and jobs that ran out (`src/data/maintenance.php`; on every database the worker runs them once a day).
   - Last, it notes the address this start serves (`ServerState`'s `address`): a start at another address than the last
@@ -1097,11 +1098,15 @@ erDiagram
 | `PlayerDevice` | The kind of device each account last signed in from (Android or the PC client), for the Accounts page's list of players |
 | `OdqSchema` | The schema's versions applied to this database, one row each |
 | `ServerState` | One named value a row: the site's notice, the address this start serves and the last move, the maintenance's last change, the pages' own settings (the daily backup, the figures and the logs), the database's own id |
-| `ServerKey` | The server's own secrets: the site's and the admin pages' cookie keys and the internal key, made with the database by its migrations; the owner's site account and its last sign-out everywhere else |
+| `ServerKey` | The server's own secrets: the site's and the admin pages' cookie keys and the internal key, and the key the sign-in providers' secrets are encrypted with, made with the database by its migrations; the owner's site account and its last sign-out everywhere else |
 | `AdminSession` | The admin pages' sign-ins: the SHA-256 of the session's id, whose, and until when |
 | `SignInTry` | Refused sign-ins at each door (the site, the admin pages, the API), kept ten minutes, for the limits on wrong passwords |
 | `OneTimeLink` | One-time sign-in links: the SHA-256 of the token, the account, where it leads, until when; taken by deleting the row |
 | `ShownOnce` | What a form's next page shows once (a new account's password, a new API token), by the SHA-256 of its token |
+| `IdentityProvider` | The sign-in providers, in the order they are shown and asked: OpenID Connect providers and directories (LDAP), each with its settings, the secrets it signs in with encrypted (AES-256-GCM, by `ServerKey`'s `secrets`), the pages it serves and who may sign in |
+| `IdentityLink` | Whose account is whose at a provider: the provider's own name for the person, and the account here |
+| `SignInFlow` | The sign-ins at a provider under way, ten minutes each: the SHA-256 of what comes back with the browser, the nonce, the proof key and where the sign-in goes after |
+| `SignInEvent` | The sign-ins through each provider, for its page: when, at which door, who, and how it ended; 30 days of them |
 | `AuditLog` | The record of changes (the Logs page's Changes), its newest 5,000 rows |
 | `Job` | The admin pages' jobs, so that any copy answers for any: their state, times, log and outcome; every running one and the newest twenty that ended |
 | `Lease` | One holder at a time for each name, until a time its holder keeps renewing |
@@ -1118,10 +1123,11 @@ A backup's database is always a SQLite file at the schema's version, from any da
 one consistent view, every table a backup holds copied in its key's order (`tools/opendmtq_tools/data/move.py`). A
 restore brings the backup's file to the release's tables by the SQLite path every old database takes
 (`setup-db.php --snapshot`), then swaps it in on SQLite, or loads it into the database server in one transaction under
-the `restore` guard; either way today's tokens, accounts, webhooks, sign-ins, broadcast switches and settings and the
+the `restore` guard; either way today's tokens, accounts, webhooks, sign-in providers, sign-ins, broadcast switches and settings and the
 tables a backup leaves out (the keys, the sessions) stay. A database with nothing of its own yet (no webhook, account,
 player or play: a new PC, the new database of a move by backup and restore) keeps the backup's tokens, accounts,
-webhooks, sign-ins, switches and settings instead, with any token made on it since beside them. A move is a snapshot of
+webhooks, providers, sign-ins, switches and settings instead, with any token or provider made on it since beside them. A
+provider's secret that came from a server with another key cannot be read: it is asked for again. A move is a snapshot of
 every table, a load into the new database, and the two databases' canonical dumps compared byte for byte (`move.dump`:
 every table in its key's order, each row as JSON of its schema's types).
 

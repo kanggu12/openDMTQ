@@ -32,6 +32,10 @@ def read(path):
         return f.read()
 
 
+# This release's schema, which every database here is at.
+VERSION = data_schema.Schema.load().version
+
+
 def prepared(path, players=0, plays=0):
     """A database file at this release's schema, as setup-db.php makes a new one, with made-up players and plays."""
     s = data_schema.Schema.load()
@@ -117,7 +121,7 @@ class Place(db.Place):
             return 1, "opendmtq: cannot prepare the database: the disk is full\n"
         if not os.path.exists(s.path):
             prepared(s.path)
-        return 0, "opendmtq: the database is at schema version 1 now\n"
+        return 0, f"opendmtq: the database is at schema version {VERSION} now\n"
 
     def fetch(self, path, token=None):
         self.events.append(f"fetch {path} {token}")
@@ -201,7 +205,7 @@ class ShowTest(Case):
         self.assertIn(f"Where: {self.place.default_sqlite()}", said)
         self.assertIn("State: Connected", said)
         self.assertRegex(said, r"Size: \d+ KB, 3 plays, 2 players")
-        self.assertIn("Schema: version 1", said)
+        self.assertIn(f"Schema: version {VERSION}", said)
         self.assertIn("Set in: Default", said)
 
     def test_a_new_install_has_none_until_the_first_start(self):
@@ -702,7 +706,7 @@ class DumpTest(Case):
         with open(target, encoding="utf-8") as f:
             lines = f.read().splitlines()
         # The second form: the server's secrets in it by their digests alone (DB-157).
-        self.assertEqual(json.loads(lines[0]), {"opendmtq-dump": 2, "schema": 1})
+        self.assertEqual(json.loads(lines[0]), {"opendmtq-dump": 2, "schema": VERSION})
         self.assertIn({"table": "Member", "columns": ["rowid", "id", "nickname", "guid", "puid", "udid", "code",
                                                       "slot_item1", "slot_item2", "slot_item3", "slot_item4"]},
                       [json.loads(line) for line in lines if line.startswith("{")])

@@ -264,10 +264,10 @@ function me_change_id(string $new, string $current)
 }
 
 /* The account $old renamed $new in one transaction, while its password is still the one checked ($checked): its API
-   tokens of an admin's own (never the owner's, which are kept under the owner's ID) under the new ID too, and the moment
-   from which its sign-ins count set to the next second, so that every cookie made before ends. Returns "moved", "taken"
-   (another account has that ID, in any letter case) or "failed" (the database could not take it now, or the password
-   changed in between). */
+   tokens of an admin's own (never the owner's, which are kept under the owner's ID) and its people at the sign-in
+   providers under the new ID too, and the moment from which its sign-ins count set to the next second, so that every
+   cookie made before ends. Returns "moved", "taken" (another account has that ID, in any letter case) or "failed" (the
+   database could not take it now, or the password changed in between). */
 function me_rename(string $old, string $checked, string $new): string
 {
     // Under both IDs' guards: another account taking the new ID at the same moment waits, then finds it taken.
@@ -285,6 +285,9 @@ function me_rename(string $old, string $checked, string $new): string
         // The API's tokens are kept under their admin's ID (tokens.py), in the same transaction: both or neither, as an
         // account under its new ID with its tokens left under the old one would lose them.
         $db->run('UPDATE ApiToken SET admin = :new WHERE admin = :old AND owner = 0', [':new' => $new, ':old' => $old]);
+        // Who signs in to this account through a provider goes on doing so: else the next sign-in there would find no account
+        // and make a new one, or the old ID's next holder would be signed in to.
+        $db->run('UPDATE IdentityLink SET account = :new WHERE account = :old', [':new' => $new, ':old' => $old]);
         return 'moved';
     }, $new);
     return $moved ?? 'failed';

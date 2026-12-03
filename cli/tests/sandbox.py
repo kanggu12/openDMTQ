@@ -230,6 +230,12 @@ class Sandbox:
         except OSError:
             return False
 
+    @staticmethod
+    def schema_version():
+        """This release's schema version, which the runner brings every copy to."""
+        from opendmtq_tools.data import schema as data_schema
+        return data_schema.Schema.load().version
+
     def _prepare_snapshot(self, path):
         """setup-db.php --snapshot, standing in: the restored copy at this release's schema, its tables made where it has
         none (the data layer's SQLite rendering of the schema, as the runner's versions make them). The server's /data is
@@ -249,12 +255,13 @@ class Sandbox:
                     except sqlite3.OperationalError:
                         # A table from long ago without a column an index names: the real runner adds it first.
                         pass
-                con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) SELECT ?, '0.12.0', 1, 'test' "
-                            "WHERE NOT EXISTS (SELECT 1 FROM OdqSchema)", (s.version,))
+                # The version's row where the copy is behind it (a backup of an earlier release, or of one with no versions).
+                con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) SELECT ?, 'this release', 1, 'test' "
+                            "WHERE NOT EXISTS (SELECT 1 FROM OdqSchema WHERE version = ?)", (s.version, s.version))
                 con.commit()
             finally:
                 con.close()
-        return done(0, "opendmtq: the database is at schema version 1 now\n")
+        return done(0, "opendmtq: the database is at this release's schema now\n")
 
     def _db_step(self, asked):
         """A step of cli/opendmtq_cli/db.py as the tools container answers it: a test's stand-in (steps[name](args)) or

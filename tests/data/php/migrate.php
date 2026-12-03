@@ -5,7 +5,8 @@
  * nothing to do); a start killed while it holds the lock frees it at once; a database newer than the code is left as it
  * is, with the start's words; the files beside an old database copied into their tables (and not twice), the files left
  * where they are; a migration cut short is done again whole; --check's answers; two databases on one server never wait
- * for each other's lock. DB-151: the server's secrets made with the database, which a part's first ask then reads.
+ * for each other's lock. DB-151: the server's secrets made with the database, which a part's first ask then reads. DB-182:
+ * a database of 0.12.0 (version 1) brought to this release's version with everything it holds.
  *
  * Usage: php tests/data/php/migrate.php      (OPENDMTQ_TEST_DATABASE_URL: the backend; SQLite without it)
  */
@@ -20,6 +21,9 @@ $schema = OdqSchema::main();
 $process = __DIR__ . '/process.php';
 putenv('OPENDMTQ_TEST_DATABASE_URL=' . (getenv('OPENDMTQ_TEST_DATABASE_URL') ?: 'sqlite:' . $db->settings()->path));
 $none = odq_test_dir() . '/none';
+// The code's version, and every version's row in OdqSchema as a run from nothing writes them.
+$newest = $schema->version();
+$applied = fn(string $by) => array_map(fn(int $v) => ['version' => $v, 'applied_by' => $by], range(1, $newest));
 
 /* The JSON line another process printed last, or what went wrong. */
 function result(array $spawned): array
@@ -52,14 +56,14 @@ function wait_for(array $spawned, string $word): bool
 check_same('DB-050 an empty database is behind the code', OdqMigrate::BEHIND, OdqMigrate::status($db));
 $report = OdqMigrate::run($db, ['step0' => false, 'state' => $none, 'by' => 'test']);
 check_same('DB-050 from nothing to the schema\'s version', [null, $schema->version()], [$report['from'], $report['to']]);
-check_same('DB-050 its row in OdqSchema, with who applied it', [['version' => 1, 'applied_by' => 'test']],
+check_same('DB-050 its rows in OdqSchema, one a version, with who applied them', $applied('test'),
     $db->rows('SELECT version, applied_by FROM OdqSchema ORDER BY version'));
 check_same('DB-050 the database is at the code\'s version now', OdqMigrate::CURRENT, OdqMigrate::status($db));
 check('DB-050 a random id of the database is made with it', preg_match('/^"[0-9a-f]{16}"$/', (string)$db->value("SELECT value FROM ServerState WHERE name = 'db_id'")) === 1);
 // DB-151: the server's secrets come with the database, so that no part that runs adds one to the data later (a canonical
 // dump taken before a part's first ask and one taken after were not the same bytes).
 $made = array_column($db->rows('SELECT name, secret, made_at FROM ServerKey ORDER BY name'), null, 'name');
-check_same("DB-151 the server's secrets are made with it, 64 hexadecimal digits each", ['admin_cookie', 'internal', 'site_cookie'],
+check_same("DB-151 the server's secrets are made with it, 64 hexadecimal digits each", ['admin_cookie', 'internal', 'secrets', 'site_cookie'],
     array_keys(array_filter($made, fn(array $r) => preg_match('/^[0-9a-f]{64}$/', (string)$r['secret']) === 1)));
 // The parts' first asks: the figures' internal key (the worker's first look, a signed scrape) reads the one made.
 require_once ODQ_REPO . '/server/game/src/data/metrics.php';
@@ -67,8 +71,8 @@ $asked = OdqMetrics::internalKey($db);
 check_same("DB-151 the figures' first ask takes the internal key made with the database", (string)($made['internal']['secret'] ?? 'none'), $asked);
 check_same('DB-151 and adds or changes no row', $made, array_column($db->rows('SELECT name, secret, made_at FROM ServerKey ORDER BY name'), null, 'name'));
 $again = OdqMigrate::run($db, ['step0' => false, 'state' => $none]);
-check_same('DB-050 the second run does nothing', [1, 1, []], [$again['from'], $again['to'], $again['steps']]);
-check_same('DB-050 and adds no row', 1, (int)$db->value('SELECT COUNT(*) FROM OdqSchema'));
+check_same('DB-050 the second run does nothing', [$newest, $newest, []], [$again['from'], $again['to'], $again['steps']]);
+check_same('DB-050 and adds no row', $newest, (int)$db->value('SELECT COUNT(*) FROM OdqSchema'));
 
 // ---------------------------------------------------------------------------------------------- DB-051 two at once
 
@@ -77,12 +81,12 @@ $first = odq_test_spawn($process, ['migrate-hold', '1.5']);
 check('DB-051 the first start holds the lock and migrates', wait_for($first, 'migrated'));
 $second = odq_test_spawn($process, ['migrate']);
 [$r1, $r2] = [result($first), result($second)];
-check_same('DB-051 the first start migrated from nothing', [null, 1], array_key_exists('from', $r1) ? [$r1['from'], $r1['to']] : $r1);
-check_same('DB-051 the second found the database at its version and did nothing', [1, 1, []],
+check_same('DB-051 the first start migrated from nothing', [null, $newest], array_key_exists('from', $r1) ? [$r1['from'], $r1['to']] : $r1);
+check_same('DB-051 the second found the database at its version and did nothing', [$newest, $newest, []],
     array_key_exists('from', $r2) ? [$r2['from'], $r2['to'], $r2['steps']] : $r2);
 check('DB-051 after waiting for the first', ($r2['waited'] ?? 0) > 0.8, json_encode($r2));
-check_same('DB-051 one row in OdqSchema, the first start\'s', [['version' => 1, 'applied_by' => 'first']],
-    $db->rows('SELECT version, applied_by FROM OdqSchema'));
+check_same('DB-051 one row a version in OdqSchema, the first start\'s', $applied('first'),
+    $db->rows('SELECT version, applied_by FROM OdqSchema ORDER BY version'));
 
 // The lock given back when a migration ends, the connection still open (a part that migrates and then serves keeps it):
 // another connection takes it at once.
@@ -135,7 +139,7 @@ try {
 check('DB-053 the start refuses it', $newer !== null);
 check_same('DB-053 with its version and the release that made it', [99, '0.99.0'], [$newer?->version, $newer?->release]);
 check_same('DB-053 in the start\'s words', 'This database was prepared by a newer OpenDMTQ (version 99). Start OpenDMTQ 0.99.0 or newer.', $newer?->getMessage());
-check_same('DB-053 and leaves it as it was', 2, (int)$db->value('SELECT COUNT(*) FROM OdqSchema'));
+check_same('DB-053 and leaves it as it was', $newest + 1, (int)$db->value('SELECT COUNT(*) FROM OdqSchema'));
 
 // ---------------------------------------------------------------------------------------------- DB-054 the files
 
@@ -212,8 +216,51 @@ try {
 check('DB-055 a migration that fails stops with its reason', $cut);
 check_same('DB-055 and records no version', null, $db->schemaVersion());
 $whole = OdqMigrate::run($db, ['step0' => false, 'state' => $none]);
-check_same('DB-055 the next start does it whole', [null, 1], [$whole['from'], $whole['to']]);
+check_same('DB-055 the next start does it whole', [null, $newest], [$whole['from'], $whole['to']]);
 check_same('DB-055 every table is there', count($schema->tableNames($dialect)), count(array_intersect(OdqMigrate::tablesOf($db), $schema->tableNames($dialect))));
+
+// ---------------------------------------------------------------------------------------------- DB-182 from 0.12.0
+
+odq_test_empty($db);
+// 0.12.0's schema: this one without what came after version 1.
+$doc = json_decode(file_get_contents(ODQ_REPO . '/server/schema/schema.json'), true);
+$doc['version'] = 1;
+$doc['migrations'] = array_slice($doc['migrations'], 0, 1);
+$later = array_column(array_filter($doc['tables'], fn(array $t) => ($t['since'] ?? 0) > 1), 'name');
+$doc['tables'] = array_values(array_filter($doc['tables'], fn(array $t) => ($t['since'] ?? 0) <= 1));
+file_put_contents(odq_test_dir() . '/version-1.json', json_encode($doc));
+$old = OdqMigrate::run($db, ['step0' => false, 'state' => $none, 'by' => '0.12.0', 'schema' => OdqSchema::load(odq_test_dir() . '/version-1.json')]);
+check_same('DB-182 a database of 0.12.0 is at version 1, without the sign-in providers\' tables', [1, [], OdqMigrate::BEHIND],
+    [$old['to'], array_values(array_intersect($later, OdqMigrate::tablesOf($db))), OdqMigrate::status($db)]);
+// A server's own rows there: an account, its token, a play, a setting; and the keys the version made.
+$db->run("INSERT INTO SiteUser (name, pass, admin, created_at) VALUES ('Ann', 'a-made-up-hash', 1, 1)");
+$db->run("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t1', 'script', 'read', 'h1', 'Ann', 0, 1)");
+$db->run("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (1, 1, 1, 'A', 1, 0, 1)");
+$held = fn() => [$db->rows('SELECT name, pass, admin FROM SiteUser'), $db->rows('SELECT id, hash, admin FROM ApiToken'),
+    $db->rows('SELECT user_id, score FROM PlayLog'), $db->rows('SELECT name, value FROM ServerState ORDER BY name'),
+    $db->rows("SELECT name, secret FROM ServerKey WHERE name <> 'secrets' ORDER BY name")];
+$before = $held();
+$report = OdqMigrate::run($db, ['step0' => false, 'state' => $none, 'by' => '0.13.0']);
+check_same('DB-182 it is brought to this release\'s version', [1, $newest, OdqMigrate::CURRENT], [$report['from'], $report['to'], OdqMigrate::status($db)]);
+check_same('DB-182 every version\'s row says which release applied it', ['0.12.0', '0.13.0'],
+    array_column($db->rows('SELECT applied_by FROM OdqSchema WHERE version <= 2 ORDER BY version'), 'applied_by'));
+check_same('DB-182 with the sign-in providers\' tables, empty', [$later, 0], [array_values(array_intersect($later, OdqMigrate::tablesOf($db))),
+    array_sum(array_map(fn(string $t) => (int)$db->native('SELECT COUNT(*) AS n FROM ' . $db->q($t))->fetch()['n'], $later))]);
+check_same('DB-182 everything it held is as it was, its keys among it', $before, $held());
+check('DB-182 and the key of the providers\' secrets is made', preg_match('/^[0-9a-f]{64}$/', (string)$db->value("SELECT secret FROM ServerKey WHERE name = 'secrets'")) === 1);
+// What the new tables hold a person by: the same subject at two providers is two people, the same at one is one; an
+// account's ID in any letter case is the same account.
+$link = "INSERT INTO IdentityLink (provider, subject, account, made_at) VALUES (:p, :s, :a, 1)";
+$db->run($link, [':p' => 'p1', ':s' => str_repeat('s', 255), ':a' => 'Ann']);
+$db->run($link, [':p' => 'p2', ':s' => str_repeat('s', 255), ':a' => 'ann']);
+$twice = false;
+try {
+    $db->run($link, [':p' => 'p1', ':s' => str_repeat('s', 255), ':a' => 'bob']);
+} catch (OdqDbError $e) {
+    $twice = $e->kind === 'constraint';
+}
+check('DB-182 a provider\'s person has one account', $twice);
+check_same('DB-182 an account\'s people are found whatever its letters\' case', 2, (int)$db->value("SELECT COUNT(*) FROM IdentityLink WHERE account = 'ANN'"));
 
 // ---------------------------------------------------------------------------------------------- DB-056 two databases
 
@@ -225,7 +272,7 @@ $report = OdqMigrate::run($second, ['step0' => false, 'state' => $none, 'wait' =
 $took = microtime(true) - $t0;
 posix_kill(proc_get_status($holder[0])['pid'], 9);
 odq_test_wait($holder);
-check_same('DB-056 a second database on the same server is migrated meanwhile', 1, $report['to']);
+check_same('DB-056 a second database on the same server is migrated meanwhile', $newest, $report['to']);
 check('DB-056 without waiting for the first one\'s lock', $report['waited'] < 1, sprintf('%.2f s', $report['waited']));
 odq_test_empty($second);
 
@@ -239,7 +286,7 @@ if ($dialect === 'pgsql') {
     $in->schema = 'odqtest';
     $other = OdqDb::open($in, 'opendmtq-test');
     $report = OdqMigrate::run($other, ['step0' => false, 'state' => $none]);
-    check_same('DB-057 schema=: migrated in a schema of its own', 1, $report['to']);
+    check_same('DB-057 schema=: migrated in a schema of its own', $newest, $report['to']);
     check_same('DB-057 every table is made there', count($schema->tableNames('pgsql')),
         (int)$db->value("SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'odqtest'"));
     $other->run("INSERT INTO GameSetting (name, value) VALUES ('where', 'odqtest')");

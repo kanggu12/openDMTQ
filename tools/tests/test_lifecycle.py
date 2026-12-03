@@ -137,6 +137,23 @@ class DataTest(unittest.TestCase):
         self.assertEqual(len(admin_db.changes(self.layout.db)), 1)
         self.assertEqual(admin_db.rows(self.layout.db, "SELECT name, value FROM LiveSetting"), [("rec_cap_gb", "20")])
 
+    def test_the_sign_in_providers_stay_and_whose_account_was_whose_goes(self):
+        # DB-189: the providers are the server's setup, as the API's tokens are; who each deleted account was at a provider
+        # and the record of their sign-ins go with the accounts.
+        con = sqlite3.connect(self.path("state", "dmtq.db3"))
+        try:
+            con.execute("INSERT INTO IdentityProvider (id, kind, name, position, doors, settings, secrets, rules, made_at, changed_at) "
+                        "VALUES ('idp1', 'oidc', 'Our sign-in', 0, '[\"admin\", \"site\"]', '{}', '{}', '{}', 1, 1)")
+            con.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at) VALUES ('idp1', 's1', 'player1', 'p', 1)")
+            con.execute("INSERT INTO SignInEvent (at, provider, door, outcome) VALUES (1, 'idp1', 'site', 'ok')")
+            con.commit()
+        finally:
+            con.close()
+        server_data.delete(self.layout, ["database"], say=lambda line: None)
+        self.assertEqual(admin_db.rows(self.layout.db, "SELECT id, name FROM IdentityProvider"), [("idp1", "Our sign-in")])
+        for table in ("SiteUser", "IdentityLink", "SignInEvent"):
+            self.assertEqual(admin_db.rows(self.layout.db, f"SELECT COUNT(*) FROM {table}"), [(0,)], table)
+
     def test_the_highest_player_number_stays_so_no_deleted_number_is_handed_out_again(self):
         # ADM-412: the number a new phone takes comes after the highest ever handed out (MemberNumber); a deletion of the
         # database keeps it, or the next phone would take a deleted player's number and their kept recordings.

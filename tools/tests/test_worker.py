@@ -298,10 +298,24 @@ class WorkerTest(unittest.TestCase):
             admin_db.run(inst.db, "INSERT INTO OneTimeLink (hash, account, next, expires) VALUES ('b', 'sena', '', ?)", (old,))
             admin_db.run(inst.db, "INSERT INTO ShownOnce (token_hash, kind, value, expires) VALUES ('c', 'shown', '{}', ?)", (old,))
             admin_db.run(inst.db, "INSERT INTO SignInTry (door, address, at) VALUES ('admin', '192.0.2.1', ?)", (old,))
+            # DB-191: a sign-in that left for a provider and never came back; the record of those that did, a month of it and
+            # each provider's newest 1,000.
+            for state, until in (("gone", old), ("under way", old + 86400)):
+                admin_db.run(inst.db, "INSERT INTO SignInFlow (state_hash, provider, door, nonce, verifier, return_url, carry, expires) "
+                                      "VALUES (?, 'p', 'site', 'n', 'v', 'https://dmtq.example.com/opendmtq/sso/callback', '{}', ?)",
+                             (state, until))
+            for provider, at, n in (("p", old - 31 * 86400, 2), ("p", old, 1003), ("q", old, 4)):
+                con = sqlite3.connect(inst.db)
+                con.executemany("INSERT INTO SignInEvent (at, provider, door, outcome) VALUES (?, ?, 'site', 'ok')", [(at, provider)] * n)
+                con.commit()
+                con.close()
             with mock.patch.object(admin.core, "setup_db", lambda *a, **k: (None, "no PHP")):
                 worker.cleanup()
             for table in ("AdminSession", "OneTimeLink", "ShownOnce", "SignInTry"):
                 self.assertEqual(admin_db.rows(inst.db, f"SELECT COUNT(*) FROM {table}"), [(0,)], table)
+            self.assertEqual(admin_db.rows(inst.db, "SELECT state_hash FROM SignInFlow"), [("under way",)])
+            self.assertEqual(admin_db.rows(inst.db, "SELECT provider, COUNT(*), MIN(at) FROM SignInEvent GROUP BY provider ORDER BY provider"),
+                             [("p", 1000, old), ("q", 4, old)])
 
     def test_the_daily_clean_up_is_the_runners_maintenance(self):
         # With PHP's command line: setup-db.php --maintenance on the server's database.

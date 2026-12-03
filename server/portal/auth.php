@@ -57,7 +57,7 @@ function site_account(string $name): ?array
     // With its admin rights (guesses at such an account's password count for the whole server, dl_attempt_begin()
     // below), the game player it is linked to and the moment from which its sign-ins count. Every column is there: the
     // start's migrations give a table from before the link or before Sign out everywhere else the columns it lacked
-    // (server/schema/schema.json, version 1).
+    // (server/schema/schema.json).
     try {
         return $db->row('SELECT name, pass, off, admin, guid, signed_out_at FROM SiteUser WHERE name = :name', [':name' => $name]);
     } catch (OdqDbError $e) {

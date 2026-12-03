@@ -12,12 +12,15 @@ require_once __DIR__ . '/db.php';
 final class OdqMaintenance
 {
     // What is kept: a year of plays and purchases, ten minutes of sign-in tries, twenty ended jobs, 5,000 changes, the
-    // newest eight sign-ins of an account (src/signin.php's OPENDMTQ_SIGN_INS).
+    // newest eight sign-ins of an account (src/signin.php's OPENDMTQ_SIGN_INS), thirty days of each sign-in provider's
+    // sign-ins and at most its newest 1,000 (tools/opendmtq_tools/signin/events.py's KEEP_DAYS and KEEP_ROWS).
     public const YEAR = 365 * 86400;
     public const TRIES = 600;
     public const JOBS = 20;
     public const CHANGES = 5000;
     public const SIGN_INS = 8;
+    public const PROVIDER_DAYS = 30 * 86400;
+    public const PROVIDER_ROWS = 1000;
 
     /*
      * Every clean-up, on $db at the time $now (the program's clock, bound: never the database's): what each deleted, by
@@ -36,6 +39,14 @@ final class OdqMaintenance
             'one-time links' => ['OneTimeLink', 'DELETE FROM OneTimeLink WHERE expires < :t', [':t' => $now]],
             'values shown once' => ['ShownOnce', 'DELETE FROM ShownOnce WHERE expires < :t', [':t' => $now]],
             'sign-in tries' => ['SignInTry', 'DELETE FROM SignInTry WHERE at < :t', [':t' => $now - self::TRIES]],
+            // The sign-ins that left for a provider and did not come back in their ten minutes.
+            'provider sign-ins under way' => ['SignInFlow', 'DELETE FROM SignInFlow WHERE expires < :t', [':t' => $now]],
+            // What came of the sign-ins through the providers: a month of them, and each provider's newest only (a
+            // guesser's thousands of tries keep no table growing).
+            'old provider sign-ins' => ['SignInEvent', 'DELETE FROM SignInEvent WHERE at < :t', [':t' => $now - self::PROVIDER_DAYS]],
+            'provider sign-ins' => ['SignInEvent', 'DELETE FROM SignInEvent WHERE id IN (SELECT id FROM (SELECT id,
+                       ROW_NUMBER() OVER (PARTITION BY provider ORDER BY id DESC) AS n FROM SignInEvent) AS ranked
+                       WHERE n > ' . self::PROVIDER_ROWS . ')', []],
             'leases' => ['Lease', 'DELETE FROM Lease WHERE until < :t', [':t' => $now]],
             // The jobs: every running one, and the newest twenty ended (through a derived table: MySQL reads its own
             // table in a subquery no other way).

@@ -327,8 +327,24 @@ final class OdqMigrate
      */
     private static function php_keys(OdqDb $db, array $options): string
     {
+        return self::makeKeys($db, ['site_cookie', 'admin_cookie', 'internal']);
+    }
+
+    /*
+     * The key the sign-in providers' secrets are encrypted with (ServerKey secrets: 32 random bytes as 64 hexadecimal
+     * digits, read by tools/opendmtq_tools/signin/secrets.py alone), made with the database for php_keys()'s reason.
+     */
+    private static function php_signin_key(OdqDb $db, array $options): string
+    {
+        return self::makeKeys($db, ['secrets']);
+    }
+
+    /* The keys of $names that the database does not have yet, each 64 hexadecimal digits: what was made, for the
+       migration's report. */
+    private static function makeKeys(OdqDb $db, array $names): string
+    {
         $made = [];
-        foreach (['site_cookie', 'admin_cookie', 'internal'] as $name) {
+        foreach ($names as $name) {
             // Insert-if-absent: a key the files gave (import_files runs first) or a part already made stays as it is.
             $db->run('INSERT OR IGNORE INTO ServerKey (name, secret, made_at) VALUES (:n, :s, :t)',
                 [':n' => $name, ':s' => bin2hex(random_bytes(32)), ':t' => time()]);

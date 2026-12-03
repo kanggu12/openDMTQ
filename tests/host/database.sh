@@ -183,7 +183,7 @@ expect "the server is up again" healthy
 expect "no database keeper on a network database" no_keeper
 inside "opendmtq db" > /tmp/$PC-db1.log 2>&1 || true
 expect "db names MariaDB, connected, at this release's schema, with the same plays and players" sh -c \
-  "grep -q 'MariaDB 10.11' /tmp/$PC-db1.log && grep -q 'Connected' /tmp/$PC-db1.log && grep -q 'Schema *version 1' /tmp/$PC-db1.log \
+  "grep -q 'MariaDB 10.11' /tmp/$PC-db1.log && grep -q 'Connected' /tmp/$PC-db1.log && grep -q 'Schema *version 2' /tmp/$PC-db1.log \
    && grep -q '$figures' /tmp/$PC-db1.log && grep -q 'Set in .*\.env' /tmp/$PC-db1.log"
 dump mariadb1
 expect "MariaDB's dump is SQLite's, byte for byte" same sqlite0 mariadb1
@@ -207,7 +207,7 @@ expect "PostgreSQL's dump is SQLite's, byte for byte" same sqlite0 postgres2
 expect "settings set keeps a setting in the database" inside "opendmtq settings set METRICS_FROM local > /dev/null && opendmtq settings | grep -q 'METRICS_FROM.*local  (these pages)'"
 # Back to its default, which the list names by the Settings card's short word.
 expect "settings unset takes it out" inside "opendmtq settings unset METRICS_FROM > /dev/null && opendmtq settings | grep -q 'METRICS_FROM.*lan  (Default)'"
-expect "db migrate: the database is at this release's schema" inside "opendmtq db migrate | grep -q \"the database is at this release's schema (version 1)\""
+expect "db migrate: the database is at this release's schema" inside "opendmtq db migrate | grep -q \"the database is at this release's schema (version 2)\""
 
 # 8. Back to SQLite: the file that was there kept aside, DATABASE_URL and the password's file out of .env, the keeper
 #    again, and the data the same.

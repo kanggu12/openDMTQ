@@ -133,7 +133,13 @@ check_same('PAGE-312 two renames to one ID at once: one moved, one taken', ['mov
 check_same('PAGE-312 one account has the ID, in its own letters', 1, (int)$db->value("SELECT COUNT(*) FROM SiteUser WHERE name = 'wanted'"));
 // Carol's own API token moves with her new ID; the owner's token (owner = 1) stays.
 $carol = (string)$db->value("SELECT pass FROM SiteUser WHERE name = 'Carol'");
+// Who Carol is at a sign-in provider moves with her too, and another account's person stays another's.
+foreach ([['s1', 'Carol'], ['s2', 'bob']] as [$subject, $account]) {
+    $db->run("INSERT INTO IdentityLink (provider, subject, account, name, made_at) VALUES ('p', :s, :a, '', 1)", [':s' => $subject, ':a' => $account]);
+}
 check_same('PAGE-312 an account renamed', 'moved', me_rename('Carol', $carol, 'Carol2'));
+check_same('SSO-054 its person at a sign-in provider under its new ID', ['s1' => 'Carol2', 's2' => 'bob'],
+    array_column($db->rows('SELECT subject, account FROM IdentityLink ORDER BY subject'), 'account', 'subject'));
 check_same('PAGE-312 its own token under its new ID', ['t1' => 'Carol2', 't2' => 'Carol'],
     array_column($db->rows('SELECT id, admin FROM ApiToken ORDER BY id'), 'admin', 'id'));
 check('PAGE-312 its sign-ins from before end (their moment is the next second)', (int)$db->value("SELECT signed_out_at FROM SiteUser WHERE name = 'Carol2'") > time() - 2);
