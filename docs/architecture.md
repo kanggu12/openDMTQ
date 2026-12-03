@@ -1202,10 +1202,12 @@ labels, for both languages and the Grafana dashboard (`deploy/grafana/make.py`).
   The database keeps a SHA-256 of each token, compared in constant time; a token that works is never throttled, and
   wrong ones count with the sign-in throttle; a token works while its admin can open the pages ([api.md](api.md)).
 - Sign-ins through a sign-in service (OpenID Connect, or a directory over LDAP) are the admin service's work for every
-  door. The addresses a browser goes through (`/opendmtq/sso/start`, `callback`, `open` and `out`) are passed to it from
+  door. The addresses a browser goes through (`/opendmtq/sso/start`, `callback/` with the end of a
+  service's own return address, `open` and `out`) are passed to it from
   anywhere, also where the admin pages are kept to the server PC, as players use them; nothing else under
   `/opendmtq/sso/` is. A sign-in begins with a random state, kept as a hash together with a random mark in the browser's
-  cookie, so that the address of someone else's finished sign-in signs nobody in; with a nonce and an S256 challenge; and
+  cookie, so that the address of someone else's finished sign-in signs nobody in, and comes back at that service's own
+  address, so that no service gets a code that is another's; with a nonce and an S256 challenge; and
   ends within ten minutes, once. The service's ID token is taken only with a signature of the service's published keys
   (never `none`, never one made with a shared secret), for this server's client, from that issuer, within 90 seconds of the
   clock. No token of the service is kept. The services' secrets are kept encrypted in the database (AES-256-GCM, the key in

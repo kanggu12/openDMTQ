@@ -151,7 +151,7 @@ if [ -n "${ADMIN_URL:-}" ]; then
     # owner's: on every door and from anywhere, also where the admin pages are kept to the server PC. The addresses a browser
     # goes through and no other: the site's own question to the admin service (/opendmtq/sso/check) is never passed on.
     cat > "$SSO" <<CONF
-<LocationMatch "^/opendmtq/sso/(?:start|callback|open|out)\$">
+<LocationMatch "^/opendmtq/sso/(?:start|callback/[a-z0-9-]{1,40}|open|out)\$">
     # The visitor's own address, as on the admin pages' paths.
     RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"
     RequestHeader unset X-Server-PC
@@ -159,7 +159,7 @@ if [ -n "${ADMIN_URL:-}" ]; then
     LimitRequestBody 8192
 </LocationMatch>
 # As long as a service is waited for (ten seconds, and the code's exchange after it), not as long as an upload takes.
-ProxyPassMatch "^/opendmtq/sso/(?:start|callback|open|out)\$" "$ADMIN_URL" timeout=40 disablereuse=On
+ProxyPassMatch "^/opendmtq/sso/(?:start|callback/[a-z0-9-]{1,40}|open|out)\$" "$ADMIN_URL" timeout=40 disablereuse=On
 ProxyPassReverse "/opendmtq" "$ADMIN_URL/opendmtq"
 CONF
     cat > "$PASS" <<CONF

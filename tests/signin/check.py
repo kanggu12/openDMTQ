@@ -243,7 +243,7 @@ def turn(provider, on):
 def tried(provider, **more):
     """The service's test, as its page runs it: {step: (state, why)}."""
     with database() as con:
-        got = trial.run(con, provider.kind, {}, provider, handoff.return_url(HOME), **more)
+        got = trial.run(con, provider.kind, {}, provider, handoff.return_url(HOME, provider.key), **more)
     return {s["key"]: (s["state"], s["why"]) for s in got["steps"]}
 
 
@@ -452,9 +452,9 @@ def keycloak_refusals(office):
     browser, back = there(office, "site", "juno")
     parts = back.query
     for what, changed in (("a wrong state", {**parts, "state": parts["state"][::-1]}), ("no state", {k: v for k, v in parts.items() if k != "state"})):
-        answer = browser.go("/opendmtq/sso/callback?" + urllib.parse.urlencode(changed))
+        answer = browser.go("/opendmtq/sso/callback/keycloak?" + urllib.parse.urlencode(changed))
         check(f"Keycloak: {what} signs nobody in", told(browser, answer) == OVER, repr(answer))
-    answer = browser.go("/opendmtq/sso/callback?" + urllib.parse.urlencode({**parts, "iss": KEYCLOAK + "/realms/master"}))
+    answer = browser.go("/opendmtq/sso/callback/keycloak?" + urllib.parse.urlencode({**parts, "iss": KEYCLOAK + "/realms/master"}))
     check("Keycloak: an answer in another issuer's name signs nobody in", told(browser, answer) == NOT_FINISHED
           and last(office)[2] == "token_issuer", f"{answer!r}, {last(office)}")
     # The code of a sign-in that was used, in the next one's place.
@@ -464,16 +464,22 @@ def keycloak_refusals(office):
     old = back.query["code"]
     for what, code in (("a code that was used", old), ("a code of another sign-in", used)):
         browser, back = there(office, "site", "juno", browser)
-        answer = browser.go("/opendmtq/sso/callback?" + urllib.parse.urlencode({**back.query, "code": code}))
+        answer = browser.go("/opendmtq/sso/callback/keycloak?" + urllib.parse.urlencode({**back.query, "code": code}))
         check(f"Keycloak: {what} is refused there", told(browser, answer) == NOT_FINISHED and last(office)[2] == "code_refused",
               f"{answer!r}, {last(office)}")
     # A code Keycloak gave another program of the same office, brought here.
     another = add_keycloak("Another program", "another-server", "another-client-secret")
     _, theirs = there(another, "site", "sena")
     browser, back = there(office, "site", "juno")
-    answer = browser.go("/opendmtq/sso/callback?" + urllib.parse.urlencode({**back.query, "code": theirs.query["code"]}))
+    answer = browser.go("/opendmtq/sso/callback/keycloak?" + urllib.parse.urlencode({**back.query, "code": theirs.query["code"]}))
     check("Keycloak: a code made for another program is refused there", told(browser, answer) == NOT_FINISHED
           and last(office)[2] == "code_refused", f"{answer!r}, {last(office)}")
+    # An answer of Keycloak's that came to another service's address, as one set up beside it could send a browser on.
+    browser, back = there(office, "site", "juno")
+    answer = browser.go(back.to.replace("/callback/keycloak?", "/callback/keycloak-2?"))
+    check("Keycloak: an answer brought to another service's address signs nobody in", told(browser, answer) == NOT_FINISHED
+          and last(office)[2] == "other_return", f"{answer!r}, {last(office)}")
+    check("Keycloak: nor does it at its own address after that", told(browser, browser.go(back.to)) == OVER)
     with database() as con:
         providers.remove(con, another.id)
     # What the owner set wrong: never the person's doing, and the page says only that it does not work now.
@@ -492,7 +498,7 @@ def keycloak_refusals(office):
     strange = add_keycloak("Return address not there", "another-server", "another-client-secret", False)
     admin = KeycloakAdmin()
     client = admin.call("GET", "/clients?clientId=another-server")[0]
-    admin.call("PUT", "/clients/" + client["id"], {**client, "redirectUris": ["https://another.example.test/opendmtq/sso/callback"]})
+    admin.call("PUT", "/clients/" + client["id"], {**client, "redirectUris": ["https://another.example.test/opendmtq/sso/callback/keycloak-2"]})
     got = tried(strange)
     check("Keycloak: its test finds a return address that is not registered there", got.get("return") == ("bad", "return_refused"), got)
     admin.call("PUT", "/clients/" + client["id"], client)

@@ -100,9 +100,10 @@ class Arrived:
                 "counts": self.counts}
 
 
-def return_url(base):
-    """This server's return address: base (https://host[:port], or http) with CALLBACK."""
-    return base.rstrip("/") + CALLBACK
+def return_url(base, key):
+    """This server's return address for a provider: base (https://host[:port], or http), CALLBACK and the provider's own key, so
+    that what one of them sends back is never taken for another's, and no other service learns a code that is not its."""
+    return f"{base.rstrip('/')}{CALLBACK}/{key}"
 
 
 def is_login(text):
@@ -137,7 +138,7 @@ def start(db, provider_id, door, base, carry=None, mark="", address=""):
             # Nobody gets as far as signing in there: its record and its tile say why.
             _quietly(lambda: events.note(db, provider.id, door, e.outcome, e.why, address=address, values=e.values))
         raise
-    flow = flows.begin(db, provider.id, door, return_url(base), carry or {}, mark)
+    flow = flows.begin(db, provider.id, door, return_url(base, provider.key), carry or {}, mark)
     return oidc.authorize_url(db, provider, flow), mark
 
 
@@ -156,9 +157,9 @@ def _for_browser(db, provider_id, door):
     return provider
 
 
-def back(db, query, mark, owner="", address=""):
-    """A browser back from a provider: an Arrived. query: the callback's own (state, code or error); mark: its cookie's;
-    owner: the owner's ID; address: the visitor's. Never raises for the sign-in itself: a state that is none, a person who
+def back(db, query, mark, owner="", address="", key=""):
+    """A browser back from a provider: an Arrived. query: the callback's own (state, code or error); key: whose return address it
+    came to; mark: its cookie's; owner: the owner's ID; address: the visitor's. Never raises for the sign-in itself: a state that is none, a person who
     said no, a token that does not check and an account that may not sign in are each an outcome, noted in the record where a
     provider is known. door "" where nothing is known of the sign-in (ran_out)."""
     try:
@@ -171,6 +172,9 @@ def back(db, query, mark, owner="", address=""):
     provider, person, account, tried, again = None, None, "", None, False
     try:
         provider = _for_browser(db, flow.provider, flow.door)
+        if not flow.return_url.endswith(f"{CALLBACK}/{key}"):
+            # Sent on by another service, to have its code taken to this one: neither is asked anything.
+            raise SignInError("other_return", return_url=flow.return_url)
         person = _who_is_back(db, provider, flow, query)
         # It sent the browser to this address: that one is registered there.
         _quietly(lambda: providers.note_return(db, provider.id, flow.return_url))

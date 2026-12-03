@@ -43,6 +43,7 @@ WHYS = {
     "client_wrong": ("down", ("client",)),          # the client's ID or secret is not its
     "return_refused": ("refused", ("return_url",)),  # it does not know the return address
     "return_https": ("refused", ("return_url",)),   # it takes https return addresses only
+    "other_return": ("refused", ("return_url",)),   # the answer came to another service's return address
     "cancelled": ("refused", ()),                   # the person said no there, or closed it
     "provider_error": ("refused", ("error",)),      # it came back with an error of its own (its short code, nothing more)
     "code_refused": ("refused", ()),                # its code was used already or ran out

@@ -296,6 +296,32 @@ class Doors(unittest.TestCase):
             left = self.browser.post("/opendmtq/sso/open", data={"key": self.link_for("sena"), "fit": mine, "go": "1"}, base_url=HOME, headers=headers)
             self.assertEqual(self.there_and_back(left).status_code, 200)
 
+    def test_a_service_that_sends_on_to_another(self):
+        # SSO-066: a service set up beside an honest one, whose maker begins a sign-in at the honest one and has another person's
+        # browser brought there in it: the person's code comes to the honest one's own address, and nobody else learns it.
+        self.there.document = {"authorization_response_iss_parameter_supported": False}
+        club = made.Lying()
+        threading.Thread(target=club.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(club.server_close)
+        self.addCleanup(club.shutdown)
+        with admin.core.db() as con:
+            second = providers.add(con, {"kind": "oidc", "name": "Club", "on": True, "settings": {
+                "preset": "keycloak", "issuer": club.issuer, "client_id": "opendmtq"}})
+        maker, person = admin.app.test_client(), admin.app.test_client()
+        begun = query(self.start(browser=maker).location)
+        theirs = query(self.get("/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": second.id, "door": "site"}), person).location)
+        self.assertNotEqual(begun["redirect_uri"], theirs["redirect_uri"])
+        # What the club answers with: the person to the honest service, in the maker's sign-in but for the state. The service
+        # knows the addresses registered there alone.
+        self.there.nonce = begun["nonce"]
+        back = begun["redirect_uri"] + "?" + urllib.parse.urlencode({"state": theirs["state"], "code": "the-persons-code"})
+        answer = self.get(back, person)
+        self.assertEqual((answer.status_code, self.told(answer, person)), (400, "The sign-in at Club could not be finished. The "
+                                                                                     "server's owner sees why on the Sign-in page."))
+        self.assertEqual((club.forms, self.there.forms), ([], []), "somebody was asked what the code is worth")
+        self.assertEqual(self.one("SELECT COUNT(*) FROM SiteUser"), 0)
+        self.assertEqual(self.one("SELECT why FROM SignInEvent WHERE provider = ?", second.id), "other_return")
+
     def test_a_links_account(self):
         # SSO-066: a link works for the account it was made for: not for whoever has that ID after it was renamed or deleted,
         # whether the address was opened before that or after.
@@ -369,7 +395,7 @@ class Doors(unittest.TestCase):
         through = {"X-Forwarded-Host": "dmtq.example.test", "X-Forwarded-Proto": "https"}
         with mock.patch.multiple(admin.core, PUBLIC_HOST="dmtq.example.test:443", server_health=lambda fresh=False: {"ok": True, "https": True}):
             left = self.get("http://admin:8000/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": self.p.id, "door": "site"}), headers=through)
-            self.assertEqual(query(left.location)["redirect_uri"], "https://dmtq.example.test:443/opendmtq/sso/callback")
+            self.assertEqual(query(left.location)["redirect_uri"], "https://dmtq.example.test:443/opendmtq/sso/callback/keycloak")
             self.assertIn("Secure", left.headers["Set-Cookie"])
             plain = self.get("http://dmtq.example.test/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": self.p.id, "door": "site"}),
                              headers={**through, "X-Forwarded-Proto": "http"})
@@ -391,8 +417,8 @@ class Doors(unittest.TestCase):
             # Back again with the same address: the sign-in was taken.
             self.assertEqual(self.told(self.get(self.back)), over)
         # Another browser, no state, one that is none: no door to go back to.
-        for url in ("/opendmtq/sso/callback", "/opendmtq/sso/callback?code=x", "/opendmtq/sso/callback?state=x&code=x",
-                    "/opendmtq/sso/callback?state=" + "x" * 43 + ".elsewhere"):
+        for url in ("/opendmtq/sso/callback/keycloak", "/opendmtq/sso/callback/keycloak?code=x", "/opendmtq/sso/callback/keycloak?state=x&code=x",
+                    "/opendmtq/sso/callback/keycloak?state=" + "x" * 43 + ".elsewhere"):
             self.assertEqual((self.get(url).status_code, self.get(url).location, self.told(self.get(url))), (400, None, over), url)
         # A door that is none, a service that is none (removed while its button stood on a page) or is off.
         self.assertEqual(self.start("test").status_code, 400)
@@ -477,15 +503,15 @@ class Doors(unittest.TestCase):
                 out = self.get(f"{at}/opendmtq/sso/out?door={door}")
                 self.assertTrue(out.location.startswith(self.there.issuer + "/logout?"), out.location)
                 sent = query(out.location)
-                self.assertEqual((sent["client_id"], sent["post_logout_redirect_uri"]), ("opendmtq", HOME + "/opendmtq/sso/callback"))
-                self.assertEqual(self.get(HOME + "/opendmtq/sso/callback?state=" + sent["state"]).location, page)
+                self.assertEqual((sent["client_id"], sent["post_logout_redirect_uri"]), ("opendmtq", HOME + "/opendmtq/sso/callback/keycloak"))
+                self.assertEqual(self.get(HOME + "/opendmtq/sso/callback/keycloak?state=" + sent["state"]).location, page)
                 # Once: signed out there.
                 self.assertFalse(self.get(f"{at}/opendmtq/sso/out?door={door}").location.startswith("http"))
         # An address in the state that is not the server PC's own.
         import base64
         for other in ("https://elsewhere.example.com", "x"):
             state = "signed-out.site." + base64.urlsafe_b64encode(other.encode()).decode().rstrip("=")
-            self.assertEqual(self.get("/opendmtq/sso/callback?state=" + state).location, "/opendmtq/login.php")
+            self.assertEqual(self.get("/opendmtq/sso/callback/keycloak?state=" + state).location, "/opendmtq/login.php")
         # A service that does not answer keeps nobody signed in here.
         self.there_and_back(self.start())
         with mock.patch.object(oidc, "sign_out_url", side_effect=SignInError("timeout", address="x", seconds=10)):
@@ -537,9 +563,9 @@ class Doors(unittest.TestCase):
     def test_what_the_logs_have(self):
         # SSO-044: the request log has the path of a callback, not the service's one-time code.
         record = logging.LogRecord("gunicorn.access", logging.INFO, "", 0, '"%(r)s" %(s)s', None, None)
-        record.args = {"r": "GET /opendmtq/sso/callback?state=s&code=c HTTP/1.1", "U": "/opendmtq/sso/callback", "q": "state=s&code=c", "s": 302}
+        record.args = {"r": "GET /opendmtq/sso/callback/keycloak?state=s&code=c HTTP/1.1", "U": "/opendmtq/sso/callback/keycloak", "q": "state=s&code=c", "s": 302}
         self.assertTrue(all(f.filter(record) for f in logging.getLogger("gunicorn.access").filters))
-        self.assertEqual(record.getMessage(), '"GET /opendmtq/sso/callback HTTP/1.1" 302')
+        self.assertEqual(record.getMessage(), '"GET /opendmtq/sso/callback/keycloak HTTP/1.1" 302')
         record.args = {"r": "GET /opendmtq/admin/songs?q=1 HTTP/1.1", "U": "/opendmtq/admin/songs", "q": "q=1", "s": 200}
         self.assertTrue(all(f.filter(record) for f in logging.getLogger("gunicorn.access").filters))
         self.assertEqual(record.getMessage(), '"GET /opendmtq/admin/songs?q=1 HTTP/1.1" 200')
@@ -560,7 +586,7 @@ class Doors(unittest.TestCase):
             owner = admin.app.test_client()
             self.assertEqual(self.post("/opendmtq/admin/login", {"name": "admin", "password": "pw"}, owner).location, "/opendmtq/admin/")
             for url in ("/opendmtq/sso/start?door=site&provider=" + self.p.id, "/opendmtq/sso/out?door=site",
-                        "/opendmtq/sso/callback?state=" + query(left.location)["state"] + "&code=c"):
+                        "/opendmtq/sso/callback/keycloak?state=" + query(left.location)["state"] + "&code=c"):
                 answer = self.get(url)
                 self.assertIn(answer.status_code, (302, 503), url)
             self.assertEqual(self.opens("x").status_code, 503)

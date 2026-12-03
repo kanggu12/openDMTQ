@@ -115,7 +115,7 @@ sso() {
     proto=http
     [ "$door" = 8081 ] || proto=https
     for from in "$GATEWAY" "$OUTSIDE"; do
-      for path in "/opendmtq/sso/start?door=site" /opendmtq/sso/callback?state=x /opendmtq/sso/open /opendmtq/sso/out; do
+      for path in "/opendmtq/sso/start?door=site" "/opendmtq/sso/callback/keycloak-2?state=x" /opendmtq/sso/open /opendmtq/sso/out; do
         got=$(visit "$door" "$from" "$path" "X-Real-IP: 198.51.100.7" "X-Server-PC: yes")
         if [ "$got" = "200 {\"path\":\"$path\",\"real_ip\":\"$from\",\"server_pc\":null,\"host\":\"game.example.com:8790\",\"proto\":\"$proto\"}" ]; then
           pass "$what: door $door, from $from, $path passed on"
@@ -124,6 +124,7 @@ sso() {
         fi
       done
       for path in /opendmtq/sso/check /opendmtq/sso/%63heck /opendmtq/sso//check /opendmtq/sso/start/../check /opendmtq/sso/open/../check \
+        /opendmtq/sso/callback /opendmtq/sso/callback/x/check /opendmtq/sso/callback/../check \
         //opendmtq/sso/check /opendmtq/sso/check/ /opendmtq/sso/start/check /opendmtq/sso/start%2f..%2fcheck /opendmtq/sso/ /opendmtq/admin/../sso/check; do
         got=$(visit "$door" "$from" "$path")
         case "$got" in
@@ -140,8 +141,8 @@ sso() {
 unlogged() {
   local what=$1 logs
   visit 8443 "$OUTSIDE" "/opendmtq/sso/start?door=seen-in-the-log" >/dev/null
-  visit 8443 "$OUTSIDE" "/opendmtq/sso/callback?state=a-state&code=a-one-time-code" >/dev/null
-  visit 8081 "$OUTSIDE" "/opendmtq/sso/callback?state=a-state&code=a-one-time-code" >/dev/null
+  visit 8443 "$OUTSIDE" "/opendmtq/sso/callback/keycloak?state=a-state&code=a-one-time-code" >/dev/null
+  visit 8081 "$OUTSIDE" "/opendmtq/sso/callback/keycloak?state=a-state&code=a-one-time-code" >/dev/null
   # The log's copy goes through a program of its own, which writes it a moment later.
   for _ in $(seq 1 20); do
     logs=$(docker logs "$NAME-site" 2>&1; docker exec "$NAME-site" cat /data/logs/access.log 2>/dev/null || true)
@@ -295,7 +296,7 @@ for path in /opendmtq/admin/login /opendmtq/api/v1/status; do
 done
 # The sign-ins through a sign-in service there: from anywhere, with a proxy's header too, and never the site's own question.
 for where in loopback elsewhere; do
-  for path in /opendmtq/sso/start /opendmtq/sso/callback /opendmtq/sso/open /opendmtq/sso/out; do
+  for path in /opendmtq/sso/start /opendmtq/sso/callback/keycloak /opendmtq/sso/open /opendmtq/sso/out; do
     got="$(host_visit $where $path) $(host_visit $where $path "X-Forwarded-For: 198.51.100.7")"
     if [ "$got" = "200 200" ]; then pass "host install, $where, $path: passed on"; else fail "host install, $where, $path: $got"; fi
   done

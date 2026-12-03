@@ -14,6 +14,8 @@ A provider's fields, as the page's sheet, the API and the command line give them
     make_accounts   whether a new person gets an account at their first sign-in (else only accounts linked to them sign in)
     rules           {"rules": [...], "default": "player" | "refuse"} (mapping.py reads them)
     on              whether it signs anyone in; a provider is added switched off unless on says otherwise
+    key             for a new OpenID Connect provider: the end of its own return address (letters, digits, hyphens), which is
+                    registered there before it is added here; free_key()'s unless it says one. It is never changed
     links           for a change that makes it another service while accounts are linked to its people (other_service()):
                     "keep" where they are the same people, "drop" where they are others
 
@@ -76,6 +78,8 @@ NEVER_ON = 2
 
 # The providers' guard: every change of one waits for the one before it, on every replica.
 GUARD = "signin-providers"
+# The end of a provider's return address: what the server's own doors pass on (server/entrypoint.sh, the host install's Apache).
+KEY = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
 
 # A place in a directory: one attribute and its value, then the rest.
 DN = re.compile(r"[A-Za-z][A-Za-z0-9.-]*\s*=\s*[^,]+(?:,\s*[A-Za-z][A-Za-z0-9.-]*\s*=\s*[^,]+)*\Z")
@@ -90,7 +94,7 @@ class Provider:
 
     def __init__(self, row):
         (self.id, self.kind, self.name, self.position, off, doors, settings, sealed, make, rules, self.made_at, self.changed_at,
-         self.ok_at, self.fail_at, self.fail_why, failed) = tuple(row)
+         self.ok_at, self.fail_at, self.fail_why, failed, self.key) = tuple(row)
         self.fail_values = _json(failed, {})
         self.on = not off
         # Added and never switched on: not finished, where one that was on and is off now was switched off by the owner.
@@ -133,7 +137,7 @@ class Provider:
 
     def public(self, db):
         """Everything of it a page or the API shows: no secret, only whether each is there."""
-        return {"id": self.id, "kind": self.kind, "preset": self.preset, "name": self.name, "position": self.position,
+        return {"id": self.id, "key": self.key, "kind": self.kind, "preset": self.preset, "name": self.name, "position": self.position,
                 "on": self.on, "never_on": self.never_on, "doors": list(self.doors), "settings": dict(self.settings),
                 "secrets": {name: secrets.state(db, self.id, name, self.sealed.get(name)) for name in SECRETS[self.kind]},
                 "make_accounts": self.make_accounts, "rules": self.rules, "made_at": self.made_at,
@@ -176,13 +180,13 @@ def listed(db):
     """Every provider, in the order the owner set (the order they are tried and shown in)."""
     return [Provider(row) for row in
             db.rows("SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, "
-                    "ok_at, fail_at, fail_why, fail_values FROM IdentityProvider ORDER BY position, id")]
+                    "ok_at, fail_at, fail_why, fail_values, callback FROM IdentityProvider ORDER BY position, id")]
 
 
 def one(db, provider_id):
     """The provider of an id, or None."""
     row = db.row("SELECT id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, made_at, changed_at, "
-                 "ok_at, fail_at, fail_why, fail_values FROM IdentityProvider WHERE id = ?", (str(provider_id),))
+                 "ok_at, fail_at, fail_why, fail_values, callback FROM IdentityProvider WHERE id = ?", (str(provider_id),))
     return Provider(row) if row is not None else None
 
 
@@ -391,8 +395,10 @@ def check_fields(kind, fields, old=None, names=()):
     whole = whole_fields(kind, fields, old)
     for name in fields:
         if name not in ("kind", "name", "doors", "settings", "secrets", "make_accounts", "rules", "on") \
-                and (name != "links" or old is None):
+                and name != ("key" if old is None else "links"):
             bad[name] = "unknown"
+    if old is None and kind == "oidc" and fields.get("key") and not (isinstance(fields["key"], str) and KEY.match(fields["key"])):
+        bad["key"] = "unknown"
     if old is not None and fields.get("links") not in (None, "keep", "drop"):
         bad["links"] = "unknown"
     name = whole["name"]
@@ -505,6 +511,13 @@ def _sealed(db, provider_id, typed, kept):
     return out
 
 
+def free_key(db, preset):
+    """The end of a new provider's return address: its preset's name, a second one's with a number (keycloak, keycloak-2). Free
+    again once a provider is removed, so that one added again has the address that is registered there."""
+    taken = {p.key for p in listed(db)}
+    return next(key for key in (preset if n == 1 else f"{preset}-{n}" for n in range(1, MOST + 2)) if key not in taken)
+
+
 def add(db, fields):
     """A provider added, last in the order and switched off unless fields["on"]: the Provider as kept. Raises BadFields for
     fields that cannot be kept (every one at once) and SignInError no_library where its secrets cannot be encrypted."""
@@ -525,11 +538,14 @@ def add(db, fields):
             raise BadFields({"kind": "too_many"})
         if whole["name"].casefold() in {p.name.casefold() for p in others}:
             raise BadFields({"name": "taken"})
+        key = "" if kind != "oidc" else fields.get("key") or free_key(tx, whole["settings"]["preset"])
+        if key and key in {p.key for p in others}:
+            raise BadFields({"key": "taken"})
         tx.execute("INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, "
-                   "made_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   "made_at, changed_at, callback) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (provider_id, kind, whole["name"], max((p.position for p in others), default=0) + 1,
                     0 if whole["on"] else NEVER_ON, _text(whole["doors"]), _text(whole["settings"]), _text(sealed),
-                    int(whole["make_accounts"]), _text(whole["rules"]), now, now))
+                    int(whole["make_accounts"]), _text(whole["rules"]), now, now, key))
 
     db.write(GUARD, work)
     return one(db, provider_id)
@@ -665,8 +681,8 @@ def note_return(db, provider_id, url):
 
 
 def return_state(provider, now):
-    """What is known of a provider's return address, now being this server's own (the address it is reached at now, with
-    /opendmtq/sso/callback): {"now", "registered", "moved": the server's address changed since it was registered, "fits":
+    """What is known of a provider's return address, now being this server's for it (handoff.return_url() of the address it is
+    reached at now and the provider's key): {"now", "registered", "moved": the server's address changed since it was registered, "fits":
     False where the provider takes no such address}. A provider added on this server has registered "" until its first
     sign-in: moved is False then."""
     settings = provider.settings if isinstance(provider, Provider) else provider

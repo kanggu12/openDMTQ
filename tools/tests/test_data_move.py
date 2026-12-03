@@ -28,11 +28,11 @@ def dump_text(d):
     return out.getvalue()
 
 
-def put_provider(d, provider_id, name, secret="v1:a-made-up-sealed-secret", off=0):
+def put_provider(d, provider_id, name, secret="v1:a-made-up-sealed-secret", off=0, key=""):
     """A sign-in provider's row as the pages keep one."""
     d.execute("INSERT INTO IdentityProvider (id, kind, name, position, off, doors, settings, secrets, make_accounts, rules, "
-              "made_at, changed_at) VALUES (?, 'oidc', ?, 1, ?, '[\"site\"]', '{}', ?, 1, '{}', 1, 1)",
-              (provider_id, name, off, '{"client_secret":"' + secret + '"}'))
+              "made_at, changed_at, callback) VALUES (?, 'oidc', ?, 1, ?, '[\"site\"]', '{}', ?, 1, '{}', 1, 1, ?)",
+              (provider_id, name, off, '{"client_secret":"' + secret + '"}', key))
 
 
 def seed(d, plays=60, start=1700000000):
@@ -648,18 +648,20 @@ class KeepRules(FreshDatabases):
 
     def test_a_new_server_keeps_a_provider_set_up_on_it_beside_the_backups(self):
         # DB-185: an owner who set up a sign-in provider on the new server before the restore signs in through it after;
-        # one of the backup's own id is the server's own, with the secret that opens here. The accounts are the backup's.
+        # one of the backup's own id is the server's own, with the secret that opens here. The accounts are the backup's. Two of one
+        # return address: the one in use here keeps it.
         restored = dbm.Database.connect(sqlite_settings(self.folder, "fresh3.db3"), "test", schema=self.schema, create=True)
         self.addCleanup(restored.close)
         make_schema(restored, self.schema)
         keep_fixture(self._scratch(), restored)
-        put_provider(self.lite, "p1", "Typed here again", "v1:here")
-        put_provider(self.lite, "p5", "Set up here", "v1:here too")
+        restored.execute("UPDATE IdentityProvider SET callback = CASE id WHEN 'p0' THEN 'keycloak' ELSE 'keycloak-2' END")
+        put_provider(self.lite, "p1", "Typed here again", "v1:here", key="keycloak-2")
+        put_provider(self.lite, "p5", "Set up here", "v1:here too", key="keycloak")
         kept = move.read_kept(self.lite)
         self.assertTrue(kept["empty"])
         restored.write("restore", lambda tx: move.put_kept(tx, kept))
-        self.assertEqual([tuple(r) for r in restored.rows("SELECT id, name FROM IdentityProvider ORDER BY id")],
-                         [("p0", "Removed since"), ("p1", "Typed here again"), ("p5", "Set up here")])
+        self.assertEqual([tuple(r) for r in restored.rows("SELECT id, name, callback FROM IdentityProvider ORDER BY id")],
+                         [("p0", "Removed since", "keycloak-3"), ("p1", "Typed here again", "keycloak-2"), ("p5", "Set up here", "keycloak")])
         self.assertEqual([tuple(r) for r in restored.rows("SELECT provider, account FROM IdentityLink ORDER BY provider")],
                          [("p0", "BOB"), ("p1", "Ann")])
 

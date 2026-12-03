@@ -36,7 +36,7 @@ except ImportError:
     HAVE = False
 
 BASE = "http://dmtq.example.test"
-RETURN = BASE + "/opendmtq/sso/callback"
+RETURN = BASE + "/opendmtq/sso/callback/keycloak"
 
 
 def b64(data):
@@ -223,7 +223,7 @@ class OpenIdConnect(SignedIn):
         sent = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
         self.there.nonce = sent["nonce"]
         self.last = {"state": sent["state"], "code": "a-code", **({"iss": self.there.issuer} if iss else {})}
-        return handoff.back(db, self.last, mark, "owner", "192.0.2.7")
+        return handoff.back(db, self.last, mark, "owner", "192.0.2.7", "keycloak")
 
     def test_a_whole_sign_in(self):
         # SSO-070: what goes to the provider and what comes of it, on every database; the second time the same account.
@@ -239,7 +239,7 @@ class OpenIdConnect(SignedIn):
                                   "scope": "openid profile email", "code_challenge_method": "S256"})
                 self.assertEqual(len(mark), 43)
                 self.there.nonce = sent["nonce"]
-                came = handoff.back(db, {"state": sent["state"], "code": "c0de", "iss": self.there.issuer}, mark, "owner", "192.0.2.7")
+                came = handoff.back(db, {"state": sent["state"], "code": "c0de", "iss": self.there.issuer}, mark, "owner", "192.0.2.7", "keycloak")
                 self.assertEqual((came.outcome, came.why, came.door, came.who, came.account, came.made, came.admin, came.carry),
                                  ("ok", "", "site", "sena", "sena", True, False, {"next": "/opendmtq/me.php"}))
                 form, authorization = self.there.forms[-1]
@@ -344,18 +344,18 @@ class OpenIdConnect(SignedIn):
                                    ("another browser's", {"state": state, "code": "c"}, flows.new_mark()),
                                    ("a browser with no mark", {"state": state, "code": "c"}, "")):
             with self.subTest(what):
-                came = handoff.back(self.db, query, whose, "owner")
+                came = handoff.back(self.db, query, whose, "owner", key="keycloak")
                 self.assertEqual((came.outcome, came.why, came.door), ("refused", "ran_out", ""))
         self.assertEqual(len(self.there.asked), asked, "the provider was asked")
         self.assertEqual(self.go().why, "")
-        self.assertEqual(handoff.back(self.db, self.last, mark, "owner").why, "ran_out")
+        self.assertEqual(handoff.back(self.db, self.last, mark, "owner", key="keycloak").why, "ran_out")
         self.assertEqual(self.go(iss=False).why, "token_issuer")
 
         def answered(**query):
             """What comes of an answer of the provider's own."""
             to, m = handoff.start(self.db, self.p.id, "site", BASE)
             st = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(to).query))["state"]
-            return handoff.back(self.db, {"state": st, "iss": self.there.issuer, **query}, m, "owner").why
+            return handoff.back(self.db, {"state": st, "iss": self.there.issuer, **query}, m, "owner", key="keycloak").why
 
         self.assertEqual(answered(error="access_denied"), "cancelled")
         self.assertEqual(answered(error="server_error", error_description="<script>"), "provider_error")
@@ -519,7 +519,7 @@ class OpenIdConnect(SignedIn):
         url, mark = handoff.start(self.db, self.p.id, "admin", BASE)
         state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))["state"]
         providers.turn(self.db, self.p.id, False)
-        self.assertEqual(handoff.back(self.db, {"state": state, "code": "c", "iss": self.there.issuer}, mark, "owner").why, "provider_off")
+        self.assertEqual(handoff.back(self.db, {"state": state, "code": "c", "iss": self.there.issuer}, mark, "owner", key="keycloak").why, "provider_off")
         # One address begins as many as an event's people behind one router, and no more.
         providers.turn(self.db, self.p.id, True)
         with mock.patch.object(handoff, "STARTS", 3):

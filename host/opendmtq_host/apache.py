@@ -204,7 +204,7 @@ def httpd_conf(values, found, logs=("text", "info")):
         "SetEnvIfExpr \"%{REQUEST_URI} == '/opendmtq/live.php' && %{QUERY_STRING} =~ /^list=/\" nolog",
         "SetEnvIfExpr \"%{QUERY_STRING} == 'live=1' && %{REQUEST_URI} =~ m#^/opendmtq/(index\\.php)?$#\" nolog",
         # The way back from a sign-in service: its address has the service's one-time code.
-        'SetEnvIf Request_URI "^/opendmtq/sso/callback$" nolog unlogged',
+        'SetEnvIf Request_URI "^/opendmtq/sso/callback" nolog unlogged',
         f"CustomLog {log_pipe(found, 'access.log')} combined env=!nolog",
         # Every request to the figures' reader, the health checks and the live view's polls too (each a route there).
         METRICS_FORMAT,
@@ -231,7 +231,7 @@ def api_refusal(code, message):
 
 
 # The addresses a browser goes through on its way to a sign-in service and back (tools/opendmtq_tools/admin/sso.py).
-SSO_PATHS = "^/opendmtq/sso/(?:start|callback|open|out)$"
+SSO_PATHS = "^/opendmtq/sso/(?:start|callback/[a-z0-9-]{1,40}|open|out)$"
 
 
 def admin_conf(values):

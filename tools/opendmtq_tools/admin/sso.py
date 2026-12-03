@@ -262,16 +262,16 @@ def leave(provider_id, door, carry):
 
 # ------------------------------------------------------------------------------------------------ back
 
-@app.route(SSO + "/callback")
+@app.route(SSO + "/callback/<key>")
 @answers_always
-def sso_callback():
-    """The return address every service knows: what came of the sign-in, at the door it was begun at."""
+def sso_callback(key):
+    """A service's own return address: what came of the sign-in, at the door it was begun at."""
     state = request.args.get("state", "")
     gone = SIGNED_OUT.match(state)
     if gone:
         return signed_out(gone.group(1), gone.group(2))
     with db() as con:
-        came = handoff.back(con, request.args, mark_here(), core.ADMIN_USER, auth.client_ip())
+        came = handoff.back(con, request.args, mark_here(), core.ADMIN_USER, auth.client_ip(), key)
     if not came.door:
         # No sign-in of this browser's: over, or begun elsewhere. It is told so, with the way back to where it was begun.
         door = flows.door_of(state)
@@ -391,7 +391,7 @@ def sso_out():
             # The admin pages on the server PC's localhost: back to there.
             origin = "." + handoff.keep_from(con, visited()) if on_this_pc(visited()) else ""
             try:
-                to = oidc.sign_out_url(con, provider, handoff.return_url(this_pc.site_url()), f"signed-out.{door}{origin}") or to
+                to = oidc.sign_out_url(con, provider, handoff.return_url(this_pc.site_url(), provider.key), f"signed-out.{door}{origin}") or to
             except SignInError as e:
                 if not getattr(e, "again", False):
                     events.note(con, provider.id, door, e.outcome, e.why, address=auth.client_ip(), values=e.values)

@@ -2342,7 +2342,7 @@ class HostAdminConfTest(unittest.TestCase):
         # SSO-046: a browser's way to a sign-in service and back is passed on whatever the admin pages are kept to, with no rule
         # of who may come; the site's own question to the admin service never. The addresses are the server image's and the
         # admin service's own.
-        passed = '"^/opendmtq/sso/(?:start|callback|open|out)$"'
+        passed = '"^/opendmtq/sso/(?:start|callback/[a-z0-9-]{1,40}|open|out)$"'
         for values in ({"PUBLIC_HOST": "game.example.com:8790"}, {"PUBLIC_HOST": "192.168.0.10:8790"},
                        {"PUBLIC_HOST": "192.168.0.10:8790", "ADMIN_ON_PUBLIC_PORT": "no"}):
             with mock.patch.object(self.apache, "admin_port", lambda v: 18791):
@@ -2353,8 +2353,11 @@ class HostAdminConfTest(unittest.TestCase):
             self.assertIn('RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"', own)
         with open(os.path.join(ROOT, "server", "entrypoint.sh"), encoding="utf-8") as f:
             self.assertIn("ProxyPassMatch " + passed.replace("$", "\\$"), f.read())
+        # A service's own return address: as long a name as it can have there.
+        with open(os.path.join(ROOT, "tools", "opendmtq_tools", "signin", "providers.py"), encoding="utf-8") as f:
+            self.assertIn('KEY = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\\Z")', f.read())
         with open(os.path.join(ROOT, "tools", "opendmtq_tools", "admin", "sso.py"), encoding="utf-8") as f:
-            routes = set(re.findall(r'@app\.route\(SSO \+ "/(\w+)"', f.read()))
+            routes = set(re.findall(r'@app\.route\(SSO \+ "/(\w+)(?:/<key>)?"', f.read()))
         self.assertEqual(routes, {"start", "callback", "open", "out", "check"})
         # On each of the server image's three doors, before the site's own paths.
         with open(os.path.join(ROOT, "server", "apache", "opendmtq.conf"), encoding="utf-8") as f:

@@ -410,8 +410,8 @@ class Providers(FreshDatabases):
             try:
                 self.assertEqual(providers.change(d, p.id, {"name": "Renamed"}).name, "Renamed")
                 self.assertTrue(providers.turn(d, p.id, True).on)
-                providers.note_return(d, p.id, BASE + handoff.CALLBACK)
-                self.assertEqual(providers.one(d, p.id).settings["return_url"], BASE + handoff.CALLBACK)
+                providers.note_return(d, p.id, handoff.return_url(BASE, p.key))
+                self.assertEqual(providers.one(d, p.id).settings["return_url"], handoff.return_url(BASE, p.key))
             finally:
                 os.rename(files["cert"] + ".moved", files["cert"])
             # A new certificate with the key that is kept: looked at together.
@@ -462,10 +462,10 @@ class Providers(FreshDatabases):
 
     def test_the_return_address(self):
         # SSO-026: the server's address changed since the provider was told it; a provider that takes https alone.
-        p = providers.add(self.lite, {**OIDC, "settings": {**OIDC["settings"], "return_url": "http://192.168.1.10:8791/opendmtq/sso/callback"}})
-        now = handoff.return_url("http://192.168.1.11:8791/")
-        self.assertEqual(now, "http://192.168.1.11:8791/opendmtq/sso/callback")
-        self.assertEqual(providers.return_state(p, now), {"now": now, "registered": "http://192.168.1.10:8791/opendmtq/sso/callback",
+        p = providers.add(self.lite, {**OIDC, "settings": {**OIDC["settings"], "return_url": "http://192.168.1.10:8791/opendmtq/sso/callback/keycloak"}})
+        now = handoff.return_url("http://192.168.1.11:8791/", p.key)
+        self.assertEqual(now, "http://192.168.1.11:8791/opendmtq/sso/callback/keycloak")
+        self.assertEqual(providers.return_state(p, now), {"now": now, "registered": "http://192.168.1.10:8791/opendmtq/sso/callback/keycloak",
                                                           "moved": True, "fits": True})
         providers.note_return(self.lite, p.id, now)
         self.assertFalse(providers.return_state(providers.one(self.lite, p.id), now)["moved"])
@@ -473,6 +473,23 @@ class Providers(FreshDatabases):
         self.assertEqual([providers.return_state(google, u)["fits"] for u in
                           (now, "https://dmtq.example.com/x", "http://localhost:8791/x", "http://127.0.0.1:8791/x")], [False, True, True, False])
         self.assertFalse(providers.return_state(google, now)["moved"])
+
+    def test_each_service_has_a_return_address_of_its_own(self):
+        # SSO-026: named after its preset, the second one with a number, known before it is added; its own whatever is changed of
+        # it, and free again once it is removed.
+        for d in self.each():
+            self.assertEqual(providers.free_key(d, "keycloak"), "keycloak")
+            p, q = providers.add(d, OIDC), providers.add(d, {**OIDC, "name": "School"})
+            self.assertEqual((p.key, q.key, p.public(d)["key"], providers.free_key(d, "keycloak"), providers.free_key(d, "google")),
+                             ("keycloak", "keycloak-2", "keycloak", "keycloak-3", "google"))
+            self.assertEqual(providers.add(d, LDAP).key, "", "nobody is sent back from a directory")
+            bad = lambda key: why_of(providers.add, d, {**OIDC, "name": "Third", "key": key})
+            self.assertEqual({bad(key) for key in ("keycloak", "Keycloak", "a/b", "../check", "a" * 41, "-a", 5, ["a"])}, {"bad_fields"})
+            self.assertEqual(providers.add(d, {**OIDC, "name": "Third", "key": "our-office"}).key, "our-office")
+            self.assertEqual(providers.change(d, p.id, {"name": "Head office", "settings": {"client_id": "x"}}).key, "keycloak")
+            self.assertEqual(why_of(providers.change, d, p.id, {"key": "other"}), "bad_fields")
+            providers.remove(d, p.id)
+            self.assertEqual(providers.add(d, OIDC).key, "keycloak")
 
     def test_a_setting_of_a_later_release_has_its_default(self):
         # SSO-027: a row kept before a setting came, or written by hand, reads as a whole provider.

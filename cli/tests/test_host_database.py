@@ -551,8 +551,8 @@ class WindowsBundleTest(HostCase):
         warning = apache.httpd_conf(values, found, ("json", "warning"))
         self.assertIn('opendmtq-json "expr=%{REQUEST_STATUS} >= 500 && -z reqenv(\'unlogged\')"\n', warning)
         # The way back from a sign-in service, whose address has a one-time code, in none of them (and the image's the same).
-        self.assertIn('SetEnvIf Request_URI "^/opendmtq/sso/callback$" nolog unlogged\n', text)
-        self.assertIn('SetEnvIf Request_URI "^/opendmtq/sso/callback$" nolog liveview unlogged\n', read("server", "apache", "opendmtq.conf"))
+        self.assertIn('SetEnvIf Request_URI "^/opendmtq/sso/callback" nolog unlogged\n', text)
+        self.assertIn('SetEnvIf Request_URI "^/opendmtq/sso/callback" nolog liveview unlogged\n', read("server", "apache", "opendmtq.conf"))
         self.assertIn("&& -z reqenv(\\'unlogged\\')", read("server", "game", "src", "data", "logs.php"))
         self.assertIn(f"php_admin_value error_reporting {apache.QUIET_PHP}\n", warning)
         # Windows: the bundle's windowless php-win.exe with its php.ini, as the figures' reader.

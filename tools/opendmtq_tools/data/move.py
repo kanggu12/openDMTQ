@@ -21,6 +21,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -554,8 +555,14 @@ def put_providers(db, kept):
     with its server's key, which no backup holds: on another server they are typed again (signin/secrets.py)."""
     if kept["empty"]:
         made_here = {r["id"] for r in kept["providers"]}
-        put_rows(db, "IdentityProvider",
-                 [r for r in table_rows(db, "IdentityProvider") if r["id"] not in made_here] + kept["providers"])
+        ends = {r["callback"] for r in kept["providers"]}
+        rows = [r for r in table_rows(db, "IdentityProvider") if r["id"] not in made_here]
+        for r in rows:
+            # Two with one return address would be taken for each other: the one made here is in use.
+            if r["callback"] and r["callback"] in ends:
+                base = re.sub(r"-\d+\Z", "", r["callback"])[:36]
+                r["callback"] = next(end for end in (f"{base}-{n}" for n in range(2, 1000)) if end not in ends | {o["callback"] for o in rows})
+        put_rows(db, "IdentityProvider", rows + kept["providers"])
         return
     put_rows(db, "IdentityProvider", kept["providers"])
 
