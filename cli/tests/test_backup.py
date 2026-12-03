@@ -7,14 +7,16 @@ import os
 import re
 import sqlite3
 import stat
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from unittest import mock
 
-from opendmtq_cli import app, backup, db, keep_tokens
+from opendmtq_cli import app, backup, db, keep_tokens, system
 
-from .sandbox import REPO, Sandbox, done
+from .sandbox import REPO, Sandbox, done, killed_server
 
 
 # The sandbox replaces it (its archives hold a few bytes for a database); the real one, for the tests of it.
@@ -944,6 +946,48 @@ class RestoreSongsTest(unittest.TestCase):
 
 
 class DownTest(unittest.TestCase):
+    def test_a_stop_leaves_the_database_in_one_file(self):
+        # CLI-341: the containers are ended with the database open, so what was played last stays in dmtq.db3-wal, and dmtq.db3 alone
+        # (moved away, copied) lacks it. down moves it into the file in a container of what the admin pages ran, whichever image
+        # the folder names by now, before its backup. (Here that container is this PC's Python on the same file.)
+        real = subprocess.run
+        with Sandbox() as sb:
+            sb.state = "running"
+            killed_server(backup.DB)
+            self.assertIn("dmtq.db3-wal", os.listdir(os.path.dirname(backup.DB)))
+            runs = []
+
+            def container(cmd, stdin=None, **kwargs):
+                self.assertEqual([c for c in sb.compose_calls if c[0] in ("stop", "down")], [("stop", "server", "admin", "builder", "edge")])
+                runs.append(cmd)
+                # (compose.yaml has data/state as the admin pages' /data.)
+                self.assertEqual(cmd[-1], "/data/dmtq.db3")
+                return real([sys.executable, *cmd[cmd.index("-I"):-1], backup.DB], stdin=stdin, capture_output=True, text=True)
+
+            sb.programs[("docker", "inspect", "-f", "{{.Image}} {{.Config.User}}")] = done(0, "sha256:1234 33:33\n")
+            sb.programs[("docker", "run")] = container
+            self.assertEqual(sb.call(app.cmd_down), 0, sb.output())
+            self.assertEqual(os.listdir(os.path.dirname(backup.DB)), ["dmtq.db3"])
+            con = sqlite3.connect(backup.DB)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM Play").fetchone()[0], 5)
+            con.close()
+            self.assertEqual((len(runs), len(sb.backups())), (1, 1))
+            self.assertIn("--volumes-from opendmtq-admin --entrypoint python3 sha256:1234", " ".join(runs[0]).replace(system.project(), "opendmtq"))
+            # Stopped already: nothing beside the file, no container for it.
+            self.assertEqual(sb.call(app.cmd_down), 0, sb.output())
+            self.assertEqual(len(runs), 1)
+
+    def test_a_log_that_cannot_be_moved_stops_no_stop(self):
+        with Sandbox() as sb:
+            sb.state = "running"
+            killed_server(backup.DB)
+            sb.programs[("docker", "inspect", "-f", "{{.Image}} {{.Config.User}}")] = done(0, "sha256:1234 33:33\n")
+            sb.programs[("docker", "run")] = done(1, "", "database or disk is full\n")
+            self.assertEqual(sb.call(app.cmd_down), 0, sb.output())
+            self.assertIn("the newest changes stay in data/state/dmtq.db3-wal, beside the database: database or disk is full", sb.output())
+            self.assertIn(("down",), sb.compose_calls)
+            self.assertIn("dmtq.db3-wal", os.listdir(os.path.dirname(backup.DB)))
+
     def test_stops_even_when_the_online_snapshot_fails(self):
         with Sandbox() as sb:
             sb.write("data/state/dmtq.db3", b"db")

@@ -1006,6 +1006,7 @@ it runs ([testing.md](testing.md)):
 | CLI-329 | `game mail send` with two gifts; `game player` with a number nobody has | Refused with why, nothing sent; that there is no such player | `tools/tests/test_game_command.py#test_mails`, `tools/tests/test_game_command.py#test_one_player` | unit |
 | CLI-330 | `game lock` of 1,500 songs at once, `game mail send` with a picture of 350 KB | Kept and sent: the command is asked for no less than the API with a token | `tools/tests/test_game_command.py#test_locks`, `tools/tests/test_game_command.py#test_mails` | unit |
 | CLI-340 | Docker Compose's own backups: thirty made as the server stopped, beside the owner's, a daily one, one before an update and one before a restore; nine hundred names of every kind given to the command line's rule and to the admin pages' | Only the oldest of those made as it stopped goes; both rules say the same | `cli/tests/test_backup.py#test_each_kind_is_counted_alone`, `cli/tests/test_backup.py#test_the_admin_pages_keep_the_same` | unit |
+| CLI-341 | Docker Compose's `down` after scores were played, and where the log cannot be moved (a full disk) | `data/state` has `dmtq.db3` alone, every score in it; where it cannot be done that is said, the server stops and the log stays for the next start | `cli/tests/test_backup.py#test_a_stop_leaves_the_database_in_one_file`, `cli/tests/test_backup.py#test_a_log_that_cannot_be_moved_stops_no_stop` | unit |
 
 ## TS-DEPLOY: packaging and releases
 
@@ -1168,6 +1169,7 @@ it runs ([testing.md](testing.md)):
 | DEP-376 | CI on a push of the guides alone, right after a commit whose run passed, failed or was stopped by this push; GitHub not answering | The heavy jobs are skipped only after a commit CI passed on (before: they were skipped always, and CI passed with the code of the commit before never tested) | `cli/tests/test_ci.py#test_the_guides_alone_skip_nothing_after_a_commit_ci_did_not_pass` | unit |
 
 ## TS-WIN: the player for Windows and its installer
+| DEP-400 | A host install and the Windows zip stopped after scores were played: on the admin pages, with Ctrl+C, by the command; a server that ended at once (its window closed), then the command; another program reading the file | `data/state` has `dmtq.db3` alone, every score in it; where another program has the file open that is said and the log stays for the next start | `cli/tests/test_host_database.py#class StopTest`, `tests/host/run.sh#opendmtq stop: the database is in one file`, `tests/windows/wine.sh#the database is in one file` | unit |
 
 | ID | Scenario | Expected | Checked by | Stage |
 |:---|:---|:---|:---|:---:|

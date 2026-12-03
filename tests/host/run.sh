@@ -247,6 +247,8 @@ fi
 #    it never read is not this run's: two of the watch's rounds later the server still answers.
 inside "opendmtq stop" >/dev/null || true
 expect "opendmtq stop: nothing answers" is 000 "http://127.0.0.1:$PORT/opendmtq/health.php"
+# DEP-400: what was played last is in the file, not in a log beside it.
+expect "opendmtq stop: the database is in one file" inside "cd OpenDMTQ/data/state && test -s dmtq.db3 && ! ls dmtq.db3-* 2>/dev/null"
 inside "echo 0 > OpenDMTQ/.host/run/stop.request"
 inside "opendmtq start" >/dev/null || true
 expect "started again, healthy" is 200 "http://127.0.0.1:$PORT/opendmtq/health.php"

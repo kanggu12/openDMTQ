@@ -493,6 +493,8 @@ for _ in $(seq 1 15); do
 done
 left
 expect "and nothing of it is left running" test -z "$(left)"
+# DEP-400: what was played last is in the file, not in a log beside it.
+expect "the database is in one file ($(cd data/state && echo dmtq.db3*))" sh -c 'cd data/state && ! ls dmtq.db3-* 2>/dev/null'
 
 # CLI-265 on the Windows zip: the database's file gone while the window was closed. OpenDMTQ.exe repair names the newest
 # backup and the restore in the install's words, and ends with its own status; the start below notes the lost

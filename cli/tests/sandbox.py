@@ -34,6 +34,19 @@ def done(code=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], code, stdout, stderr)
 
 
+def killed_server(path, rows=5):
+    """The SQLite database of a server that was ended, not asked to close it, at path: a program of its own plays rows scores and
+    goes without a word, and all of them are in the log beside the file (dmtq.db3-wal)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    subprocess.Popen([sys.executable, "-I", "-c", "import os, sqlite3, sys\n"
+                      "con = sqlite3.connect(sys.argv[1])\n"
+                      "con.execute('PRAGMA journal_mode = WAL')\n"
+                      "con.execute('CREATE TABLE Play (score)')\n"
+                      "con.executemany('INSERT INTO Play VALUES (?)', [(n,) for n in range(int(sys.argv[2]))])\n"
+                      "con.commit()\n"
+                      "os._exit(9)", path, str(rows)]).wait()
+
+
 def check_answer(files):
     """server/edge/check.php's answer on files (cert, key, ca), standing in for it from the files themselves: none
     without a certificate or a key, else the certificate as it describes one ("DNS:" and "IP Address:" names, Unix
@@ -425,7 +438,8 @@ class Sandbox:
     def _run(self, cmd, *args, **kwargs):
         for prefix, result in self.programs.items():
             if tuple(cmd[:len(prefix)]) == prefix:
-                return result
+                # (A test's own stand-in for the program: a function of what it was called with.)
+                return result(cmd, *args, **kwargs) if callable(result) else result
         # This copy's version, for the pages (system.code_version: its commit, its release's tag): no git checkout in a
         # test's folder.
         if cmd[:1] == ["git"] and ("log" in cmd or "rev-parse" in cmd):

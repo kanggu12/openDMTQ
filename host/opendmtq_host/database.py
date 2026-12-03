@@ -17,7 +17,7 @@ import urllib.request
 
 from .paths import APP, CLI, DATA, ENV_FILE, ROOT, WINDOWS
 # After .paths, which puts the command line's modules on the path.
-from opendmtq_cli import db, env, game, look, signin
+from opendmtq_cli import db, env, game, look, one_file, signin
 from .output import die, ok, say, warn
 from .settings import listen_port, settings
 
@@ -338,6 +338,13 @@ def keeper_file(values=None):
     except ValueError:
         return None
     return s.path if s.dialect == "sqlite" else None
+
+
+def database_in_one_file(values=None):
+    """The stopped server's SQLite database in one file (cli/opendmtq_cli/one_file.py), so that a copy of dmtq.db3 is all of it.
+    Returns "" or why it could not be; "" on a network database, which has no file here."""
+    path = keeper_file(values)
+    return one_file.fold(path) if path else ""
 
 
 def accounts(values=None):

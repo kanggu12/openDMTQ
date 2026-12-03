@@ -34,6 +34,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 - The backups the server keeps are counted kind by kind: seven daily ones and 30 of any other. Before, the 30 newest of all
   stayed, and thirty players reset one after another pushed out the daily backups and the one from before an update.
+- Stopping the server leaves its SQLite database in one file. Before, what was played last stayed beside it in `dmtq.db3-wal`, and a
+  `dmtq.db3` that was copied or put aside alone lacked it; the guide's way back to the release before moves them together now.
 - On Windows a setting changed in the PC client and one changed in the running game in the same moment could lose each other,
   and a game that started in that moment could have the settings of a new install.
 - `OpenDMTQ-cmd.exe --set` beside a running game put back the volumes and the equaliser that were set in the game's Sound

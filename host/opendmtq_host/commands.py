@@ -17,7 +17,7 @@ from .programs import programs
 from .settings import admin_url, leave_port_80, listen_port, require_settings, settings, site_url
 from .folders import make_folders, tool, tools_env, version
 from .server import health, running_pid, running_port, wait_admin, wait_healthy
-from .database import described as database_described, lost_note, lost_now, lost_words, signin_attention, signin_moved
+from .database import database_in_one_file, described as database_described, lost_note, lost_now, lost_words, signin_attention, signin_moved
 
 
 def cmd_start(args):
@@ -85,12 +85,18 @@ def cmd_stop(args):
     """Stop the server started in the background."""
     pid = running_pid()
     if not pid:
+        # One that ended at once (its window closed, the computer switched off) left the newest changes beside its database.
+        database_in_one_file()
         ok("not running")
         return 0
     os.kill(pid, signal.SIGTERM)
     # It stops its programs first, then goes.
     for _ in range(60):
         if not running_pid():
+            # On Windows it was ended, its programs with it, before it could do this itself.
+            why = database_in_one_file()
+            if why:
+                warn(f"the newest changes stay in the database's log, beside it: {why}")
             ok("stopped")
             return 0
         time.sleep(0.5)

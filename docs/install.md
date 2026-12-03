@@ -260,7 +260,8 @@ differs, and phones install the app it builds.
 A release that changes the database's tables keeps the SQLite file as it was before its first start, as a backup named after
 the release it comes from: `opendmtq-server-backup-<time>-update-from-<version>.tar.gz`, **Before an update** on the Backups
 page. That release does not start on the newer tables, and goes on from this backup. What was played since the update is not in
-it. `<version>` below is the release to go back to.
+it, and stays in `data/newer` (with Docker in the backups that `down` and `restore` make). `<version>` below is the release to go
+back to.
 
 - **Docker:** in the clone's folder
 
@@ -271,12 +272,18 @@ it. `<version>` below is the release to go back to.
   ./opendmtq up
   ```
 
-- **Windows:** close the window, rename `data\state\dmtq.db3`, unpack that release's zip over the folder and start it. It starts
-  with an empty database, and its **Backups** page restores the backup.
+- **Windows:** close the window, put the newer tables' files aside in **Windows PowerShell**, unpack that release's zip over the
+  folder and start it. It starts with an empty database, and its **Backups** page restores the backup.
+
+  ```powershell
+  cd ~\OpenDMTQ
+  New-Item -ItemType Directory data\newer -ErrorAction Stop; Move-Item data\state\dmtq.db3* data\newer
+  ```
+
 - **Linux or macOS:** the same, with that release's own line:
 
   ```sh
-  ./opendmtq stop && mv data/state/dmtq.db3 data/state/dmtq-newer.db3
+  ./opendmtq stop && mkdir data/newer && mv data/state/dmtq.db3* data/newer/
   curl -fsSL https://raw.githubusercontent.com/kanggu12/openDMTQ/v<version>/host/get.sh | \
     OPENDMTQ_TARBALL_TAG=v<version> OPENDMTQ_TARBALL=https://github.com/kanggu12/openDMTQ/archive/refs/tags/v<version>.tar.gz sh
   ```

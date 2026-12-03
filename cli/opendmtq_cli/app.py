@@ -544,6 +544,8 @@ def cmd_down(args):
     finally:
         system.compose("down")
 
+        # Nothing has the database open now: its log goes into it.
+        backup.one_file()
 
 def cmd_restart(args):
     cmd_down(args)

@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from .sandbox import killed_server
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -127,6 +129,53 @@ class KeeperTest(HostCase):
         admin = self.make_server({}).commands()["admin"][0]
         self.assertLess(admin.index("waitress"), admin.index("--no-clear-untrusted-proxy-headers"))
         self.assertEqual(admin[-1], "opendmtq_tools.admin:app")
+
+
+class StopTest(HostCase):
+    def played(self, path):
+        con = sqlite3.connect(path)
+        try:
+            return con.execute("SELECT COUNT(*) FROM Play").fetchone()[0]
+        finally:
+            con.close()
+
+    def test_a_stop_leaves_the_database_in_one_file(self):
+        # DEP-400: the server's programs are ended with the database open, so what was played last stays in dmtq.db3-wal. The
+        # server's own stop (Ctrl+C, the Server page, the service) moves it into the file once they have ended.
+        killed_server(self.sqlite)
+        self.assertIn("dmtq.db3-wal", os.listdir(os.path.dirname(self.sqlite)))
+        s = self.server.Server.__new__(self.server.Server)
+        s.values, s.procs, s.builder, s.stopped_by_page, s.stopping, s.log = {}, {}, None, False, mock.Mock(), mock.Mock()
+        s.stop()
+        self.assertEqual(os.listdir(os.path.dirname(self.sqlite)), ["dmtq.db3"])
+        self.assertEqual(self.played(self.sqlite), 5)
+
+    def test_the_command_does_it_for_a_server_that_was_ended(self):
+        # DEP-400: on Windows the command ends the server, and a window that is closed ends it too: the command then moves the log.
+        for pids in ([None], [4321, 4321, None]):
+            killed_server(self.sqlite)
+            with mock.patch.object(self.commands, "running_pid", side_effect=pids), mock.patch.object(os, "kill") as kill, \
+                    mock.patch.object(self.commands.time, "sleep"), mock.patch.object(self.commands, "ok") as ok:
+                self.assertEqual(self.commands.cmd_stop(None), 0)
+            self.assertEqual((kill.call_count, ok.call_args.args), ((1, ("stopped",)) if pids[0] else (0, ("not running",))))
+            self.assertEqual(os.listdir(os.path.dirname(self.sqlite)), ["dmtq.db3"])
+            self.assertEqual(self.played(self.sqlite), 5)
+            os.remove(self.sqlite)
+
+    def test_nothing_is_lost_where_it_cannot_be_done(self):
+        # Another program reads the file: the log stays for the next start, and why is said. A server never started: no file is made;
+        # a database server has none.
+        self.assertEqual(self.database.database_in_one_file({}), "")
+        self.assertEqual(os.listdir(os.path.dirname(self.sqlite)), [])
+        self.assertEqual(self.database.database_in_one_file({"DATABASE_URL": "postgres://opendmtq@192.168.1.20/opendmtq"}), "")
+        killed_server(self.sqlite)
+        reader = sqlite3.connect(self.sqlite, isolation_level=None)
+        reader.execute("BEGIN")
+        self.assertEqual(reader.execute("SELECT COUNT(*) FROM Play").fetchone()[0], 5)
+        with mock.patch.object(self.database.one_file, "WAIT", 0.1):
+            self.assertEqual(self.database.database_in_one_file({}), "another program has it open")
+        reader.close()
+        self.assertEqual(self.played(self.sqlite), 5)
 
 
 class StartTest(HostCase):

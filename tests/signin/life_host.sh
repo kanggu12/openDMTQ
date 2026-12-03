@@ -189,8 +189,12 @@ EOF
   # this one's first start made of them as they were.
   before=$(inside 'ls data/backups | grep -e -update' || true)
   expect "the first start kept the database of $FROM as it was: $before" test -n "$before"
+  rows() { inside "python3 -c \"import sqlite3; con = sqlite3.connect('data/$1/dmtq.db3'); print(*(con.execute('SELECT COUNT(*) FROM ' + t).fetchone()[0] for t in ('SiteUser', 'IdentityProvider')))\"" | tr -d '\r'; }
+  played=$(rows state)
   stops
-  inside 'mv data/state/dmtq.db3 data/state/dmtq-newer.db3; rm -f data/state/dmtq.db3-wal data/state/dmtq.db3-shm'
+  expect "the stop left the database in one file" inside 'cd data/state && test -s dmtq.db3 && ! ls dmtq.db3-* 2>/dev/null'
+  # (The guide's Windows line is the same two steps in PowerShell.)
+  expect "its files put aside" inside 'mkdir data/newer && mv data/state/dmtq.db3* data/newer/'
   installs_release
   starts
   cat > "$WORK/back.sh" <<'EOF'
@@ -214,6 +218,7 @@ exit 1
 EOF
   comes_back() { docker exec -i "${AS[@]}" -e BEFORE="$before" -e OWNER_PASSWORD="$OWNER_PASSWORD" "$PC" bash -s < "$WORK/back.sh"; }
   expect "back to $FROM with the backup made before the update: its account signs in" comes_back
+  expect "the newer tables' file is whole ($played)" test "$(rows newer)" = "$played"
   echo "$([ $failures = 0 ] && echo PASS || echo FAIL) sign-in services on a server updated from $FROM ($WHERE): $failures failure(s)"
   exit $((failures > 0))
 fi

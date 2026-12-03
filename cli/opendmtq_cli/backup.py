@@ -178,6 +178,27 @@ def _copy_stopped_db(dest):
         system.warn(f"the database could not be made whole for the backup ({e}); copied as it is")
 
 
+def one_file():
+    """The stopped server's SQLite database in one file (one_file.py), so that a copy of dmtq.db3 is all of it. In a container of
+    what the admin pages ran, on their folders and as their user: the one image that is here whatever release the folder is at
+    now, and data/state is that user's. What cannot be done is said and nothing is lost: the next start reads the log."""
+    if network_database() or not os.path.isfile(DB) or not any(os.path.exists(DB + end) for end in ("-wal", "-journal")):
+        return
+    admin = system.container("admin")
+    r = subprocess.run(["docker", "inspect", "-f", "{{.Image}} {{.Config.User}}", admin], capture_output=True, text=True)
+    # (Containers that were removed another way: there is nothing to run it in.)
+    if r.returncode != 0 or len(r.stdout.split()) != 2:
+        return
+    image, user = r.stdout.split()
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "one_file.py"), "rb") as script:
+        r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none", "--user", user, "--volumes-from", admin,
+                            "--entrypoint", "python3", image, "-I", "-", "/data/dmtq.db3"],
+                           stdin=script, capture_output=True, text=True)
+    if r.returncode != 0:
+        system.warn("the newest changes stay in data/state/dmtq.db3-wal, beside the database: "
+                    + ((r.stderr or r.stdout).strip().splitlines() or ["the container ended without a word"])[-1])
+
+
 def create(reason="manual", protect=None):
     """Write one backup; returns its path, or None when there is nothing to back up yet.
 

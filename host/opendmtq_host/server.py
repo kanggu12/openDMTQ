@@ -26,7 +26,7 @@ from .settings import (admin_port, admin_url, choose_admin_port, forget_old_admi
 from .folders import php_command, server_env, tool, tools_env
 from . import apache
 from .apache import check_code_page, log_settings, write_configs
-from .database import damaged_words, database_problem, keeper_file, kept_before_update, lost_at_start
+from .database import damaged_words, database_in_one_file, database_problem, keeper_file, kept_before_update, lost_at_start
 
 # How often the running server looks at LOG_FORMAT and LOG_LEVEL again (seconds): a change on the admin pages holds
 # within it, as the image's watcher (server/game/src/data/logs.php --watch) has it.
@@ -638,6 +638,10 @@ class Server:
         # A build part-way stops too (it says so in build.json), rather than run on without the server.
         stop_process(self.builder, "app builder", asked=asked)
         self.log.close()
+        # Nothing has the database open now: its log goes into it.
+        why = database_in_one_file(self.values)
+        if why:
+            logging.warning("the newest changes stay in the database's log, beside it (%s-wal): %s", keeper_file(self.values), why)
 
 
 def pid_file():
