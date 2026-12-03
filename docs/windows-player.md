@@ -177,7 +177,7 @@ or its ID as `--status` lists them; without one, the server's only service: the 
 too, and Ctrl+C stops it; exit 0 signed in, 1 stopped, 2 refused; `--another-account` with it: its **Sign in with another
 account**), `--sign-out`, `--app`, `--records` (PLAY's **My
 records**), `--my-page` (PLAY's **My page on the site**, in the browser), `--set NAME=VALUE`, `--reset-keys` (the
-Controls page's **Reset keys**), `--audio-devices`,
+Controls page's **Reset keys**), `--reset-colour` (the Screen page's **Reset colour**), `--audio-devices`,
 `--language en|ko|system`, `--guide`, `--skip-guide` (the guide's **Skip**: the window opens on its pages), `--servers`
 (the servers it knows, as **Online** lists them), `--open-log player|launcher`, `--report FILE` (Help's report, into
 FILE, or into a folder under its own name), `--play`, `--update`, `--forget URL`, `--reset`, `--repair`,
@@ -202,6 +202,8 @@ applied, so one the launcher does not take changes none of them:
 | `render_scale` | `100`, `85`, `75`, `67`, `50` | Render scale |
 | `upscaler` | `fsr1`, `nis`, `bilinear` | Upscaler, below 100 % |
 | `anti_aliasing` | `off`, `cmaa2`, `smaa` | Anti-aliasing |
+| `hd_textures` | `on`, `off` | HD textures |
+| `brightness`, `contrast`, `saturation`, `gamma` | `0` (the game's own colours), or any number from -100 to 100 | Brightness, Contrast, Saturation, Gamma, in the **Colour** card; `--reset-colour` (its **Reset colour**) puts all four back to 0. A game that is running follows them at once |
 | `audio_device` | `default` (Windows' default output), or a device's id from `--audio-devices` | Device |
 | `audio_mode` | `shared`, `exclusive` | Mode |
 | `audio_buffer` | `low`, `normal`, `safe` | Buffer |
@@ -380,6 +382,17 @@ before.
   Anti-Aliasing 2) keeps text and thin lines sharp; **SMAA** (SMAA 1x, Ultra preset) smooths a little more, the game's
   words 5 % softer. The game's pictures are soft at their own edges already, so either changes little. Off is the
   default: the game's picture as it drew it, at no cost.
+- **HD textures** (on by default): in a window of more than 800 lines the game's pictures (notes, jackets, backgrounds,
+  menus) are larger on the screen than they were made, up to five times in 4K. The player makes each twice as wide and
+  high, its edges redrawn smooth, on the graphics card while the game runs, and keeps it in the game's data folder
+  (`pictures`, 1.5 GB at the most): each is made once on a PC, between songs, and the next start only reads it. The game
+  shows its own picture until the larger one is there. A song's video behind the notes is redrawn four times as wide and
+  high while it plays. The words, which the game sets from a font, stay as they are.
+- **Brightness, contrast, saturation and gamma**, each from -100 to 100 with the game's own colours at 0, are for this
+  PC's display: the game's finished picture goes through them, and a broadcast and a replay keep the game's own colours.
+  Black stays black and white stays white, whatever they are set to, and a colour keeps its hue. The bar, the notices, the
+  FPS counter and the sound panel over the game keep theirs. The still beside the sliders shows the change as a slider
+  moves, and so does a game that is running.
 
 How the player paces the frames, how the counter, the upscalers and the anti-aliasing work, and what was measured:
 [the picture](architecture.md#the-picture).

@@ -604,7 +604,57 @@ picture](windows-player.md#the-picture)):
   anti-aliasing comes first, at the size the game draws at. MSAA, which 0.9 offered, is gone: it left the game's picture
   as it was, and a setting of `msaa2`, `msaa4` or `msaa8` reads as CMAA 2. Temporal methods (DLSS, FSR 2 and 3, TAA,
   DLAA) need what a closed game does not hand over (its motion vectors and depth), and frame generation adds delay: none
-  of them is offered.
+  of them is offered. Tried on the running game all the same, with the picture shifted by parts of a pixel from frame to
+  frame: the frames before, added as they are, leave the line and the numbers trailing over the song, and held to the
+  colours around each point they leave no trail and soften the notes' rings and the song's video instead. The steps that
+  are left at an edge are in the game's own pictures, stretched, which no anti-aliasing takes away, and neither does
+  drawing at twice the window's size and bringing it down (the tilted cards of the music list apart): **HD textures** do.
+- **HD textures** make the game's pictures larger where they are stretched. The game's pictures were drawn for 720 lines,
+  and reach the window of a 4K display stretched 2 times (menus, gear), 3 to 4 times (jackets), 5 times (notes) and 8
+  times (a song's video), at 1440 lines two thirds and at 1080 half of that. Their compression for phones, in blocks of
+  four by four, shows as stairs at every slope. How it is done, in a window of more than 800 lines (a smaller one shows
+  the pictures as they are):
+  - **Pictures** (`src/sharper.cpp`, `sharper_win32.cpp`, `picture_enlarger.cpp`): as the game uploads one, a copy goes
+    to a thread of the lowest priority, which puts it through a small neural network for drawn pictures (Real-ESRGAN's
+    `animevideov3`) in Direct3D 11 compute shaders, on a device of its own that Windows puts behind the game's. The work
+    goes to the graphics card in pieces of one to two milliseconds, the newest picture first, and stops while a song is
+    played. See-through pictures go through over black and over white, which gives their edges back without a rim, and
+    each colour's level is put back after: only the edges are the network's. What comes out is twice as wide and high,
+    with smaller levels, in BC7 (one line a block through its colours and alphas, or one for each where a note's rim
+    needs two), and is kept in the game's data folder (`pictures`, 1.5 GB at the most, the least lately used first to
+    go) under a name made from the picture's own bytes: a server's own jackets and an update's new pictures are made
+    when they are first seen, and nothing has to be downloaded. The game's thread then uploads it 768 KB a frame and
+    binds it wherever the game binds its own. A picture the game writes in parts or draws into (a font's letters) stays
+    its own.
+  - **A song's video** (`film.cpp`), 512x256 at 30 frames a second, goes through three smaller networks (Anime4K's
+    Restore VL, then its Upscale x2 VL and M) in OpenGL ES, on the game's own thread, frame by frame: its thirty passes
+    are shared out over the swaps of the next 16 milliseconds, and its brightness comes out at 2048x1024: three fifths
+    of it theirs, the rest the video's own, stretched. They were taught drawn lines, which stay crisp at that share;
+    whole, they put a second edge into what a video shows blurred or moving fast. The programs are made once on a PC by
+    a thread with a display of its own, and kept beside the pictures. Before the first video each pass is timed on the
+    graphics card; where a frame of the video would take more than 5 ms of it, the video stays as it is, and the log
+    says so.
+  - **What they cost**, measured in a song with no VSync and a limit of 240 (RTX 4090, the PC busy with other work, the
+    runs with and without by turns): in 4K 239 and 224 frames a second without them and 240 and 224 with, 99 of a
+    hundred frames within 5.2 and 7.5 ms without and within 4.8 and 7.3 with; at 1080p 218 without and 222 with; no
+    period of the sound late in any. A frame of a video takes about 1 ms of the game's own thread and 0.3 ms of the
+    graphics card, over about four frames of the game. A picture takes 0.14 s of the card, once on a PC: 31 of them for
+    the menus, about ten for a song. Putting them in the place of the game's takes 0.1 to 0.2 s of the game's own thread
+    for a song, in pieces, on its loading screen. In a song they hold 260 MB of graphics memory and 130 to 290 MB of
+    main memory, and the folder has 207 MB after the menus and one song.
+- **Brightness, contrast, saturation and gamma** (`picture_colour.h`) are one pass over the finished frame, after the
+  upscaler and the anti-aliasing, and no pass at all while the four are at 0. Brightness and saturation work on light
+  (the encoded values to the power of 2.2), contrast and gamma on the encoded values, all but the saturation on the
+  strongest of a point's three channels with the other two in its share, so that a hue stays; each is a curve from 0 to 0
+  and from 1 to 1, so that black stays black and no bright note runs into the white. Half a level of a fixed pattern's
+  noise keeps the result's steps from showing as bands; the game's frame has 8 bits a channel, so that levels pulled
+  apart in a dark gradient are softened by it and not filled. It comes after the broadcast's and the replay's picture,
+  which keep the game's own colours (the four are for the display they are set on), and what the player draws over the
+  game is in a window of its own above it. The launcher's still is the same arithmetic over a drawn scene
+  (`client/opendmtq_client/picture.py`), and the player looks at the settings file four times a second: a running game
+  follows the sliders. On a display in HDR, Windows shows the game as it shows any other program of the standard range,
+  and the four stay within it; a display of a wide gamut without colour management shows every colour stronger, which a
+  saturation below 0 takes back.
 
 Measured on a 240 Hz display (4K, RTX 4090): 240 frames a second with VSync, none late in 480, in full screen at 100 %
 and at 50 %; a limit of 120, 120.0 frames a second, none late; VSync off, 240.6 frames a second, 95 % of the frames
