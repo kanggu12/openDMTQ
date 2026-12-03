@@ -332,6 +332,42 @@ class SetupTest(HostCase):
             self.assertFalse(self.commands.wait_admin(values, gone=lambda: True))
             self.assertEqual(clock[0], 106.0)
 
+    def test_the_sign_in_services_that_need_something_are_said(self):
+        # What the Compose commands say, on a host install: the new redirect addresses after host, port and the setup's other
+        # address, and in status the services that sign nobody in. Before the setup there is nothing to ask.
+        asked = []
+
+        def act(step, environ, what, at, args):
+            asked.append((what, at["host"]))
+            return {"ok": True, "items": [{"name": "Keycloak", "return_url": f"http://{at['host']}/opendmtq/sso/callback/keycloak", "says": "nobody can sign in now."}]}
+        values, said = {"PUBLIC_HOST": "192.168.1.10:8791", "LISTEN_PORT": "8791"}, []
+        answer = {"ok": True, "game_data": True, "songs": 3, "database": True, "players": 0}
+        say = lambda msg="", *rest: said.append(msg)
+        with mock.patch.object(self.database.db.InProcess, "run", lambda me, *a: act(*a)), mock.patch.object(self.database.HostPlace, "fetch", lambda *a, **k: (0, "")), \
+                mock.patch.multiple(self.database, settings=lambda: values, say=say, warn=say), \
+                mock.patch.multiple(self.commands, settings=lambda: dict(values), require_settings=lambda: dict(values), health=lambda v: answer, say=say, tell=say, warn=say, ok=say,
+                                    app_manifest=lambda: None, build_status=lambda: {}, running_pid=lambda: None), \
+                mock.patch.object(self.commands.env, "save", lambda path, updates: values.update(updates)), mock.patch.object(self.commands.env, "drop", lambda *a: None), \
+                mock.patch("opendmtq_host.settings.bindable", lambda port: True), mock.patch.object(self.commands.look, "banner", lambda version: None):
+            for run, host in ((lambda: self.commands.cmd_host(argparse.Namespace(address="192.168.1.20")), "192.168.1.20:8791"),
+                              (lambda: self.commands.cmd_port(argparse.Namespace(port=8793)), "192.168.1.20:8793")):
+                del said[:], asked[:]
+                self.assertEqual(run(), 0)
+                self.assertEqual(asked, [("moved", host)])
+                self.assertRegex("\n".join(said), rf"registered there, people can sign in with it again:\n.*Keycloak +http://{re.escape(host)}/opendmtq/sso/callback/keycloak")
+            # The address it has already: nothing changed, nothing said.
+            del asked[:]
+            self.commands.cmd_host(argparse.Namespace(address="192.168.1.20"))
+            self.assertEqual(asked, [])
+            del said[:]
+            self.commands.cmd_status(None)
+            self.assertEqual(asked, [("attention", "192.168.1.20:8793")])
+            self.assertRegex("\n".join(said), r"Sign-in +Keycloak: nobody can sign in now\.")
+            values.clear()
+            del asked[:]
+            self.commands.cmd_status(None)
+            self.assertEqual(asked, [])
+
     def test_a_lost_database_is_said_at_the_terminals_start_and_status(self):
         # CLI-271: after a start found data/state/dmtq.db3 gone and went on with a new, empty one (its note beside it),
         # `opendmtq start` and `opendmtq status` say so in the terminal, with the backup that holds the data from before

@@ -574,7 +574,9 @@ class Directory(OnAServer):
         self.assertEqual(self.kept()[-1].settings["ca"], one.settings["ca"])
         self.post({**mine, "ca_path": ""})
         self.assertEqual(self.kept()[-1].settings["ca"], "")
-        page = self.post({**mine, "ca_path": "/nowhere/ca.pem", "step": "check"}, script=True, follow_redirects=True).get_data(as_text=True)
+        # A path is read where the server sees the server PC's files.
+        with mock.patch.object(admin.setup, "HOST_INSTALL", True):
+            page = self.post({**mine, "ca_path": "/nowhere/ca.pem", "step": "check"}, script=True, follow_redirects=True).get_data(as_text=True)
         self.assertEqual(self.wrong(page), (f"w-{one.id}-connect", "ca_path", "The server PC cannot read that file."))
 
     def test_an_account_is_linked_to_its_person(self):

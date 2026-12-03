@@ -380,6 +380,31 @@ class BuildStatusTest(unittest.TestCase):
             self.assertIn("FAILED: signing failed", sb.output())
 
 
+class SignInServicesTest(unittest.TestCase):
+    """The sign-in services that are on and sign nobody in, in doctor's and status's words (before: everything was fine)."""
+
+    def test_doctor_and_status_name_them(self):
+        says = 'nobody can sign in until its client secret is entered again: ./opendmtq signin change "Keycloak" --client-secret-file -'
+        with Sandbox() as sb:
+            install(sb)
+            # Asked where the admin pages run: nothing more is started for a look.
+            sb.programs[("docker", "exec")] = subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "items": [{"name": "Keycloak", "says": says}]}) + "\n", "")
+            self.assertEqual(checks.doctor(), 1, sb.output())
+            self.assertIn(f"Keycloak: {says}", sb.output())
+            self.assertEqual(sb.tool_calls, [])
+        with Sandbox() as sb:
+            install(sb)
+            sb.programs[("docker", "exec")] = subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "items": [{"name": "Keycloak", "says": says}]}) + "\n", "")
+            sb.call(app.cmd_status)
+            self.assertIn(f"sign-in Keycloak: {says}", " ".join(sb.output().split()))
+            # A server without services, or whose database cannot say it now: no line.
+            for answer in ('{"ok": true, "items": []}', '{"ok": false, "why": "old_schema"}', "Traceback", ""):
+                sb.programs[("docker", "exec")] = subprocess.CompletedProcess([], 0, answer, "")
+                before = len(sb.output())
+                sb.call(app.cmd_status)
+                self.assertNotIn("sign-in", sb.output()[before:])
+
+
 class WordingTest(unittest.TestCase):
     def test_an_app_without_the_runtime_is_for_phones_that_run_32_bit_apps(self):
         # It runs on 64-bit phones that still run 32-bit apps too, not on 32-bit phones only.

@@ -5,6 +5,7 @@ tests/signin/run.sh's."""
 import argparse
 import importlib.util
 import io
+import json
 import os
 import sqlite3
 import sys
@@ -70,13 +71,19 @@ def found(con, provider, login, until=None):
     return Person("id-sena", "sena", "Sena Kim", "", ["players"])
 
 
+# Why a test stops where a case gives it a reason: a signin/errors.py SignInError, None for a test that passes.
+STOPS = []
+
+
 def tried(con, kind, fields, old=None, return_url="", login="", password=""):
-    """A test that stops at a wrong secret, or at nothing."""
+    """A test that stops at a wrong secret, at STOPS' reason, or at nothing."""
     bad = {k: v for k, v in providers.check_fields(kind, fields, old).items() if k.startswith(("settings", "secrets", "rules"))}
     if bad:
         raise trial.BadFields(bad)
     if kind == "oidc" and (fields.get("secrets") or {}).get("client_secret") == "wrong":
         return trial.answer(kind, {"reach": {"fact": "ms", "ms": 12}}, SignInError("client_wrong", client="opendmtq"))
+    if STOPS:
+        return trial.answer(kind, {}, STOPS[-1])
     person = {"login": login, "name": "Sena Kim", "email": "", "groups": ["players"]} if login else None
     return trial.answer(kind, {"reach": {"fact": "ms", "ms": 12}, **({"return": {"fact": "return", "return_url": return_url}} if kind == "oidc" else {})},
                         None, {"person": person})
@@ -280,6 +287,89 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.run_it("unlink", "minseo", "Active Directory"), (0, "ok minseo is no longer linked to Active Directory."))
         self.assertEqual(self.run_it("unlink", "minseo", "Active Directory")[0], 1)
         self.assertIn("nobody", self.run_it("link", "nobody", "Keycloak")[1])
+
+    def test_what_makes_a_step_pass_is_said_by_this_commands_options(self):
+        self.keycloak()
+        self.directory()
+        self.addCleanup(STOPS.clear)
+        for service, why, values, fix in (
+                ("Keycloak", "tls_authority", {"host": "id.example.com"}, "--ca FILE gives that authority's certificate."),
+                ("Keycloak", "client_cert_needed", {}, "--client-cert FILE and --client-key FILE give the client certificate and its key."),
+                ("Keycloak", "secret_unreadable", {}, "--client-secret-file FILE (- to type it) gives it again."),
+                ("Active Directory", "secret_missing", {}, "--bind-password-file FILE (- to type it) gives it."),
+                ("Active Directory", "rules_refuse", {"login": "sena"}, "--who, --group and --domain say who can sign in."),
+                ("Active Directory", "no_account", {"login": "sena"}, './opendmtq signin link ACCOUNT "Active Directory" links one; --who all has')):
+            STOPS.append(SignInError(why, **values))
+            status, said = self.run_it("test", service)
+            self.assertEqual(status, 1, said)
+            self.assertIn(fix, said)
+        # Whatever stops a test, its line names no step or button of the web pages, which are not here.
+        for why in trial.FIXES:
+            STOPS.append(SignInError(why))
+            for service in ("Keycloak", "Active Directory"):
+                self.assertNotRegex(self.run_it("test", service)[1], r"(?i)certificates step|under Change|under People|tile|Accounts page|Sign-in page|left empty|\{")
+
+    def test_the_servers_address_changed(self):
+        # What a command that changes the address says at its end: the new address to register at each service.
+        self.run_it()
+        self.place.out = []
+        signin.SignIn(self.place, db.InProcess()).moved("game.example.net:9000")
+        self.assertEqual(self.place.out, [])
+        self.keycloak()
+        self.directory()
+        self.run_it("add", "google", "--client-id", "x", "--client-secret-file", self.secret, "--off")
+
+        def moved(host):
+            self.place.out = []
+            signin.SignIn(self.place, db.InProcess()).moved(host)
+            return self.place.out
+        callback = "http://game.example.net:9000/opendmtq/sso/callback/"
+        self.assertEqual(moved("game.example.net:9000"), [
+            "", "note The redirect address of each sign-in service changes with it. Once the new one is registered there, people can sign in with it again:",
+            f"Keycloak: {callback}keycloak", f"Google: {callback}google", ": Google takes only addresses that start with https, except localhost."])
+        # One that somebody came back from at that address has it registered already: the way back names the other alone.
+        con = self.con()
+        one = next(p for p in providers.listed(con) if p.name == "Keycloak")
+        con.execute("UPDATE IdentityProvider SET settings = ? WHERE id = ?", (json.dumps({**one.settings, "return_url": callback + "keycloak"}), one.id))
+        self.assertNotIn(f"Keycloak: {callback}keycloak", moved("game.example.net:9000"))
+        # Over HTTPS, as the server says it is reached.
+        self.place.fetch = lambda path, token=None: (200, '{"https": true}')
+        self.assertIn("Keycloak: https://game.example.net:9000/opendmtq/sso/callback/keycloak", moved("game.example.net:9000"))
+        # A database that cannot say it stops no change of the address: nothing is said.
+        os.remove(self.place.environ()["OPENDMTQ_DB"])
+        self.assertEqual(moved("play.example.net"), [])
+
+    def test_what_is_on_and_signs_nobody_in(self):
+        # What status and doctor say of the services, beside what the Status page does.
+        attention = lambda: signin.SignIn(self.place, db.InProcess()).attention()
+        self.assertEqual(attention(), [])
+        self.keycloak()
+        self.directory()
+        self.assertEqual(attention(), [])
+        con = self.con()
+        ids = {p.name: p for p in providers.listed(con)}
+
+        def put(name, **columns):
+            con.execute(f"UPDATE IdentityProvider SET {', '.join(f'{c} = ?' for c in columns)} WHERE id = ?", (*columns.values(), ids[name].id))
+        # Known there by another address; not reached at its last sign-in.
+        put("Keycloak", settings=json.dumps({**ids["Keycloak"].settings, "return_url": "http://192.168.0.9/opendmtq/sso/callback/keycloak"}))
+        put("Active Directory", fail_at=200, fail_why="no_answer", fail_values=json.dumps({"host": "dc1.corp.example", "port": 636}))
+        self.assertEqual(attention(), [
+            ("Keycloak", "nobody can sign in until its redirect address is registered there: "
+                         "http://play.example.com:8791/opendmtq/sso/callback/keycloak"),
+            ("Active Directory", "nobody can sign in now. Nothing answers at dc1.corp.example. "
+                                 'Test it: ./opendmtq signin test "Active Directory"')])
+        # Restored without the key its secret was kept with.
+        put("Keycloak", settings=json.dumps(ids["Keycloak"].settings))
+        put("Active Directory", fail_at=None, fail_why=None)
+        con.execute("DELETE FROM ServerKey WHERE name = 'secrets'")
+        self.assertEqual(attention(), [
+            ("Keycloak", 'nobody can sign in until its client secret is entered again: ./opendmtq signin change "Keycloak" --client-secret-file -'),
+            ("Active Directory", 'nobody can sign in until its password is entered again: ./opendmtq signin change "Active Directory" --bind-password-file -')])
+        # Off, it is meant to sign nobody in.
+        self.run_it("off", "Keycloak")
+        self.run_it("off", "Active Directory")
+        self.assertEqual(attention(), [])
 
     def test_a_server_that_is_not_ready(self):
         path = self.place.environ()["OPENDMTQ_DB"]

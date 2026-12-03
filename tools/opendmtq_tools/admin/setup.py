@@ -900,7 +900,7 @@ def setup_start():
     sign_in_owner()
     changed("setup:signin", auth.client_ip())
     # The step the link names, or (none named) the first one left.
-    return redirect(url_for("setup_page", step=request.args.get("step") or None))
+    return redirect(url_for("setup_page", step=request.args.get("step") or None, moved=request.args.get("moved") or None))
 
 
 def database_choice():
@@ -928,12 +928,13 @@ def database_choice():
             "group": group}
 
 
-def back_after_restart(step):
+def back_after_restart(step, moved=None):
     """Where the setup goes on after a restart it asked for: on the server PC signed in again by a one-time key (these
-    pages' sessions may end with it); from anywhere else the sign-in page, which leads back to the setup."""
+    pages' sessions may end with it); from anywhere else the sign-in page, which leads back to the setup. moved: 1 where the
+    step then names the sign-in services whose redirect address is another now."""
     if from_this_pc():
-        return url_for("setup_start", key=new_signin_key(), step=step)
-    return url_for("setup_page", step=step)
+        return url_for("setup_start", key=new_signin_key(), step=step, moved=moved)
+    return url_for("setup_page", step=step, moved=moved)
 
 
 @app.route(BASE + "/setup/database/test", methods=["POST"])
@@ -1000,6 +1001,12 @@ def setup_page():
     step = request.args.get("step", "")
     if step not in STEPS:
         step = next((s for s in STEPS if not done[s]), "app")
+    # Back from a change of the address with sign-in services that know this server by the one before.
+    if request.args.get("moved"):
+        from . import lifecycle
+        words = lifecycle.signin_words(lifecycle.signin_addresses(core.PUBLIC_HOST))
+        if words:
+            flash(words, "note")
     job_id = request.args.get("job", "")
     job = jobs._jobs.get(job_id)
     view = {"step": step, "done": done, "steps": STEPS, "words": step_words(), "host_install": HOST_INSTALL,
@@ -1197,17 +1204,8 @@ def setup_address():
     """Change the address phones use and restart the server for it (host install only): the app is built again for it
     at the start."""
     back = []
-
-    def way_back():
-        # On the server PC the browser comes back signed in after the restart (these pages' sessions end with it).
-        # From anywhere else that link would not open: the sign-in page leads back to the setup instead.
-        if from_this_pc():
-            back.append(url_for("setup_start", key=new_signin_key(), step="players"))
-        else:
-            back.append(url_for("setup_page", step="players"))
-
     try:
-        change_address(request.form.get("host", ""), way_back)
+        change_address(request.form.get("host", ""), lambda moved: back.append(back_after_restart("players", 1 if moved else None)))
     except Refused as e:
         if e.code == "host_only":
             abort(404)
@@ -1222,8 +1220,8 @@ def setup_address():
 def change_address(typed, before_restart=None):
     """Changes the address phones use to another private address of this PC (typed: an IPv4 address; the port stays as
     it is), writes it to .env and asks the host program to start every program again for it. before_restart: what to do
-    once the address is written, before the restart is asked for (the page makes its way back in). Returns the new
-    address. On a host install only."""
+    once the address is written, before the restart is asked for (the page makes its way back in), with the sign-in
+    services' new addresses. Returns the new address and those (lifecycle.signin_addresses). On a host install only."""
     if not (HOST_INSTALL and ENV_FILE and RUN_DIR):
         raise Refused(404, "host_only", message=HOST_ONLY)
     host = (typed or "").strip()
@@ -1239,6 +1237,8 @@ def change_address(typed, before_restart=None):
     # The address in use already: nothing to change, and no restart for it.
     if new == core.PUBLIC_HOST:
         raise Refused(409, "same_address", message=f"The server uses {new} already.")
+    from . import lifecycle
+    moved = lifecycle.signin_addresses(new)
     with _busy_lock:
         # A restart now would cut off the import or the build that runs.
         why = busy()
@@ -1246,12 +1246,12 @@ def change_address(typed, before_restart=None):
             raise Refused(409, "busy", why)
         save_env({"PUBLIC_HOST": new})
         if before_restart:
-            before_restart()
+            before_restart(moved)
         with open(os.path.join(RUN_DIR, "restart.request"), "w", encoding="ascii") as f:
             f.write(str(int(time.time())))
     # The address as it now is, its port too: the one the pages and phones use from here.
     changed("setup:address", new)
-    return new
+    return new, moved
 
 
 @app.route(BASE + "/server/stop", methods=["POST"])

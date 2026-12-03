@@ -102,7 +102,7 @@ const check = (name, ok, detail = '') => {
       await next();
       await owner.waitForSelector(`${S} .step.on .field-error`, { timeout: LONG }).catch(() => {});
       const box = await owner.$eval(`${S} .step.on [data-drop]`, d => ({ at: d.closest('[data-page]').dataset.page, named: d.querySelector('[data-name]').textContent, shown: !!d.querySelector('.pem-box').getClientRects().length, why: d.querySelector('.field-error')?.textContent }));
-      check('a file that is no certificate is said under its box, which keeps its name', box.at === 'certs' && box.shown && box.named.startsWith(path.basename(wrong)) && box.why === 'There is no certificate in this file.', JSON.stringify(box));
+      check('a file that is no certificate is said under its box, which keeps its name', box.at === 'certs' && box.shown && box.named.startsWith(path.basename(wrong)) && box.why === 'There is no certificate in it.', JSON.stringify(box));
       if (process.env.OUT) await owner.screenshot({ path: path.join(process.env.OUT, 'walk-wrong-file.png') });
     }
     await (await owner.$(`${S} .step.on input[type=file]`)).uploadFile(process.env.CA);
@@ -255,7 +255,7 @@ const check = (name, ok, detail = '') => {
     await owner.click(`${S} [data-back]`);
     await pause(200);
     // (The path is offered where the server reads the server PC's files. The page does the same with it there, so it is asked for here.)
-    await owner.$eval(`${S} .step.on [data-way]`, b => { b.hidden = false; });
+    await owner.$eval(`${S} .step.on [data-way]`, b => { b.hidden = b.parentElement.hidden = false; });
     await owner.click(`${S} .step.on [data-way]`);
     await pause(150);
     await next();

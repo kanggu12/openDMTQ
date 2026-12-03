@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "e01b474f",
+ "commit": "d9d81f2e",
  "dialects": [
   "mysql",
   "mariadb",
@@ -496,7 +496,7 @@
    "mariadb": "SELECT COUNT(*) FROM LiveSwitch WHERE playing = 1 AND play_at > :since",
    "pgsql": "SELECT COUNT(*) FROM \"LiveSwitch\" WHERE playing = 1 AND play_at > :since",
    "where": [
-    "cli/opendmtq_cli/app.py:1307"
+    "cli/opendmtq_cli/app.py:1312"
    ]
   },
   {
@@ -650,7 +650,7 @@
    "mariadb": "SELECT COUNT(*) FROM SiteUser",
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\"",
    "where": [
-    "host/opendmtq_host/database.py:286",
+    "host/opendmtq_host/database.py:305",
     "server/portal/auth.php:463"
    ]
   },
@@ -2399,7 +2399,7 @@
    "pgsql": "SELECT COUNT(*) FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
     "tools/opendmtq_tools/admin/backups.py:362",
-    "tools/opendmtq_tools/admin/status.py:459"
+    "tools/opendmtq_tools/admin/status.py:470"
    ]
   },
   {
@@ -2758,7 +2758,7 @@
    "pgsql": "INSERT INTO \"AuditLog\" (at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
     "tools/opendmtq_tools/admin/insights.py:411",
-    "tools/opendmtq_tools/signin/command.py:206"
+    "tools/opendmtq_tools/signin/command.py:257"
    ]
   },
   {
@@ -3385,7 +3385,7 @@
    "mariadb": "SELECT COUNT(*) FROM Play",
    "pgsql": "SELECT COUNT(*) FROM \"Play\"",
    "where": [
-    "tools/opendmtq_tools/admin/status.py:460"
+    "tools/opendmtq_tools/admin/status.py:471"
    ]
   },
   {
@@ -3394,8 +3394,8 @@
    "mariadb": "SELECT COUNT(*) FROM PlayLog WHERE played_at > ?",
    "pgsql": "SELECT COUNT(*) FROM \"PlayLog\" WHERE played_at > ?",
    "where": [
-    "tools/opendmtq_tools/admin/status.py:464",
-    "tools/opendmtq_tools/admin/status.py:465"
+    "tools/opendmtq_tools/admin/status.py:475",
+    "tools/opendmtq_tools/admin/status.py:476"
    ]
   },
   {
@@ -3404,7 +3404,7 @@
    "mariadb": "SELECT COUNT(DISTINCT user_id) FROM PlayLog WHERE played_at > ?",
    "pgsql": "SELECT COUNT(DISTINCT user_id) FROM \"PlayLog\" WHERE played_at > ?",
    "where": [
-    "tools/opendmtq_tools/admin/status.py:466"
+    "tools/opendmtq_tools/admin/status.py:477"
    ]
   },
   {
@@ -4246,7 +4246,7 @@
    "mariadb": "SELECT name FROM SiteUser WHERE name = ?",
    "pgsql": "SELECT name FROM \"SiteUser\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/signin/command.py:49"
+    "tools/opendmtq_tools/signin/command.py:70"
    ]
   },
   {

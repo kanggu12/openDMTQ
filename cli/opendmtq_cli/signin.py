@@ -93,11 +93,19 @@ class SignIn:
 
     # -------------------------------------------------------------------------------------------- the steps
 
+    def host(self):
+        """This server's address as it is set, "" before the setup."""
+        return os.environ.get("PUBLIC_HOST") or self.place.values().get("PUBLIC_HOST", "")
+
     def where(self):
         """How people reach this server, which the addresses to register and the one-time ones are made of: {"host", "https"}."""
-        host = os.environ.get("PUBLIC_HOST") or self.place.values().get("PUBLIC_HOST", "")
+        host = self.host()
         if not host:
             self.place.die(f"PUBLIC_HOST is not set: run {self.place.cli} setup first")
+        return self.reached(host)
+
+    def reached(self, host):
+        """The same at an address."""
         # The server says it itself while it runs; on a local network address nobody is sent to HTTPS.
         _, body = self.place.fetch("/opendmtq/health.php")
         try:
@@ -140,6 +148,27 @@ class SignIn:
         words = {"none": "the server has no database yet: start it once first",
                  "old_schema": f"the database is not prepared for this release yet: {self.place.cli} db migrate does it"}.get(why)
         self.place.die(words or f"The database cannot be used: {db.why_words(why, answer.get('detail', ''), db.where_of(answer))}")
+
+    # -------------------------------------------------------------------------------------------- beside other commands
+
+    def moved(self, host):
+        """What another address of the server asks of its services, said by the command that changed it: the new address to register
+        at each one that knows the server by another. Nothing where there is none, or where the database cannot say it now."""
+        self.at = self.reached(host)
+        items = self.step("moved").get("items")
+        if items:
+            self.place.say("")
+            self.place.warn("The redirect address of each sign-in service changes with it. Once the new one is registered there, people "
+                            "can sign in with it again:")
+            self.place.rows([row for one in items for row in ((one["name"], one["return_url"]), *([("", one["says"])] if one["says"] else []))])
+
+    def attention(self):
+        """The services that are on and sign nobody in as they stand: [(name, why and what there is to do)], [] where the database
+        cannot say it now."""
+        if not self.host():
+            return []
+        self.at = self.where()
+        return [(one["name"], one["says"]) for one in self.step("attention").get("items") or []]
 
     # -------------------------------------------------------------------------------------------- what is typed
 

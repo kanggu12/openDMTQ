@@ -109,6 +109,45 @@ class Pages(unittest.TestCase):
                 # One button of a tile, and it is none of the page's lit ones.
                 self.assertEqual(foot.count("btn-primary"), 0)
 
+    def test_a_certificate_by_its_path_only_where_the_server_reads_one(self):
+        # In a container there is no file of the server PC's: the file's contents alone, and an answer that says so.
+        self.install.sign_in()
+        way = r'<button type="button"[^>]*data-way[^>]*>'
+        for host_install in (False, True):
+            with self.subTest(host_install=host_install), mock.patch.object(signin_page.signin_work.setup, "HOST_INSTALL", host_install):
+                with self.serving():
+                    page = self.page()
+                # The button, and the row under the box, which has nothing else on a new service.
+                for part in (way, r'<div class="drop-ways"[^>]*>'):
+                    found = re.findall(part, page)
+                    self.assertEqual([" hidden" in b for b in found], [not host_install] * 3, part)
+                with test_admin.admin.app.test_request_context():
+                    said = signin_page.signin_work.refusal(signin_page.signin_work.BadFields({"settings.ca": "missing_file"}), "keycloak", "").extra
+                self.assertEqual(said["fields"], {"ca": "missing_file"})
+                self.assertEqual(said["says"], "The server PC cannot read that file." if host_install else
+                                 "This server cannot open a file by its path. The file's contents are needed, from -----BEGIN to the end.")
+
+    def test_the_status_page_names_a_service_that_signs_nobody_in(self):
+        self.install.sign_in()
+        stopped = [
+            (service(problem="secret_unreadable"), "Nobody can sign in with Keycloak: its client secret has to be entered again.",
+             "Keycloak: 클라이언트 시크릿을 다시 입력해야 로그인할 수 있습니다."),
+            (service("ad", problem="secret_unreadable"), "Nobody can sign in with Active Directory: the password of its service account has to be entered again.",
+             "Active Directory: 서비스 계정 비밀번호를 다시 입력해야 로그인할 수 있습니다."),
+            (service("okta", returns={"now": BACK, "moved": True}), "Nobody can sign in with Okta until its redirect address is registered there.",
+             "Okta: 리디렉션 주소를 서비스에 등록해야 로그인할 수 있습니다."),
+            (service("ad", fail_at=int(time.time()), fail_why="no_answer"), "Nobody can sign in with Active Directory now. Nothing answers at dc1.corp.example:636",
+             "Active Directory: 지금 로그인할 수 없습니다. ")]
+        for row, english, korean in stopped:
+            for lang, words in (("en", english), ("ko", korean)):
+                with self.subTest(words), self.serving(row):
+                    page = html.unescape(self.page("/opendmtq/admin/", lang))
+                    self.assertIn(words, page.replace("\u2060", "").replace("\u200b", "").replace("<wbr>", ""))
+                    self.assertIn(f'href="/opendmtq/admin/signin#way-{row["id"]}"', page)
+        # One in use, one nobody has signed in with yet, one that is off and one whose steps were closed: nothing.
+        with self.serving(service(), service("google", ok_at=None), service("okta", on=False), service("authentik", on=False, never_on=True)):
+            self.assertNotIn("/opendmtq/admin/signin#way-", self.page("/opendmtq/admin/"))
+
     def test_a_service_is_added_with_under_five_answers(self):
         self.install.sign_in()
         with self.serving():

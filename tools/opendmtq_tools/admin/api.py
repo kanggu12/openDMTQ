@@ -1537,8 +1537,8 @@ def setup_import(args):
 def setup_address(args):
     """PUT /setup/address: the setup's address step (setup.change_address). The server starts again: 202, with the
     instance that changes once it has."""
-    new = setup.change_address(args["address"])
-    return {"address": new, "restarting": True, "instance": setup.STARTED}, 202
+    new, moved = setup.change_address(args["address"])
+    return {"address": new, "restarting": True, "instance": setup.STARTED, "sign_in_addresses": moved}, 202
 
 
 @handler

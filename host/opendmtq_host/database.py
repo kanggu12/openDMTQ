@@ -9,6 +9,7 @@ drivers).
     ./opendmtq metrics
 """
 
+import contextlib
 import os
 import subprocess
 import urllib.error
@@ -195,6 +196,24 @@ class HostPlace(db.Place):
 def run_signin(name, args):
     """One of the sign-in services' commands (cli/opendmtq_cli/signin.py add_commands' names), here."""
     return here(lambda: signin.dispatch(signin.SignIn(HostPlace(), db.InProcess()), name, args))
+
+
+def signin_moved(before):
+    """After the server's address changed from before: what its sign-in services need (signin.SignIn.moved)."""
+    now = settings().get("PUBLIC_HOST", "")
+    if before and now != before:
+        with contextlib.suppress(ImportError):
+            signin.SignIn(HostPlace(), db.InProcess()).moved(now)
+
+
+def signin_attention():
+    """The sign-in services that are on and sign nobody in as they stand, as the Status page says them: [(name, why and what there is
+    to do)], [] for none and where the database cannot say it now."""
+    try:
+        return signin.SignIn(HostPlace(), db.InProcess()).attention()
+    except ImportError:
+        # (A library this Python lacks: the commands of the services and the database say which.)
+        return []
 
 
 def run(name, args):

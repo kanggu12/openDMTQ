@@ -130,10 +130,10 @@ SIGN_IN_SETTINGS = [
     Field("attr_mail", "string", "The attribute with a person's e-mail address.", optional=True),
     Field("tries", "integer", "The wrong passwords of one person in 30 minutes, 1 to 20, after which a directory is not asked for them; 4 unless "
           "set, 2 for 389ds. Where the directory's own count can be read, it is not asked for one that could lock them there either.", optional=True),
-    Field("ca", "string", "The authority's certificate that signed its own, where it is no public one: its text (PEM), or its file's path on the "
-          "server PC. \"\" for none.", optional=True),
-    Field("client_cert", "string", "This server's own certificate, where the service asks who connects: its text or its path.", optional=True),
-    Field("client_key", "string", "That certificate's key: its text or its path. The text is kept encrypted, as every secret is.", optional=True),
+    Field("ca", "string", "The authority's certificate that signed its own, where it is no public one: its text (PEM), or, on a host install and the "
+          "Windows zip, its file's path on the server PC. \"\" for none.", optional=True),
+    Field("client_cert", "string", "This server's own certificate, where the service asks who connects: its text, or its path as with ca.", optional=True),
+    Field("client_key", "string", "That certificate's key: its text, or its path as with ca. The text is kept encrypted, as every secret is.", optional=True),
     Field("client_key_password", "string", "The key's password.", optional=True),
     Field("who", "string", "Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked "
           "(only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account.", optional=True, enum=["all", "groups", "domain", "linked"]),
@@ -492,7 +492,12 @@ SHAPES = {
         Field("address", "string", "The server's address from its next start: the players' site, with the admin pages and this API under it."),
         Field("from_next_start", "boolean", "True: the server answers there from its next start. False: the port was the one it serves, and the move that waited for the next start is taken back."),
         Field("new_app", "boolean", "True when its address moves with the port, and the app is built again for it at the next start (phones install it); false where the address stays (a router's own port in it) and phones keep the app they have."),
-        Field("router", "RouterForward", "For an address the internet reaches through a router, the forward to set there from the next start; null on a local network address, and for a move taken back.", nullable=True)]),
+        Field("router", "RouterForward", "For an address the internet reaches through a router, the forward to set there from the next start; null on a local network address, and for a move taken back.", nullable=True),
+        Field("sign_in_addresses", "[SignInAddress]", "The sign-in services that know this server by another address, each with the redirect address to register there; none for a server without them.")]),
+    "SignInAddress": Shape("What another address of the server asks of a sign-in service.", [
+        Field("name", "string", "The service's name."),
+        Field("return_url", "string", "The redirect address to register with the client there: people can sign in with it again then."),
+        Field("says", "string", "Why the service takes no such address (one that is not https, or no name on the internet); empty where it does.")]),
     "ServerRestarting": Shape("A restart asked for.", [Field("restarting", "boolean", "True: every part stops and starts again within seconds, this API with it."),
         Field("instance", "string", "This run's: GET /status gives another once the new one answers.")]),
     "Uninstalling": Shape("An uninstall asked for.", [
@@ -1031,7 +1036,8 @@ SHAPES = {
     "Restarting": Shape("A new address, the server starting again for it.", [
         Field("address", "string", "The new address."),
         Field("restarting", "boolean", "True: every program starts again within seconds, and the app is built for the address."),
-        Field("instance", "string", "This run of the admin service: GET /status gives another once the new one answers.")]),
+        Field("instance", "string", "This run of the admin service: GET /status gives another once the new one answers."),
+        Field("sign_in_addresses", "[SignInAddress]", "The sign-in services that know this server by another address, each with the redirect address to register there; none for a server without them.")]),
     # The players' site, as server/portal shows it.
     "SiteSong": Shape("A song of the players' site.", [
         Field("id", "integer", "Its id (song.php?id=)."),

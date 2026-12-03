@@ -500,6 +500,50 @@ class PortCommandTest(unittest.TestCase):
             self.assertEqual(sb.env()["LISTEN_PORT"], "8791")
 
 
+class NewRedirectAddressesTest(unittest.TestCase):
+    """The commands that change the server's address name the redirect address to register at each sign-in service (before: the
+    owner learnt it when people were turned away there)."""
+
+    LAN = "PUBLIC_HOST=192.168.0.10:8791\nLISTEN_PORT=8791\nADMIN_PASSWORD=x\n"
+    WEB = "PUBLIC_HOST=game.example.com:8791\nLISTEN_PORT=8791\nLAN_PORT=8791\nADMIN_PASSWORD=x\n"
+
+    def said(self, env_text, command, **args):
+        """What a command of a running server with one service says, and the step asked of its database."""
+        with Sandbox(env_text) as sb:
+            sb.write("data/state/dmtq.db3", b"")
+            sb.state = "running"
+            sb.steps["sign-in"] = lambda a: {"ok": True, "items": [{"name": "Keycloak", "return_url": f"http://{a[2]['host']}/opendmtq/sso/callback/keycloak",
+                                                                    "says": "Keycloak takes only addresses that start with https, except localhost."}]}
+            self.assertEqual(sb.call(command, **args), 0, sb.output())
+            return " ".join(sb.output().split()), [s["args"][1:3] for s in sb.db_steps if s["step"] == "sign-in"]
+
+    def test_every_command_that_changes_it(self):
+        expose = dict(name=None, off=False, host=None, port=None, no_firewall=True, admin_public=False)
+        for env_text, command, args, host in (
+                (self.LAN, app.cmd_port, dict(port=8792), "192.168.0.10:8792"),
+                (self.LAN, app.cmd_host, dict(address="192.168.0.20", base=None), "192.168.0.20:8791"),
+                (self.LAN, app.cmd_expose, dict(expose, name="game.example.com"), "game.example.com:8791"),
+                (self.WEB, app.cmd_expose, dict(expose, off=True, host="192.168.0.20"), "192.168.0.20:8791")):
+            with self.subTest(command=command.__name__, host=host):
+                said, asked = self.said(env_text, command, **args)
+                self.assertEqual([(a[0], a[1]["host"]) for a in asked], [("moved", host)], said)
+                self.assertIn("The redirect address of each sign-in service changes with it. Once the new one is registered there, people can sign in with it "
+                              f"again: Keycloak http://{host}/opendmtq/sso/callback/keycloak Keycloak takes only addresses that start with https", said)
+
+    def test_nothing_where_it_stays_or_there_is_no_database_yet(self):
+        # A router's own port in the address: the server moves, its address does not.
+        self.assertEqual(self.said("PUBLIC_HOST=game.example.com:8443\nLISTEN_PORT=8791\nADMIN_PASSWORD=x\n", app.cmd_port, port=8792)[1], [])
+        with Sandbox(self.LAN) as sb:
+            self.assertEqual(sb.call(app.cmd_port, port=8792), 0, sb.output())
+            self.assertEqual(sb.db_steps, [])
+        # A database that cannot say it leaves the change as done as it is.
+        with Sandbox(self.LAN) as sb:
+            sb.write("data/state/dmtq.db3", b"")
+            sb.steps["sign-in"] = lambda a: {"ok": False, "why": "old_schema"}
+            self.assertEqual(sb.call(app.cmd_port, port=8792), 0, sb.output())
+            self.assertNotIn("redirect address", sb.output())
+
+
 class PasswordCommandTest(unittest.TestCase):
     """./opendmtq password: the owner's password (ADMIN_PASSWORD in .env) typed twice on a terminal, or one made; the
     running admin service started again with it, as it reads it at its start; one Docker Compose would read otherwise

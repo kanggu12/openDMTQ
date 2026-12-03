@@ -276,6 +276,18 @@ def fits(preset_id, address):
     return "both" if https and domain else "https" if https else "domain" if domain else None
 
 
+def moved_addresses(db, base, say):
+    """The services that know this server by another return address than the one it has at base (the address it moves to): [{"name",
+    "return_url": the one to register there, "says": why it takes none such, "" where it does}]. say(key, **values) gives a line."""
+    out = []
+    for p in providers.listed(db):
+        now = handoff.return_url(base, p.key) if p.kind == "oidc" else ""
+        if now and now != p.settings["return_url"]:
+            fit = fits(p.preset, now)
+            out.append({"name": p.name, "return_url": now, "says": str(say(f"sso.fit_{fit}", name=p.name)) if fit else ""})
+    return out
+
+
 def address_of(row):
     """Where a service is: its issuer, or its directory's addresses without the way they are reached by."""
     s = row["settings"]

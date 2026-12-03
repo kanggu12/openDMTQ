@@ -23,6 +23,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The PC client signs in with the server's services in the PC's own browser, and with `--sign-in-with` on the command
   line.
 - `./opendmtq signin` and the API's `/sign-in` routes do all of it without the pages.
+- Whatever changes the server's address (`host`, `port`, `expose`, the Server page, the setup) names the redirect address
+  to register at each service, and the Status page, `./opendmtq status` and `doctor` name a service that is on and signs
+  nobody in, with what there is to do about it.
 
 ### Changed
 

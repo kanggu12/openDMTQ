@@ -558,6 +558,8 @@ def cmd_status(args):
         players = h.get("players")
         lines += [("address", f"http://{h['host']}/"), ("content", f"{h['songs']} songs, patch {h['patch']}"),
                   ("players", str(players) if players is not None else ("not known: no database answers", "warn"))]
+        # The sign-in services that people cannot sign in with now; the others say nothing here.
+        lines += [("sign-in", (f"{name}: {says}", "warn")) for name, says in checks.signin_attention(h)]
     m = apk_manifest()
     apk = m["host"] if m else None
     note = ""
@@ -707,6 +709,7 @@ def cmd_host(args):
     new_port = env.listen_port(env.load(ENV_FILE))
     if env.is_wsl() and new_port != port:
         open_firewall(new_port, internet=False, replaces=port)
+    signin_moved(current)
     if moved:
         # What happens to the phones: the new app goes over theirs, which keeps each device's account.
         print("\nPhones install the new app over the old one, which keeps each device's account.")
@@ -757,6 +760,7 @@ def cmd_port(args):
     print()
     for line in lines:
         print(line)
+    signin_moved(current)
 
 
 def cmd_password(args):
@@ -1243,6 +1247,7 @@ def cmd_expose(args):
             print(f"\nNext, on the router(s): forward {forward} ({target}).\n"
                   "With chained routers, add the rule on each one (docs/internet.md).")
         print("\nCheck from outside: ./opendmtq doctor")
+    signin_moved(before[0])
     if built:
         print("Phones install the new app over the old one, which keeps each device's account.")
 
@@ -1361,6 +1366,7 @@ def cmd_setup(args):
         print()
         warn("this repository is on a Windows drive: the database is slow there and file owners cannot be set")
     step("1/5  Address phones will use")
+    before = env.load(ENV_FILE).get("PUBLIC_HOST", "")
     host = ensure_env(args.host)
 
     step("2/5  Game files")
@@ -1429,6 +1435,8 @@ def cmd_setup(args):
             open_firewall(port, internet)
     else:
         ok(f"phones connect on TCP {port} from {'anywhere' if internet else 'the local network'}")
+
+    signin_moved(before)
 
     step("Self-check")
     failures = checks.end_to_end()
@@ -1752,11 +1760,24 @@ def run_https(name, args):
     return https.dispatch(https_commands(), name, args)
 
 
-def run_signin(name, args):
-    """One of the sign-in services' commands (signin.add_commands' names), for this copy."""
+def signin_commands():
+    """The sign-in services' commands on this copy."""
     # The edge's own files say whether it answers HTTPS, while the server does not run to say it.
     on = lambda: https.state_of(DATA)["state"] in ("own", "owner")
-    return signin.dispatch(signin.SignIn(ComposePlace(), db.Container(system.db_step), on), name, args)
+    return signin.SignIn(ComposePlace(), db.Container(system.db_step), on)
+
+
+def run_signin(name, args):
+    """One of the sign-in services' commands (signin.add_commands' names), for this copy."""
+    return signin.dispatch(signin_commands(), name, args)
+
+
+def signin_moved(before):
+    """After the server's address changed from before: what its sign-in services need (signin.SignIn.moved). A server with no
+    address or no database before has none."""
+    now = env.load(ENV_FILE).get("PUBLIC_HOST", "")
+    if not env.check_host(before) and now != before and (backup.network_database() or os.path.isfile(backup.DB)):
+        signin_commands().moved(now)
 
 
 def run_db(name, args):

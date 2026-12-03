@@ -20,9 +20,9 @@ import time
 from flask import abort, flash, redirect, render_template, request, session, url_for
 from markupsafe import Markup
 
-from .. import repair as repairing, server_data, shared
+from .. import repair as repairing, server_data, shared, windows_client
 from . import apps, assets, auth, backups, core, jobs, setup, status
-from .core import Refused, app, BASE, changed, t, tp
+from .core import DB_ERRORS, Refused, app, BASE, changed, db, t, tp
 
 # The words a deletion and a removal must be confirmed with, typed: either language's word does it, whatever the page's.
 CONFIRM_DELETE = ("delete", "삭제")
@@ -418,7 +418,7 @@ def move_port(raw):
     holds, or an install where the command line does it (Docker Compose, Kubernetes: the command to use). Returns {port,
     address, from_next_start, new_app, router}: router, for an address the internet reaches through one, is the forward
     to set there from the next start ({public, to, was}: the port phones call, the server's new port, and the one it went
-    to until then), None on a local network address and for a move taken back."""
+    to until then), None on a local network address and for a move taken back; sign_in_addresses: signin_addresses()."""
     if not (setup.HOST_INSTALL and setup.ENV_FILE):
         raise Refused(409, "by_command", t("port.by_command", command=commands().get("port", "")))
     text = str(raw if raw is not None else "").strip()
@@ -454,7 +454,27 @@ def move_port(raw):
     # goes on to the new port.
     router = {"public": public if stays else port, "to": port, "was": own} if moving and internet else None
     return {"port": port, "address": f"http://{new}/", "from_next_start": moving, "new_app": moving and new != core.PUBLIC_HOST,
-            "router": router}
+            "router": router, "sign_in_addresses": signin_addresses(new) if new != core.PUBLIC_HOST else []}
+
+
+def signin_addresses(address):
+    """The sign-in services that know this server by another address than the one it moves to (host, or host:port), each with the
+    return address to register there: signin/owner.moved_addresses(). [] while the database is away: their tiles say it."""
+    from ..signin import owner
+    https = apps.installer_scheme() == "https" and not core.lan_only(address)
+    try:
+        with db() as con:
+            return owner.moved_addresses(con, windows_client.site_url(https, address), tp)
+    except DB_ERRORS:
+        return []
+
+
+def signin_words(addresses):
+    """The same as a page says it, "" for none."""
+    if not addresses:
+        return ""
+    each = Markup(", ").join(Markup("{}: <code>{}</code>").format(one["name"], one["return_url"]) for one in addresses)
+    return Markup(" ").join([t("sso.moves", addresses=each), *(one["says"] for one in addresses if one["says"])])
 
 
 def port_words(moved):
@@ -1018,7 +1038,10 @@ def server_port():
     """Move the server to another port from its next start (a host install): said on this page, and from then on above
     the Restart that makes it now."""
     try:
-        flash(port_words(move_port(request.form.get("port"))), "ok")
+        moved = move_port(request.form.get("port"))
+        flash(port_words(moved), "ok")
+        if moved["sign_in_addresses"]:
+            flash(signin_words(moved["sign_in_addresses"]), "note")
     except Refused as e:
         flash(e.words, e.tone)
     return redirect(url_for("server_page") + "#port")

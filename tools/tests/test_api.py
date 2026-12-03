@@ -3069,6 +3069,9 @@ GET_ARGS = {
     "setup_what?path": ("query", "setup_what", "path"),
     "setup_start?key": "the one-time link that signs a browser in on the server PC: the API takes a token instead",
     "setup_start?step": "the step that one-time link opens, in a browser",
+    # Back from a change of the address: the sign-in services' new redirect addresses, which that change's answer has.
+    "setup_start?moved": "the same of the setup page, carried on to it",
+    "setup_page?moved": "what PUT /setup/address answers in sign_in_addresses, said after the restart",
     "login?next": "the page a browser goes back to after signing in: the API has no sign-in",
     "login?sso": "what a sign-in through a service came to, said once: the API has no sign-in",
     **{key: "a browser's way to a sign-in service and back: the API has no sign-in" for key in (

@@ -1520,7 +1520,7 @@ details.more-settings > summary .ico { width: 16px; height: 16px; stroke-width: 
 details.more-settings[open] > summary .ico { transform: rotate(180deg); }
 details.more-settings > .fields { margin-top: 14px; }
 /* A certificate's or a key's file: a box sunk into the step, its edge dashed, that takes a file dropped on it or chosen;
-   or, said so, a path on the server PC. */
+   or, where the server reads the server PC's files, a path there. */
 .pem-drop { display: grid; gap: 8px; min-width: 0; }
 .pem-drop > b { font-size: var(--t-sm); font-weight: 600; color: var(--ash); }
 .pem-box {
@@ -1550,6 +1550,7 @@ details.more-settings > .fields { margin-top: 14px; }
 .pem-drop.picked .pem-box .ico { color: var(--accent); }
 .pem-drop .path[hidden], .pem-drop .pem-box[hidden] { display: none; }
 .drop-ways { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.drop-ways[hidden] { display: none; }
 /* The check: each item a mark and its name, what it found at the line's end; passed in the game's green, stopped in its
    red, asked about in its yellow, not reached dimmed; while it runs, the marks turn. */
 .checks { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; background: #0b0f13; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.05); }

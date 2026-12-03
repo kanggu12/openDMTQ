@@ -316,6 +316,22 @@ def lost_database(h):
             f"./opendmtq restore {newest} puts that backup's data back")
 
 
+def signin_attention(h):
+    """The sign-in services that are on and sign nobody in as they stand, as the Status page says them: [(name, why and what there is
+    to do)]. Asked where the admin pages run, which takes no container of its own (signin/command.py attention()); h: the
+    server's health. [] for none, and where they cannot say it now."""
+    if not h or system.container_state("admin") != "running":
+        return []
+    https_there = ["https"] if h.get("https") and not env.is_lan_only(h.get("host") or "") else []
+    r = subprocess.run(["docker", "exec", system.container("admin"), "python3", "-I", "-m", "opendmtq_tools.signin.command", "./opendmtq", *https_there],
+                       capture_output=True, text=True)
+    try:
+        return [(one["name"], one["says"]) for one in json.loads(r.stdout)["items"]]
+    except (ValueError, KeyError, TypeError):
+        # No service, no database, or an image from before there were services.
+        return []
+
+
 def doctor():
     """Check every precondition; returns the number of failures."""
     failures = 0
@@ -447,6 +463,11 @@ def doctor():
                    f"that installs http://{host}/ca.crt skips the browser warning)")
                 ok(f"  its authority's SHA-256 fingerprint, to compare on the phone before trusting it: "
                    f"{ca_fingerprint()}")
+
+    # The sign-in services that people cannot sign in with now.
+    for name, says in signin_attention(h):
+        fail(f"{name}: {says}")
+        failures += 1
 
     # The database: gone while the server had one, or made anew in its place with the players in the newest backup.
     lost = lost_database(h)

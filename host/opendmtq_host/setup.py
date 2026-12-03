@@ -14,7 +14,7 @@ from .settings import admin_url, ensure_settings, leave_port_80, settings, site_
 from .folders import make_folders, version
 from .server import check_folder, cmd_run, open_setup
 from .commands import app_manifest, build_status, cmd_import, cmd_start, show_address
-from .database import accounts
+from .database import accounts, signin_moved
 
 
 def search_dirs():
@@ -88,6 +88,7 @@ def cmd_setup(args):
     make_folders()
     # Off port 80 before the settings are filled in and named, for a server set up on it before 0.11.0.
     leave_port_80()
+    before = settings().get("PUBLIC_HOST", "")
     values = ensure_settings(args.host)
     # Another database than the file on this PC, chosen in the setup: a server with data moves it there, a new one has it
     # prepared for its first start (db move's own work).
@@ -105,6 +106,7 @@ def cmd_setup(args):
         cmd_import(argparse.Namespace(path=folder, songs=songs, no_game_data=False, names=names))
     values = settings()
     unfinished = not setup_finished(values)
+    signin_moved(before)
     if WINDOWS:
         # In the window: the server runs here until the window is closed, with the setup in the browser until it is
         # done.

@@ -23,6 +23,7 @@ import time
 import unittest
 
 from tests import admin_db
+from tests.test_data_move import put_provider
 from unittest import mock
 
 from opendmtq_tools import manifest, owner, repair, server_data
@@ -698,6 +699,40 @@ class PortMoveTest(unittest.TestCase):
             self.assertIn("From the server's next start it answers here: http://192.168.0.10:8792/", page)
             self.assertIn("From the next start: http://192.168.0.10:8792/", page)
 
+    def test_a_move_names_the_redirect_addresses_to_register(self):
+        # Each sign-in service that knows this server by its address: the new one, and what the service says of such an address; on
+        # the page in both languages, and in the API's answer.
+        callback = "http://192.168.0.10:8792/opendmtq/sso/callback/"
+        with Install() as inst, self.host(inst), mock.patch.object(admin.core, "PUBLIC_HOST", "192.168.0.10:8791"), \
+                mock.patch.object(admin.lifecycle, "port_free", lambda port: True):
+            headers = self.token(inst)
+            move = lambda port: inst.client.post("/opendmtq/api/v1/server/port", json={"port": port}, headers=headers).get_json()
+            # A server without any: nothing to register.
+            self.assertEqual(move(8792)["sign_in_addresses"], [])
+            move(8791)
+            with admin.core.db() as con:
+                put_provider(con, "a", "Keycloak", key="keycloak", preset="keycloak", issuer="https://id.example.com/realms/main", client_id="x")
+                put_provider(con, "b", "Google", key="google", position=2, preset="google", issuer="https://accounts.google.com", client_id="y")
+                put_provider(con, "c", "Directory", position=3, urls=["ldaps://ldap.example.com"], base="dc=example,dc=com")
+            inst.sign_in()
+            for lang, words in (("en", "The redirect address of each sign-in service changes with it. People can sign in with them again once the new one is "
+                                       f"registered there: Keycloak: <code>{callback}keycloak</code>, Google: <code>{callback}google</code>. Google takes only "
+                                       "addresses that start with https and have a domain name, except localhost."),
+                                ("ko", "서버 주소와 함께 로그인 서비스의 리디렉션 주소도 바뀝니다. 서비스마다 새 주소를 등록하면 다시 로그인할 수 있습니다: "
+                                       f"Keycloak: <code>{callback}keycloak</code>, Google: <code>{callback}google</code>. Google에는 https로 시작하고 도메인 이름으로 "
+                                       "된 주소만 등록할 수 있습니다(localhost는 예외).")):
+                inst.client.set_cookie("opendmtq_lang", lang)
+                with inst.client.session_transaction("/opendmtq/admin/") as s:
+                    csrf = s["csrf"]
+                inst.client.post("/opendmtq/admin/server/port", data={"csrf": csrf, "port": "8792"})
+                self.assertIn(words, html.unescape(inst.client.get("/opendmtq/admin/server").get_data(as_text=True)))
+            self.assertEqual(move(8793)["sign_in_addresses"], [
+                {"name": "Keycloak", "return_url": callback.replace("8792", "8793") + "keycloak", "says": ""},
+                {"name": "Google", "return_url": callback.replace("8792", "8793") + "google",
+                 "says": "Google takes only addresses that start with https and have a domain name, except localhost."}])
+            # The move taken back: the addresses are the ones that are registered.
+            self.assertEqual(move(8791)["sign_in_addresses"], [])
+
     def test_the_card_names_the_servers_own_port_and_a_forward_to_it(self):
         # A server whose address names a router's own port (8443, forwarded to its own 8791, as the move off port 80 keeps
         # it): the card names its own port, the one the form moves, and the line under it the port the phones' app calls
@@ -764,7 +799,7 @@ class PortMoveTest(unittest.TestCase):
             with mock.patch.object(admin.lifecycle, "port_free", lambda port: True):
                 moved = inst.client.post("/opendmtq/api/v1/server/port", json={"port": 8792}, headers=headers)
             self.assertEqual(moved.get_json(), {"port": 8792, "address": "http://192.168.0.10:8792/", "from_next_start": True,
-                                                "new_app": True, "router": None})
+                                                "new_app": True, "router": None, "sign_in_addresses": []})
             self.assertEqual(inst.client.get("/opendmtq/api/v1/server", headers=headers).get_json()["next_address"], "http://192.168.0.10:8792/")
 
     def test_a_move_off_port_80_is_shown_until_it_is_done_and_the_owners_port_80_is_kept(self):
@@ -876,7 +911,7 @@ class PortMoveTest(unittest.TestCase):
                       "server PC, in place of the forward of TCP 8791.", said)
         self.assertEqual((got["next_address"], got["next_port"]), ("http://game.example.com:9000/", 9000))
         self.assertEqual(answer, {"port": 9000, "address": "http://game.example.com:9000/", "from_next_start": True, "new_app": True,
-                                  "router": {"public": 9000, "to": 9000, "was": 8791}})
+                                  "router": {"public": 9000, "to": 9000, "was": 8791}, "sign_in_addresses": []})
         _, said, _, _ = self.moved_behind_a_router("game.example.com:8791", 9000, lang="ko")
         self.assertIn("공유기에서 TCP 8791번 포트 포워딩 대신 TCP 9000번 포트를 서버 PC의 9000번 포트로 포워딩하세요.", said)
         # A local network address has no router between: nothing of one.
@@ -896,7 +931,7 @@ class PortMoveTest(unittest.TestCase):
         self.assertIn('<span class="lamp wait"></span>From the next start: port 9000, at the same address</p>', said)
         self.assertEqual((got["next_address"], got["next_port"]), (None, 9000))
         self.assertEqual(answer, {"port": 9000, "address": "http://game.example.com:8443/", "from_next_start": True, "new_app": False,
-                                  "router": {"public": 8443, "to": 9000, "was": 8791}})
+                                  "router": {"public": 8443, "to": 9000, "was": 8791}, "sign_in_addresses": []})
         _, said, _, _ = self.moved_behind_a_router("game.example.com:8443", 9000, lang="ko")
         self.assertIn("저장했습니다. 서버가 다음에 시작하면 9000번 포트에서 열리고, 주소는 http://game.example.com:8443/ 그대로라 "
                       "휴대폰은 지금 앱을 그대로 씁니다. 바로 옮기려면 위에서 다시 시작하세요. 공유기에서 TCP 8443번 포트를 서버 PC의 "

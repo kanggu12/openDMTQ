@@ -7,7 +7,7 @@ from markupsafe import Markup
 
 from ..signin import handoff, links, mapping, owner, providers
 from ..signin.errors import BadFields, LinksAsked, SignInError
-from . import auth, core, this_pc
+from . import auth, core, setup, this_pc
 from .core import DB_ERRORS, Refused, changed, db, t, why
 
 # The label of each field, for where its words stand alone (a page without its script, the record): the pages' own.
@@ -27,7 +27,8 @@ def refusal(error, preset_id="", name=""):
     if isinstance(error, BadFields):
         fields = owner.named(error.fields, preset_id)
         field, reason = next(iter(fields.items()), ("", "wrong_type"))
-        words = owner.field_words(t, field, reason, error.choices)
+        # A path names a file on the server PC, which a container does not have.
+        words = t("sso.field_only_text") if reason == "missing_file" and not setup.HOST_INSTALL else owner.field_words(t, field, reason, error.choices)
         label = t(LABELS[field]) if field in LABELS else field
         # Where a directory has several groups of a name: their places, to choose from.
         choices = [{"field": of, "group": group, "places": at} for of, groups in error.choices.items() for group, at in groups.items() if at]

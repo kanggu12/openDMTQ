@@ -384,10 +384,10 @@ Most directories lock a person after a number of wrong passwords, and one typed 
 
 ## What changes later
 
-- **The server's address** (another host name, port, or HTTPS): the redirect addresses change with it. A service's tile
-  says so and shows the new one to register there; until then its people cannot sign in, and everyone else can. Once it
-  is registered, **Try signing in** on the tile, a test that finds it there or the first person who comes back puts the
-  service in use again.
+- **The server's address** (another host name, port, or HTTPS): the redirect addresses change with it. The page or the
+  command that changes the address names each service with its new one to register there, and the service's tile shows
+  it. Until then its people cannot sign in, and everyone else can. Once it is registered, **Try signing in** on the tile, a
+  test that finds it there or the first person who comes back puts the service in use again.
 - **The service's address, client or secret**: **Change**, **How it is reached**. The secret is typed again where the
   address is another computer's, as the old one is not sent there. Where the new address may be another service and
   accounts are linked to its people, the step asks: **The same service at a new address** keeps the links, **Another
@@ -405,6 +405,9 @@ Most directories lock a person after a number of wrong passwords, and one typed 
   the same address, the same directory) stays as it is there, and people who signed in before the restore have the
   backup's account again.
 - **A move** to another database, or of the whole data folder, takes everything along.
+
+A service that is on and signs nobody in is among the Status page's first things, with the way to its tile, and
+`./opendmtq status` and `./opendmtq doctor` name it.
 
 ## On the command line
 

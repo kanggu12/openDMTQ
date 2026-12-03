@@ -20,6 +20,7 @@ from unittest import mock
 
 from opendmtq_tools import importer
 from tests.test_admin import HAVE_FLASK, HOST, Install, old_game_database
+from tests.test_data_move import put_provider
 
 if HAVE_FLASK:
     from opendmtq_tools import admin
@@ -1511,6 +1512,20 @@ class AddressTest(unittest.TestCase):
                 with mock.patch.object(admin.jobs, "start_job", side_effect=AssertionError("started")):
                     r = inst.client.post(BASE + "/setup/build", data={"csrf": csrf})
                     self.assertIn("An import is running", inst.page(r.headers["Location"]))
+
+    def test_with_sign_in_services_the_way_back_names_their_new_redirect_addresses(self):
+        with HostInstall() as inst, mock.patch.object(setup, "this_pcs_addresses", lambda: [HOST, "10.0.0.5"]):
+            with setup.core.db() as con:
+                put_provider(con, "a", "Keycloak", key="keycloak", preset="keycloak", issuer="https://id.example.com/realms/main", client_id="x")
+            inst.sign_in()
+            body = self.choose(inst, "10.0.0.5").get_data(as_text=True)
+            back = html.unescape(re.search(r'data-back="([^"]+)"', body).group(1))
+            self.assertIn("step=players&moved=1", back)
+            # The server started again for the new address, and the browser comes back: the players' step says it.
+            with mock.patch.object(setup.core, "PUBLIC_HOST", "10.0.0.5"):
+                page = inst.client.get(back, follow_redirects=True).get_data(as_text=True)
+                self.assertIn("once the new one is registered there: Keycloak: <code>http://10.0.0.5/opendmtq/sso/callback/keycloak</code>.", page)
+                self.assertNotIn("redirect address", inst.page(BASE + "/setup?step=players"))
 
     def test_the_address_in_use_already_needs_no_restart(self):
         with HostInstall() as inst:

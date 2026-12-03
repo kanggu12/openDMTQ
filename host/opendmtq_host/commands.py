@@ -17,7 +17,7 @@ from .programs import programs
 from .settings import admin_url, leave_port_80, listen_port, require_settings, settings, site_url
 from .folders import make_folders, tool, version
 from .server import health, running_pid, wait_admin, wait_healthy
-from .database import described as database_described, lost_note, lost_now, lost_words
+from .database import described as database_described, lost_note, lost_now, lost_words, signin_attention, signin_moved
 
 
 def cmd_start(args):
@@ -151,6 +151,8 @@ def cmd_status(args):
         lines += [("Client data", ("yes", "ok") if h.get("game_data") else (f"missing: {CLI} import <folder>", "warn")),
                   ("Songs", str(h.get("songs", 0))),
                   ("Players", str(players) if players is not None else ("not known: no database answers", "warn"))]
+        # The sign-in services that people cannot sign in with now; the others say nothing here.
+        lines += [("Sign-in", (f"{name}: {says}", "warn")) for name, says in (signin_attention() if players is not None else ())]
     m = app_manifest()
     b = build_status()
     if not m and not glob.glob(os.path.join(DATA, "apk", "base", "*.apk")):
@@ -281,6 +283,7 @@ def cmd_host(args):
     # The server picks up the address at its next start; the builder then makes the app for it.
     if running_pid() and not WINDOWS:
         cmd_restart(args)
+    signin_moved(values.get("PUBLIC_HOST", ""))
     return 0
 
 
@@ -319,6 +322,7 @@ def cmd_port(args):
              "over the old one, which keeps each device's account; the site's download page says so.")
     if router:
         tell(router)
+    signin_moved(values["PUBLIC_HOST"])
     return 0
 
 

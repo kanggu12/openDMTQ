@@ -97,6 +97,10 @@ def lost_words(note):
     return first + Markup(" ") + second
 
 
+# A sign-in service's states in which nobody signs in with it though it is on, each with its line.
+SIGNIN_STOPPED = {"secret": "alert.sso_secret", "address": "alert.sso_address", "cannot": "alert.sso_stopped", "down": "alert.sso_stopped"}
+
+
 def attention(health, counts, saved, backup_age, on, build, failed, usage, steps=None):
     """What the owner may want to look at, in plain words, each with the way to it: (severity, text, link, link's words).
     steps: the setup's steps as setup.steps_done() gives them, when the caller has them already."""
@@ -128,6 +132,13 @@ def attention(health, counts, saved, backup_age, on, build, failed, usage, steps
     total, usable = auth.accounts_count()
     if total and not usable:
         out.append(("warn", t("alert.accounts_off"), url_for("accounts_page"), t("nav.accounts")))
+    # A sign-in service that is on and signs nobody in as it stands, with its tile, where it is put right.
+    from . import signin_page
+    for row in signin_page.rows() or ():
+        state = signin_page.state(row)
+        if state["key"] in SIGNIN_STOPPED:
+            words = t("alert.sso_password" if state["key"] == "secret" and row["kind"] == "ldap" else SIGNIN_STOPPED[state["key"]], name=row["name"], why=state["sum"])
+            out.append(("bad", words, url_for("signin_page") + f"#way-{row['id']}", t("nav.signin")))
     # (A server that is down says so on every page: base.html.)
     # Without a client the builder fails at every start: the setup's line above says what is missing.
     if failed and steps["files"]:
