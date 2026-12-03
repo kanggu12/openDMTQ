@@ -154,8 +154,8 @@ def keep(made):
                                     (provider_id, "id-" + who, account, who, ago(20 * DAY), ago(DAY)))
 
 
-# The server's own address now.
-now = {"host": "play.example.com:8791", "https": True}
+# The server's own address now, and whether the game server behind it answers.
+now = {"host": "play.example.com:8791", "https": True, "ok": True}
 
 
 def site_url():
@@ -280,6 +280,8 @@ def stand(app):
             name = path[len("/stand/"):]
             # A server at home: no domain, plain HTTP, which Google and Microsoft do not register.
             now["host"], now["https"] = ("192.168.0.10:8791", False) if name == "lan" else ("play.example.com:8791", True)
+            # The game server does not answer: its light stands in the bar, beside every page's name.
+            now["ok"] = name != "dark"
             keep(moment(name))
             return redirect("/opendmtq/admin/signin")
         if path.startswith("/stand-land/"):
@@ -319,8 +321,8 @@ if __name__ == "__main__":
         # Nobody at the other end: what is asked of a service is answered here.
         trial.run, ldap.find, providers._group_places = tried, find, group_places
         signin_work.this_pc.site_url = site_url
-        # The server as it runs: healthy, at its address.
-        core.server_health = lambda fresh=False: {"ok": True, "https": now["https"], "patch": "0.13.0"}
+        # The server as it runs, at its address: healthy, but where the moment says otherwise.
+        core.server_health = lambda fresh=False: {"ok": True, "https": now["https"], "patch": "0.13.0"} if now["ok"] else None
         stand(admin.app)
         # First of all the service's own checks, so that the stand's paths need no sign-in.
         order = admin.app.before_request_funcs[None]

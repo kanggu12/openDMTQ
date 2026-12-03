@@ -3,7 +3,8 @@
 // laptop's width and a phone's, in both languages. Measured by the pages' own measurers (tests/ui layout.js and spacing.js),
 // and held to the page's rules: one main button on the screen, an open sheet on top, the steps' parts following the choice.
 // The sign-in pages, the page between a service and this server and the Accounts page's links are look_doors.js's.
-//   node look.js [scene ...]     the scenes to look at (none: all). Reads ADMIN, OUT (pictures), UI (tests/ui), LANGS, VIEWS.
+//   node look.js [scene ...]     the scenes to look at (none: all). Reads ADMIN, OUT (pictures), UI (tests/ui), LANGS, VIEWS,
+//                                SCALE (2: the laptop's pictures twice as fine, for a guide).
 // Prints PASS and FAIL lines; exit status 1 when one failed.
 const puppeteer = require('puppeteer');
 const fs = require('fs');
@@ -16,7 +17,7 @@ const UI = process.env.UI || '/ui';
 const only = process.argv.slice(2);
 const measurers = `${fs.readFileSync(path.join(UI, 'layout.js'), 'utf8')}\n${fs.readFileSync(path.join(UI, 'spacing.js'), 'utf8')}`;
 const VIEWS = [
-  { tag: '1280', width: 1280, height: 860, scale: 1 },
+  { tag: '1280', width: 1280, height: 860, scale: Number(process.env.SCALE || 1) },
   { tag: '360', width: 360, height: 780, scale: 2, mobile: true },
   { tag: '768', width: 768, height: 1024, scale: 1, mobile: true },
   { tag: '1024', width: 1024, height: 768, scale: 1 },
@@ -44,6 +45,7 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
 
     let tag = '';
     let file = '';
+    const lang_of = () => file.split('-')[0];
     const shot = async (name, whole, where = page) => {
       // The bar stays at the top of a whole page's picture, where it stands.
       if (whole) await where.addStyleTag({ content: '.bar { position: static !important; }' });
@@ -134,6 +136,36 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
           await shot(`signin-tiles-${name}`, true);
         }
       },
+      // The bar with all it can have: the version by the name, every page, the light of a game server that does not answer.
+      // One row from 1241 px, two below, and on a phone, upright and on its side, the pages in even rows.
+      bar: async () => {
+        await at('dark');
+        const own = page.viewport();
+        for (const width of own.width >= 1000 ? [1280, 1241, 1240, 861, 744, 721, 640] : [own.width]) {
+          await page.setViewport({ ...own, width, height: width > 720 || own.mobile ? own.height : 360 });
+          await pause(150);
+          const off = await page.evaluate(() => {
+            const bar = document.querySelector('.bar'), all = [...bar.querySelectorAll('.nav.pages > a')], r = e => e.getBoundingClientRect();
+            const tops = [...new Set(all.map(a => Math.round(r(a).top)))], end = r(bar.querySelector('.bar-end')), nav = r(all[0].parentElement);
+            const rows = tops.map(t => all.filter(a => Math.round(r(a).top) === t)), wide = innerWidth > 720;
+            const found = [];
+            if (!bar.querySelector('.server-ver b') || !bar.querySelector('.state.down')) found.push('no version or no light');
+            if (document.documentElement.scrollWidth > innerWidth) found.push(`the page is ${document.documentElement.scrollWidth} wide`);
+            if (wide && rows.length > 1) found.push(`${rows.length} rows`);
+            // Nothing over another, and nothing past the row's own end.
+            if (all.some((a, i) => i && r(a).left < r(all[i - 1]).right - 0.5 && r(a).top === r(all[i - 1]).top)) found.push('two names over each other');
+            if (Math.max(...all.map(a => r(a).right)) > innerWidth - 4) found.push('a name at the screen\'s edge');
+            if (Math.abs(nav.top - end.top) < 20 && Math.max(...all.map(a => r(a).right)) > end.left - 8) found.push(`${Math.round(end.left - Math.max(...all.map(a => r(a).right)))} px before the light`);
+            if (all.some(a => a.scrollWidth > a.clientWidth + 1)) found.push('a name cut');
+            // A phone's rows end where the first does.
+            if (!wide && rows.some(row => Math.abs(r(row[row.length - 1]).right - r(rows[0][rows[0].length - 1]).right) > 1)) found.push('rows of different widths');
+            return found;
+          });
+          check(`${tag} bar at ${width}: all of it has room`, !off.length, off.join(', '));
+          await page.screenshot({ path: path.join(OUT, `signin-bar-${width}-${lang_of()}.png`), clip: { x: 0, y: 0, width, height: width > 720 ? 110 : 190 } });
+        }
+        await page.setViewport(own);
+      },
       // A service's details: OpenID Connect's, a directory's with its authority, one that does not answer, one with nothing yet.
       details: async () => {
         for (const [name, id, word] of [['three', 'keycloak', 'keycloak'], ['three', 'ad', 'directory'], ['three', 'google', 'new'], ['trouble', 'ad', 'down']]) {
@@ -171,6 +203,7 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await page.click('dialog.sheet[open] .step.on details summary');
         await type('input[name=client_id]', 'opendmtq');
         await type('input[name=client_secret]', 'kq7Yb1vTz0wPn4');
+        await shot('signin-add-3-client-typed');
         await next();
         await checked();
         await step('signin-add-4-check', 'add check', 'check');

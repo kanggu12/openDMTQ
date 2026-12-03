@@ -1486,9 +1486,11 @@ class Parts(unittest.TestCase):
     # its head with the mark's socket and the mark, its name, its state, its sentence), which the setup's first step draws
     # its three files with, and the move's list of stages, which an import's and a build's waits draw theirs with
     # (job_wait.html): drawn the same there by intent.
-    # A job's stages and its log behind Details look alike wherever a job is followed (an import, a build, a move).
+    # A job's stages and its log behind Details look alike wherever a job is followed (an import, a build, a move). A few
+    # answers to choose one of are the same cards wherever they are asked (the broadcasts' quality, which group is meant).
     SHARED = {"btn", "btn-primary", "card", "check", "field", "flash", "input", "kv", "lamp", "lead", "log",
-              "set-tile", "tile-head", "tile-ico", "ico", "tile-name", "set-state", "tile-sum", "moving", "job-log", "job-more"}
+              "set-tile", "tile-head", "tile-ico", "ico", "tile-name", "set-state", "tile-sum", "moving", "job-log", "job-more",
+              "choices", "choice"}
     # The Sign-in page is made of the card's parts by intent (its tiles, its sheets' steps), its own ones beside them.
     CARD = ("settings_card.html", "settings_sheets.html", "settings_cert.html", "settings_macros.html",
             "signin.html", "signin_sheets.html", "signin_macros.html")

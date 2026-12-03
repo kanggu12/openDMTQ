@@ -6,7 +6,7 @@
 # image with tests/signin/stand.php's. tests/signin/look.js walks them with real presses, measures them with the pages' own
 # measurers and takes a picture of every state.
 #
-# Usage: tests/signin/pages.sh [scene ...]   (none: every scene. SHOTS=folder keeps the pictures; LANGS=ko,en; VIEWS=1280,360;
+# Usage: tests/signin/pages.sh [scene ...]   (none: every scene. SHOTS=folder keeps the pictures; LANGS=ko,en; VIEWS=1280,360; SCALE=2;
 #                                           NAME_PREFIX, SUBNET (a /24), TAG; KEEP=1 leaves the two services up; NO_BUILD=1
 #                                           uses the images already tagged; BROWSER_IMAGE as tests/ui/run.sh's)
 set -euo pipefail
@@ -50,9 +50,10 @@ docker network inspect "$NET" >/dev/null 2>&1 || docker network create --subnet 
 mkdir -p "$SHOTS" "$WORK/state" "$WORK/content"
 chmod a+rwx "$SHOTS" "$WORK/state" "$WORK/content"
 
-# The admin service with the made-up services; its install is a temporary one inside.
+# The admin service with the made-up services; its install is a temporary one inside. It has a version, as a release's
+# does: the bar has it by the name, beside every page's entry.
 docker run -d --name "$ADMIN" --network "$NET" --ip "$ADMIN_IP" --cpus 2 --memory 1g -e PYTHONDONTWRITEBYTECODE=1 \
-  -e OPENDMTQ_NO_FIREWALL=1 -v "$ROOT/tests:/repo/tests:ro" -v "$ROOT/tools:/repo/tools:ro" -v "$ROOT/server:/repo/server:ro" \
+  -e OPENDMTQ_NO_FIREWALL=1 -e OPENDMTQ_VERSION=0.13.0 -v "$ROOT/tests:/repo/tests:ro" -v "$ROOT/tools:/repo/tools:ro" -v "$ROOT/server:/repo/server:ro" \
   --entrypoint python3 "$TOOLS" /repo/tests/signin/stand.py 8000 >/dev/null
 
 # The site, as it starts: this tree's pages, with stand.php beside them to keep a moment's services.
@@ -85,7 +86,7 @@ done
 
 status=0
 docker run --rm --name "$NAME_PREFIX-browser" --network "$NET" --cpus 3 --memory 2g -e ADMIN="http://$ADMIN_IP:8000" \
-  -e SITE="http://$SITE_IP:8080" -e UI=/tests/ui -e OUT=/out -e LANGS="${LANGS:-ko,en}" -e VIEWS="${VIEWS:-1280,360}" \
+  -e SITE="http://$SITE_IP:8080" -e UI=/tests/ui -e OUT=/out -e LANGS="${LANGS:-ko,en}" -e VIEWS="${VIEWS:-1280,360}" -e SCALE="${SCALE:-1}" \
   -e NODE_PATH=/usr/src/app/node_modules -v "$ROOT/tests:/tests:ro" -v "$SHOTS:/out" \
   --entrypoint node "$BROWSER_IMAGE" /tests/signin/look.js "$@" || status=$?
 if [ "$status" -ne 0 ]; then
