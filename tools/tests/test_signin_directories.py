@@ -403,6 +403,28 @@ class Directories(SignedIn):
             self.assertEqual(self.sign_in(self.lite, "sena").why, why, policy)
             providers.turn(self.lite, p.id, False)
 
+    def test_a_person_looked_up_who_may_not_sign_in_there(self):
+        # SSO-062: found by the service account, with no password of theirs: switched off there, ended or locked is said in the words
+        # their own sign-in has, as each directory writes it; one it says nothing of is found.
+        there = self.made()
+        p = self.kept(self.lite, there, attr_id="entryUUID")
+        ended, later = (int((time.time() + away + ldap.AD_BEGAN) * ldap.AD_SECOND) for away in (-86400, 86400))
+        for login, why, more in (
+                ("on.ad", "", {"userAccountControl": ["512"], "accountExpires": [str(later)]}),
+                ("off.ad", "person_off", {"userAccountControl": ["514"]}),
+                ("ended.ad", "person_expired", {"userAccountControl": ["512"], "accountExpires": [str(ended)]}),
+                # Never, in both ways it is written.
+                ("ever.ad", "", {"accountExpires": ["0"]}), ("always.ad", "", {"accountExpires": [str(2 ** 63 - 1)]}),
+                ("off.389", "person_off", {"nsAccountLock": ["TRUE"]}), ("on.389", "", {"nsAccountLock": ["false"]}),
+                ("ended.ipa", "person_expired", {"krbPrincipalExpiration": ["20200102030405Z"]}),
+                ("locked", "person_locked", {"pwdAccountLockedTime": ["000001010000Z"]})):
+            there.person(login, **more)
+            answer = trial.run(self.lite, "ldap", {}, p, login=login)
+            self.assertEqual([s["why"] for s in answer["steps"] if s["state"] == "bad"], [why] if why else [], login)
+            self.assertEqual((answer["found"]["person"] or {}).get("login"), None if why else login)
+        # Nothing was shown to it as a password.
+        self.assertEqual(there.shown, [])
+
     def test_a_reader_whose_password_is_to_be_changed(self):
         # SSO-063: taken by the directory, and told nothing until it has another one: said of the account, not of its questions.
         there = self.made()

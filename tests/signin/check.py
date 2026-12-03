@@ -732,7 +732,7 @@ def ad_people(domain):
             ("sena", WRONG, ("wrong", "password_wrong", "")),
             ("dain", PASSWORD, ("off", "person_off", "")),
             ("bora", PASSWORD, ("off", "password_expired", "")),
-            ("yuri", PASSWORD, ("off", "person_off", "")),
+            ("yuri", PASSWORD, ("off", "person_expired", "")),
             ("nobody-there", WRONG, ("wrong", "nobody", "")),
             ("*", PASSWORD, ("wrong", "nobody", "")),
             (")(", PASSWORD, ("wrong", "nobody", "")),
@@ -741,6 +741,10 @@ def ad_people(domain):
         got = said(login, password)
         check(f"Active Directory: {login} with {'their' if password == PASSWORD else 'a wrong' if password else 'no'} password: "
               f"{want[0]} {want[1]} {want[2]}".rstrip(), got == want, got)
+    # The same people looked up with no password, as the steps' check looks one up before anyone signs in.
+    got = [tried(domain, login=login)["person"] for login in ("sena", "dain", "yuri", "bora", "nobody-there")]
+    check("Active Directory: one who is looked up and may not sign in there is said to be so", got == [
+          ("ok", ""), ("bad", "person_off"), ("bad", "person_expired"), ("ok", ""), ("bad", "nobody")], got)
     check("Active Directory: the rights of its groups, one within another among them", (accounts().get("sena-4"), accounts().get("juno-3")) == (True, False),
           accounts())
     # It locks after three: one of them typed at another door, so that one is sent from here.

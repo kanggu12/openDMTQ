@@ -50,8 +50,8 @@ STEPS = {
         ("bind", ("bind_wrong", "bind_off", "bind_needed", "secret_missing", "secret_unreadable", "no_library")),
         ("base", ("base_unknown", "base_empty", "filter_bad", "referred")),
         # The login to try, where one was given: the person found, their password where that was given too.
-        ("person", ("nobody", "several", "no_subject", "password_wrong", "person_off", "person_locked", "person_tries",
-                    "person_stopped", "password_expired")),
+        ("person", ("nobody", "several", "no_subject", "password_wrong", "person_off", "person_expired", "person_locked",
+                    "person_tries", "person_stopped", "password_expired")),
         # What the rules make of them.
         ("rights", ("rules_refuse", "groups_cut", "group_unknown", "group_twice")),
     ),

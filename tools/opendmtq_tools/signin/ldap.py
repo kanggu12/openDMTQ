@@ -46,6 +46,9 @@ PARTS_MOST = 40
 COUNTS = ("badPwdCount", "badPasswordTime", "msDS-User-Account-Control-Computed", "msDS-ResultantPSO",
           "pwdFailureTime", "pwdAccountLockedTime", "pwdPolicySubentry",
           "passwordRetryCount", "retryCountResetTime", "accountUnlockTime")
+# What says that a person may not sign in whatever their password is, beside a lock: Active Directory's switch and the end of their
+# account; 389 Directory Server's and FreeIPA's switch; FreeIPA's end.
+STANDS = ("userAccountControl", "accountExpires", "nsAccountLock", "krbPrincipalExpiration")
 # What a policy says of them: how many lock an account, and after how long one is forgotten; OpenLDAP's names, then 389's.
 POLICY = ("pwdLockout", "pwdMaxFailure", "pwdFailureCountInterval", "pwdLockoutDuration",
           "passwordLockout", "passwordMaxFailure", "passwordResetFailureCount")
@@ -248,7 +251,7 @@ class Directory:
     def _bind_refused(self):
         """Why the service account was refused."""
         why = self._refused_for()
-        return SignInError("bind_off" if why in ("person_off", "person_locked", "password_expired") else "bind_wrong",
+        return SignInError("bind_off" if why in ("person_off", "person_expired", "person_locked", "password_expired") else "bind_wrong",
                            account=self.account)
 
     def _refused_for(self):
@@ -260,7 +263,7 @@ class Directory:
         # account ran out; 532 and 773 the password ran out or is changed first; 775 locked.
         number = re.search(r"\bdata ([0-9a-f]+),", words)
         if number:
-            return {"530": "person_off", "531": "person_off", "533": "person_off", "701": "person_off", "532": "password_expired",
+            return {"530": "person_off", "531": "person_off", "533": "person_off", "701": "person_expired", "532": "password_expired",
                     "773": "password_expired", "775": "person_locked"}.get(number.group(1), "password_wrong")
         policy = self._policy()
         if policy is not None and not re.search(OFF, words, re.I):
@@ -585,6 +588,18 @@ class Directory:
         times = [moment({"at": [value]}, "at") for value in has.get("pwdfailuretime") or []]
         return Lock(limit, window, times or None, locked=locked)
 
+    def stopped(self, dn):
+        """Why the person at dn may not sign in there whatever their password is, as far as the service account may see it:
+        person_off, person_expired, person_locked; "" for none of them."""
+        has = self._read(dn, STANDS)
+        if (number(has, "userAccountControl") or 0) & 2 or text_of((has.get("nsaccountlock") or [b""])[0]).lower() == "true":
+            return "person_off"
+        # (Active Directory writes "never" as 0, or as the last moment it has a number for.)
+        ends = moment(has, "krbPrincipalExpiration") or (number(has, "accountExpires") or 0) / AD_SECOND - AD_BEGAN
+        if 0 < ends < time.time():
+            return "person_expired"
+        return "person_locked" if self.lock(dn).locked else ""
+
     def password_fits(self, entry, login, password):
         """Nothing when the password is the entry's own; raises why it is not, or why they may not sign in with it."""
         self._until(OPERATION_SECONDS)
@@ -658,7 +673,7 @@ def _look(db, provider, until, work):
 
 def ask(directory, login, password, limit=None):
     """check() on an open connection: the person's entry and groups as the service account sees them, then their own bind, the
-    last on the connection. With no password, the person alone."""
+    last on the connection. With no password, the person alone, unless the directory says that they may not sign in there."""
     of = directory.provider.id
     try:
         entry = directory.entry(login)
@@ -672,6 +687,9 @@ def ask(directory, login, password, limit=None):
     began = time.monotonic()
     person = directory.person(entry, login)
     if not password:
+        why = directory.stopped(entry["dn"])
+        if why:
+            raise SignInError(why, login=login)
         return person
     # Counted here first, then the directory's own count is read: of two at one moment the second sees the first in one of them.
     counted = limit.before(person.subject) if limit is not None else None
@@ -700,8 +718,8 @@ def check(db, provider, login, password, until=None, limit=None):
     """The Person (mapping.py) whose login and password these are. A person not found takes the time of one that is: the
     answer and its time tell no stranger which names there are. until: the moment it ends by (reach.within). Raises
     SignInError: the reaching ones, secret_*, bind_*, base_unknown, filter_bad, referred, no_subject, several, nobody,
-    password_wrong, person_off, person_locked, person_tries, person_stopped, password_expired, and what limit does (limits.Limit,
-    the count of this person's wrong passwords). An empty password is password_wrong before anything is asked (a directory takes it for nobody at all, and
+    password_wrong, person_off, person_expired, person_locked, person_tries, person_stopped, password_expired, and what limit does
+    (limits.Limit, the count of this person's wrong passwords). An empty password is password_wrong before anything is asked (a directory takes it for nobody at all, and
     says it signed in)."""
     if not password or not _is_text(password):
         raise SignInError("password_wrong", login=login)
