@@ -20,6 +20,7 @@ import contextlib
 import datetime
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -102,6 +103,52 @@ def own_backup(name):
     backup's day and the repair's way back for a lost database look at; an uploaded one and another server's data
     (NOT_OWN) never stand for it."""
     return not any(part in name for part in NOT_OWN)
+
+
+# How a backup came to be, by the part of its name that says so, the first that fits (by hand where none does: -manual, -admin,
+# and what an older release wrote). The command line has the same for Docker Compose (cli/opendmtq_cli/backup.py).
+BACKUP_KINDS = (("daily", ("-auto",)), ("uploaded", ("-uploaded",)), ("other", (OTHER_SERVER,)), ("change", ("-before-",)),
+                ("update", ("-update", "-deploy")), ("stop", ("-stop",)))
+# How many of each kind stay. Each kind is counted alone, so that thirty players reset in an evening leave the day's
+# backups, the owner's own and the only way back to the release before where they are.
+KEPT_DAILY = 7
+KEPT_EACH = 30
+
+
+def backup_kind(name):
+    """How a backup came to be: daily, uploaded, other (another server's data), change (before a reset, a deletion or a
+    restore), update (before an update), stop (as Docker Compose's server stopped) or hand."""
+    return next((kind for kind, parts in BACKUP_KINDS if any(part in name for part in parts)), "hand")
+
+
+def by_stamp(names):
+    """Backups' names oldest first by the time in them (20261117-120000): the names from 0.11.0 on sort before the older
+    ones letter by letter, so the whole name would put a new backup first in line to go."""
+    return sorted(names, key=lambda n: (m.group(0) if (m := re.search(r"\d{8}-\d{6}", n)) else "", n))
+
+
+def old_backups(names):
+    """The backups among names that newer ones of their kind push out, oldest first. Not one brought in by hand, nor another
+    server's data: nothing would make either again, so each stays until it is deleted by hand. The first one before the newest
+    update stays whatever came after it: a start that fails and is tried again may have kept the tables half changed since."""
+    kinds, gone = {}, []
+    for name in by_stamp(n for n in names if n.lower().startswith("opendmtq-") and n.endswith(".tar.gz") and own_backup(n)):
+        kinds.setdefault(backup_kind(name), []).append(name)
+    for kind, files in kinds.items():
+        old = files[:-(KEPT_DAILY if kind == "daily" else KEPT_EACH)]
+        if kind == "update" and old:
+            # The release each came from, as its name says it.
+            release = [re.search(r"-(update(?:-from-\d+\.\d+\.\d+)?|deploy)", n).group(1) for n in files]
+            old = [n for n in old if n != files[release.index(release[-1])]]
+        gone += old
+    return by_stamp(gone)
+
+
+def remove_old_backups(folder, protect=()):
+    """Takes away what old_backups() names in the backups' folder, but for protect (names: the one a restore is about to read)."""
+    for name in old_backups(os.listdir(folder)):
+        if name not in protect:
+            _remove(os.path.join(folder, name))
 
 
 class Layout:
@@ -243,6 +290,7 @@ def backup(layout, reason="before-delete"):
             raise
     # Under its own name only when whole: half an archive must never be listed as a backup.
     os.replace(partial, path)
+    remove_old_backups(layout.backups, protect=(os.path.basename(path),))
     return os.path.basename(path)
 
 
@@ -301,6 +349,9 @@ def _empty_database(layout, say):
         emptied = [t for t in tables if t not in KEPT_TABLES and con.table_exists(t)]
 
         def work(tx):
+            # Before the players go: a server of before this count has it in them alone, and whoever comes next would have the
+            # number of somebody who was here, which no mail and no quest for new players is for.
+            highest = move.numbers_handed_out(tx)
             for table in emptied:
                 if table == "Mail":
                     tx.execute(f"DELETE FROM {tx.q(table)} WHERE NOT ({KEPT_MAILS})", (int(time.time()),))
@@ -309,6 +360,9 @@ def _empty_database(layout, say):
                     tx.execute(f"DELETE FROM {tx.q(table)} WHERE mail_id NOT IN (SELECT id FROM Mail)")
                 else:
                     tx.execute(f"DELETE FROM {tx.q(table)}")
+            if con.table_exists("MemberNumber"):
+                tx.execute("DELETE FROM MemberNumber")
+                tx.execute("INSERT INTO MemberNumber (last) VALUES (?)", (highest,))
 
         # Either every table is empty afterwards or none was touched.
         con.write("restore", work)
@@ -349,9 +403,6 @@ def _delete_recordings(layout, say):
     """Every recording but one still being made (its phone still writes to it); the limits the owner set stay."""
     root = os.path.join(layout.state, "live-rec")
     gone = kept = 0
-            # Before the players go: a server of before this count has it in them alone, and whoever comes next would have the
-            # number of somebody who was here, which no mail and no quest for new players is for.
-            highest = move.numbers_handed_out(tx)
     for player in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         folder = os.path.join(root, player)
         # One folder per player, named by a number; limits.json and anything else of the owner's are no player.
@@ -360,9 +411,6 @@ def _delete_recordings(layout, say):
         for rec in sorted(os.listdir(folder)):
             path = os.path.join(folder, rec)
             if os.path.exists(os.path.join(path, ".open")):
-            if con.table_exists("MemberNumber"):
-                tx.execute("DELETE FROM MemberNumber")
-                tx.execute("INSERT INTO MemberNumber (last) VALUES (?)", (highest,))
                 kept += 1
                 continue
             gone += _remove(path)

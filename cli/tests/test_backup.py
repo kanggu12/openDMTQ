@@ -85,6 +85,31 @@ class CreateTest(unittest.TestCase):
             self.assertNotEqual(backup.newest_own(), newer)
             self.assertTrue(backup.newest_own().endswith("-manual.tar.gz"), backup.newest_own())
 
+    def test_each_kind_is_counted_alone(self):
+        # CLI-340: thirty backups made as the server stopped, or before a reset, push out none of the owner's own, of the days' and of
+        # the update before (before, the thirty newest of all stayed).
+        with Sandbox() as sb:
+            sb.write("data/state/dmtq.db3", b"db")
+            stops = [name.replace("-manual", "-stop") for name in thirty(sb)]
+            for name in thirty(sb):
+                os.rename(os.path.join(sb.data, "backups", name), os.path.join(sb.data, "backups", name.replace("-manual", "-stop")))
+            others = [sb.archive(f"data/backups/opendmtq-server-backup-20251201-120000-{why}.tar.gz", {"dmtq.db3": b"o"})
+                      for why in ("manual", "update-from-0.13.0", "auto", "before-restore")]
+            made = os.path.basename(backup.create("stop"))
+            self.assertEqual(sb.backups(), sorted([*stops[1:], *others, made]))
+
+    def test_the_admin_pages_keep_the_same(self):
+        # The rule is written twice, as the two packages do not import each other: over a long list of names they say the same.
+        from opendmtq_tools import server_data
+        whys = ["auto", "admin", "manual", "stop", "deploy", "uploaded", "before-replace", "before-player-reset", "before-delete", "update",
+                "update-from-0.12.0", "update-from-0.13.0", "update-from-0.13.0-2", "before-restore-3"]
+        names = [f"{start}2026{n // 28 % 12 + 1:02d}{n % 28 + 1:02d}-{n:06d}-{whys[n * n % len(whys)]}.tar.gz" for n in range(900)
+                 for start in (("opendmtq-", "opendmtq-server-backup-", "OpenDMTQ-Server-Backup-")[n % 3],)]
+        names += ["notes.txt", "opendmtq-old.tar.gz", "someone-else.tar.gz"]
+        self.assertGreater(len(backup.old_backups(names)), 100)
+        self.assertEqual(backup.old_backups(names), server_data.old_backups(names))
+        self.assertEqual((backup.KEPT_DAILY, backup.KEPT_EACH), (server_data.KEPT_DAILY, server_data.KEPT_EACH))
+
     def test_a_disk_that_fills_up_leaves_no_half_archive(self):
         # Under the final name it would be listed as the newest backup and push a good one out.
         with Sandbox() as sb:

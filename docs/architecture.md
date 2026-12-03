@@ -1604,7 +1604,7 @@ A host install (`host/install.sh`, then `./opendmtq setup`) and the Windows bund
 | `data/custom/` | Added songs (`songs/`, `ids.json`) and hidden flags (`hidden.json`); the song list, `catalog.json`, the overlay and the site's jackets made from them | The songs and flags; the rest is rebuilt |
 | `data/https/` | The server's certificate authority and certificate, with their keys (Docker Compose) | No (`./opendmtq up` makes a new authority) |
 | `.env` | Address, the one port, passwords, the database's and the cache's addresses | By `./opendmtq backup`, for reference: a restore does not put it back |
-| `data/backups/` | Backup archives (`opendmtq-server-backup-<time>-<why>.tar.gz`; backups named before still count), the newest 30 kept, readable by their owner only | |
+| `data/backups/` | Backup archives (`opendmtq-server-backup-<time>-<why>.tar.gz`; backups named before still count), the newest of each kind kept ([how many](install.md#backups-and-a-new-computer)), readable by their owner only | |
 
 hls.js, the live and recording pages' video player, is in `server/portal/hls/` (version 1.5.17 as published, Apache
 License 2.0), served by the site (`server/portal`), and by the admin pages from a copy they keep. Video therefore works on a server

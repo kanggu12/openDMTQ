@@ -5074,7 +5074,7 @@ A backup archive.
 - `name` (string): Its file name.
 - `size` (integer): Its size (bytes).
 - `made` (integer): When it was made (Unix time).
-- `kind` (string): How it came to be: the daily backup, uploaded, another server's data (kept before a move replaced it with this server's), before a change that cannot be undone, by ./opendmtq deploy, or by hand. One of `daily`, `uploaded`, `other_server`, `before`, `deploy`, `hand`.
+- `kind` (string): How it came to be: the daily backup, uploaded, another server's data (kept before a move replaced it with this server's), before a change that cannot be undone, before an update, or by hand. One of `daily`, `uploaded`, `other_server`, `before`, `deploy`, `hand`.
 - `key` (boolean): Whether it holds a signing key, which POST /backups/{backup}/key puts in place alone.
 
 #### BackupList

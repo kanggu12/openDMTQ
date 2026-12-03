@@ -29,10 +29,12 @@ import unittest
 import urllib.error
 from unittest import mock
 
+from opendmtq_tools import server_data
+from tests import admin_db
+
 HAVE_FLASK = importlib.util.find_spec("flask") is not None
 if HAVE_FLASK:
     from opendmtq_tools import admin
-from tests import admin_db
 
 HOST = "192.168.0.10"
 
@@ -287,19 +289,16 @@ class NamesTest(unittest.TestCase):
         old = ["opendmtq-20261101-120000-manual.tar.gz", "opendmtq-20261116-120000-daily.tar.gz"]
         capitals = ["OpenDMTQ-Server-Backup-20261105-120000-manual.tar.gz"]
         new = ["opendmtq-server-backup-20261110-120000-manual.tar.gz", "opendmtq-server-backup-20261117-120000-daily.tar.gz"]
-        by_hand = ["opendmtq-20261117-130000-uploaded.tar.gz", "notes.txt"]
-        self.assertEqual(admin.backups.made_backups(old + capitals + new + by_hand),
+        self.assertEqual(server_data.by_stamp(old + capitals + new),
                          ["opendmtq-20261101-120000-manual.tar.gz", "OpenDMTQ-Server-Backup-20261105-120000-manual.tar.gz",
                           "opendmtq-server-backup-20261110-120000-manual.tar.gz", "opendmtq-20261116-120000-daily.tar.gz",
                           "opendmtq-server-backup-20261117-120000-daily.tar.gz"])
 
     def test_the_daily_ones_kept_are_the_newest_whichever_way_they_are_named(self):
-        # Seven daily backups named before 0.11.0 and one named since, as the daily backup prunes them (by_stamp): the
-        # oldest old one is first to go, the new one last.
+        # Seven daily backups named before 0.11.0 and one named since: the oldest old one goes.
         old = [f"opendmtq-202611{d:02d}-030000-auto.tar.gz" for d in range(1, 8)]
         new = "opendmtq-server-backup-20261117-030000-auto.tar.gz"
-        ordered = admin.backups.by_stamp(old + [new])
-        self.assertEqual((ordered[0], ordered[-1]), (old[0], new))
+        self.assertEqual(server_data.old_backups(old + [new]), old[:1])
 
     def test_the_players_file(self):
         with Install() as inst:
@@ -3237,7 +3236,34 @@ class OtherServersDataTest(unittest.TestCase):
 
     def test_the_pruning_keeps_it_until_it_is_deleted_by_hand(self):
         own = [f"opendmtq-server-backup-202611{d:02d}-120000-admin.tar.gz" for d in range(1, 31)]
-        self.assertEqual(admin.backups.made_backups(own + [self.OTHER, "opendmtq-server-backup-20261201-120000-uploaded-2.tar.gz"]), own)
+        stay = [self.OTHER, *(f"opendmtq-server-backup-2025{m:02d}{d:02d}-120000-uploaded.tar.gz" for m in (1, 2) for d in range(1, 21))]
+        self.assertEqual(server_data.old_backups(own + stay), [])
+        self.assertEqual(server_data.old_backups([*own, "opendmtq-server-backup-20261201-120000-manual.tar.gz", *stay]), own[:1])
+
+    def test_each_kind_is_counted_alone(self):
+        # ADM-661: thirty-five players reset in an evening push out the oldest of the backups made before a reset, and nothing else: not
+        # the day's, not the owner's own, not the only way back to the release before (before, the thirty newest of all stayed).
+        name = lambda day, why, at=120000: f"opendmtq-server-backup-202611{day:02d}-{at:06d}-{why}.tar.gz"
+        resets = [name(20, "before-player-reset" if n % 2 else "before-player-game-reset", 200000 + n) for n in range(34)]
+        resets.append(name(20, "before-delete", 210000))
+        update = name(1, "update-from-0.13.0")
+        others = [update, name(2, "admin"), name(2, "manual"), name(3, "stop"), *(name(d, "auto") for d in range(10, 17))]
+        self.assertEqual(server_data.old_backups(resets + others), resets[:5])
+        # A start that fails and is tried again: the first backup of the update stays, as the tables were before any of it.
+        tries = [name(2, "update-from-0.13.0", 120000 + n) for n in range(40)]
+        self.assertEqual(server_data.old_backups([update, *tries]), tries[:10])
+        self.assertEqual(server_data.old_backups([update, *(t.replace("0.13.0", "0.14.0") for t in tries)]),
+                         [update, *(t.replace("0.13.0", "0.14.0") for t in tries[1:10])])
+
+    def test_a_backup_just_made_stays_whatever_the_clock_says(self):
+        # A server PC that starts with its clock years back: the backup it makes is the oldest by its name.
+        with Install() as inst:
+            old_game_database(admin.core.DB, [])
+            os.makedirs(admin.core.BACKUPS, exist_ok=True)
+            for d in range(1, 31):
+                inst.write(f"backups/opendmtq-server-backup-209911{d:02d}-120000-admin.tar.gz", "x")
+            made = admin.backups.make_backup("admin")
+            self.assertIn(made, os.listdir(admin.core.BACKUPS))
 
     def test_the_figures_count_this_servers_own(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -14,7 +14,6 @@ import gzip
 import hashlib
 import json
 import os
-import re
 import shutil
 import sqlite3
 import tarfile
@@ -35,15 +34,9 @@ from ..signin import secrets as signin_secrets
 from . import auth, core, insights, jobs, recordings, status, tokens, webhooks
 from .core import DB_ERRORS, Refused, ago, app, BASE, changed, db, private_file, safe_name, t, tp, why
 
-# Backups made here are kept up to this many, like the CLI's.
-KEEP_BACKUPS = 30
-
 # Added songs' music and video hardly compress: with more of them than this, a backup stores everything as it is (gzip
 # level 0, still a .tar.gz every tool opens) instead of spending seconds on them while the page waits.
 STORE_ONLY_FROM = 64 * 1024 * 1024
-
-# The ones the server makes by itself each day: the latest few.
-KEEP_AUTO_BACKUPS = 7
 
 
 def backup_files():
@@ -59,21 +52,6 @@ def backup_files():
 # (opendmtq-server-backup-20261117-120000-manual.tar.gz). Those made before 0.11.0 start with "opendmtq-", and 0.11.0's
 # first builds wrote "OpenDMTQ-Server-Backup-": all are this server's backups.
 BACKUP_PREFIX = "opendmtq-server-backup-"
-
-
-def made_backups(names):
-    """The backups among names that this server made of its own data, oldest first by the time in their names, whichever
-    way they are named: the ones the pruning keeps to KEEP_BACKUPS. Not one brought in by hand, nor another server's data
-    kept before a move replaced it (server_data.own_backup): nothing would make either again, so each stays until it is
-    deleted by hand."""
-    made = [n for n in names if n.lower().startswith("opendmtq-") and n.endswith(".tar.gz") and server_data.own_backup(n)]
-    return by_stamp(made)
-
-
-def by_stamp(names):
-    """Backups' names oldest first by the time in them (20261117-120000): the names from 0.11.0 on sort before the older
-    ones letter by letter, so the whole name would put a new backup first in line to go."""
-    return sorted(names, key=lambda n: (m.group(0) if (m := re.search(r"\d{8}-\d{6}", n)) else "", n))
 
 
 def new_backup_path(reason):
@@ -284,11 +262,8 @@ def _make_backup(reason, protect=None):
             pass
     # The disk's picture on the status page counts again.
     status._disk_cache.clear()
-    # One brought here by hand stays until it is deleted by hand: nothing else would make it again.
-    files = made_backups(os.listdir(core.BACKUPS))
-    for old in files[:-KEEP_BACKUPS]:
-        if old != protect:
-            os.remove(os.path.join(core.BACKUPS, old))
+    # What newer ones of its kind push out; never this one, whatever this computer's clock says.
+    server_data.remove_old_backups(core.BACKUPS, protect=(protect, os.path.basename(path)))
     return os.path.basename(path)
 
 
@@ -511,7 +486,7 @@ def backups_page():
     files = listing()
     daily, next_due = dailies(files)
     # The daily backups kept, as their places: the newest on the right, the empty ones at the left.
-    slots = [None] * (KEEP_AUTO_BACKUPS - len(daily)) + daily[::-1]
+    slots = [None] * (server_data.KEPT_DAILY - len(daily)) + daily[::-1]
     next_at = datetime.datetime.fromtimestamp(next_due).strftime("%m-%d %H:%M") if next_due else ""
     return render_template("backups.html", files=files, auto=core.settings().get("auto_backup"), slots=slots, next_at=next_at,
                            others=len(files) - len(daily), job=wanted or None, job_kind=jobs._jobs[wanted]["kind"] if wanted else None,
@@ -588,7 +563,7 @@ def dailies(files):
     """The daily backups kept (newest first, as many as are kept), and when the next one comes, or None when it is due
     already: a day after the newest backup of this server's own data (an uploaded one and another server's do not
     count), at the first look after it (every half an hour), if the game's data changed meanwhile."""
-    daily = [f for f in files if f["kind"] == "bak.kind_auto"][:KEEP_AUTO_BACKUPS]
+    daily = [f for f in files if f["kind"] == "bak.kind_auto"][:server_data.KEPT_DAILY]
     # Backups of this server's own data: an uploaded one, or another server's data kept before a move replaced it, backs
     # up nothing of this server's.
     made_here = [f["made"] for f in files if server_data.own_backup(f["name"])]
@@ -643,20 +618,9 @@ def upload(storage):
 
 
 def backup_kind(name):
-    """How a backup came to be, from its file's name, as a key of the page's words."""
-    if "-auto" in name:
-        return "bak.kind_auto"
-    if "-uploaded" in name:
-        return "bak.kind_uploaded"
-    # Another server's data, kept before a move replaced it with this server's: its own kind, before the changes of this
-    # server's own that a backup is made before ("-before-delete" and the like).
-    if server_data.OTHER_SERVER in name:
-        return "bak.kind_other"
-    if "-before-" in name:
-        return "bak.kind_before"
-    if "-deploy" in name or "-update" in name:
-        return "bak.kind_deploy"
-    return "bak.kind_hand"
+    """How a backup came to be, from its file's name, as a key of the page's words (server_data.backup_kind)."""
+    return {"daily": "bak.kind_auto", "uploaded": "bak.kind_uploaded", "other": "bak.kind_other", "change": "bak.kind_before",
+            "update": "bak.kind_deploy"}.get(server_data.backup_kind(name), "bak.kind_hand")
 
 
 @app.route(BASE + "/backups/<name>/download")
@@ -1206,13 +1170,9 @@ def auto_backup_once():
     if not _restoring.acquire(blocking=False):
         return None
     try:
-        name = make_backup("auto")
+        return make_backup("auto")
     finally:
         _restoring.release()
-    autos = by_stamp(b[0] for b in backup_files() if b[0].endswith("-auto.tar.gz"))
-    for old in autos[:-KEEP_AUTO_BACKUPS]:
-        os.remove(os.path.join(core.BACKUPS, old))
-    return name
 
 
 def daily_look():

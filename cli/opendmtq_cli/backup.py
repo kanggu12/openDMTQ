@@ -1,6 +1,6 @@
 """Backups of everything that cannot be downloaded again: the database, the signing key, .env.
 
-A backup is one .tar.gz in data/backups. The newest KEEP are kept. Its database is always a SQLite file at the schema's
+A backup is one .tar.gz in data/backups. The newest of each kind are kept (old_backups). Its database is always a SQLite file at the schema's
 version, whichever database the server uses: SQLite's online backup as before, or on MySQL, MariaDB and
 PostgreSQL the data layer's snapshot, made in the tools container. A restore brings any backup's database to this
 release's schema by the migrations' runner (setup-db.php --snapshot, in the server's image) and then keeps what the live
@@ -27,8 +27,6 @@ from .system import DATA, ENV_FILE
 BACKUPS = os.path.join(DATA, "backups")
 DB = os.path.join(DATA, "state", "dmtq.db3")
 KEYSTORE = os.path.join(DATA, "apk", "keystore")
-# Enough history to go back a few weeks of daily use; each archive is a few KB.
-KEEP = 30
 # The part of a backup's name that says it holds another server's data: what a move to a database that held another
 # OpenDMTQ server's data kept of it before this server's replaced it (db.py backup_target, the admin pages' move; the
 # tools' server_data.OTHER_SERVER). Nothing of this server's is in it.
@@ -36,6 +34,12 @@ OTHER_SERVER = "-before-replace"
 # The parts of a backup's name that say it holds nothing of this server's data: one brought in by hand on the admin pages
 # (uploaded, from elsewhere) and another server's (OTHER_SERVER).
 NOT_OWN = ("-uploaded", OTHER_SERVER)
+# How a backup came to be, by the part of its name that says so, and how many of each kind stay: the admin pages' rules (the tools'
+# server_data.py: the two packages do not import each other, and a test keeps them the same).
+KINDS = (("daily", ("-auto",)), ("uploaded", ("-uploaded",)), ("other", (OTHER_SERVER,)), ("change", ("-before-",)),
+         ("update", ("-update", "-deploy")), ("stop", ("-stop",)))
+KEPT_DAILY = 7
+KEPT_EACH = 30
 # Past this many bytes of added songs a backup is stored without compression (their music and video hardly shrink):
 # the same limit as STORE_ONLY_FROM in tools/opendmtq_tools/admin.
 STORE_ONLY_FROM = 64 * 1024 * 1024
@@ -230,23 +234,45 @@ def create(reason="manual", protect=None):
     # Run as root, the archive goes to the container user like the rest of data/ (the admin pages
     # list, download and restore it).
     system.own_data_dirs(subs=("backups",))
-    prune(protect)
+    # Never this one, whatever this computer's clock says.
+    prune(protect, archive)
     return archive
 
 
-def prune(protect=None):
-    """Keep the newest KEEP backups, and protect (a path) whatever its age."""
-    keep = os.path.abspath(protect) if protect else None
-    # One brought in by hand on the admin page stays until it is deleted by hand, and so does another server's data kept
-    # before a move replaced it (NOT_OWN): nothing else would make either again.
-    # Named before 0.11.0 ("opendmtq-"), since ("opendmtq-server-backup-") or as 0.11.0's first builds did
-    # ("OpenDMTQ-Server-Backup-"): oldest first by the time in the name, which every way of naming shares (letter by
-    # letter the ways sort apart from each other).
-    files = sorted((f for f in os.listdir(BACKUPS) if f.lower().startswith("opendmtq-") and f.endswith(".tar.gz")
-                    and not any(part in f for part in NOT_OWN)),
-                   key=lambda f: (re.search(r"\d{8}-\d{6}", f).group(0) if re.search(r"\d{8}-\d{6}", f) else f))
-    for old in files[:-KEEP]:
-        if os.path.abspath(os.path.join(BACKUPS, old)) != keep:
+def by_stamp(names):
+    """Backups' names oldest first by the time in them, which every way of naming shares: before 0.11.0 ("opendmtq-"), since
+    ("opendmtq-server-backup-"), and as 0.11.0's first builds did ("OpenDMTQ-Server-Backup-"). Letter by letter the ways sort apart
+    from each other."""
+    stamp = re.compile(r"\d{8}-\d{6}")
+    return sorted(names, key=lambda n: (stamp.search(n).group(0) if stamp.search(n) else "", n))
+
+
+def old_backups(names):
+    """The backups among names that newer ones of their kind push out, oldest first. Each kind is counted alone: thirty players
+    reset in an evening leave the day's backups and the one from before an update where they are. One brought in by hand on the
+    admin pages stays until it is deleted by hand, and so does another server's data (NOT_OWN): nothing else would make either
+    again. The first one before the newest update stays whatever came after it: a start that fails and is tried again may have
+    kept the tables half changed since."""
+    kinds, gone = {}, []
+    for name in by_stamp(n for n in names if n.lower().startswith("opendmtq-") and n.endswith(".tar.gz")
+                         and not any(part in n for part in NOT_OWN)):
+        kind = next((kind for kind, parts in KINDS if any(part in name for part in parts)), "hand")
+        kinds.setdefault(kind, []).append(name)
+    for kind, files in kinds.items():
+        old = files[:-(KEPT_DAILY if kind == "daily" else KEPT_EACH)]
+        if kind == "update" and old:
+            # The release each came from, as its name says it.
+            release = [re.search(r"-(update(?:-from-\d+\.\d+\.\d+)?|deploy)", n).group(1) for n in files]
+            old = [n for n in old if n != files[release.index(release[-1])]]
+        gone += old
+    return by_stamp(gone)
+
+
+def prune(*protect):
+    """Takes away what newer backups push out (old_backups), but for those in protect (paths, None for none)."""
+    keep = {os.path.abspath(path) for path in protect if path}
+    for old in old_backups(os.listdir(BACKUPS)):
+        if os.path.abspath(os.path.join(BACKUPS, old)) not in keep:
             os.remove(os.path.join(BACKUPS, old))
 
 

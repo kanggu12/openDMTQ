@@ -240,13 +240,14 @@ by `port 80`.
 
 ## Backups and a new computer
 
-The server makes a backup a day while something changed, and keeps the latest seven, in `data/backups`. A backup holds
-the database (accounts, scores, players, settings), from whichever database the server uses, the app's signing key and
-the added songs; recordings and live video stay out of it. The admin pages' **Backups** page makes one at any time,
-downloads, uploads and restores them ([the admin pages](admin.md#the-admin-pages)). The command line does the same on the
-server PC, also while the server does not start: `./opendmtq backup`, `./opendmtq backups` and `./opendmtq restore <name>`
-(`OpenDMTQ.exe restore <name>` on Windows; [restoring](troubleshooting.md#restoring)). With Docker Compose `./opendmtq down`
-also backs up as it stops.
+The server makes a backup a day while something changed, and one before each reset, deletion, restore and update, in
+`data/backups`. Of each kind the newest stay, seven daily ones and 30 of any other; one that was uploaded or is another
+server's stays until it is deleted. A backup holds the database (accounts, scores, players, settings), from whichever
+database the server uses, the app's signing key and the added songs; recordings and live video stay out of it. The admin
+pages' **Backups** page makes one at any time, downloads, uploads and restores them ([the admin
+pages](admin.md#the-admin-pages)). The command line does the same on the server PC, also while the server does not start:
+`./opendmtq backup`, `./opendmtq backups` and `./opendmtq restore <name>` (`OpenDMTQ.exe restore <name>` on Windows;
+[restoring](troubleshooting.md#restoring)). With Docker Compose `./opendmtq down` also backs up as it stops.
 
 To move a server to another computer, stop it, copy its `data` folder and `.env` into a new install of the same kind,
 and start it there; a server on a database server of yours reaches the same database from there, as `.env` names it.
