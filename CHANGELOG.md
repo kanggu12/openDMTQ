@@ -6,6 +6,12 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-04
+
+OpenDMTQ 0.13.0 lets people sign in to the players' site, the PC client and the admin pages with an account they have
+already, at Keycloak, Microsoft Entra ID, Google or any other OpenID Connect service, or in Active Directory or another LDAP
+directory. In the game, keyboard play works in both versions of the client, and partners and add-ons do what they say.
+
 ### Added
 
 - Sign-in services: people sign in with an account they have already, at an OpenID Connect service (Keycloak, Microsoft
@@ -1403,7 +1409,14 @@ the PC client a Sound page, a connection test, signed updates from its own serve
 - Four ways to run it: the Windows bundle, one command on Linux or macOS, Docker Compose, and a Helm chart for
   Kubernetes.
 
-[Unreleased]: https://github.com/kanggu12/openDMTQ/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMTQ/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/kanggu12/openDMTQ/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/kanggu12/openDMTQ/compare/v0.11.4...v0.12.0
+[0.11.4]: https://github.com/kanggu12/openDMTQ/compare/v0.11.3...v0.11.4
+[0.11.3]: https://github.com/kanggu12/openDMTQ/compare/v0.11.2...v0.11.3
+[0.11.2]: https://github.com/kanggu12/openDMTQ/compare/v0.11.1...v0.11.2
+[0.11.1]: https://github.com/kanggu12/openDMTQ/compare/v0.11.0...v0.11.1
+[0.11.0]: https://github.com/kanggu12/openDMTQ/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/kanggu12/openDMTQ/compare/v0.9.6...v0.10.0
 [0.9.6]: https://github.com/kanggu12/openDMTQ/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/kanggu12/openDMTQ/compare/v0.9.4...v0.9.5

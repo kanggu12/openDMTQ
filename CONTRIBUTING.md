@@ -223,7 +223,7 @@ Removed).
 
 A release, by a maintainer:
 
-1. Move the `[Unreleased]` notes under `## [1.2.3] - YYYY-MM-DD`, and set `version` and `appVersion` in
+1. Move the `[Unreleased]` notes under `## [1.2.3] - YYYY-MM-DD`, with its line among the comparisons at the file's end, and set `version` and `appVersion` in
    `deploy/helm/opendmtq/Chart.yaml` to `1.2.3`. Then `python3 .github/doc_versions.py --write` puts `1.2.3` in the
    README's quick start and the guides' download lines, which fetch the release's files by their names, and
    `sh .github/badges.sh` draws the README's release badge (a test, and the release's gates, refuse a tree whose lines

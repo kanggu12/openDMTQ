@@ -42,8 +42,8 @@ On 64-bit Windows 10 or 11, paste into **Windows PowerShell**:
 
 ```powershell
 cd ~
-curl.exe -fLO https://github.com/kanggu12/openDMTQ/releases/download/v0.12.0/opendmtq-server-0.12.0-windows-x64.zip
-tar.exe -xf opendmtq-server-0.12.0-windows-x64.zip
+curl.exe -fLO https://github.com/kanggu12/openDMTQ/releases/download/v0.13.0/opendmtq-server-0.13.0-windows-x64.zip
+tar.exe -xf opendmtq-server-0.13.0-windows-x64.zip
 start .\OpenDMTQ\OpenDMTQ.exe
 ```
 
@@ -89,7 +89,7 @@ gets that user first, as root: `adduser <name>`, `apt-get install sudo` where th
 `usermod -aG sudo <name>`, and you sign in as them.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kanggu12/openDMTQ/v0.12.0/host/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/kanggu12/openDMTQ/v0.13.0/host/get.sh | sh
 ```
 
 1. It downloads the latest release of OpenDMTQ into `~/openDMTQ` (`OPENDMTQ_DIR=<folder>` before `sh` chooses
@@ -121,7 +121,7 @@ cd ~/openDMTQ
 On Linux, or on Windows with WSL 2, with Docker 23 or newer and Compose 2.20 or newer, Python 3.9 or newer, and git:
 
 ```sh
-git clone --branch v0.12.0 --depth 1 https://github.com/kanggu12/openDMTQ.git && cd openDMTQ
+git clone --branch v0.13.0 --depth 1 https://github.com/kanggu12/openDMTQ.git && cd openDMTQ
 ./opendmtq setup
 ```
 
@@ -147,7 +147,7 @@ The clone is of one release. To update, take the newer release's tag (this guide
 `.env` and `data` stay:
 
 ```sh
-git fetch origin tag v0.12.0 && git checkout -q v0.12.0
+git fetch origin tag v0.13.0 && git checkout -q v0.13.0
 ./opendmtq up
 ```
 
@@ -202,7 +202,7 @@ was kept (`git clone` takes only an empty one):
 ```sh
 cd openDMTQ
 git init -q && git remote add origin https://github.com/kanggu12/openDMTQ.git
-git fetch origin tag v0.12.0 --depth 1 && git checkout -q v0.12.0
+git fetch origin tag v0.13.0 --depth 1 && git checkout -q v0.13.0
 ./opendmtq setup
 ```
 
@@ -352,8 +352,8 @@ MCowBQYDK2VwAyEAjq2VVRpdXSFtyhLeIBOEZdTPvOxI7CsmEcnkn8R7d9c=
 and in the folder you downloaded to:
 
 ```sh
-openssl pkeyutl -verify -pubin -inkey opendmtq-release.pem -rawin -in opendmtq-0.12.0-sha256sums.txt -sigfile opendmtq-0.12.0-sha256sums.txt.sig
-sha256sum -c --ignore-missing opendmtq-0.12.0-sha256sums.txt
+openssl pkeyutl -verify -pubin -inkey opendmtq-release.pem -rawin -in opendmtq-0.13.0-sha256sums.txt -sigfile opendmtq-0.13.0-sha256sums.txt.sig
+sha256sum -c --ignore-missing opendmtq-0.13.0-sha256sums.txt
 ```
 
 The first says `Signature Verified Successfully`, the second `OK` for each file you have.
