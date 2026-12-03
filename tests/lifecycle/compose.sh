@@ -148,7 +148,32 @@ expect "with the owner's last sign-in in it, as its backup has" \
 cli up > "$WORK/up1.log" 2>&1 || true
 expect "and the server goes on with it" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
 
-# 6. Uninstall, keeping the data: the containers and the images go, data/ and .env stay (DEP-49).
+# 6. A server that does not start: up says the words of what failed, and for one ended from outside how it ended (CLI-344).
+cli down > /dev/null 2>&1 || true
+mv "$SRV/data/state/dmtq.db3" "$WORK/whole.db3"
+printf 'No database at all. %.0s' $(seq 1 200) > "$SRV/data/state/dmtq.db3"
+chmod 666 "$SRV/data/state/dmtq.db3"
+damaged='error: the server does not start: cannot prepare the database: .*file is not a database$'
+expect "a damaged database: up fails" sh -c "cd '$SRV' && ! OPENDMTQ_NO_FIREWALL=1 ./opendmtq up > '$WORK/damaged.log' 2>&1"
+expect "and says what is wrong with it" grep -q "$damaged" "$WORK/damaged.log"
+LOG_FORMAT=json cli up > "$WORK/damaged-json.log" 2>&1 || true
+expect "the same where the log is JSON lines" grep -q "$damaged" "$WORK/damaged-json.log"
+tail -n 2 "$WORK/damaged-json.log" | sed 's/^/    /'
+rm -f "$SRV/data/state/dmtq.db3"*
+mv "$WORK/whole.db3" "$SRV/data/state/dmtq.db3"
+cli down > /dev/null 2>&1 || true
+# Ended as soon as it runs, before its database is ready.
+(for _ in $(seq 1 600); do docker kill "$PROJECT-server" >/dev/null 2>&1 && break; sleep 0.1; done) &
+killer=$!
+cli up > "$WORK/killed.log" 2>&1 || true
+wait "$killer"
+tail -n 4 "$WORK/killed.log" | sed 's/^/    /'
+expect "one ended from outside: how, and no line of its log for the reason" \
+  grep -q 'error: the server ended (ended from outside by signal 9) and gave no reason' "$WORK/killed.log"
+cli up > "$WORK/up2.log" 2>&1 || true
+expect "and the next start goes on" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
+
+# 7. Uninstall, keeping the data: the containers and the images go, data/ and .env stay (DEP-49).
 cli uninstall --keep-data --yes > "$WORK/uninstall.log" 2>&1 || true
 sed 's/^/    /' "$WORK/uninstall.log"
 expect "uninstall --keep-data removes the containers" test -z "$(docker ps -aq --filter "name=^$PROJECT-")"
@@ -159,7 +184,7 @@ expect "and the edge's" sh -c "grep -q 'removed the image nginxinc/' '$WORK/unin
 expect "and leaves only data/ and .env in the folder" test "$(ls -A "$SRV" | tr '\n' ' ')" = ".env data "
 expect "nothing answers on the port" test "$(code "http://127.0.0.1:$PORT/opendmtq/health.php")" = 000
 
-# 7. The program put back over the data, the server as it was, then uninstalled whole.
+# 8. The program put back over the data, the server as it was, then uninstalled whole.
 copy_tree
 cli up > "$WORK/up2.log" 2>&1 || true
 expect "put back over the data kept, the server answers" answers "http://127.0.0.1:$PORT/opendmtq/health.php"

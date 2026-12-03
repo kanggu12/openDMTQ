@@ -589,7 +589,7 @@ def prepare_restored(name):
     if r.returncode == 0:
         return
     remove_restoring()
-    said = db.last_words((r.stderr or "") + (r.stdout or ""))
+    said = db.last_words((r.stdout or "") + (r.stderr or ""))
     if r.returncode == 4:
         system.die(f"{name} cannot be restored here: it was made by a newer OpenDMTQ ({said}); nothing changed")
     system.die(f"{name} cannot be restored: its database could not be prepared ({said or f'exit {r.returncode}'}); "

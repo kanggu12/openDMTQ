@@ -446,6 +446,11 @@ class Sandbox:
         # test's folder.
         if cmd[:1] == ["git"] and ("log" in cmd or "rev-parse" in cmd):
             return done(1)
+        # How a container's last start went, and its log (system.last_start), where a test has none of its own.
+        if cmd[:3] == ["docker", "inspect", "-f"] and "{{.RestartCount}}" in cmd[3]:
+            return done(0, "running 0 false 0 2026-12-04T06:00:00.0Z\n")
+        if cmd[:3] == ["docker", "logs", "--timestamps"]:
+            return done(0)
         raise AssertionError(f"a test ran an unexpected program: {cmd}")
 
     def _http(self, url, data=None, json_body=None, method=None, timeout=10, headers=None):

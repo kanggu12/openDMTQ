@@ -41,6 +41,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - Every command of `./opendmtq` and `OpenDMTQ.exe` says the same before the setup (what to run first), and every one that needs
   Docker the same where Docker is missing, does not run or may not be used by this user. Before, many ended in a Python error, or
   named an image that could not be built.
+- A server that ends as it starts is explained with the words of what failed, a database's in several lines whole, also with
+  `LOG_FORMAT=json`. Where nothing says why, the command says how the server ended and shows the end of its log. Before, the last line
+  of the log was taken for the reason, whatever it was about.
 - On Windows a setting changed in the PC client and one changed in the running game in the same moment could lose each other,
   and a game that started in that moment could have the settings of a new install.
 - `OpenDMTQ-cmd.exe --set` beside a running game put back the volumes and the equaliser that were set in the game's Sound

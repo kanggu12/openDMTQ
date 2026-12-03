@@ -38,6 +38,8 @@ import sys
 import tempfile
 import time
 
+from . import ended
+
 # The game player the server's own check plays as (tools/opendmtq_tools/admin/core.py CHECK_UDID): nobody's player, so
 # never counted among the players.
 CHECK_UDID = "opendmtq-check"
@@ -199,9 +201,10 @@ def where_shown(look):
 
 
 def last_words(text):
-    """The last line a program said, without its program's name in front."""
+    """What a program said last: the server's own words with what follows them (a database's may take several lines), else its last
+    line."""
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
-    return lines[-1].removeprefix("opendmtq: ") if lines else ""
+    return ended.reason(lines) or (lines[-1] if lines else "")
 
 
 # ------------------------------------------------------------------------------------------------ certificates

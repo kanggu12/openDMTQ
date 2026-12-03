@@ -10,13 +10,13 @@ import time
 import urllib.request
 from xml.sax.saxutils import escape
 
-from opendmtq_cli import backup, checks, db, env, look
+from opendmtq_cli import backup, checks, db, ended, env, look
 from .paths import HERE, CLI, DATA, ENV_FILE, LOGS, MAC, ROOT, START_WAIT, WINDOWS
 from .output import die, ok, say, tell, warn
 from .programs import programs
 from .settings import admin_url, leave_port_80, listen_port, require_settings, settings, site_url
 from .folders import make_folders, tool, tools_env, version
-from .server import health, running_pid, running_port, wait_admin, wait_healthy
+from .server import check_folder, health, running_pid, running_port, wait_admin, wait_healthy
 from .database import database_in_one_file, described as database_described, lost_note, lost_now, lost_words, signin_attention, signin_moved
 
 
@@ -34,16 +34,22 @@ def cmd_start(args):
     if running_pid():
         ok(f"already running: http://{values['PUBLIC_HOST']}/")
         return 0
+    # What the program asks before it has a log: said here, where it is read.
+    check_folder()
     make_folders()
+    log = os.path.join(LOGS, "host.log")
+    before = os.path.getsize(log) if os.path.isfile(log) else 0
     # The same program in the background, its messages to data/state/logs/host.log; it outlives this terminal.
     with open(os.devnull, "wb") as null:
         run = subprocess.Popen([sys.executable, "-X", "utf8", HERE, "run", "--log-to-file"],
                                stdin=subprocess.DEVNULL, stdout=null, stderr=null, start_new_session=True, cwd=ROOT)
     h = wait_healthy(values, gone=lambda: run.poll() is not None)
     if h is None:
-        # The background program has ended: the last line of its log is why.
+        # The background program has ended: what it stopped with is in its log, or the log's end is all there is.
         if run.poll() is not None:
-            die(last_log_line() or f"the server stopped; see {os.path.join(LOGS, 'host.log')}")
+            said = log_since(log, before)
+            die(ended.of_host_log(said, run.returncode) or
+                f"the server ended ({ended.how(run.returncode)}) and gave no reason. {ended.end_of(said, f'all of it: {log}')}")
         # Still running: only slow. Setup looks at it again, and opens what is left in the browser.
         die(f"no answer from the server after {START_WAIT} s; it may still be starting. Run {CLI} setup again in a "
             f"minute, or see {os.path.join(LOGS, 'host.log')} and {os.path.join(LOGS, 'server.log')}")
@@ -70,15 +76,14 @@ def cmd_start(args):
     return 0
 
 
-def last_log_line():
-    """The last thing the background program wrote to its log, without the time in front; '' when there is nothing."""
+def log_since(path, size):
+    """The lines a log got since it was size bytes long: all it holds where it began again since."""
     try:
-        with open(os.path.join(LOGS, "host.log"), encoding="utf-8") as f:
-            lines = f.read().splitlines()
+        with open(path, "rb") as f:
+            f.seek(size if os.fstat(f.fileno()).st_size >= size else 0)
+            return f.read().decode("utf-8", "replace").splitlines()
     except OSError:
-        return ""
-    # Each line starts with a date and a time (setup_logging).
-    return lines[-1].split(" ", 2)[-1] if lines else ""
+        return []
 
 
 def cmd_stop(args):

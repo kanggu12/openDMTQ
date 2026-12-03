@@ -342,9 +342,13 @@ if [ "$PART" != assets ]; then
         # stops, as before.
         # (The status is taken in a list, which set -e leaves alone: a failing command alone would end the pipe's side
         # before its status is written.)
-        { php /opt/opendmtq/game/bin/setup-db.php 2>&1 && code=0 || code=$?; echo "$code" > /var/opendmtq/run/setup-db.exit; } \
-            | php "$LOGS" --lines info
+        { php /opt/opendmtq/game/bin/setup-db.php 2>/var/opendmtq/run/setup-db.errors && code=0 || code=$?
+          echo "$code" > /var/opendmtq/run/setup-db.exit; } | php "$LOGS" --lines info
         prepared=$(cat /var/opendmtq/run/setup-db.exit 2>/dev/null || echo 1)
+        # What it wrote to its errors, at their level: why it stopped is there.
+        if [ -s /var/opendmtq/run/setup-db.errors ]; then
+            php "$LOGS" --lines warning < /var/opendmtq/run/setup-db.errors
+        fi
         if [ "$prepared" != 0 ]; then
             say "opendmtq: the database could not be prepared (setup-db.php ended with $prepared)" warning
             exit "$prepared"

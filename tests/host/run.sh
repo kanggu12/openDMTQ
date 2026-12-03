@@ -352,6 +352,17 @@ fi
 expect "and does not wait out its minute ($((SECONDS - before)) s)" test "$((SECONDS - before))" -lt 50
 expect "and nothing of it stays running" inside "test ! -e OpenDMTQ/.host/run/host.pid"
 inside "kill \$(cat /tmp/holder.pid)"
+# CLI-344: a damaged database is said in its own words; a program ended from outside as it starts, by how it ended.
+inside "cp OpenDMTQ/data/state/dmtq.db3 /tmp/whole.db3 && printf 'No database at all. %.0s' \$(seq 200) > OpenDMTQ/data/state/dmtq.db3"
+said=$(inside "opendmtq start" 2>&1) || true
+tail -n 2 <<<"$said" | sed 's/^/    /'
+expect "CLI-344 with a damaged database, opendmtq start says so" \
+  grep -q "error the database could not be prepared: cannot prepare the database: .*file is not a database" <<<"$said"
+inside "rm -f OpenDMTQ/data/state/dmtq.db3* && cp /tmp/whole.db3 OpenDMTQ/data/state/dmtq.db3"
+said=$(inside "(for i in \$(seq 200); do kill -9 \$(cat OpenDMTQ/.host/run/host.pid 2>/dev/null) 2>/dev/null && break; sleep 0.05; done) & opendmtq start" 2>&1) || true
+tail -n 3 <<<"$said" | sed 's/^/    /'
+expect "CLI-344 ended from outside as it starts, start says how" \
+  grep -q "error the server ended (ended from outside by signal 9) and gave no reason" <<<"$said"
 if inside "opendmtq start" >/dev/null 2>&1; then
   pass "with the port free again, the server starts"
 else

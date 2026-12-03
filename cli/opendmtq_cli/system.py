@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 
-from . import look
+from . import ended, look
 from .env import DEFAULT_PORT
 from .env import load as load_env
 from .env import save as save_env
@@ -708,12 +708,21 @@ def container_state(service="server"):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def last_words(service="server"):
-    """Why a container of this copy ended, where its last line says so ("opendmtq: ...": a damaged database, or one a newer release
-    prepared), else ""."""
-    r = subprocess.run(["docker", "logs", "--tail", "5", container(service)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-    last = (r.stdout.strip().splitlines() or [""])[-1]
-    return last.removeprefix("opendmtq: ").strip() if r.returncode == 0 and last.startswith("opendmtq: ") else ""
+def last_start(service="server"):
+    """This copy's container's last start, as Docker and its log tell it: {"ended", "code" (its exit status), "memory" (the system ended
+    it for lack of memory), "log" (ended.lines_of)}; None when there is no such container."""
+    r = subprocess.run(["docker", "inspect", "-f", "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}} {{.State.StartedAt}}",
+                        container(service)], capture_output=True, text=True)
+    told = r.stdout.split()
+    if r.returncode != 0 or len(told) != 5:
+        return None
+    state, code, memory, again, since = told
+    # One that Docker starts again each time it ends (RESTART) runs between two ends: the start that ended is the one before.
+    ended_before = state == "running" and again != "0"
+    log = subprocess.run(["docker", "logs", "--timestamps", "--tail", "200", "--until" if ended_before else "--since", since,
+                          container(service)], capture_output=True, text=True, errors="replace")
+    return {"ended": state != "running" or ended_before, "code": 1 if ended_before else int(code), "memory": memory == "true",
+            "log": ended.lines_of(log.stdout, log.stderr)}
 
 
 def port_busy(port):

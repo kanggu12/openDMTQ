@@ -1009,7 +1009,11 @@ class UpTest(unittest.TestCase):
             game_data(sb)
             sb.healthy = False
             why = "the database was prepared by a newer release (0.13.0): start that release, or a newer one"
-            sb.programs[("docker", "logs")] = done(0, f"a line before it\nopendmtq: {why}\n")
+            sb.programs[("docker", "inspect")] = done(0, "exited 4 false 0 2026-12-04T06:00:00.0Z\n")
+            https = "opendmtq: HTTPS on the public port too (own certificate)"
+            asked = []
+            sb.programs[("docker", "logs")] = lambda cmd, **how: asked.append(cmd) or done(
+                0, f"2026-12-04T06:00:00.100000000Z {https}\n", f"2026-12-04T06:00:00.200000000Z opendmtq: {why}\n")
             real = sb._compose
 
             def ends(*args, **kwargs):
@@ -1021,13 +1025,23 @@ class UpTest(unittest.TestCase):
             with mock.patch.object(system, "compose", ends), mock.patch.object(app.time, "sleep") as waited:
                 self.assertEqual(sb.call(app.cmd_up), 1)
             # Its own words, and no minute waited for a server that is not coming.
-            self.assertIn(f"the server does not start: {why}", sb.output())
+            self.assertIn(f"the server does not start: {why}\n", sb.output())
             self.assertEqual(waited.call_count, 0)
-            # One with no word of its own: where its log is.
-            sb.programs[("docker", "logs")] = done(0, "Segmentation fault\n")
+            # Its last start's log alone was read.
+            self.assertEqual(asked[0][asked[0].index("--since") + 1], "2026-12-04T06:00:00.0Z")
+            # One ended from outside (while it brought its database to this release, say): how, and its log's end as it is, none of it
+            # taken for the reason.
+            sb.programs[("docker", "inspect")] = done(0, "exited 137 false 0 2026-12-04T06:00:00.0Z\n")
+            sb.programs[("docker", "logs")] = done(0, f"2026-12-04T06:00:00.100000000Z {https}\n")
             with mock.patch.object(system, "compose", ends), mock.patch.object(app.time, "sleep"):
                 self.assertEqual(sb.call(app.cmd_up), 1)
-            self.assertIn("see ./opendmtq logs", sb.output())
+            self.assertIn("error: the server ended (ended from outside by signal 9) and gave no reason. The end of its log (all of it: "
+                          f"./opendmtq logs):\n  {https}\n", sb.output())
+            # One that runs and does not answer: its log's end too.
+            sb.programs[("docker", "inspect")] = done(0, "running 0 false 0 2026-12-04T06:00:00.0Z\n")
+            with mock.patch.object(app, "wait_healthy", return_value=None):
+                self.assertEqual(sb.call(app.cmd_up), 1)
+            self.assertIn(f"did not become healthy within 60 s. The end of its log (all of it: ./opendmtq logs):\n  {https}\n", sb.output())
 
     def test_a_stopped_edge_is_named(self):
         # The health check goes through the edge proxy; when that one stopped (a certificate it

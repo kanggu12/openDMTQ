@@ -481,13 +481,13 @@ class OneWordingTest(unittest.TestCase):
         with open(os.path.join(ROOT, "host", "opendmtq_host", "cli.py"), encoding="utf-8") as f:
             commands = set(re.findall(r'add_parser\("([a-z-]+)"', f.read()))
         # The database's, the cache's, the settings' and the HTTPS certificate's commands, which both command lines take
-        # from one place (cli/opendmtq_cli/db.py's, https.py's and signin.py's add_commands: their own top-level parsers, not
+        # from one place (cli/opendmtq_cli/db.py's, https.py's, signin.py's and game.py's add_commands: their own top-level parsers, not
         # their sub-commands).
-        for module in ("db.py", "https.py", "signin.py"):
+        for module in ("db.py", "https.py", "signin.py", "game.py"):
             with open(os.path.join(ROOT, "cli", "opendmtq_cli", module), encoding="utf-8") as f:
                 commands |= set(re.findall(r'\bsub\.add_parser\("([a-z-]+)"', f.read()))
         self.assertIn("name", commands)
-        self.assertTrue({"db", "cache", "settings", "metrics", "https", "signin"} <= commands, commands)
+        self.assertTrue({"db", "cache", "settings", "metrics", "https", "signin", "game"} <= commands, commands)
         # The troubleshooting guide's list of those that are not for Docker Compose only, and the architecture's of the
         # host program's own: each the program's commands, no more and no less.
         lists = {

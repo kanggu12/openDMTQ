@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.request
 
-from opendmtq_cli import env, look
+from opendmtq_cli import ended, env, look
 from .paths import ADMIN_WAIT, APP, CLI, DATA, LOGS, PYTHON, ROOT, RUN, START_WAIT, WINDOWS
 from .output import die, say, warn
 from .programs import programs
@@ -486,13 +486,14 @@ class Server:
         self.log.write(r.stdout + r.stderr)
         if r.returncode != 0:
             # Its own words where it ends with a reason of its own ("opendmtq: ..." on its errors' stream: another server
-            # on this database, say), else where the rest of what it said is.
-            said = [line[len("opendmtq: "):] for line in r.stderr.decode("utf-8", "replace").splitlines()
-                    if line.startswith("opendmtq: ")]
+            # on this database, say), else how it ended and the last it said, as it is.
+            said = ended.of_lines(r.stderr.decode("utf-8", "replace").splitlines(), r.returncode)
+            last = ended.end_of((r.stdout + r.stderr).decode("utf-8", "replace").splitlines(),
+                                f"all of it: {os.path.join(LOGS, 'programs.log')}")
             # A damaged file: the command that puts a backup back, as nothing here answers until then.
             way = damaged_words(self.values, self.found)
-            die((f"the database could not be prepared: {said[-1]}" if said else
-                 f"the database could not be prepared (see {os.path.join(LOGS, 'programs.log')})") + (f". {way}" if way else ""))
+            die("the database could not be prepared" + (f": {said}" if said else f" ({ended.how(r.returncode)})")
+                + (f". {way}" if way else "") + ("" if said else f". {last}"))
         # The song list and the client's tables, from what was imported and added.
         tool("songs", values=self.values, found=self.found, to_log=True)
         # The live view's window starts empty; the recordings stay.
@@ -727,6 +728,9 @@ def setup_logging(to_file):
     handler.setFormatter(look.ConsoleFormatter(sys.stdout) if not to_file else
                          logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S"))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    if to_file:
+        # Nobody sees this program's errors in the background: an error in it is in its log too, from which `start` says it.
+        sys.excepthook = lambda kind, error, trace: logging.critical("the host program stopped", exc_info=(kind, error, trace))
 
 
 def check_address(values):

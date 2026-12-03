@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from . import backup, checks, db, discover, env, game, https, look, signin, system
+from . import backup, checks, db, discover, ended, env, game, https, look, signin, system
 from .system import DATA, ENV_FILE, ROOT, count, die, ok, step, warn
 
 
@@ -210,8 +210,16 @@ def not_healthy():
     edge = system.container_state("edge")
     if edge != "running":
         die(f"the edge proxy, which holds the public port, is {edge or 'not created'}; see ./opendmtq logs edge")
-    why = system.last_words() if system.container_state() != "running" else ""
-    die(f"the server does not start: {why}" if why else "the server did not become healthy within 60 s; see ./opendmtq logs")
+    start = system.last_start()
+    if start is None:
+        die("the server's container is not there; ./opendmtq up makes it")
+    log = ended.end_of([said for _, said in start["log"]], "all of it: ./opendmtq logs")
+    if not start["ended"]:
+        die(f"the server did not become healthy within 60 s. {log}")
+    # Its own words, where it stopped for a reason it knew; nothing else in its log is taken for one.
+    words = ended.of_log(start["log"], start["code"])
+    die(f"the server does not start: {words}" if words else
+        f"the server ended ({ended.how(start['code'], start['memory'])}) and gave no reason. {log}")
 
 
 def ensure_https(host):

@@ -241,9 +241,12 @@ class StartTest(HostCase):
         self.assertEqual(said, f"the database could not be prepared: {why}")
         self.assertIn(b"migrations: none to run", self.log.getvalue())
         self.assertIn(why.encode(), self.log.getvalue())
-        # Without a reason of its own: where the rest is.
-        ran, said = self.prepare({}, runner=(1, b"PHP Fatal error: x\n"))
-        self.assertTrue(said.startswith("the database could not be prepared (see "), said)
+        # CLI-344: without a reason of its own, how it ended and the last it said as it is; ended from outside, its own lines are none.
+        ran, said = self.prepare({}, runner=(255, b"PHP Fatal error: x\n"))
+        self.assertRegex(said, r"^the database could not be prepared \(exit status 255\)\. The end of its log \(all of it: .*programs\.log\):\n"
+                               r"  migrations: none to run\n  PHP Fatal error: x$")
+        ran, said = self.prepare({}, runner=(-9, b"opendmtq: something small\n"))
+        self.assertRegex(said, r"^the database could not be prepared \(ended from outside by signal 9\)\. The end of its log")
 
     def test_the_problem_is_said_in_the_database_groups_words(self):
         # DEP-302: database_problem() from the layer's look, None on SQLite without asking anything.
@@ -367,7 +370,7 @@ class SetupTest(HostCase):
             def poll(self):
                 return None
         with mock.patch.multiple(self.commands, require_settings=lambda: values, leave_port_80=lambda: None,
-                                 programs=lambda: {}, running_pid=lambda: None, make_folders=lambda: None,
+                                 programs=lambda: {}, running_pid=lambda: None, check_folder=lambda: None, make_folders=lambda: None,
                                  wait_healthy=lambda v, gone=None: {"ok": True}, ok=order.append, say=lambda line: None,
                                  warn=lambda line: None, WINDOWS=False, version=lambda: "0.12.0"), \
                 mock.patch.object(self.commands.subprocess, "Popen", lambda *a, **k: Started()), \
@@ -560,7 +563,7 @@ class SetupTest(HostCase):
                 def poll(self):
                     return None
             with mock.patch.multiple(self.commands, require_settings=lambda: values, leave_port_80=lambda: None,
-                                     programs=lambda: {}, running_pid=lambda: None, make_folders=lambda: None,
+                                     programs=lambda: {}, running_pid=lambda: None, check_folder=lambda: None, make_folders=lambda: None,
                                      wait_healthy=lambda v, gone=None: {"ok": True},
                                      wait_admin=lambda v, gone=None: True, ok=said.append, say=said.append,
                                      warn=said.append, WINDOWS=False, version=lambda: "0.12.0"), \

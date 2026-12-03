@@ -7,7 +7,7 @@ import sys
 from .paths import BUNDLE, WINDOWS
 # The command line's look (cli/opendmtq_cli/look.py, on the path through .paths): the same state words and colours as
 # ./opendmtq.
-from opendmtq_cli import look
+from opendmtq_cli import ended, look
 
 
 def say(msg=""):
@@ -37,7 +37,8 @@ def die(msg, code=1):
     # In the background nobody reads the terminal: the reason goes to the log file as well. Only there: a logger without
     # a file writes to the same terminal, and the reason would show twice.
     if any(isinstance(h, logging.FileHandler) for h in logging.getLogger().handlers):
-        logging.error(msg)
+        # (Marked as the reason: `start` reads it back from there, ended.of_log.)
+        logging.error("%s%s", ended.MARK, msg)
     # In the Windows window, the reason stays readable until the person closes it.
     if WINDOWS and BUNDLE and sys.stdin and sys.stdin.isatty():
         try:
