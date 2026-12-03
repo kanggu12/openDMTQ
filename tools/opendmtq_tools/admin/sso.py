@@ -25,7 +25,7 @@ import urllib.parse
 
 from flask import Response, make_response, redirect, render_template, request, url_for
 
-from .. import metrics
+from .. import metrics, strings
 from ..signin import errors, events, flows, handoff, oidc, providers
 from ..signin.errors import SignInError
 from . import auth, core, setup, signin_page, this_pc
@@ -177,7 +177,7 @@ def mark_here():
 
 def landing(state, status=200, **values):
     """The page a browser stands on between a service and this server (signin_page.landing() says which states there are)."""
-    return make_response(render_template("signin_land.html", land=signin_page.landing(state, **values)), status)
+    return make_response(render_template("signin_land.html", lands=signin_page.lands(state, **values)), status)
 
 
 def named(provider_id):
@@ -192,8 +192,16 @@ def named(provider_id):
     return {"name": provider.name, "mark": (signin_page.BY_KEY.get(provider.preset) or signin_page.BY_KEY[provider.kind])["mark"]}
 
 
+def site_start(provider_id):
+    """Where a sign-in to the site begins at a service; "" where it does not serve the site."""
+    with db() as con:
+        provider = providers.one(con, provider_id)
+    serves = provider is not None and provider.on and "site" in provider.doors
+    return SSO + "/start?" + urllib.parse.urlencode({"provider": provider_id, "door": "site"}) if serves else ""
+
+
 def person_why(why):
-    """A reason as a person is told it: a service that was removed is one this server no longer uses."""
+    """A reason as the PC client knows it: a service that was removed is off to it."""
     return "provider_off" if why == "provider_gone" else why
 
 
@@ -207,9 +215,10 @@ def stopped(door, outcome, why, provider_id, carry, who="", account=""):
     """The way on from a sign-in that did not go through: the PC client's listener, with one word for it (the reason where it
     is the person's own to know, else the outcome); the admin pages' sign-in page, where it was begun at the server PC's
     localhost the one there, which says it above its form; for everyone else a page that says it, and the way back."""
-    why = person_why(why)
     if door == "launcher" and carry.get("port"):
-        return to_client(carry, error=why if why in errors.PERSONS else outcome, provider=provider_id)
+        why = person_why(why)
+        # Whose sign-in it was: on their own computer alone, for the PC client's words.
+        return to_client(carry, error=why if why in errors.PERSONS else outcome, provider=provider_id, **({"who": who[:100]} if who else {}))
     back = "?" + urllib.parse.urlencode({"next": page_of(door, carry.get("next"))}) if door in PAGES else ""
     if door == "admin":
         with db() as con:
@@ -217,7 +226,10 @@ def stopped(door, outcome, why, provider_id, carry, who="", account=""):
         return redirect(f"{carry.get('from', '')}{PAGES[door]}{back}&" + urllib.parse.urlencode({"sso": token}))
     # A service that does not answer is the server's trouble; everything else is this sign-in's.
     status = {"down": 503, "refused": 400}.get(outcome, 403)
-    return landing("refused", status, outcome=outcome, why=why, who=who, account=account, to=PAGES["site"] + back if door == "site" else "", **named(provider_id))
+    # Who the service let in may have another account there, and it would let the same one in again without a question.
+    other = SSO + "/start?" + urllib.parse.urlencode({"provider": provider_id, "door": door, "next": page_of(door, carry.get("next")), "other": "1"})
+    return landing("refused", status, outcome=outcome, why=why, who=who, account=account, to=PAGES["site"] + back if door == "site" else "",
+                   other=other if door == "site" and why in signin_page.ANOTHER else "", **named(provider_id))
 
 
 def answers_always(view):
@@ -316,7 +328,7 @@ def sso_callback(key):
         return landing("tried", result=came.tried, **named(came.provider))
     if came.door == "link":
         if came.ok:
-            return landing("linked", account=came.account, **named(came.provider))
+            return landing("linked", account=came.account, to=site_start(came.provider), **named(came.provider))
         return stopped("", came.outcome, came.why, came.provider, {}, came.who, came.values.get("account") or came.account)
     if not came.ok:
         metrics.signin(came.door, came.outcome)
@@ -389,8 +401,13 @@ def sso_open():
     used up once the account is linked (handoff.back): whoever the service kept waiting, or who cancelled there, opens it
     again."""
     if request.method != "POST":
-        mark = mark_here() or flows.new_mark()
-        return mark_kept(landing("open", to=SSO + "/open", form={"fit": flows.challenge_of(mark)}), mark, OPEN_LIFE)
+        mark, lang = mark_here() or flows.new_mark(), request.args.get("lang")
+        # In its maker's language, and the pages after it, for a browser that has chosen none here.
+        theirs = lang in strings.STRINGS and core.LANG_COOKIE not in request.cookies
+        if theirs:
+            request.page_lang = lang
+        answer = mark_kept(landing("open", to=SSO + "/open", form={"fit": flows.challenge_of(mark)}), mark, OPEN_LIFE)
+        return core.lang_kept(answer, lang) if theirs else answer
     fit = flows.challenge_of(mark_here())
     if (request.content_length or 0) > CHECK_MOST or from_another_site() or not mark_here() \
             or not hmac.compare_digest(request.form.get("fit", "").encode("utf-8", "replace"), fit.encode("ascii")):

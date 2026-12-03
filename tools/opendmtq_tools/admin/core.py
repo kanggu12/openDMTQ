@@ -544,9 +544,12 @@ def page_of(target):
 def set_lang():
     """The language switch: remembers the choice and goes back to the page it was pressed on."""
     response = redirect(page_of(request.args.get("next")), 303)
-    if request.args.get("to") in strings.STRINGS:
-        response.set_cookie(LANG_COOKIE, request.args["to"], max_age=LANG_DAYS * 86400, path="/", samesite="Lax",
-                            httponly=True)
+    return lang_kept(response, request.args["to"]) if request.args.get("to") in strings.STRINGS else response
+
+
+def lang_kept(response, code):
+    """response with the visitor's language from now on, on these pages and the site's."""
+    response.set_cookie(LANG_COOKIE, code, max_age=LANG_DAYS * 86400, path="/", samesite="Lax", httponly=True)
     return response
 
 

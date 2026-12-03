@@ -3029,6 +3029,7 @@ GET_ARGS = {
     **{key: "a browser's way to a sign-in service and back: the API has no sign-in" for key in (
         *(f"sso_start?{name}" for name in ("provider", "door", "next", "port", "challenge", "other", "moved", "from")),
         "sso_callback?state", "sso_out?door")},
+    "sso_open?lang": "the language a one-time link's page opens in, its maker's: the API answers in English",
     "look?for": "the page whose frame it is, for which of its sentences shows: the API's status has the server's state itself",
     "set_lang?to": "the pages' language: the API answers in English",
     "set_lang?next": "the page a browser goes back to after the language switch",

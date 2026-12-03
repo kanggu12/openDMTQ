@@ -3988,6 +3988,8 @@ class PageScriptTest(unittest.TestCase):
             inline += [(name, body.strip()[:60]) for body in re.findall(r"<script\b[^>]*>(.*?)</script>", text, re.S) if body.strip()]
             inline += [(name, handler) for handler in re.findall(r"\son[a-z]+=\"", text)]
         # Only the line that marks a page as arriving, which must be on before the page is first drawn.
-        # And the page between a sign-in service and this server, none of the admin pages': its one line sends its form on.
+        # And the page between a sign-in service and this server, none of the admin pages': it sends its form on, or shows its
+        # other language.
         self.assertEqual(inline, [("base.html", 'document.documentElement.classList.add("arriving");setTimeou'),
-                                  ("signin_land.html", '(function (f) { if (f.key) f.key.value = location.hash.slice')])
+                                  ("signin_land.html", '(function (f) { if (f.key) f.key.value = location.hash.slice'),
+                                  ("signin_land.html", '// The other language: shown at once, and kept for the next ')])

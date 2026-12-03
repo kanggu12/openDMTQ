@@ -571,7 +571,7 @@ class Doors(unittest.TestCase):
             for door, more in (("site", {}), ("admin", {}), ("launcher", {"port": 49152, "challenge": flows.challenge_of("v" * 43)})):
                 said = self.there_and_back(self.start(door, **more))
                 if door == "launcher":
-                    self.assertEqual(said.location, f"http://127.0.0.1:49152/done?error=owners_id&provider={self.p.id}&state={more['challenge']}")
+                    self.assertEqual(said.location, f"http://127.0.0.1:49152/done?error=owners_id&provider={self.p.id}&who=sena&state={more['challenge']}")
                 else:
                     self.assertEqual(self.told(said), "sena of Office is linked to an account with the same ID as the server's owner, and cannot "
                                                       "sign in to it.", door)
@@ -616,12 +616,18 @@ class Doors(unittest.TestCase):
         self.assertEqual(self.told(self.get("/opendmtq/sso/start?door=site&provider=none")), gone)
         with admin.core.db() as con:
             providers.turn(con, self.p.id, False)
-        self.assertEqual(self.told(self.start()), gone)
+        self.assertEqual(self.told(self.start()), "Sign-in with Office is off now.")
         # A person whom the rules let in nowhere: by their own name there, which is in no address.
         with admin.core.db() as con:
             providers.change(con, self.p.id, {"on": True, "rules": {"default": "refuse"}})
         no = self.there_and_back(self.start())
         self.assertEqual((no.status_code, self.told(no)), (403, "sena of Office may not sign in to this server."))
+        # They may have another account there, which the service is asked for: beside the way back, and at the admin pages' form.
+        other = f"/opendmtq/sso/start?provider={self.p.id}&door=%s&next=%s&other=1"
+        self.assertIn(other % ("site", "%2Fopendmtq%2Fsongs.php"), html.unescape(self.there_and_back(self.start(next="/opendmtq/songs.php")).get_data(as_text=True)))
+        form = html.unescape(self.get(self.there_and_back(self.start("admin")).location).get_data(as_text=True))
+        self.assertIn("other=1", form)
+        self.assertIn("Sign in with another account", form)
         # One that does not answer: told, kept in its record once with what its words take, and the figures count every one.
         with admin.core.db() as con:
             providers.change(con, self.p.id, {"settings": {"issuer": "http://127.0.0.1:9/x"}, "secrets": {"client_secret": "s3cret"},
@@ -644,6 +650,11 @@ class Doors(unittest.TestCase):
         opened = self.get("/opendmtq/sso/open")
         self.assertEqual((opened.status_code, sorted(hidden(opened)), hidden(opened)["key"]), (200, ["fit", "key"], ""))
         self.assertIn("location.hash", opened.get_data(as_text=True))
+        # In its maker's language where the browser has none chosen here, and the pages after it too.
+        first = admin.app.test_client()
+        for browser, asked, says in ((first, "?lang=ko", "링크를 여는 중"), (first, "", "링크를 여는 중"), (first, "?lang=en", "링크를 여는 중"),
+                                     (admin.app.test_client(), "?lang=<b>", "Opening the link")):
+            self.assertIn(says, browser.get("/opendmtq/sso/open" + asked).get_data(as_text=True), asked)
         key = made_for["url"].split("#")[1]
         tried = self.there_and_back(self.opens(key))
         self.assertEqual(tried.status_code, 200)

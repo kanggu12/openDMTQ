@@ -1,8 +1,9 @@
 {# The page a browser lands on between a sign-in service and this server (admin/signin_page.py: landing()): on the way to the
    site, a one-time link being opened, a sign-in that did not go through, what a trial sign-in came to, and an account's link to
-   a service before and after. Players see it, so it has the players' site's look and nothing of the admin pages; it asks for no script but the
-   one line that goes on by itself. Its two marks say what the state is: the service's and this server's, with what came of
-   it between them. #}
+   a service before and after. Players see it, so it has the players' site's look and nothing of the admin pages. Its two marks
+   say what the state is: the service's and this server's, with what came of it between them. Most of these pages are the answer
+   to an address that works once: each is here in both languages (lands), and the switch shows the other one without asking
+   again. #}
 <!doctype html>
 <html lang="{{ lang }}">
 <head>
@@ -10,7 +11,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#11151a">
 <meta name="referrer" content="strict-origin">
-<title>{{ land.title }} · OpenDMTQ</title>
+<title>{{ lands[lang].title }} · OpenDMTQ</title>
 <link rel="icon" href="/opendmtq/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/opendmtq/style.css">
 {% for font in ['dmtq-text-2-latin', 'dmtq-wide-italic-800', 'dmtq-wide-700'] + (['dmtq-text-2-hangul'] if lang == 'ko' else []) %}<link rel="preload" href="/opendmtq/fonts/{{ font }}.woff2" as="font" type="font/woff2" crossorigin>
@@ -18,7 +19,10 @@
 </head>
 <body data-section="" class="signed-out landing">
 <div class="facets" aria-hidden="true"></div>
-<main class="wrap">
+{# One that goes on by itself is gone in a moment, and has no switch. #}
+{% if not lands[lang].auto %}<nav class="lang-switch" aria-label="{{ t('lang.label') }}">{% for code, key, word in [('ko', 'KOR', '한국어'), ('en', 'ENG', 'English')] %}<a lang="{{ code }}" aria-label="{{ word }}" href="/opendmtq/lang.php?to={{ code }}&amp;next=%2Fopendmtq%2F"{% if lang == code %} class="on" aria-current="true"{% endif %}>{{ key }}</a>{% endfor %}</nav>{% endif %}
+{% for code, land in lands.items() if code == lang or not land.auto %}
+<main class="wrap" lang="{{ code }}" data-title="{{ land.title }} · OpenDMTQ"{% if code != lang %} hidden{% endif %}>
   <h1 class="page-title">{{ land.title }}</h1>
   <section class="card signin land">
     {# A link that is no more names no service: this server's mark alone. #}
@@ -28,13 +32,34 @@
     {% if land.line %}<p class="{{ 'land-why' if land.tone == 'bad' else 'signin-lead' }}"{% if land.tone == 'bad' %} role="alert"{% endif %}>{{ land.line }}</p>{% endif %}
     {% if land.fix %}<p class="land-after">{{ land.fix }}</p>{% endif %}
     {% if land.rows %}<dl class="land-rows">{% for label, value in land.rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
-    {% if land.form is not none %}<form method="post" action="{{ land.to }}" id="land-go">{% for field, value in land.form.items() %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}<button class="button">{{ land.go }}</button></form>
+    {% if land.form is not none %}<form method="post" action="{{ land.to }}"{% if land.auto %} id="land-go"{% endif %}>{% for field, value in land.form.items() %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}<button class="button">{{ land.go }}</button></form>
     {# By itself: at once, or with the key from behind the address's #, which the server never sees. #}
     {% if land.auto %}<script>(function (f) { if (f.key) f.key.value = location.hash.slice(1); if (!f.key || f.key.value) f.submit(); })(document.getElementById("land-go"))</script>{% endif %}
     {% if land.auto and 'key' in land.form %}<noscript><p class="land-after">{{ t('sso.land_open_script') }}</p></noscript>{% endif %}
     {% elif land.to %}<a class="button" href="{{ land.to }}">{{ land.go }}</a>{% endif %}
+    {# The service remembers who is signed in there: this one asks it for somebody else. #}
+    {% if land.other %}<a class="way-button plain" href="{{ land.other }}"><span class="way-name">{{ land.another }}</span></a>{% endif %}
     {% if land.after %}<p class="land-after">{{ land.after }}</p>{% endif %}
   </section>
 </main>
+{% endfor %}
+{% if not lands[lang].auto %}<script>
+// The other language: shown at once, and kept for the next page by the site's own switch (a script cannot write that cookie).
+document.querySelector(".lang-switch").addEventListener("click", function (e) {
+  var to = e.target.closest("a");
+  if (!to) return;
+  e.preventDefault();
+  fetch(to.href, { redirect: "manual" });
+  document.documentElement.lang = to.lang;
+  document.querySelectorAll("main").forEach(function (one) {
+    one.hidden = one.lang !== to.lang;
+    if (!one.hidden) document.title = one.dataset.title;
+  });
+  this.querySelectorAll("a").forEach(function (a) {
+    a.classList.toggle("on", a === to);
+    if (a === to) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+  });
+});
+</script>{% endif %}
 </body>
 </html>

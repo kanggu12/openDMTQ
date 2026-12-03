@@ -453,11 +453,12 @@ def launcher_code(db, account, provider_id, challenge):
     return shared.keep_once(db, CODE_KIND, {"account": account, "provider": provider_id, "challenge": challenge}, CODE_LIFE)
 
 
-def open_once(db, base, what, provider_id, account=""):
+def open_once(db, base, what, provider_id, account="", lang=""):
     """A one-time address for a browser: {"url": base/opendmtq/sso/open#<key>, "expires", "result"}. what "trial": a trial
     sign-in through the provider, on or off, that signs nobody in; result is the token trial_result() takes. what "link": the
     account linked to whoever signs in through the provider there (result ""). The key is behind the #: no server's log, no
-    message's preview and no other site ever has it. Raises SignInError provider_gone, no_account."""
+    message's preview and no other site ever has it. lang: the language of whoever made it, for a browser that has none chosen
+    here. Raises SignInError provider_gone, no_account."""
     if what not in ("trial", "link"):
         raise ValueError(what)
     provider = _for_browser(db, provider_id, "test" if what == "trial" else "link")
@@ -469,7 +470,7 @@ def open_once(db, base, what, provider_id, account=""):
     # The result's token as its hash: what is kept here finds nobody's result.
     key = shared.keep_once(db, OPEN_KIND, {"do": what, "provider": provider.id, "account": str(account), "since": since,
                                            "result": shared.token_hash(result) if result else ""}, life)
-    return {"url": f"{base.rstrip('/')}/opendmtq/sso/open#{key}", "expires": int(time.time()) + life, "result": result}
+    return {"url": f"{base.rstrip('/')}/opendmtq/sso/open{f'?lang={lang}' if lang else ''}#{key}", "expires": int(time.time()) + life, "result": result}
 
 
 def opened(db, key, look=False):

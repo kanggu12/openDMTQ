@@ -30,14 +30,14 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
   };
   scenes.said = async () => {
     await page.goto(`${HOST}/stand/three`, { waitUntil: 'domcontentloaded' });
-    for (const why of ['rules_refuse', 'not_admin', 'timeout']) {
+    for (const why of ['rules_refuse', 'not_admin', 'timeout', 'rights_by_service']) {
       await outside(async own => {
         await own.goto(`${A}/login`, { waitUntil: 'networkidle0' });
         await own.goto(`${HOST}/stand-said/${why}`, { waitUntil: 'networkidle0' });
         await own.evaluate(() => document.fonts.ready);
         await pause(120);
         await measure(`admin sign-in says ${why}`, own);
-        await shot(`door-admin-says-${why.replace('_', '-')}`, true, own);
+        await shot(`door-admin-says-${why.replace(/_/g, '-')}`, true, own);
       });
     }
   };
@@ -55,7 +55,7 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
       }
     });
     // A directory's person whose sign-in does not go through, told in the form itself.
-    for (const [login, word] of [['seoyeon', 'rules'], ['dohyun.lee', 'locked'], ['haneul.kim', 'account'], ['jiho', 'down']]) {
+    for (const [login, word] of [['seoyeon', 'rules'], ['dohyun.lee', 'locked'], ['t.cho', 'stopped'], ['haneul.kim', 'account'], ['jiho', 'down']]) {
       await outside(async own => {
         await there(own, 'trio');
         await own.goto(at, { waitUntil: 'networkidle0' });
@@ -89,6 +89,15 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
     await outside(async own => {
       for (const state of ['hand', 'open', 'refused-rules', 'refused-account', 'refused-late', 'refused-owner', 'tried', 'tried-nowhere', 'tried-return', 'link', 'linked', 'gone']) {
         await see(own, `${HOST}/stand-land/${state}`, `land-${state}`, `landing ${state}`);
+        // One that goes on by itself is gone in a moment; on the others the other language is one press away.
+        const other = { ko: 'en', en: 'ko' }[await own.$eval('html', h => h.lang)];
+        const there = await own.$(`.lang-switch a[lang=${other}]`);
+        check(`${tagged()} landing ${state}: ${['hand', 'open'].includes(state) ? 'no switch' : 'a switch of the language'}`, !!there !== ['hand', 'open'].includes(state));
+        if (!there) continue;
+        await there.click();
+        const shown = await own.$$eval('main', all => all.filter(m => m.getClientRects().length).map(m => m.lang).join());
+        check(`${tagged()} landing ${state}: the other language, at once`, shown === other && await own.$eval('html', h => h.lang) === other && (await own.title()).includes('OpenDMTQ'), shown);
+        await measure(`landing ${state} in the other language`, own);
       }
     });
   };
@@ -124,7 +133,7 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
     await next();
     await step('accounts-link-2-once', 'link once', 'once');
     await next();
-    await page.waitForSelector('.account-made .copy-box', { timeout: 10000 }).catch(() => {});
+    await page.waitForSelector('.account-made #link-message', { timeout: 10000 }).catch(() => {});
     await pause(300);
     await measure('link made');
     await shot('accounts-link-3-made');
