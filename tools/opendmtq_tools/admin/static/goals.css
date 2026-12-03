@@ -1,0 +1,587 @@
+/* The Game page and what comes with it on the Songs page and a player's: what stands around the pieces of the game's screens (the
+   site's style.css draws those: "the game's own screens"), and the parts of their sheets that the settings' sheets do not have. */
+
+/* ------------------------------------------------------------------------------------------------ the Game page */
+
+/* The quests as wide as the game's own rows need them, the mails beside them, what is locked under both. */
+.goals { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); }
+.goals > .locks-card { grid-column: 1 / -1; }
+@media (max-width: 900px) { .goals { grid-template-columns: minmax(0, 1fr); } }
+.goal-card { display: flex; flex-direction: column; gap: 16px; }
+.goal-card > * { margin: 0; }
+/* Its name, and how it stands at the line's other end. */
+.goal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
+.goal-head h2 { margin: 0; }
+.goal-head .set-state:not(:last-child) { margin-left: auto; }
+.goal-head:only-child { min-height: var(--ctl); }
+.goal-head .tile-more { text-decoration: none; }
+.goal-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: auto; }
+.goal-foot .tile-more { margin-left: auto; text-decoration: none; }
+.tile-more .ico { transition: none; }
+
+/* A thin line over the cards, where some phones do not show any of it. */
+.app-line { display: flex; align-items: center; gap: 16px; padding-block: 14px; }
+.app-line-text { flex: 1 1 auto; min-width: 0; }
+.app-line h2 { margin: 0 0 2px; font: 700 var(--t-md)/1.4 var(--text-face); color: #fff; }
+.app-line .meta { margin: 0; font-size: var(--t-sm); }
+.app-line .btn { flex: none; }
+@media (max-width: 600px) { .app-line { flex-wrap: wrap; } .app-line-text { flex: 1 1 calc(100% - 70px); } .app-line .btn { flex: 1 1 100%; } }
+
+/* How many of a number: a thin bar with its words after it. */
+.share { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--t-sm); line-height: 1.35; color: var(--ash); }
+.share-bar { flex: 0 1 84px; min-width: 36px; max-width: none; height: 4px; background: rgba(0, 0, 0, 0.55); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.share-bar i { display: block; height: 100%; background: var(--mark); }
+.share-words { flex: none; max-width: 100%; font-variant-numeric: tabular-nums; }
+/* How far somebody is, at a line's end: the bars under each other, the counts with their ends together; done, its check alone. */
+.how-far { display: grid; grid-template-columns: 72px minmax(52px, auto); gap: 12px; align-items: center; flex: none; color: var(--chalk); font-variant-numeric: tabular-nums; text-align: right; }
+.how-far .share-bar { width: 100%; }
+.how-far.all-done .share-bar i { background: var(--ok); }
+.how-far.all-done .far-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.how-far .ico { justify-self: end; width: 18px; height: 18px; color: var(--ok); stroke-width: 2.2; }
+
+/* A switch sent as it is pressed: the sheets' own, as a key of its own. */
+.flip { display: flex; margin: 0; }
+.flip-key { position: relative; width: 48px; height: 26px; padding: 0; border: 0; border-radius: 13px; cursor: pointer; background: #0b0f13; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.09); transition: background-color var(--quick); }
+.flip-key i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(180deg, #dfe5ea 0%, #aeb8c3 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 0, 0, 0.5); transition: transform var(--quick); }
+.flip-key.on { background: var(--accent); box-shadow: inset 1px 1px 3px rgba(122, 64, 0, 0.55); }
+.flip-key.on i { transform: translateX(22px); }
+.flip-key:focus-visible { outline: 2px solid var(--chalk); outline-offset: 2px; }
+.flip-key[aria-busy="true"] { opacity: 0.6; cursor: progress; }
+/* As high as a finger wants it, drawn the same. */
+.flip-key::before { content: ""; position: absolute; inset: -9px -4px; }
+
+/* The mesh alone behind a list: in the gaps between its rows the screen's two panes would be specks. */
+.quest-places, .mail-screen, .line-of .gs, .lock-scene { background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0.8px, transparent 1.2px) 0 0 / 5px 5px, linear-gradient(180deg, #1d1f21 0, #131415 100%); }
+/* The three places, each a row of the game's QUEST screen with its switch where the row has room, and under it what it does here. */
+.quest-places { display: grid; gap: 10px; margin: 0; list-style: none; }
+.place { position: relative; padding: 10px 12px 12px; background: linear-gradient(180deg, #242526, #1c1c1d); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.55); }
+.place-open { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto auto; gap: 4px 14px; align-items: center; color: inherit; text-decoration: none; }
+.place-open > .gq-pic { grid-row: 1 / -1; }
+/* The place's name leaves the switch its room. */
+.place-open > .gq-place { display: flex; align-items: center; min-height: 26px; margin: 0; padding-right: 60px; }
+.place-open:hover .gq-bar, .place-open:focus-visible .gq-bar { box-shadow: inset 0 0 0 1px #6b6c72, 0 1px 0 #54555a; }
+.place-open:focus-visible { outline: 2px solid var(--chalk); outline-offset: 2px; }
+.place > .flip { position: absolute; top: 10px; right: 12px; }
+.place-facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 20px; margin: 8px 0 0 70px; font-size: var(--t-sm); line-height: 1.4; color: var(--ash); }
+.place-facts .share { flex: 1 1 200px; }
+.place-bad { display: flex; flex: 1 1 100%; align-items: flex-start; gap: 8px; color: #ffc4cb; }
+.place-bad > span:nth-child(2) { flex: 0 1 auto; min-width: 0; }
+.place-bad .linkish { flex: none; min-height: 0; margin-left: 6px; }
+.place-bad .lamp { margin-top: calc((1lh - 9px) / 2); }
+/* Off: the row as the game would have it, without its light. */
+.place.off { background: #17181a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.place.off .gq-pic, .line-of.off .gq-pic { filter: grayscale(1) brightness(0.45); }
+.place.off .gq-bar { background: #111213; box-shadow: inset 0 0 0 1px #0a0a0a; }
+.place.off .gq-pad { filter: grayscale(1) brightness(0.55); }
+.place.off .gq-name { color: #a3a4a8; }
+.place.off .gq-gift { color: #b0acbf; background: #262332; box-shadow: none; }
+@media (max-width: 520px) {
+  .quest-places { padding: 10px; }
+  .place { padding: 10px; }
+  /* Its picture beside the place's name, the bar under both with the whole width. */
+  .place-open { grid-template-columns: 44px minmax(0, 1fr); gap: 8px 10px; }
+  .place-open > .gq-pic { grid-row: 1; scale: 0.78; margin: -6px 0 -6px -6px; }
+  .place-open > .gq-bar { grid-column: 1 / -1; }
+  .place-facts { margin-left: 0; }
+  .gs .gq-gift { min-width: 76px; padding-inline: 6px; }
+  .gs .gq-bar { gap: 8px; padding-left: 8px; }
+}
+
+/* The last mails, as the game's MESSAGE has them; before the first, the window the ready-made one opens. */
+.mail-screen { flex: 1 0 auto; display: grid; align-content: center; padding: 12px; }
+.mail-screen:has(.mails) { flex: 0 0 auto; }
+.mails { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.mail-open { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px; color: inherit; text-decoration: none; background: #1d1d1e; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.mail-open:hover { background: #262728; }
+.mail-open:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
+.row-text { display: grid; gap: 2px; min-width: 0; }
+.row-text b { font-size: var(--t-md); font-weight: 600; line-height: 1.35; color: #ececee; overflow-wrap: anywhere; }
+.row-text > span { font-size: var(--t-sm); line-height: 1.35; color: #a8a9ae; overflow-wrap: anywhere; }
+.row-text b.no-way, .state-key b.no-way { color: #ffc4cb; }
+.mail-open .mail-when { grid-column: 2; font-size: var(--t-sm); color: #a8a9ae; }
+/* Something ready to be switched on: what it is, its switch. */
+.ready { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; padding: 8px 14px; background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.ready-text { display: grid; gap: 2px; min-width: 0; }
+.ready-text b { font-size: var(--t-md); font-weight: 600; line-height: 1.35; color: #fff; }
+.ready-text > span { font-size: var(--t-sm); line-height: 1.4; color: var(--ash); }
+.ready-text a { justify-self: start; padding-block: 3px; margin-block: -3px; color: inherit; text-decoration: none; }
+.ready-text a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+
+/* What is locked, by what opens it. */
+.lock-groups { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 16px; margin: 0; padding: 0; list-style: none; }
+.lock-groups.plain { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+.lock-group { display: grid; gap: 3px; min-width: 0; color: inherit; text-decoration: none; }
+.lock-group > b { margin-top: 8px; font-size: var(--t-md); font-weight: 600; line-height: 1.35; color: #fff; overflow-wrap: anywhere; }
+.lock-group > span:not(.pile, .share) { font-size: var(--t-sm); line-height: 1.4; color: var(--ash); overflow-wrap: anywhere; }
+.lock-group:hover > b { text-decoration: underline; text-underline-offset: 3px; }
+.lock-group:focus-visible { outline: 2px solid var(--chalk); outline-offset: 4px; }
+/* Its bar as wide as the jacket, its words under it. */
+.lock-group .share { display: grid; gap: 6px; margin-top: 5px; }
+.lock-group .share-bar { width: 100%; }
+/* The jackets behind the first one, where there are more: their edges at its top. */
+.pile { position: relative; display: block; min-width: 0; padding-top: 10px; }
+.pile.many::before, .pile.many::after { content: ""; position: absolute; left: 14px; right: 14px; top: 1px; height: 4px; background: #39424c; }
+.pile.many::after { left: 7px; right: 7px; top: 6px; height: 3px; background: #4a5561; }
+/* An item has no jacket: a plate with its mark. */
+.gj.plate { display: grid; place-items: center; color: #59636e; background: linear-gradient(160deg, #222930, #12161a); }
+.gj.plate .ico { width: 34px; height: 34px; }
+@media (max-width: 1000px) { .lock-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .lock-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; } .lock-groups.plain { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } }
+@media (max-width: 520px) { .goal-foot > .btn { flex: 1 1 auto; } }
+
+/* ------------------------------------------------------------------------------------------------ the sheets */
+
+/* A sheet over another one: the page behind is dark already. */
+dialog.sheet.over::backdrop { background: none; }
+.sheet-form { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 0; }
+.sheet-body [hidden] { display: none !important; }
+.sheet .group-title { margin: 26px 0 12px; }
+
+/* One made in steps, with what the player will see of it beside them. */
+dialog.sheet.wide { width: min(1000px, 100vw); }
+.sheet-split { display: grid; grid-template-columns: 420px minmax(0, 1fr); flex: 1 1 auto; min-height: 0; }
+.scene { min-height: 0; overflow-y: auto; background: #101112; box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.7), 1px 0 0 rgba(255, 255, 255, 0.06); }
+.scene > .gs { min-height: 100%; padding: 20px 18px; }
+.scene .gq { padding: 0; background: none; box-shadow: none; }
+.scene .gq-main, .scene .gq-pic { align-self: start; }
+.scene .gw { margin-top: 18px; }
+.gq-detail.wide { grid-column: 1 / -1; }
+@media (max-width: 860px) {
+  .sheet-split { display: flex; flex-direction: column; }
+  .scene { flex: none; max-height: 34dvh; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.06); }
+  .scene > .gs { padding: 10px 14px; }
+  .scene .gs-name { display: none; }
+  .scene .gw { margin-top: 8px; }
+  .scene .gw-text { min-height: 60px; padding: 8px 12px 4px; font-size: var(--t-sm); }
+  .scene .gw-keys { padding: 6px 12px 10px; }
+  .scene .gw::before { height: 16px; }
+  .scene .gw { background: linear-gradient(180deg, #1d1e1f 0 16px, #32333a 16px, #2c2d33 100%); }
+  /* The row while it is made; what it opens comes with the last step. */
+  .scene .gq-detail { display: none; }
+  .sheet-split .sheet-body { flex: 1 1 auto; }
+  /* (The picture is small in its field, right under this.) */
+  .sheet-split .site-letter { display: none; }
+}
+
+.scene .none { color: #96979d; }
+/* A mail's gift, under the window it comes with. */
+.scene-gift { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 16px 0 0; font-size: var(--t-md); font-weight: 600; color: #ffda7f; }
+.scene-gift[hidden] { display: none; }
+.mail-scene { padding: 12px; }
+.mail-scene .gw { margin-top: 12px; }
+.sheet-foot .linkish { color: var(--ash); }
+.sheet-foot .linkish:hover { color: #fff; }
+/* What is said under a field of its sheet. */
+.field-hint { font-size: var(--t-sm); font-weight: 400; line-height: 1.4; color: var(--ash); }
+/* A refusal about no field of it, over the sheet's buttons. */
+.sheet > .form-says { flex: none; margin: 0 24px 12px; }
+.scene-gift .ico { width: 20px; height: 20px; }
+/* The letter on the players' site, under the game's window: its own panel, its line over its picture and its words. */
+.site-letter { display: grid; gap: 10px; margin: 18px 0 0; padding: 14px 16px 16px; color: var(--chalk); background: linear-gradient(180deg, #232a32, #1b2128); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 12px rgba(0, 0, 0, 0.5); }
+.site-letter[hidden] { display: none; }
+.site-letter > p, .fold-pic figcaption { margin: 0; font-size: var(--t-xs); font-weight: 600; color: var(--ash); }
+.site-letter > b { font-size: var(--t-lg); line-height: 1.35; color: #fff; overflow-wrap: anywhere; }
+.site-letter > b:empty, .site-letter > span:empty { display: none; }
+.site-letter > img { display: block; max-width: 100%; max-height: 260px; }
+.site-letter > span { font-size: var(--t-sm); line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+/* Its field: the picture small in the box it was dropped in. */
+.pic-field .pem-box { min-height: 58px; padding: 8px 14px; }
+.pic-field .pem-box > img { flex: none; width: 64px; height: 42px; object-fit: cover; background: #0c0f12; }
+.pic-field .pem-box [hidden] { display: none; }
+.pic-field .what b { font-weight: 500; }
+.pic-field > .linkish { justify-self: end; margin-right: 14px; }
+
+/* The places of the QUEST screen as the sheet's tabs. */
+.place-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0 20px 0 24px; box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07); }
+.place-tabs button { display: grid; justify-items: center; gap: 6px; min-width: 0; padding: 4px 6px 10px; border: 0; color: var(--ash); background: none; cursor: pointer; font: 600 var(--t-sm)/1.2 var(--text-face); }
+.place-tabs .gq-pic { opacity: 0.55; }
+.place-tabs button > span:last-child { display: flex; align-items: center; gap: 7px; }
+.place-tabs button[aria-selected="true"] { color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
+.place-tabs button[aria-selected="true"] .gq-pic, .place-tabs button:hover .gq-pic { opacity: 1; }
+.place-tabs button:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
+.line-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.line-top p { display: grid; gap: 2px; margin: 0; }
+.line-top b { font-size: var(--t-lg); line-height: 1.3; color: #fff; }
+.line-top p span { font-size: var(--t-sm); color: var(--ash); }
+.line-of .gs { padding: 10px; }
+.line-of.off .gs > * { opacity: 0.62; }
+.line-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 12px 0 0; }
+/* Who did it, and when: opened from how many there are. */
+.who-did { margin-top: 12px; }
+.who-did > summary { display: flex; align-items: center; gap: 12px; min-height: 32px; cursor: pointer; list-style: none; }
+.who-did > summary::-webkit-details-marker { display: none; }
+.who-did > summary .share { flex: 1 1 auto; }
+.who-did > summary .share-bar { flex-basis: 120px; }
+.who-did > summary > .ico { flex: none; width: 16px; height: 16px; color: var(--ash); stroke-width: 2.2; transition: transform var(--quick); }
+.who-did[open] > summary > .ico { transform: rotate(180deg); }
+.who-did > summary:focus-visible { outline: 2px solid var(--chalk); outline-offset: 2px; }
+.who-did .people { margin: 6px 0 0; }
+/* The quests in their order: the day each comes on a line down the left. */
+.turns { display: grid; margin: 0; padding: 0; list-style: none; }
+.turns li { position: relative; }
+.turns a { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 9px 10px 9px 0; color: inherit; text-decoration: none; }
+.turns li + li a { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.turns a:hover { background: rgba(255, 255, 255, 0.04); }
+.turns a:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
+.line-when { position: relative; padding: 2px 0 0 20px; font-size: var(--t-sm); line-height: 1.4; color: var(--ash); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The line and its stops. */
+.line-when::before { content: ""; position: absolute; left: 4px; top: -9px; bottom: calc(-100% - 9px); width: 2px; background: #343d47; }
+.turns li { overflow: hidden; }
+.turns li:first-child .line-when::before { top: 10px; }
+.turns li:last-child .line-when::before { bottom: auto; height: 20px; }
+.line-when::after { content: ""; position: absolute; left: 0; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: #1a1f25; box-shadow: inset 0 0 0 2px #56616d; }
+.turns .now .line-when { color: #fff; font-weight: 600; }
+.turns .now .line-when::after { background: var(--accent); box-shadow: none; }
+.turns .bad .line-when::after { background: #ff5c6a; box-shadow: none; }
+.line-name { display: grid; gap: 2px; min-width: 0; }
+.line-name b { font-size: var(--t-md); font-weight: 600; line-height: 1.35; color: #fff; overflow-wrap: anywhere; }
+.line-name > span { font-size: var(--t-sm); line-height: 1.4; color: var(--ash); overflow-wrap: anywhere; }
+.own-mark { display: inline-block; margin-left: 6px; padding: 2px 6px; font-size: var(--t-2xs); font-weight: 600; line-height: 1.3; color: var(--chalk); vertical-align: 1px; box-shadow: inset 0 0 0 1px #56616d; }
+.line-gift { padding-top: 2px; font-size: var(--t-sm); line-height: 1.4; color: #c9b9ff; white-space: nowrap; }
+/* On a phone its goals go on under what it gives. */
+@media (max-width: 520px) {
+  .turns a { grid-template-columns: 82px minmax(0, 1fr) auto; gap: 2px 8px; }
+  .line-name { display: contents; }
+  .line-when { grid-row: 1 / span 2; }
+  .line-name > span { grid-column: 2 / -1; grid-row: 2; }
+}
+.sets { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.line-of > .more-settings { margin-top: 14px; }
+
+/* A kind of thing to choose: its mark over its name; several may be chosen where they are boxes. */
+.pick-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pick-tiles.rows-of-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pick-tiles.five { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pick-tile { position: relative; display: grid; align-content: center; justify-items: center; gap: 6px; min-width: 0; min-height: 70px; padding: 10px 4px 9px; cursor: pointer; text-align: center; background: linear-gradient(180deg, #2d343d 0%, #232930 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); transition: background-color var(--quick); }
+.pick-tile:hover { background: linear-gradient(180deg, #353d47 0%, #2a3038 100%); }
+.pick-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.pick-tile .ico { width: 22px; height: 22px; color: var(--ash); }
+.pick-tile span { max-width: 100%; font-size: var(--t-sm); font-weight: 600; line-height: 1.25; color: var(--chalk); overflow-wrap: anywhere; }
+.pick-tile:has(input:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+.pick-tile:has(input:checked) .ico { color: var(--accent); }
+.pick-tile:has(input:checked) span { color: #fff; }
+.pick-tile:has(input:checked)::after { content: ""; position: absolute; top: 0; right: 0; width: 22px; height: 22px; background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232a1700' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M6 12.500l4 4 8-9'/%3E%3C/svg%3E") no-repeat 9px 3px / 10px 10px; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.pick-tile:has(input:focus-visible) { outline: 2px solid var(--chalk); outline-offset: -5px; }
+@media (max-width: 520px) { .pick-tiles.rows-of-five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* A number with its keys, and those that are often wanted. */
+.amount-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.stepper { display: inline-flex; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6); }
+.stepper .input { width: 78px; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper .input[data-long] { width: 112px; }
+.stepper button { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); padding: 0; border: 0; color: var(--chalk); cursor: pointer; background: linear-gradient(180deg, #39424d 0%, #2c333c 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.1), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.stepper button:hover { color: #fff; background: linear-gradient(180deg, #46505d 0%, #363e48 100%); }
+.stepper button:focus-visible, .often button:focus-visible { outline: 2px solid var(--chalk); outline-offset: -3px; }
+.stepper .ico { width: 16px; height: 16px; stroke-width: 2.4; }
+.unit { font-size: var(--t-md); font-weight: 600; color: var(--ash); }
+.often { display: flex; flex-wrap: wrap; gap: 6px; }
+.often button { min-width: 44px; height: 32px; padding: 0 10px; border: 0; font: 600 var(--t-sm)/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); cursor: pointer; background: rgba(255, 255, 255, 0.06); }
+.often button:hover { color: #fff; background: rgba(255, 255, 255, 0.11); }
+.often button.on { color: #fff; box-shadow: inset 0 0 0 1px var(--ash); }
+@media (pointer: coarse) { .often button { height: 38px; } }
+
+/* Something more to tick beside a number. */
+.goal-count { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
+.tick { display: inline-flex; align-items: center; gap: 9px; min-height: var(--ctl); font-size: var(--t-sm); font-weight: 600; color: var(--chalk); cursor: pointer; }
+.tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+/* A difficulty's key in its own colour while it is the chosen one. */
+.seg .sig1 input:checked + span { color: var(--sig1); }
+.seg .sig2 input:checked + span { color: var(--sig2); }
+.seg .sig3 input:checked + span { color: var(--sig3); }
+.seg-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px 12px; }
+.seg-pair > div { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.seg-pair .seg span { padding-inline: 8px; }
+@media (max-width: 620px) { .seg-pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* A goal: what it says, and under it what it is made of; only one is open at a time. */
+.goal-list { display: grid; gap: 12px; }
+.goal { min-width: 0; margin: 0; padding: 0; border: 0; }
+.goal + .goal { padding-top: 12px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); }
+.goal-says { display: flex; align-items: center; gap: 12px; min-height: 40px; margin-bottom: 12px; cursor: pointer; }
+.goal-n { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font: 700 var(--t-sm)/1 var(--display); color: var(--accent-ink); background: var(--accent); }
+.goal-says b { flex: 1 1 auto; min-width: 0; font-size: var(--t-md); line-height: 1.4; color: #fff; overflow-wrap: anywhere; }
+.goal-out { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; color: var(--ash); background: none; cursor: pointer; }
+.goal-out:hover { color: #fff; }
+.goal-out .ico { width: 16px; height: 16px; stroke-width: 2.2; }
+.goal:only-child .goal-out, .goal:only-child .goal-n { display: none; }
+.goal.shut { padding-bottom: 0; }
+.goal.shut > :not(.goal-says) { display: none; }
+.goal.shut .goal-says { margin: 0; }
+.goal.shut .goal-n { color: var(--chalk); background: #3a434d; }
+.goal-fields { display: grid; gap: 16px; margin-top: 16px; }
+.goal-fields > div > .field-name { display: block; margin-bottom: 6px; }
+
+/* A song to pick, as its jacket and title; the songs to search under it. */
+.song-field { position: relative; }
+.song-key { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: var(--ctl); padding: 4px 12px 4px 5px; border: 0; font: 600 var(--t-md)/1.3 var(--text-face); text-align: left; color: #fff; cursor: pointer; background: #0b0f13; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.05); }
+.song-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: 0; }
+.song-key .ico { flex: none; width: 16px; height: 16px; color: var(--ash); stroke-width: 2.2; }
+.song-now { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 34px; padding-left: 8px; }
+.song-now:has(img) { padding-left: 0; }
+.song-now img, .song-list img { width: 54px; height: 34px; object-fit: cover; }
+.song-list { margin-top: 6px; padding: 8px; background: #161b21; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.song-list ul { display: grid; max-height: 264px; margin: 8px 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.song-list li { display: grid; grid-template-columns: 54px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 5px 6px; font-weight: 400; cursor: pointer; }
+.song-list li:hover, .song-list li:focus-visible, .song-list li[aria-selected="true"] { background: #262d35; outline: none; }
+.song-list li img, .song-list .gj-none { grid-row: 1 / span 2; }
+.song-list li b { align-self: end; font-size: var(--t-sm); font-weight: 600; line-height: 1.3; color: #fff; }
+.song-list li b:last-child { align-self: center; grid-row: 1 / span 2; }
+.song-list li span:not(.gj-none) { align-self: start; font-size: var(--t-xs); line-height: 1.3; color: var(--ash); }
+.gj-none { display: grid; place-items: center; width: 54px; height: 34px; color: var(--ash); background: #0f1317; }
+.gj-none .ico { width: 18px; height: 18px; }
+
+/* What is given: each kind with its switch, and how much of it once it is on. */
+.gives { display: grid; background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.give + .give { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.give-name { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 6px 16px 6px 10px; cursor: pointer; }
+.give-name input { position: absolute; opacity: 0; pointer-events: none; }
+.give-name .tile-ico { width: 40px; height: 40px; }
+.give-name .tile-ico .ico { width: 20px; height: 20px; color: var(--ash); }
+.give-name b { flex: 1 1 auto; font-size: var(--t-md); color: #fff; }
+.give-name:has(:checked) .tile-ico .ico { color: var(--accent); }
+.give-name:has(:disabled) { cursor: not-allowed; opacity: 0.5; }
+.give .track { position: relative; flex: none; width: 48px; height: 26px; border-radius: 13px; background: #0b0f13; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.05); transition: background-color var(--quick); }
+.give .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(180deg, #dfe5ea 0%, #aeb8c3 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 0, 0, 0.5); transition: transform var(--quick); }
+.give input:checked ~ .track { background: var(--accent); }
+.give input:checked ~ .track::after { transform: translateX(22px); }
+.give input:focus-visible ~ .track { outline: 2px solid var(--chalk); outline-offset: 2px; }
+.give-much { padding: 0 16px 16px 64px; }
+@media (max-width: 520px) { .give-much { padding-left: 16px; } }
+
+/* For whom: three cards side by side, the players to tick under them. */
+.whom { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.whom .pick-card { grid-template: auto auto auto / minmax(0, 1fr); row-gap: 4px; justify-items: start; padding: 12px 14px 14px; }
+.whom .pick-card .tile-ico { grid-row: auto; width: 38px; height: 38px; margin-bottom: 6px; }
+.whom .pick-card .tile-ico .ico { width: 20px; height: 20px; }
+.whom .pick-card > b, .whom .pick-card > b + span { grid-area: auto; }
+.player-picks { display: grid; gap: 8px; }
+.player-boxes { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; overflow-y: auto; }
+.player-boxes label { position: relative; cursor: pointer; }
+.player-boxes input { position: absolute; opacity: 0; pointer-events: none; }
+.player-boxes span { display: grid; place-items: center; min-height: 34px; padding: 0 12px; font-size: var(--t-sm); font-weight: 600; color: var(--chalk); background: #262d35; box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.07), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.player-boxes span:hover { color: #fff; background: #313943; }
+.player-boxes input:checked + span { color: #fff; box-shadow: inset 0 0 0 2px var(--accent); }
+.player-boxes input:focus-visible + span { outline: 2px solid var(--chalk); outline-offset: -4px; }
+@media (max-width: 520px) {
+  .whom { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .whom .pick-card { grid-template: auto auto / 38px minmax(0, 1fr); column-gap: 12px; row-gap: 0; align-items: center; padding: 8px 14px 8px 10px; }
+  .whom .pick-card .tile-ico { grid-row: 1 / span 2; margin: 0; }
+}
+
+/* A mail or a lock of the list, folded: its line; open, the whole of it. */
+.fold { background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.fold + .fold { margin-top: 8px; }
+.fold > summary { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 14px 8px 10px; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary:hover { background: rgba(255, 255, 255, 0.03); }
+.fold > summary:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
+.fold > summary > .row-text { flex: 1 1 auto; }
+.fold > summary > .mail-when { flex: none; max-width: 42%; font-size: var(--t-sm); color: var(--ash); text-align: right; }
+.fold > summary > .ico { flex: none; width: 16px; height: 16px; color: var(--ash); stroke-width: 2.2; transition: transform var(--quick); }
+.fold[open] > summary > .ico { transform: rotate(180deg); }
+.fold > summary > .gj { flex: none; width: 74px; }
+.fold > summary > .gj.plate .ico { width: 22px; height: 22px; }
+.fold-in { padding: 2px 14px 16px; }
+.fold-in > * + * { margin-top: 12px; }
+.fold-gift { display: flex; align-items: center; gap: 10px; margin-bottom: 0; font-size: var(--t-md); font-weight: 600; color: #fff; }
+.fold-gift .ico { width: 20px; height: 20px; color: var(--ash); }
+.fold-pic { display: grid; gap: 6px; justify-items: start; margin: 0; }
+.fold-pic img { display: block; width: auto; max-width: 100%; height: auto; max-height: 220px; }
+.people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin-bottom: 0; padding: 0; list-style: none; }
+.people li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: var(--t-sm); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.people b { min-width: 0; font-weight: 600; color: #fff; overflow-wrap: anywhere; }
+.people li > span { flex: none; color: var(--ash); font-variant-numeric: tabular-nums; }
+.people .how-far { grid-template-columns: 56px minmax(40px, auto); gap: 10px; }
+.people .how-far .share-bar { min-width: 0; }
+.people .not b { color: var(--ash); font-weight: 400; }
+@media (max-width: 420px) { .people { grid-template-columns: minmax(0, 1fr); } }
+/* On a phone how many stands under the words, which have the whole width then. */
+@media (max-width: 520px) {
+  .fold > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; }
+  .fold > summary > :first-child { grid-row: 1 / span 2; }
+  .fold > summary > .mail-when { grid-column: 2; grid-row: 2; max-width: none; text-align: left; }
+  .fold > summary > .ico:last-child { grid-column: 3; grid-row: 1 / span 2; }
+}
+.lock-list { display: grid; margin-bottom: 0; padding: 0; list-style: none; }
+.lock-list li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.lock-list img { flex: none; width: 54px; height: 34px; object-fit: cover; }
+.lock-list b { flex: 1 1 auto; min-width: 0; font-size: var(--t-md); font-weight: 600; color: #fff; overflow-wrap: anywhere; }
+.chart-tag { flex: none; font: 700 var(--t-sm)/1 var(--display); letter-spacing: 0.02em; color: var(--chalk); }
+.chart-tag.sig1 { color: var(--sig1); }
+.chart-tag.sig2 { color: var(--sig2); }
+.chart-tag.sig3 { color: var(--sig3); }
+
+/* The items of the game's shop, to tick. */
+.item-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.item-tile { position: relative; display: grid; gap: 3px; align-content: center; min-width: 0; min-height: 56px; padding: 8px 12px; cursor: pointer; background: linear-gradient(180deg, #2d343d 0%, #232930 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.item-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.item-tile b { font-size: var(--t-sm); line-height: 1.3; color: #fff; overflow-wrap: anywhere; }
+.item-tile span { display: flex; align-items: center; gap: 5px; font-size: var(--t-xs); line-height: 1.3; color: var(--ash); }
+.item-tile .ico { flex: none; width: 13px; height: 13px; stroke-width: 2.2; }
+.item-tile:hover { background: linear-gradient(180deg, #353d47 0%, #2a3038 100%); }
+.item-tile:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+.item-tile:has(:focus-visible) { outline: 2px solid var(--chalk); outline-offset: -5px; }
+.item-tiles + .group-title { margin-top: 22px; }
+.sheet-body > .group-title:first-child { margin-top: 0; }
+@media (max-width: 420px) { .item-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.picked-n { font-size: var(--t-sm); font-weight: 600; color: var(--ash); }
+
+/* What a lock will look like, at the top of its sheet: the jacket, and what the game says at a press on it. */
+.lock-look { display: grid; gap: 12px; margin-bottom: 24px; }
+.lock-scene { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px; }
+.lock-scene .pile { padding-top: 8px; }
+.lock-scene .gw { background: linear-gradient(180deg, #1d1e1f 0 18px, #32333a 18px, #2c2d33 100%); }
+.lock-scene .gw::before { height: 18px; }
+.lock-scene .gw-text { min-height: 76px; padding: 12px 14px; font-size: var(--t-sm); }
+.lock-for { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin: 0; font-size: var(--t-sm); }
+.lock-for .share-words { color: var(--chalk); font-weight: 600; }
+.lock-what { color: var(--ash); }
+@media (max-width: 520px) { .lock-scene { grid-template-columns: 124px minmax(0, 1fr); gap: 10px; padding: 10px; } .lock-scene .gw-text { padding: 8px; } }
+.rules { margin: 0; padding: 0; border: 0; }
+.join { margin-top: 12px; }
+.rule-fields { display: grid; gap: 16px; margin-top: 18px; }
+.rule-fields:not(:has(> :not([hidden]))) { display: none; }
+.rule-record { display: grid; gap: 8px; }
+.rule-record > div { margin-top: 6px; }
+.rule-record > .field-name:not(:first-child) { margin-top: 10px; }
+.rule-record > :is(.seg, .which) { margin-top: 0; }
+/* Six to choose from: three beside each other, twice. */
+.seg.six { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg.six label { min-width: 0; }
+.sheet-form .switches { margin-top: 20px; }
+.sheet-form .more-settings { margin-top: 10px; }
+
+/* ------------------------------------------------------------------------------------------------ a player's page */
+
+/* What is locked as it stands for one player: the jacket, its name over what is missing, what changes it at the end. */
+.theirs { display: grid; margin: 0; padding: 0; list-style: none; }
+.theirs > li { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 60px; padding: 7px 0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.theirs > li:first-child { box-shadow: none; }
+.theirs .gj.plate .ico { width: 20px; height: 20px; }
+.theirs-text { display: grid; gap: 3px; min-width: 0; }
+.theirs-text > b { font-size: var(--t-md); font-weight: 600; line-height: 1.35; color: #fff; overflow-wrap: anywhere; }
+.theirs-says { display: flex; align-items: center; gap: 10px; font-size: var(--t-sm); line-height: 1.4; color: var(--ash); }
+.theirs-says > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.theirs-says .share-bar { flex: 0 0 56px; }
+.theirs .btns { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+@media (max-width: 520px) { .theirs > li { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 10px; } .theirs .btns { flex-direction: column-reverse; align-items: flex-end; gap: 2px; } }
+/* The goals under their quest's bar, each on a line. */
+.their-goals { display: grid; gap: 6px; margin: 10px 0 0 70px; padding: 0; list-style: none; font-size: var(--t-sm); line-height: 1.4; }
+.their-goals li { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 22px; }
+.their-goals li > span:first-child { min-width: 0; color: var(--chalk); overflow-wrap: anywhere; }
+@media (max-width: 520px) { .their-goals { margin-left: 0; } .their-goals .how-far { grid-template-columns: 40px minmax(46px, auto); gap: 8px; } }
+.people.one { grid-template-columns: minmax(0, 1fr); }
+#player-mails .mail-open:hover { background: #1d1d1e; }
+#player-mails .mail-open[hidden] { display: none; }
+#their-tools input.search { max-width: none; }
+#their-count { margin-left: auto; }
+
+/* ------------------------------------------------------------------------------------------------ the Songs page */
+
+/* The search, and what narrows the list beside it. */
+.song-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.song-tools input.search[type=search] { flex: 1 1 260px; width: auto; min-width: 0; max-width: 360px; margin: 0; }
+.song-tools .genre { flex: 0 1 180px; width: auto; min-width: 0; margin-left: auto; }
+
+/* A song's row: its box, its number, its jacket with the title over the artist, its plays, what opens it, its charts, Hide. */
+table.song-table td { vertical-align: middle; }
+table.song-table :is(th, td).pick { width: 40px; padding: 0; }
+.tick-box { display: grid; place-items: center; width: 40px; min-height: 44px; cursor: pointer; }
+.tick-box input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+table.song-table tr:has(input[name=target]:checked) { background: rgba(255, 255, 255, 0.05); }
+.jacket-cell { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; align-items: center; }
+.jacket-cell .gj { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+.song-names { display: grid; gap: 2px; min-width: 0; }
+/* (As high as a press needs it, the rows no higher for it.) */
+.song-names a { justify-self: start; padding-block: 5px; margin-block: -5px; }
+.song-artist { font-size: var(--t-sm); font-weight: 400; line-height: 1.35; color: var(--ash); overflow-wrap: anywhere; }
+table.song-table .song-state { width: 250px; }
+table.song-table .song-charts { width: 108px; }
+.tick-all { display: none; }
+/* What opens it, as the button that changes it: quiet while it is open. */
+.state-key { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 10px; border: 0; font: 400 var(--t-sm)/1.35 var(--text-face); text-align: left; color: var(--ash); cursor: pointer; background: none; }
+.state-key .ico { flex: none; width: 17px; height: 17px; stroke-width: 2; }
+.state-key > span { display: grid; gap: 1px; min-width: 0; }
+.state-key b { font-size: var(--t-md); font-weight: 600; color: #fff; overflow-wrap: anywhere; }
+.state-key:hover { color: #fff; background: rgba(255, 255, 255, 0.07); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.state-key:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
+.state-key.locked .ico { color: var(--accent); }
+.state-key.charts { justify-content: flex-start; width: auto; min-width: 60px; white-space: nowrap; }
+.state-key.charts b { font: 700 var(--t-lg)/1 var(--display); color: var(--chalk); overflow-wrap: normal; }
+.state-key .closed-n { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.state-key .closed-n .ico { width: 13px; height: 13px; color: var(--accent); stroke-width: 2.4; }
+table.song-table tr.dim .gj { opacity: 0.5; }
+
+/* What is ticked, at the window's foot over the page: how many, and what to do with them. */
+.pick-bar { position: fixed; z-index: 30; left: 50%; bottom: 18px; display: flex; align-items: center; gap: 10px; width: min(760px, calc(100vw - 24px)); padding: 12px 12px 12px 20px; transform: translateX(-50%); background: linear-gradient(180deg, #3a434e 0%, #2a313a 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.14), inset -1px -1px 0 rgba(0, 0, 0, 0.5), 0 14px 40px rgba(0, 0, 0, 0.65); }
+.pick-bar[hidden] { display: none; }
+.pick-bar p { display: flex; flex: 1 1 auto; align-items: center; gap: 14px; min-width: 0; margin: 0; }
+.pick-bar b { font-size: var(--t-md); color: #fff; white-space: nowrap; }
+.pick-bar form { margin: 0; }
+body.picking { padding-bottom: 84px; }
+/* While it is there, its Lock is the page's one main button. */
+body.picking .upload .btn-primary { color: var(--chalk); background: linear-gradient(180deg, #39424d 0%, #2c333c 100%); }
+
+/* The charts of a song: a line for each LINE, a column for each difficulty. */
+.chart-grid { display: grid; grid-template-columns: 62px repeat(var(--cols), minmax(0, 1fr)); gap: 8px; align-items: center; }
+.chart-grid > .chart-tag { text-align: center; padding-bottom: 2px; }
+.chart-of { font: 700 var(--t-md)/1 var(--display); color: #fff; }
+.chart-tile { position: relative; display: grid; align-content: center; justify-items: center; gap: 5px; min-width: 0; min-height: 76px; padding: 8px 6px; cursor: pointer; text-align: center; background: linear-gradient(180deg, #2d343d 0%, #232930 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.chart-tile.none { background: rgba(255, 255, 255, 0.02); box-shadow: none; cursor: default; }
+.chart-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.chart-tile b { font: 700 24px/1 var(--display); color: #fff; }
+.chart-tile.sig1 b { color: var(--sig1); }
+.chart-tile.sig2 b { color: var(--sig2); }
+.chart-tile.sig3 b { color: var(--sig3); }
+.chart-state { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; font-size: var(--t-xs); line-height: 1.3; color: var(--ash); overflow-wrap: anywhere; }
+.chart-state .ico { flex: none; width: 12px; height: 12px; color: var(--accent); stroke-width: 2.4; }
+.chart-tile.locked .chart-state { color: var(--chalk); }
+.chart-tile:not(.none):hover { background: linear-gradient(180deg, #353d47 0%, #2a3038 100%); }
+.chart-tile:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+.chart-tile:has(:disabled) { opacity: 0.4; cursor: not-allowed; }
+.chart-tile:has(:focus-visible) { outline: 2px solid var(--chalk); outline-offset: -5px; }
+.stars { margin-bottom: 20px; }
+/* What a play of those ticked costs: opened over the sheet's foot by its button. */
+.price-panel { flex: none; display: flex; flex-wrap: wrap; align-items: end; gap: 12px 14px; margin: 0; padding: 16px 24px; background: #161b21; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.price-panel[hidden] { display: none; }
+.price-panel .amount { flex: 1 1 300px; }
+.price-panel .btn-line { align-items: center; gap: 14px; margin: 0; }
+
+@media (max-width: 1100px) { table.song-table .song-state { width: 200px; } table.song-table .song-plays { display: none; } }
+/* A phone: the box, the jacket and the title on the first line with Hide at its end; what opens it and its charts under them. */
+@media (max-width: 700px) {
+  .song-tools input.search[type=search] { flex: 1 1 100%; max-width: none; }
+  .song-tools .genre { flex: 1 1 100%; margin: 0; }
+  .chips { flex: 1 1 100%; }
+  table.song-table tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 10px 0; }
+  table.song-table td { display: block; padding: 0; }
+  table.song-table td::before { content: none; }
+  table.song-table td.rank, table.song-table td.song-plays { display: none; }
+  table.song-table td.pick { grid-column: 1; grid-row: 1; width: auto; }
+  .tick-box { width: 34px; justify-items: start; }
+  .tick-all { flex: 1 1 100%; display: flex; align-items: center; font-size: var(--t-sm); font-weight: 600; color: var(--ash); cursor: pointer; }
+  table.song-table td.primary { grid-column: 2; grid-row: 1; }
+  .jacket-cell { grid-template-columns: 60px minmax(0, 1fr); gap: 10px; }
+  table.song-table td.song-state { grid-column: 2; grid-row: 2; width: auto; }
+  table.song-table td.song-charts { grid-column: 3; grid-row: 2; width: auto; justify-self: end; }
+  table.song-table td.actions { grid-column: 3; grid-row: 1; padding: 0; }
+  table.song-table .state-key { padding: 4px 8px; background: rgba(255, 255, 255, 0.04); }
+  .pick-bar { bottom: 10px; flex-wrap: wrap; gap: 8px; padding: 12px; }
+  .pick-bar p { flex: 1 1 100%; justify-content: space-between; }
+  .pick-bar > .btn, .pick-bar > form { flex: 1 1 0; }
+  .pick-bar form .btn { width: 100%; }
+  body.picking { padding-bottom: 128px; }
+  .chart-grid { grid-template-columns: 44px repeat(var(--cols), minmax(0, 1fr)); gap: 6px; }
+  /* A narrow box: its lock in the corner, the words with the whole width. */
+  .chart-tile { padding-inline: 3px; }
+  .chart-state .ico { position: absolute; top: 6px; left: 6px; }
+  /* How many on a line of their own over the keys. */
+  #charts-sheet .sheet-foot { flex-wrap: wrap; gap: 10px; }
+  #charts-sheet .sheet-foot .picked-n { flex: 1 1 100%; }
+  #charts-sheet .sheet-foot .grow { display: none; }
+  #charts-sheet .sheet-foot > .btn, #charts-sheet .sheet-foot > form { flex: 1 1 0; min-width: 0; margin: 0; }
+  #charts-sheet .sheet-foot .btn { width: 100%; padding-inline: 6px; }
+  .price-panel { padding-inline: 18px; }
+  .price-panel .btn-line { flex: 1 1 100%; }
+  .price-panel .btn-line .btn { flex: 1 1 auto; }
+}

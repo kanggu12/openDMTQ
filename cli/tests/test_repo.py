@@ -897,7 +897,7 @@ class DesignTest(unittest.TestCase):
         missing = {name: files for name, files in portal.items() if name not in rules and name not in self.HANDLES}
         self.assertEqual(missing, {}, "the public site")
         admin_pages = self.used("tools/opendmtq_tools/admin/templates/*.html", "tools/opendmtq_tools/admin/static/*.js", "tools/opendmtq_tools/admin/*.py")
-        rules |= self.rules("tools/opendmtq_tools/admin/static/admin.css")
+        rules |= self.rules("tools/opendmtq_tools/admin/static/admin.css", "tools/opendmtq_tools/admin/static/goals.css")
         missing = {name: files for name, files in admin_pages.items() if name not in rules and name not in self.HANDLES}
         self.assertEqual(missing, {}, "the admin pages")
 
@@ -936,7 +936,7 @@ class DesignTest(unittest.TestCase):
         # faint ring standing for one round a field with the focus (0 0 0 and 4 px or more: the field's own edge says
         # it), and a stripe of colour along a box's left edge (inset Npx 0 0: the box's own words say what it is).
         glows, stripes = [], []
-        for path in ("server/portal/style.css", "tools/opendmtq_tools/admin/static/admin.css"):
+        for path in ("server/portal/style.css", "tools/opendmtq_tools/admin/static/admin.css", "tools/opendmtq_tools/admin/static/goals.css"):
             for selector, shadow, inset, numbers in self.shadows(path):
                 blurred = len(numbers) >= 3 and numbers[0] == 0 and numbers[1] == 0 and numbers[2] > 0
                 # A ring's colour as faint as a glow's: a mix of 30 % or less with nothing, or an alpha of .3 or less

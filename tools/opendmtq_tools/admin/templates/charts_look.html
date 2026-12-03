@@ -1,0 +1,12 @@
+{# The charts of one song, or of several: a line for each LINE, a column for each difficulty. A box is one chart, or all the ticked
+   songs' charts of that LINE and difficulty; from how many stars, where there are several songs. c: game_page.charts_view(). #}
+{% from "settings_macros.html" import icon with context %}
+{% from "goals_macros.html" import keys with context %}
+<div data-sheet-title="{{ c.title }}" hidden></div>
+{% if c.many %}<div class="field stars"><span class="field-name">{{ t('songs.stars') }}</span>{{ keys('stars', t('songs.stars'), c.stars, '0') }}</div>{% endif %}
+<div class="chart-grid" style="--cols: {{ c.signatures|length }}">
+  <span></span>{% for s in c.signatures %}<span class="chart-tag sig{{ s.n }}">{{ s.name }}</span>{% endfor %}
+  {% for line in c.lines %}<b class="chart-of">{{ line.name }}</b>{% for one in line.cells %}
+  {% if one.charts %}<label class="chart-tile sig{{ one.signature }}{% if one.closed == one.n %} locked{% endif %}"><input type="checkbox" name="target" value="{{ one.targets }}" data-charts-of="{{ one.charts }}" aria-label="{{ line.name }} {{ one.name }}"{% if one.kept %} data-values="{{ one.kept|tojson|forceescape }}"{% endif %}>
+    <b>{{ one.stars }}</b><span class="chart-state">{% if one.closed %}{{ icon('lock') }}{{ one.said }}{% else %}{{ one.said or t('goals.open') }}{% endif %}</span></label>{% else %}<span class="chart-tile none" aria-hidden="true"></span>{% endif %}{% endfor %}{% endfor %}
+</div>

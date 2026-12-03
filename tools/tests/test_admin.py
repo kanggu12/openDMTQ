@@ -1672,7 +1672,8 @@ class ChangeLogPageTest(unittest.TestCase):
                  "recordings.html": "recordings_page"}
         for name, page in pages.items():
             with open(os.path.join(templates, name), encoding="utf-8") as f:
-                for action in re.findall(r'name="action" value="([a-z-]+)[ "]', f.read()):
+                # (A form that goes to the Game page's addresses is noted by what it changes: locks:save, locks:price.)
+                for action in re.findall(r'name="action" value="([a-z-]+)[ "]', re.sub(r"""<form[^>]*url_for\('game_[\s\S]*?</form>""", "", f.read())):
                     # On a saved backup, its own page.
                     owner = "backup_action" if page == "backups_page" and action in ("delete", "restore", "key") else page
                     # On the Players page, the Game card's start values and a ban lifted from the list: game.py's.
@@ -3915,8 +3916,9 @@ class FormChecksTest(unittest.TestCase):
         # the setup's other database's kind, port and that tick (the move's steps, as the card has them); a sign-in service's
         # steps where one is added, where one is finished and where one is changed (which one, its address, its client or its service account with
         # the directory's address and port and its wrong passwords, the groups or the domain, its name), and the person an
-        # account is linked to in a directory: none of them left out.
-        self.assertEqual(checked, 70)
+        # account is linked to in a directory; the line of a mail and when it goes out, the days of a quest, the day a lock opens and
+        # its two times: none of them left out.
+        self.assertEqual(checked, 77)
 
     def test_the_sign_in_and_the_password_fields_are_labelled_with_show_and_the_kept_id(self):
         with Install() as inst:

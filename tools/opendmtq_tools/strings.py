@@ -942,7 +942,6 @@ STRINGS = {
         "songs.search_label": "Search songs",
         "songs.of": "{shown} of {all}",
         "songs.th_title": "Title",
-        "songs.th_artist": "Artist",
         "songs.th_charts": "Charts",
         "songs.th_plays": "Plays, 30 days",
         "songs.last": "played {ago}",
@@ -2317,7 +2316,6 @@ STRINGS = {
         "songs.search_label": "곡 검색",
         "songs.of": "{all}곡 중 {shown}곡",
         "songs.th_title": "곡명",
-        "songs.th_artist": "아티스트",
         "songs.th_charts": "차트",
         "songs.th_plays": "최근 30일 플레이",
         "songs.last": "마지막 {ago}",
@@ -2823,8 +2821,9 @@ for _lang, _lines in _SETTINGS_LINES.items():
 # Signing in through a sign-in service: the lines more than one place shows (strings_signin.py), then the Sign-in page's own.
 from .strings_signin import STRINGS as _SIGNIN_LINES  # noqa: E402
 from .strings_signin_page import STRINGS as _SIGNIN_PAGE_LINES  # noqa: E402
-# Locks, quests and mails.
+# Locks, quests and mails: what is said of them in more than one place, then the Game page and its sheets.
 from .strings_goals import STRINGS as _GOAL_LINES  # noqa: E402
-for _more in (_SIGNIN_LINES, _SIGNIN_PAGE_LINES, _GOAL_LINES):
+from .strings_game import STRINGS as _GAME_PAGE_LINES  # noqa: E402
+for _more in (_SIGNIN_LINES, _SIGNIN_PAGE_LINES, _GOAL_LINES, _GAME_PAGE_LINES):
     for _lang, _lines in _more.items():
         STRINGS[_lang].update(_lines)

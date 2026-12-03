@@ -7,6 +7,8 @@
 <link rel="icon" href="/opendmtq/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/opendmtq/style.css">
 <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+{# One page's own styles, in a file of its own (the Game page's, the Songs page's and a player's). #}
+{% block head %}{% endblock %}
 {# The faces the top of the page draws with, asked for with the stylesheet (the site's own, first_fonts() in lib.php):
    they come in time to be used, and a face that does not is left out for this page (font-display: optional) rather than
    moving it later. The Hangul half of the text face on a page in Korean; the figures' face where someone is signed in. #}
@@ -25,7 +27,7 @@
 {# The last pages of a server that stops or removes itself: nothing behind the menu, the sign-out or the language's switch
    answers once it has, so the bar keeps its name alone there. #}
 {% set final = ep in ('server_stop', 'server_uninstall') %}
-{% set pages = [('dashboard', 'nav.status'), ('app_page', 'nav.app'), ('songs_page', 'nav.songs'), ('players_page', 'nav.players'), ('accounts_page', 'nav.accounts'), ('signin_page', 'nav.signin'), ('recordings_page', 'nav.recordings'),
+{% set pages = [('dashboard', 'nav.status'), ('app_page', 'nav.app'), ('songs_page', 'nav.songs'), ('game_page', 'nav.game'), ('players_page', 'nav.players'), ('accounts_page', 'nav.accounts'), ('signin_page', 'nav.signin'), ('recordings_page', 'nav.recordings'),
                 ('backups_page', 'nav.backups'), ('maintenance_page', 'nav.notices'), ('server_page', 'nav.server'), ('logs_page', 'nav.logs')] %}
 <header class="bar">
   <div class="wrap bar-in">
@@ -93,5 +95,7 @@
 </div></footer>
 {# Everything the pages do in the browser, in one file the browser keeps: its words come from the pages (data-*). #}
 <script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+{# What one page does beside that, in a file of its own (the Game page's sheets, the Songs page's condition). #}
+{% block scripts %}{% endblock %}
 </body>
 </html>

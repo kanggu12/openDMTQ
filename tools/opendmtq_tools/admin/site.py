@@ -132,6 +132,17 @@ def jacket(song):
     return "/viewImg/eye/" + urllib.parse.quote(song.get("name", ""), safe="") + ".png"
 
 
+def jacket_file(song):
+    """The file jacket()'s address hands out, for the admin pages on a port of their own; None where the song has no picture."""
+    # (The name alone: it is a part of a path here.)
+    name = os.path.basename(song.get("name", ""))
+    eye = os.path.join(songs.content_web(), "viewImg", "eye")
+    for path in (os.path.join(songs.CUSTOM, "thumbs", name + ".jpg"), os.path.join(songs.CUSTOM, "web", "viewImg", "eye", name + ".png"), os.path.join(eye, name + ".png")):
+        if name and os.path.isfile(path):
+            return path
+    return None
+
+
 def accuracy(judgement):
     """The game's per-mille judgement (an average of them need not be whole) as a percentage to the tenth, the half
     rounded up, as the site shows it (accuracy() in server/portal/lib.php): 967.53 is 96.8. None for none (no plays)."""

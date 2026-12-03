@@ -11,22 +11,29 @@ body[data-section="admin"] { --gap: 14px; }
 /* One row of pages on the bar; it scrolls sideways where it does not fit. Every page in the page's language. */
 .nav.pages { overflow-x: auto; scrollbar-width: none; }
 .nav.pages::-webkit-scrollbar { display: none; }
-/* Six pixels each side: the eleven pages, the wordmark with the version, both languages, the OFFLINE light and the badge in
-   one row from 1241 px (at 7 px the last page's name was cut at the light in English). */
-.nav.pages > a { padding: 0 6px; font: 700 var(--t-md)/1 var(--text-face); letter-spacing: -0.005em; }
+/* Five pixels each side: the twelve pages, the wordmark with the version, both languages, the OFFLINE light and the badge in
+   one row from 1241 px. */
+.nav.pages > a { padding: 0 5px; font: 700 var(--t-md)/1 var(--text-face); letter-spacing: -0.005em; }
 .bar-in { gap: 18px; }
-/* A second row under the wordmark on anything narrower than the eleven pages need in one row beside the keys: 1240 px,
+/* A second row under the wordmark on anything narrower than the twelve pages need in one row beside the keys: 1240 px,
    with the game server's OFFLINE light and the profile's badge there too (at 1200 px they were 27 px too wide). */
 @media (max-width: 1240px) {
   .bar-in { flex-wrap: wrap; row-gap: 0; }
   .logo, .bar-end { min-height: 52px; }
   .nav.pages { order: 3; flex: 0 0 100%; min-height: 42px; margin-inline: -8px; }
-  .nav.pages > a.on::after { inset: auto 6px 0; }
+  .nav.pages > a.on::after { inset: auto 5px 0; }
 }
+/* The twelve names in English, the longest: closer (beside the OFFLINE light they were 19 px past their room at every width), and a size
+   smaller where the row is narrow (from 721 to 770 px the last was past its end). */
+@media (min-width: 721px) {
+  html[lang="en"] .nav.pages { gap: 3px; }
+  html[lang="en"] .nav.pages > a { padding-inline: 4px; }
+}
+@media (min-width: 721px) and (max-width: 780px) { html[lang="en"] .nav.pages > a { font-size: var(--t-sm); } }
 /* Held either way: on its side the one row of pages ran past the screen's edge below 620 px (Logs out of view, with no
    sign there was more), so it is laid out as upright, in even rows that keep every page in view. */
 @media (max-width: 720px) {
-  /* The public site's menu at the thumb has four places; the console's eleven pages stay on the bar, in three even rows so
+  /* The public site's menu at the thumb has four places; the console's twelve pages stay on the bar, in three even rows so
      that none is out of view or alone on a row, and the bar goes away with the page so that it does not take a third of
      the screen. */
   .bar:has(.nav.pages) { position: static; }
@@ -34,9 +41,6 @@ body[data-section="admin"] { --gap: 14px; }
   .bar:has(.nav.pages) .bar-end { gap: 8px; }
   .bar .nav.pages { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0; margin-inline: 0; padding-bottom: 4px; }
   .bar .nav.pages > a { grid-column: span 3; justify-content: center; min-width: 0; min-height: 42px; padding: 0 2px; font-size: var(--t-xs); }
-  /* Eleven pages in rows of four: the last row's three share its whole width, so that the rows stay even with no place
-     empty at the end. */
-  .bar .nav.pages > a:nth-child(n+9) { grid-column: span 4; }
   body[data-section="admin"] { padding-bottom: env(safe-area-inset-bottom); }
   /* The bar goes away with the page here, so what was just done is said at the foot of the screen, over the page until it
      goes (a press takes it away): under the bar it stood at the page's own foot, out of sight. Over the page's sticky
@@ -51,12 +55,9 @@ body[data-section="admin"] { --gap: 14px; }
   .bar:has(.nav.pages) .said-stack.at-top > .flash.float:last-child { padding-bottom: 11px; }
   .bar:has(.nav.pages) .said-stack.at-top > .flash.float:first-child { padding-top: calc(11px + env(safe-area-inset-top)); }
 }
-/* On its side there is width for six a row: the eleven pages in two rows as wide as each other, the six of the first and the
-   five of the second. */
+/* On its side there is width for six a row: the twelve pages in two rows of six. */
 @media (max-width: 720px) and (orientation: landscape) {
-  .bar .nav.pages { grid-template-columns: repeat(30, minmax(0, 1fr)); }
-  .bar .nav.pages > a { grid-column: span 5; }
-  .bar .nav.pages > a:nth-child(n+7) { grid-column: span 6; }
+  .bar .nav.pages > a { grid-column: span 2; }
 }
 
 /* A message about what just happened. */
@@ -851,7 +852,7 @@ table.sortable :is(th.r, th.rank)[data-sort]::after { position: absolute; margin
 @keyframes rise { from { transform: scaleY(0); } }
 @keyframes drop-in { from { opacity: 0; transform: translateY(-4px); } }
 
-/* The console's bar has eleven pages and, while the game server is down, its OFFLINE light: the profile is its badge
+/* The console's bar has twelve pages and, while the game server is down, its OFFLINE light: the profile is its badge
    alone at every width (the account and its role in the badge's title, and for screen readers), or the pages would
    scroll sideways (35 px at 1280 with the light on). On a narrow phone (360 px) not even the badge: the logo with ADMIN
    and the version, both languages and Sign out fill the row; from 401 px (412 on a Galaxy) it fits. */

@@ -21,7 +21,7 @@ EM_DASH = "—"
 # The site's lines MY PAGE shows the owner alone, of their own account: the only ones of the site that say "owner".
 OWNER_ONLY = ("me.owner_player", "me.rights_owner", "me.owner_line", "me.owner_pw")
 # Quoted file names in the sources look like keys too.
-FILE_ENDINGS = (".html", ".json", ".md", ".fpk", ".webm", ".py", ".css", ".log", ".png", ".jpg", ".zip")
+FILE_ENDINGS = (".html", ".json", ".md", ".fpk", ".webm", ".py", ".css", ".js", ".log", ".png", ".jpg", ".zip")
 
 
 def values_in(text):

@@ -7,7 +7,7 @@ STRINGS = {
         # -------- what cannot be kept of a lock, a quest or a mail: its rules, goals and gifts
         "goals.bad_type": "There is no such condition.",
         "goals.bad_not_for": "This condition is for songs alone.",
-        "goals.bad_alone": "A gift and 'nobody' cannot stand among conditions that are all needed.",
+        "goals.bad_alone": "'Gift or reward' and 'Just locked' cannot stand among conditions that are all needed.",
         "goals.bad_two_prices": "Conditions that are all needed can have one price: MAX POINT or Q POINT.",
         "goals.bad_no_number": "Its number is missing.",
         "goals.bad_rules": "Pick at least one condition.",
@@ -101,7 +101,7 @@ STRINGS = {
         # -------- what cannot be kept of a lock, a quest or a mail: its rules, goals and gifts
         "goals.bad_type": "없는 조건입니다.",
         "goals.bad_not_for": "곡에만 쓸 수 있는 조건입니다.",
-        "goals.bad_alone": "모두 채워야 하는 조건에는 '선물'과 '아무도'를 함께 넣을 수 없습니다.",
+        "goals.bad_alone": "모두 채워야 하는 조건에는 '선물·보상'과 '잠그기만'을 넣을 수 없습니다.",
         "goals.bad_two_prices": "모두 채워야 하는 조건에는 MAX POINT와 Q POINT 중 하나만 넣을 수 있습니다.",
         "goals.bad_no_number": "번호가 빠졌습니다.",
         "goals.bad_rules": "조건을 하나 이상 고르세요.",
@@ -132,7 +132,7 @@ STRINGS = {
         "goals.bad_time_order": "끝나는 시간이 시작하는 시간보다 앞입니다.",
         "goals.bad_time_over": "끝나는 시간이 이미 지났습니다.",
         "goals.bad_own_condition": "{name}: 잠긴 동안에는 플레이할 수 없어 자기 자신의 조건이 될 수 없습니다. 조건에 맞는 다른 곡은 {n}곡입니다.",
-        "goals.bad_words": "글은 한국어나 영어, 또는 두 언어로 씁니다.",
+        "goals.bad_words": "내용은 한국어나 영어, 또는 두 언어로 씁니다.",
         "goals.bad_words_long": "{n}자까지 쓸 수 있습니다.",
         "goals.bad_who": "누구에게 줄지 모두, 새 플레이어, 고른 플레이어 중에서 고르세요.",
         "goals.bad_players": "플레이어를 1명에서 {n}명까지 고르세요.",

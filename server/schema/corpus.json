@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "729e75c3",
+ "commit": "b60eafd3",
  "dialects": [
   "mysql",
   "mariadb",
@@ -2388,7 +2388,7 @@
    "pgsql": "SELECT p.user_id, {PLAYER_FIGURES} FROM \"Play\" p GROUP BY p.user_id",
    "where": [
     "server/portal/ranking_lib.php:90",
-    "tools/opendmtq_tools/admin/site.py:232"
+    "tools/opendmtq_tools/admin/site.py:243"
    ]
   },
   {
@@ -3109,6 +3109,42 @@
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES ('unlimited', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
     "tools/opendmtq_tools/admin/game.py:538"
+   ]
+  },
+  {
+   "sqlite": "SELECT guid, quest_id, round, done_at FROM PlayerQuest",
+   "mysql": "SELECT guid, quest_id, round, done_at FROM PlayerQuest",
+   "mariadb": "SELECT guid, quest_id, round, done_at FROM PlayerQuest",
+   "pgsql": "SELECT guid, quest_id, round, done_at FROM \"PlayerQuest\"",
+   "where": [
+    "tools/opendmtq_tools/admin/game_page.py:74"
+   ]
+  },
+  {
+   "sqlite": "SELECT mail_id, guid, opened_at FROM PlayerMail",
+   "mysql": "SELECT mail_id, guid, opened_at FROM PlayerMail",
+   "mariadb": "SELECT mail_id, guid, opened_at FROM PlayerMail",
+   "pgsql": "SELECT mail_id, guid, opened_at FROM \"PlayerMail\"",
+   "where": [
+    "tools/opendmtq_tools/admin/game_page.py:83"
+   ]
+  },
+  {
+   "sqlite": "SELECT CAST(m.guid AS INTEGER), d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at",
+   "mysql": "SELECT (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END), d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at",
+   "mariadb": "SELECT (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END), d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at",
+   "pgsql": "SELECT odq_int(m.guid), d.app FROM \"PlayerDevice\" d JOIN \"Member\" m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at NULLS FIRST",
+   "where": [
+    "tools/opendmtq_tools/admin/game_page.py:715"
+   ]
+  },
+  {
+   "sqlite": "SELECT guid, counts, done_at FROM PlayerQuest WHERE quest_id = ? AND round = ?",
+   "mysql": "SELECT guid, counts, done_at FROM PlayerQuest WHERE quest_id = ? AND round = ?",
+   "mariadb": "SELECT guid, counts, done_at FROM PlayerQuest WHERE quest_id = ? AND round = ?",
+   "pgsql": "SELECT guid, counts, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND round = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/game_page.py:883"
    ]
   },
   {
@@ -4111,7 +4147,7 @@
    "mariadb": "SELECT value FROM json_each(?)",
    "pgsql": "SELECT value FROM json_each(?)",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:215"
+    "tools/opendmtq_tools/admin/site.py:226"
    ],
    "hand": [
     "JSON_TABLE"
@@ -4124,7 +4160,7 @@
    "mariadb": "SELECT m.guid AS id, m.nickname, b.score, b.charts FROM (\n                SELECT guid, SUM(best) AS score, COUNT(*) AS charts FROM (\n                    SELECT l.user_id AS guid, MAX(LEAST(GREATEST(l.score, 0), 2147483647)) AS best FROM PlayLog l\n                     WHERE l.played_at >= ? AND l.played_at < ? GROUP BY l.user_id, l.pattern_id) AS chart_best\n                 GROUP BY guid) b\n              JOIN ({core.PLAYER_ROWS}) m ON m.guid = b.guid\n             ORDER BY b.score DESC, m.guid ASC",
    "pgsql": "SELECT m.guid AS id, m.nickname, b.score, b.charts FROM (\n                SELECT guid, SUM(best) AS score, COUNT(*) AS charts FROM (\n                    SELECT l.user_id AS guid, MAX(odq_least(odq_greatest(l.score, 0), 2147483647)) AS best FROM \"PlayLog\" l\n                     WHERE l.played_at >= ? AND l.played_at < ? GROUP BY l.user_id, l.pattern_id) AS chart_best\n                 GROUP BY guid) b\n              JOIN ({core.PLAYER_ROWS}) m ON m.guid = b.guid\n             ORDER BY b.score DESC NULLS LAST, m.guid ASC NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:270"
+    "tools/opendmtq_tools/admin/site.py:281"
    ]
   },
   {
@@ -4133,7 +4169,7 @@
    "mariadb": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                   COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                   COALESCE(a.avg_judgement, 0) AS avg_judgement\n              FROM ({core.PLAYER_ROWS}) m\n              LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM Play p WHERE p.user_id = ? GROUP BY p.user_id) a\n                ON a.user_id = m.guid\n             WHERE m.guid = ?",
    "pgsql": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                   COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                   COALESCE(a.avg_judgement, 0) AS avg_judgement\n              FROM ({core.PLAYER_ROWS}) m\n              LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM \"Play\" p WHERE p.user_id = ? GROUP BY p.user_id) a\n                ON a.user_id = m.guid\n             WHERE m.guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:316"
+    "tools/opendmtq_tools/admin/site.py:327"
    ]
   },
   {
@@ -4142,7 +4178,7 @@
    "mariadb": "SELECT COUNT(*) FROM ({PLAYER_TOTALS}) AS t WHERE total > ? OR (total = ? AND user_id < ?)",
    "pgsql": "SELECT COUNT(*) FROM ({PLAYER_TOTALS}) AS t WHERE total > ? OR (total = ? AND user_id < ?)",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:329"
+    "tools/opendmtq_tools/admin/site.py:340"
    ]
   },
   {
@@ -4151,8 +4187,8 @@
    "mariadb": "SELECT {PLAY_COLUMNS} FROM Play WHERE user_id = ? ORDER BY score DESC, pattern_id ASC",
    "pgsql": "SELECT {PLAY_COLUMNS} FROM \"Play\" WHERE user_id = ? ORDER BY score DESC NULLS LAST, pattern_id ASC NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:350",
-    "tools/opendmtq_tools/admin/site.py:399"
+    "tools/opendmtq_tools/admin/site.py:361",
+    "tools/opendmtq_tools/admin/site.py:410"
    ]
   },
   {
@@ -4161,7 +4197,7 @@
    "mariadb": "SELECT * FROM PlayLog WHERE user_id = ? ORDER BY played_at DESC, id DESC LIMIT ?",
    "pgsql": "SELECT * FROM \"PlayLog\" WHERE user_id = ? ORDER BY played_at DESC NULLS LAST, id DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:353"
+    "tools/opendmtq_tools/admin/site.py:364"
    ]
   },
   {
@@ -4170,7 +4206,7 @@
    "mariadb": "SELECT played_at FROM PlayLog WHERE user_id = ? AND played_at >= ?",
    "pgsql": "SELECT played_at FROM \"PlayLog\" WHERE user_id = ? AND played_at >= ?",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:363"
+    "tools/opendmtq_tools/admin/site.py:374"
    ]
   },
   {
@@ -4179,7 +4215,7 @@
    "mariadb": "SELECT pattern_id, MAX(played_at) FROM PlayLog WHERE user_id = ? AND is_record = 1 GROUP BY pattern_id",
    "pgsql": "SELECT pattern_id, MAX(played_at) FROM \"PlayLog\" WHERE user_id = ? AND is_record = 1 GROUP BY pattern_id",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:394"
+    "tools/opendmtq_tools/admin/site.py:405"
    ]
   },
   {
@@ -4188,7 +4224,7 @@
    "mariadb": "SELECT p.pattern_id, COUNT(*) FROM Play p WHERE p.user_id IN (SELECT guid FROM ({core.PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
    "pgsql": "SELECT p.pattern_id, COUNT(*) FROM \"Play\" p WHERE p.user_id IN (SELECT guid FROM ({core.PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:407"
+    "tools/opendmtq_tools/admin/site.py:418"
    ]
   },
   {
@@ -4197,7 +4233,7 @@
    "mariadb": "SELECT p.pattern_id, COUNT(*) FROM Play p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IN ({marks}) GROUP BY p.pattern_id",
    "pgsql": "SELECT p.pattern_id, COUNT(*) FROM \"Play\" p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IN ({marks}) GROUP BY p.pattern_id",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:445"
+    "tools/opendmtq_tools/admin/site.py:456"
    ]
   },
   {
@@ -4206,7 +4242,7 @@
    "mariadb": "SELECT {play_columns('p')}, m.nickname, m.guid AS mid FROM Play p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id\n             WHERE p.pattern_id = ? ORDER BY p.score DESC, p.judgement DESC, p.user_id ASC LIMIT ?",
    "pgsql": "SELECT {play_columns('p')}, m.nickname, m.guid AS mid FROM \"Play\" p JOIN ({core.PLAYER_ROWS}) m ON m.guid = p.user_id\n             WHERE p.pattern_id = ? ORDER BY p.score DESC NULLS LAST, p.judgement DESC NULLS LAST, p.user_id ASC NULLS FIRST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:460"
+    "tools/opendmtq_tools/admin/site.py:471"
    ]
   },
   {
@@ -4215,7 +4251,7 @@
    "mariadb": "SELECT m.guid AS id, m.nickname, a.total FROM ({PLAYER_TOTALS}) a JOIN ({core.PLAYER_ROWS}) m ON m.guid = a.user_id\n                            ORDER BY a.total DESC, m.guid ASC LIMIT ?",
    "pgsql": "SELECT m.guid AS id, m.nickname, a.total FROM ({PLAYER_TOTALS}) a JOIN ({core.PLAYER_ROWS}) m ON m.guid = a.user_id\n                            ORDER BY a.total DESC NULLS LAST, m.guid ASC NULLS FIRST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:472"
+    "tools/opendmtq_tools/admin/site.py:483"
    ]
   },
   {
@@ -4224,7 +4260,7 @@
    "mariadb": "SELECT l.*, m.nickname, m.guid AS mid,\n                   (SELECT MAX(p.score) FROM PlayLog p WHERE p.user_id = l.user_id AND p.pattern_id = l.pattern_id\n                     AND (p.played_at < l.played_at OR (p.played_at = l.played_at AND p.id < l.id))) AS `before`\n              FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id\n             WHERE {' AND '.join(where)} ORDER BY l.played_at DESC, l.id DESC LIMIT ?",
    "pgsql": "SELECT l.*, m.nickname, m.guid AS mid,\n                   (SELECT MAX(p.score) FROM \"PlayLog\" p WHERE p.user_id = l.user_id AND p.pattern_id = l.pattern_id\n                     AND (p.played_at < l.played_at OR (p.played_at = l.played_at AND p.id < l.id))) AS before\n              FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id\n             WHERE {' AND '.join(where)} ORDER BY l.played_at DESC NULLS LAST, l.id DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:493"
+    "tools/opendmtq_tools/admin/site.py:504"
    ]
   },
   {
@@ -4233,7 +4269,7 @@
    "mariadb": "SELECT l.guid, l.playing, l.pattern_id, l.play_at, m.nickname,\n                                      CASE WHEN {recordings.on_air_sql('l')} THEN 1 ELSE 0 END AS on_air\n                                 FROM LiveSwitch l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.guid\n                                WHERE l.live = 1 ORDER BY l.guid",
    "pgsql": "SELECT l.guid, l.playing, l.pattern_id, l.play_at, m.nickname,\n                                      CASE WHEN {recordings.on_air_sql('l')} THEN 1 ELSE 0 END AS on_air\n                                 FROM \"LiveSwitch\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.guid\n                                WHERE l.live = 1 ORDER BY l.guid NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/site.py:510"
+    "tools/opendmtq_tools/admin/site.py:521"
    ]
   },
   {

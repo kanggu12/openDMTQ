@@ -1,0 +1,9 @@
+{# What a lock will look like: the first of the songs as the game's list will have it, and what the game says at a press on it; then
+   for how many of the players it is open now. lock: game_page.lock_look(). #}
+{% from "settings_macros.html" import icon with context %}
+{% from "goals_macros.html" import jacket, share with context %}
+<div class="gs lock-scene">
+  <span class="pile{% if lock.many > 1 %} many{% endif %}">{% if lock.pic %}{{ jacket(lock.pic, lock.word, lock.small) }}{% else %}<span class="gj closed plate">{{ icon('item') }}<span class="gj-word{% if lock.small %} small{% endif %}">{{ lock.word }}</span></span>{% endif %}</span>
+  <div class="gw"><p class="gw-text">{{ lock.says }}</p></div>
+</div>
+<p class="lock-for">{{ share(lock.open, lock.of, lock.said) }}<span class="lock-what">{{ lock.what }}</span></p>

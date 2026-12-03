@@ -574,7 +574,9 @@ def player_page(pid):
     except Refused as e:
         flash(e.words, e.tone)
         return redirect(url_for("players_page"))
-    return render_template("player.html", p=view, ends=BAN_ENDS, top=LEVEL_TOP, most=POINTS_MAX, exp_max=EXP_MAX)
+    # What is locked, the quests and the mails as they stand for them (game_page.py, which builds on this module).
+    from . import game_page
+    return render_template("player.html", p=view, ends=BAN_ENDS, top=LEVEL_TOP, most=POINTS_MAX, exp_max=EXP_MAX, v=game_page.for_player(pid, view["name"]), wrong=game_page.taken_wrong())
 
 
 @app.route(BASE + "/players/<int:pid>/game", methods=["POST"])

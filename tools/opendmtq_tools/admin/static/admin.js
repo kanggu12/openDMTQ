@@ -658,23 +658,33 @@ for (const table of document.querySelectorAll('table.sortable')) {
 // A list narrowed to a word as it is typed (the Players and Songs pages): the rows whose data-k has it, or whose number
 // (data-n, the songs' # column) is the one typed, a count of those shown (the count's data-of says it, with {shown} and
 // {all}; the number alone without), and the line that says none was found. The page's own search box names them:
-// data-rows, data-count, data-none, and data-scroll for a box to hide too.
+// data-rows, data-count, data-none, and data-scroll for a box to hide too. What narrows the list beside it (data-narrow: keys of
+// one choice, a list to choose from) goes by the words in a row's data-is.
 for (const search of document.querySelectorAll('input[type=search][data-rows]')) {
-  search.addEventListener('input', () => {
-    const q = search.value.trim().toLowerCase(), rows = document.querySelectorAll(search.dataset.rows);
+  const narrowing = () => (search.dataset.narrow ? [...document.querySelectorAll(search.dataset.narrow)] : []).filter(f => f.type !== 'radio' || f.checked).map(f => f.value).filter(Boolean);
+  const narrow = () => {
+    const q = search.value.trim().toLowerCase(), rows = document.querySelectorAll(search.dataset.rows), wanted = narrowing();
     let shown = 0;
     for (const r of rows) {
       // A number typed is that row's number, whole: 12 is song 12, not 112 too.
-      const hit = !q || r.dataset.k.includes(q) || r.dataset.n === q;
+      const hit = (!q || r.dataset.k.includes(q) || r.dataset.n === q) && wanted.every(w => (r.dataset.is || '').split(' ').includes(w));
       r.style.display = hit ? '' : 'none';
       shown += hit;
     }
     const count = document.querySelector(search.dataset.count);
-    count.textContent = q ? (count.dataset.of || '{shown} / {all}').replace('{shown}', shown).replace('{all}', rows.length) : rows.length;
+    count.textContent = q || wanted.length ? (count.dataset.of || '{shown} / {all}').replace('{shown}', shown).replace('{all}', rows.length) : rows.length;
     document.querySelector(search.dataset.none).hidden = shown > 0;
     // No empty table under the message.
     if (search.dataset.scroll) document.querySelector(search.dataset.scroll).hidden = !shown;
-  });
+    // Who goes by what is shown (the Songs page's ticks) hears of it.
+    document.dispatchEvent(new CustomEvent('odq:narrowed'));
+  };
+  search.addEventListener('input', narrow);
+  if (search.dataset.narrow) {
+    document.addEventListener('change', e => { if (e.target.matches(search.dataset.narrow)) narrow(); });
+    // Rows that came anew from a change in place: as narrow as the list was.
+    document.addEventListener('odq:swapped', narrow);
+  }
 }
 
 // A row's More (the Players page's, the Accounts page's). On the Players page a row's panel is made from the page's one
@@ -1284,7 +1294,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
 // list comes back from the server in place; Next waits for it to pass. Esc or Close closes the sheet, the keyboard's place
 // back on the button that opened it; what was typed stays for the next time it opens.
 (() => {
-  const sheets = [...document.querySelectorAll('dialog.sheet')];
+  // (The sheets without steps are a page's own: goals.js.)
+  const sheets = [...document.querySelectorAll('dialog.sheet:not([data-own])')];
   // Details: open or closed, said on its button; said again once the tiles come anew from a change made in place.
   const syncMore = () => {
     for (const b of document.querySelectorAll('.tile-more[aria-controls]')) {
@@ -1625,8 +1636,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     document.addEventListener('odq:swapped', e => {
       if (!sheet.open || !at) return;
       // Something the server does not take as it is: said beside its field, in the step that asks it.
-      const wrong = document.getElementById('sign-in-wrong');
-      const form = wrong && wrong.dataset.form && document.getElementById(wrong.dataset.form);
+      const wrong = document.querySelector('[data-wrong][data-form]');
+      const form = wrong && document.getElementById(wrong.dataset.form);
       const to = ahead;
       ahead = null;
       if (form && sheet.contains(form)) {
@@ -1638,9 +1649,11 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
           // Its More, or the path of a file, open where it is.
           const more = field.closest('details');
           if (more) more.open = true;
-          // (Of a file that was chosen, at its box: its path was not asked for.)
-          const told = field.hidden ? field.closest('[data-drop]').querySelector('input[type=file]') : field;
+          // (Of a file that was chosen, at its box: its path was not asked for. Of something picked from a list, at its button.)
+          const told = field.hidden ? field.closest('[data-drop]').querySelector('input[type=file]') : field.type === 'hidden' ? field.parentElement.querySelector('button') : field;
           told.setCustomValidity(wrong.dataset.words);
+          // A button has no check of its own: the words are its field's.
+          if (!told.willValidate) told.dataset.bad = wrong.dataset.words;
           // Several groups of one name: their places, to choose one, under the field that names them. One chosen is its answer.
           for (const pick of wrong.querySelectorAll('[data-group]')) {
             const at = form.querySelector(`[data-places="${CSS.escape(pick.dataset.of)}"]`);
@@ -1659,6 +1672,13 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
             for (const kind of ['input', 'change']) form.removeEventListener(kind, changed);
           };
           for (const kind of ['input', 'change']) form.addEventListener(kind, changed);
+          return;
+        }
+        // About no field of it: over the sheet's buttons, until anything of the form is changed.
+        if (wrong.hasAttribute('data-over')) {
+          const foot = sheet.querySelector('.sheet-foot');
+          formSays(form, wrong.dataset.words, foot);
+          form.addEventListener('input', () => { if (foot.previousElementSibling.matches('.form-says')) foot.previousElementSibling.remove(); }, { once: true });
           return;
         }
       }

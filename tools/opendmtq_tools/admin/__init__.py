@@ -17,6 +17,8 @@ from .core import app
 from . import core, auth, assets, jobs, apps, players, recordings, song_pages, status, backups, accounts, logs
 # A player's game state, after the Players page whose rows it reads.
 from . import game
+# The Game page: quests, mails and what is locked, from the songs and the players' states.
+from . import game_page
 from . import charts, insights, setup, lifecycle, this_pc
 # What people sign in with: this server's accounts and the sign-in services.
 from . import signin_page
@@ -46,4 +48,4 @@ worker.start_following_logging()
 
 __all__ = ["app", "songs", "strings", "charts", "insights", "setup", "core", "auth", "assets", "jobs", "apps", "players", "recordings", "song_pages",
            "status", "backups", "accounts", "logs", "tokens", "site", "api_routes", "api", "lifecycle", "this_pc",
-           "game", "sso", "notices", "notice", "webhooks", "probes", "signin_page"]
+           "game", "game_page", "sso", "notices", "notice", "webhooks", "probes", "signin_page"]

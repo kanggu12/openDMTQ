@@ -75,7 +75,7 @@
 </section>
 {# What was not right in a form of the steps, for the script to say beside its field; with the places to choose from under it
    where a directory has several groups of one name. #}
-<div id="sign-in-wrong" data-region hidden{% if page.wrong %} data-form="{{ page.wrong.form }}" data-field="{{ page.wrong.field }}" data-words="{{ page.wrong.words }}"{% endif %}>
+<div id="sign-in-wrong" data-region data-wrong hidden{% if page.wrong %} data-form="{{ page.wrong.form }}" data-field="{{ page.wrong.field }}" data-words="{{ page.wrong.words }}"{% endif %}>
   {% for field, name, places in (page.wrong.places if page.wrong else []) %}<fieldset class="choices places" data-of="{{ field }}" data-group="{{ name }}"><legend>{{ name }}</legend>{% set nth = loop.index %}{% for place in places %}<label class="choice"><input type="radio" name="{{ field }}_place_{{ nth }}" value="{{ place }}" required data-bad="{{ tp('sso.bad_links') }}"><code>{{ place }}</code></label>{% endfor %}</fieldset>{% endfor %}
 </div>
 {% include "signin_sheets.html" %}

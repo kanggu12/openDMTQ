@@ -12,6 +12,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   of the QUEST screen with four ready-made lines, the mails of MESSAGE with a gift and a picture, and what a play of a chart
   costs. All of it is the owner's to set, for everybody or for one player, on the admin pages, with `./opendmtq game` and over the API. A server
   whose owner sets nothing has every song open, as before.
+- The admin pages' Game page: the QUEST screen's three places, each with its switch and its line of quests, the mails with who opened
+  them, and what is locked. The Songs page says what opens each song, and locks or opens as many at once as are ticked. A
+  player's page opens or closes something for that player alone. Whatever is made there is shown as the game will show it.
 - On the players' site, the song list and a song's page say what is closed, what opens it and how far the player is; MY PAGE has
   their quests, their mailbox, where a mail's gift can be taken, and the items that have a lock.
 - The PC client's HD textures, on by default: the game's pictures (notes, jackets, backgrounds, menus) twice as wide and

@@ -151,7 +151,7 @@ class OnAServer(unittest.TestCase):
     @staticmethod
     def wrong(page):
         """What is not right in a form of the steps, as the page hands it to its script: (the form, the field, the words)."""
-        m = re.search(r'<div id="sign-in-wrong" data-region hidden(?: data-form="([^"]*)" data-field="([^"]*)" data-words="([^"]*)")?>', page)
+        m = re.search(r'<div id="sign-in-wrong" data-region data-wrong hidden(?: data-form="([^"]*)" data-field="([^"]*)" data-words="([^"]*)")?>', page)
         return m.group(1), m.group(2), html.unescape(m.group(3) or "")
 
 

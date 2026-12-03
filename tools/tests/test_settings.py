@@ -1490,10 +1490,14 @@ class Parts(unittest.TestCase):
     # answers to choose one of are the same cards wherever they are asked (the broadcasts' quality, which group is meant).
     SHARED = {"btn", "btn-primary", "card", "check", "field", "flash", "input", "kv", "lamp", "lead", "log",
               "set-tile", "tile-head", "tile-ico", "ico", "tile-name", "set-state", "tile-sum", "moving", "job-log", "job-more",
-              "choices", "choice"}
+              "choices", "choice",
+              # A press said as words, and the way on to the whole of what a card has the first of.
+              "linkish", "tile-more"}
     # The Sign-in page is made of the card's parts by intent (its tiles, its sheets' steps), its own ones beside them.
     CARD = ("settings_card.html", "settings_sheets.html", "settings_cert.html", "settings_macros.html",
-            "signin.html", "signin_sheets.html", "signin_macros.html")
+            "signin.html", "signin_sheets.html", "signin_macros.html",
+            # So are the Game page and its sheets, which the Songs page and a player's page open too.
+            "game.html", "goals_sheets.html", "goals_macros.html", "mail_sheet.html", "lock_sheet.html", "charts_look.html")
 
     @staticmethod
     def classes(text):

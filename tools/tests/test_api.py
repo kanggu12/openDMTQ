@@ -2929,6 +2929,7 @@ PAGE_ACTIONS = {
     "app_page?job": ["job_get"],
     "app_page?host": ["builds_start"],
     "invite_qr": ["invite_qr"],
+    "song_jacket": ["site_songs"],
     "app_icon": ["app_icon"],
     "app_prune": ["builds_prune"],
     "app_download": ["build_download"],
@@ -2991,7 +2992,7 @@ PAGE_ACTIONS = {
     "player_action:live-on": ["player_live_on"],
     "player_action:live-off": ["player_live_off"],
     # A player's own page and its forms (game.py), and the Players page's game card.
-    "player_page": ["player_game_get"],
+    "player_page": ["player_game_get", "player_locks_get", "player_quests_get", "player_mails_get"],
     "player_game_action": ["player_game_get"],
     "player_game_action:currency": ["player_game_currency"],
     "player_game_action:unlimited-on": ["player_game_unlimited_on"],
@@ -3003,6 +3004,32 @@ PAGE_ACTIONS = {
     "player_game_action:ban": ["player_ban"],
     "player_game_action:unban": ["player_unban"],
     "player_game_action:reset": ["player_game_reset"],
+    # The Game page: quests, mails and locks, its sheets and what they show of a form as it is filled in.
+    "game_page": ["quests_list", "mails_list", "locks_list", "game_choices"],
+    "game_place": ["quests_place", "quests_change", "quests_set"],
+    "game_set": ["quests_set"],
+    "game_quests": ["quests_add", "quests_change", "quests_delete", "quests_order"],
+    "game_quest_look": "a quest as the game will show it while its form is filled in: the answer to one that is made has the same (shown)",
+    "game_quest_people": ["quests_done"],
+    "game_mails": ["mails_send"],
+    "game_mails:back": ["mails_withdraw"],
+    "game_mail_people": ["mails_opened"],
+    "game_mail_picture": ["mails_picture"],
+    "game_welcome": ["mails_set"],
+    "game_locks": ["locks_save"],
+    "game_locks:lock": ["locks_save"],
+    "game_locks:open": ["locks_remove"],
+    "game_locks:open-all": ["locks_remove"],
+    "game_lock_look": ["locks_preview"],
+    # The Songs page's charts, with what a play of each costs.
+    "game_charts_look": ["game_choices", "prices_list"],
+    "game_prices": ["prices_set"],
+    "game_prices:set": ["prices_set"],
+    "game_prices:own": ["prices_set"],
+    "player_locks_action": ["player_locks_get", "player_quests_get", "player_mails_get"],
+    "player_locks_action:open": ["player_locks_set"],
+    "player_locks_action:closed": ["player_locks_set"],
+    "player_locks_action:rule": ["player_locks_set"],
     "game_settings_action": ["game_get"],
     "game_settings_action:unlimited-on": ["game_set"],
     "game_settings_action:unlimited-off": ["game_set"],
@@ -3175,6 +3202,8 @@ GET_ARGS = {
     # The player's own page's forms: whom the page saw the number belong to, and the item a button gives or takes.
     "player_game_action?seen": ("query", "player_game_currency", "seen"),
     "player_game_action?item": ("path", "player_game_give", "item"),
+    # What is opened and closed for one player by hand, likewise.
+    "player_locks_action?seen": ("query", "player_locks_set", "seen"),
     # The Logs page: its tabs, the Requests tab's filter form, the rows it fetches again while it follows the log.
     "logs_page?tab": ("view", "logs_requests", "logs_plays", "logs_changes"),
     "logs_page?q": ("query", "logs_requests", "q"),
@@ -3279,8 +3308,9 @@ def page_actions():
         # The forms that send something: their address, and every action their buttons and fields name.
         for form in re.finditer(r"<form\b([^>]*)>(.*?)</form>", text, re.S):
             head, body = form.group(1), form.group(2)
-            # The page between a sign-in service and this server posts to the address it is given: no action of a page's.
-            if 'method="post"' not in head or 'action="{{ land.' in head:
+            # The page between a sign-in service and this server posts to the address it is given: no action of a page's. A macro's
+            # form of one switch posts to the address it is called with, which is an endpoint of its own.
+            if 'method="post"' not in head or 'action="{{ land.' in head or 'action="{{ action }}"' in head:
                 continue
             target = re.search(r"url_for\('(\w+)'", head)
             endpoint = target.group(1) if target else TEMPLATE_PAGES.get(name)
@@ -3607,9 +3637,7 @@ class ParityTest(unittest.TestCase):
         # The API's own: its document, its jobs list, and the tokens' and recordings' bulk forms of what the pages do one by one.
         own = {"openapi", "jobs_list", "build_get", "song_get", "account_get", "site_plays_recent",
                # The Settings card's: the migrations and the canonical dump (the command line's db migrate and db dump).
-               "server_database_migrate", "server_database_dump",
-               # Locks, quests and mails, which the command line has too.
-               *(r.name for r in api_routes.ROUTES if r.tag in ("Locks", "Quests", "Mails"))}
+               "server_database_migrate", "server_database_dump"}
         self.assertEqual(sorted(set(api_routes.by_name()) - named - own), [])
 
 

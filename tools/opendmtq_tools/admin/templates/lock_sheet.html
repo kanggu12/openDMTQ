@@ -1,0 +1,70 @@
+{# What opens something that is locked: the songs, charts or items ticked on the page it was opened from (their numbers come with
+   the button that opened it, data-targets). At its top what the player will see, as it is now, and for how many it is open
+   (lock_look.html, asked for as the form changes); then what opens it: locked and nothing else, or one condition or several, each
+   with its own few fields once it is chosen. k: game_page.lock_view(). #}
+{% from "settings_macros.html" import icon, head with context %}
+{% from "goals_macros.html" import number, keys, tile, song_field, stars, songs_all with context %}
+{# On which songs a record or plays are asked: any, the locked chart's own song (its other charts), or another one. #}
+{% macro on_which(of) %}<div class="field which">{{ keys(of ~ '_on', t('goals.record_on'), [('any', t('goals.record_any')), ('this', {'words': t('goals.record_this'), 'fits': 'chart'}), ('song', t('goals.record_song'))], 'any') }}</div>
+          <div data-show="{{ of }}_on=song" hidden>{{ song_field(of ~ '_song', t('goals.song'), k.songs[0] if k.songs else None) }}</div>{% endmacro %}
+<dialog class="sheet" id="lock-sheet" aria-labelledby="lock-sheet-title" data-own>
+  <div class="sheet-head"><h2 id="lock-sheet-title" data-title data-song="{{ tp('goals.lock_n_song', n='{n}') }}" data-chart="{{ tp('goals.lock_n_chart', n='{n}') }}" data-item="{{ tp('goals.lock_n_item', n='{n}') }}">{{ t('goals.lock') }}</h2><button type="button" class="sheet-close" data-close aria-label="{{ t('set.close') }}">{{ icon('close') }}</button></div>
+  <form method="post" action="{{ url_for('game_locks') }}" id="lock-form" class="sheet-form" data-look="{{ url_for('game_lock_look') }}" data-look-into="lock-look" data-inplace data-close-after novalidate>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="{{ page|default('game') }}"><span data-targets-here></span>
+    <div class="sheet-body">
+      <div id="lock-look" class="lock-look">{% include "lock_look.html" %}</div>
+      <fieldset class="rules">
+        <legend class="step-title">{{ t('goals.opens_with') }}</legend>
+        <div class="pick-tiles rows-of-five">
+          {{ tile('checkbox', 'rule', 'nobody', 'lock', t('goals.rule_nobody'), True) }}
+          {{ tile('checkbox', 'rule', 'level', 'level', t('goals.rule_level')) }}
+          {{ tile('checkbox', 'rule', 'max', 'coins', 'MAX POINT', only='song') }}
+          {{ tile('checkbox', 'rule', 'q', 'q', 'Q POINT', only='song') }}
+          {{ tile('checkbox', 'rule', 'record', 'record', t('goals.rule_record')) }}
+          {{ tile('checkbox', 'rule', 'plays', 'play', t('goals.rule_plays')) }}
+          {% if k.quests %}{{ tile('checkbox', 'rule', 'quest', 'quest', t('goals.rule_quest')) }}{% endif %}
+          {{ tile('checkbox', 'rule', 'achievement', 'medal', t('goals.rule_achievement')) }}
+          {{ tile('checkbox', 'rule', 'date', 'day', t('goals.rule_date')) }}
+          {{ tile('checkbox', 'rule', 'given', 'gift', t('goals.rule_given')) }}
+        </div>
+      </fieldset>
+      {# Several conditions: whether one is enough. #}
+      <div class="join field" data-show-many hidden>{{ keys('mode', t('goals.join'), [('any', t('goals.any')), ('all', t('goals.all'))], 'any') }}</div>
+      <div class="rule-fields">
+        <div data-show="rule=level" hidden>{{ number('level', t('goals.rule_level'), 20, 1, 99, (10, 20, 30, 50, 80), 1) }}</div>
+        <div data-show="rule=max" hidden>{{ number('max', 'MAX POINT', 5000, 1, 99999999, (1000, 5000, 10000), 1000) }}</div>
+        <div data-show="rule=q" hidden>{{ number('q', 'Q POINT', 20, 1, 99999999, (5, 20, 50), 5) }}</div>
+        <div class="rule-record" data-show="rule=record" hidden>
+          <span class="field-name">{{ t('goals.rule_record') }}</span>
+          {{ keys('record_what', t('goals.rule_record'), [('clear', t('goals.what_clear')), ('grade', t('goals.what_grade')), ('all_combo', 'ALL COMBO'), ('perfect', 'PERFECT'), ('accuracy', t('goals.what_accuracy')), ('score', t('goals.what_score'))], 'grade', 'six') }}
+          <div data-show="record_what=grade">{{ keys('record_grade', t('goals.grade'), [('S', 'S'), ('A', 'A'), ('B', 'B'), ('C', 'C'), ('D', 'D'), ('E', 'E')], 'S') }}</div>
+          <div data-show="record_what=accuracy" hidden>{{ number('record_accuracy', t('goals.accuracy'), 95, 1, 100, (90, 95, 99), 1, '%') }}</div>
+          <div data-show="record_what=score" hidden>{{ number('record_score', t('goals.score'), 500000, 1, 2000000, (300000, 500000, 800000), 10000) }}</div>
+          <span class="field-name">{{ t('goals.record_on') }}</span>
+          {{ on_which('record') }}
+          <div data-show="record_on=any">{{ number('record_count', t('goals.record_count'), 3, 1, 500, (1, 3, 5, 10), 1) }}</div>
+          {# Which of its charts, for those who want it. #}
+          <details class="more-settings" data-narrow-charts><summary>{{ t('goals.charts_narrow') }}{{ icon('down') }}</summary><div class="fields">
+          <div class="seg-pair"><div><span class="field-name">LINE</span>{{ keys('record_line', 'LINE', [('', t('goals.every')), ('3', '2'), ('4', '3'), ('5', '4')], '') }}</div>
+          <div><span class="field-name">{{ t('goals.signature') }}</span>{{ keys('record_signature', t('goals.signature'), [('', t('goals.every')), ('0', 'EASY'), ('1', {'words': 'NORMAL', 'cls': 'sig1'}), ('2', {'words': 'HARD', 'cls': 'sig2'}), ('3', {'words': 'EXPERT', 'cls': 'sig3'})], '') }}</div></div>
+          <div data-show="record_on=any">{{ stars('record_stars') }}</div>
+          </div></details>
+        </div>
+        <div class="rule-record" data-show="rule=plays" hidden>{{ number('plays', t('goals.rule_plays'), 50, 1, 100000, (10, 50, 100), 10) }}
+          <span class="field-name">{{ t('goals.record_on') }}</span>
+          {{ on_which('plays') }}
+        </div>
+        <label class="field" data-show="rule=quest" hidden>{{ t('goals.rule_quest') }}<select class="input" name="quest">{% for q in k.quests %}<option value="{{ q.id }}">{{ q.name }}</option>{% endfor %}</select></label>
+        <label class="field" data-show="rule=achievement" hidden>{{ t('goals.rule_achievement') }}<select class="input" name="achievement">{% for a in k.achievements %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
+        <label class="field" data-show="rule=date" hidden>{{ t('goals.rule_date') }}<input class="input" type="datetime-local" name="date" value="{{ k.date }}" data-bad="{{ tp('goals.bad_moment') }}"></label>
+      </div>
+      <div class="switches" data-for="song chart"><label class="switch"><span class="switch-name">{{ t('goals.keep_played') }}</span><input type="checkbox" name="keep_played" value="1" checked><span class="track" aria-hidden="true"></span></label></div>
+      <details class="more-settings"><summary>{{ t('goals.lock_time') }}{{ icon('down') }}</summary><div class="fields">
+        {{ keys('time', t('goals.lock_time'), [('always', t('goals.always')), ('set', t('goals.time_set'))], 'always') }}
+        <div class="field-pair" data-show="time=set" hidden><label class="field grow">{{ t('goals.from') }}<input class="input" type="datetime-local" name="time_from" data-bad="{{ tp('goals.bad_moment') }}"></label><label class="field grow">{{ t('goals.until') }}<input class="input" type="datetime-local" name="time_until" value="{{ k.date }}" data-bad="{{ tp('goals.bad_moment') }}"></label></div>
+      </div></details>
+    </div>
+    <div class="sheet-foot"><button class="btn" name="action" value="open" data-if-locked hidden>{{ t('goals.unlock') }}</button><span class="grow"></span><button class="btn btn-primary" name="action" value="lock" data-locked="{{ t('goals.lock_save') }}">{{ t('goals.lock') }}</button></div>
+  </form>
+</dialog>
+{{ songs_all(k.songs) }}

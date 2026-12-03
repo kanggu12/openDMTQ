@@ -1,0 +1,87 @@
+{% extends "base.html" %}{% block title %}{{ t('goals.title') }}{% endblock %}
+{% from "settings_macros.html" import icon, sprite with context %}
+{% from "goals_macros.html" import goals_sprite, place_pic, quest_bar, jacket, share, switch, form_wrong with context %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='goals.js') }}" defer></script>{% endblock %}
+{% block body %}
+{{ sprite() }}{{ goals_sprite() }}
+{# What players meet in the game beside the songs: the quests of its QUEST screen, the mails of its MESSAGE, and what is locked.
+   v: game_page.view(). Each is shown as the game shows it, with what is so now; a press on a quest, a mail or a lock opens it in a
+   sheet at the window's edge (goals_sheets.html). #}
+{# The app some players still have shows no quests, no mails and no words on a lock: who, and where a new one is. Only while there is
+   something for them to see. #}
+{% if v.old %}
+<section class="card app-line" id="game-apps" data-region>
+  <span class="tile-ico" aria-hidden="true">{{ icon('phone') }}</span>
+  <div class="app-line-text">
+    <h2>{{ t('goals.apps_old', n=v.old|length, all=v.players|length) }}</h2>
+    <p class="meta">{{ v.old|join(', ') }} · {{ t('goals.apps_what') }}</p>
+  </div>
+  <a class="btn" href="{{ url_for('app_page') }}">{{ t('goals.apps_go') }}</a>
+</section>
+{% endif %}
+<div class="goals">
+  <section class="card goal-card" id="game-quests" data-region aria-labelledby="quests-title">
+    {% set on = v.places|selectattr('on')|list|length %}{% set bad = v.places|selectattr('trouble')|list|length %}
+    <header class="goal-head"><h2 id="quests-title">{{ t('goals.quests') }}</h2><p class="set-state"><span class="lamp {{ 'bad' if bad else 'on' if on else 'off' }}"></span>{{ t('goals.quests_bad', n=bad) if bad else t('goals.quests_on', n=on) if on else t('goals.quests_off') }}</p></header>
+    {# The three places of the game's QUEST screen, in its order: each the quest that is on (or would be), and the place's switch. #}
+    <ul class="gs quest-places">
+      {% for p in v.places %}
+      <li class="place{% if not p.on %} off{% endif %}" id="place-{{ p.key }}">
+        <a class="place-open" href="#quests-sheet" data-sheet="quests-sheet" data-tab="{{ p.key }}">
+          {{ place_pic(p.key, p.level) }}
+          <span class="gq-place">{{ p.heading }}</span>
+          {{ quest_bar(p.name, p.gift) }}
+        </a>
+        {% if not p.start_level %}{{ switch('on', t('goals.place_switch', place=p.heading), p.on, url_for('game_place', place=p.key)) }}{% endif %}
+        <p class="place-facts">{% if p.trouble %}<span class="place-bad"><span class="lamp bad"></span><span>{{ p.trouble }}</span><a class="linkish" href="#quest-sheet" data-sheet="quest-sheet" data-title="{{ t('goals.quest_change') }}" data-values="{{ p.bad_values|tojson|forceescape }}">{{ t('goals.fix') }}</a></span>{% endif %}{% if p.on %}{{ share(p.done, p.of, p.said) }}{% elif p.start_level %}<span>{{ t('goals.start_level', n=p.start_level) }}</span><a class="linkish" href="{{ url_for('players_page') }}#game">{{ t('set.change') }}</a>{% else %}<span>{{ p.offer }}</span>{% endif %}{% if p.on and p.next %}<span>{{ p.next }}</span>{% endif %}</p>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="goal-foot"><a class="btn" href="#quest-sheet" data-sheet="quest-sheet">{{ t('goals.quest_new') }}</a></div>
+  </section>
+
+  <section class="card goal-card" id="game-mails" data-region aria-labelledby="mails-title">
+    <header class="goal-head"><h2 id="mails-title">{{ t('goals.mails') }}</h2><p class="set-state">{{ t('goals.mails_sent', n=v.mails_all) if v.mails else t('goals.mails_none') }}</p></header>
+    <div class="gs mail-screen">
+      {% if v.mails %}
+      <ul class="mails">
+        {% for m in v.mails[:4] %}
+        <li><a class="mail-open" href="#mails-sheet" data-sheet="mails-sheet" data-tab="mail-{{ m.id }}">
+          <span class="gm-pic" aria-hidden="true">{{ icon('gift' if m.gift else 'mail') }}</span>
+          <span class="row-text"><b>{{ m.line }}</b><span>{{ m.who }}{% if m.gift %} · {{ m.gift }}{% endif %}</span></span>
+          <span class="mail-when">{% if m.waits %}{{ t('goals.mail_at', when=m.waits) }}{% elif not m.of %}{{ t('goals.mail_nobody') }}{% else %}{{ share(m.opened, m.of, t('goals.mail_opened', n=m.opened, all=m.of)) }}{% endif %}</span>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {# Before the first one: the window a mail opens in the game, with the words of the one that is ready. #}
+      <div class="gw" aria-hidden="true"><p class="gw-text">{{ v.welcome.text }}</p><div class="gw-keys"><span class="gk">{{ t('goals.game_ok') }}</span></div></div>
+      {% endif %}
+    </div>
+    {# The one that is ready: to each new player, once. #}
+    <div class="ready"><span class="ready-text"><a href="#welcome-sheet" data-sheet="welcome-sheet"><b>{{ t('goals.welcome') }}</b></a><span>{{ t('goals.welcome_who', gift=v.welcome.gift) }}</span></span>{{ switch('on', t('goals.welcome'), v.welcome.on, url_for('game_welcome')) }}</div>
+    <div class="goal-foot"><a class="btn btn-primary" href="#mail-sheet" data-sheet="mail-sheet">{{ t('goals.mail_new') }}</a>{% if v.mails %}<a class="tile-more" href="#mails-sheet" data-sheet="mails-sheet">{{ t('goals.mails_all') }}{{ icon('next') }}</a>{% endif %}</div>
+  </section>
+
+  <section class="card goal-card locks-card" id="game-locks" data-region aria-labelledby="locks-title">
+    <header class="goal-head"><h2 id="locks-title">{{ t('goals.locks') }}</h2><p class="set-state">{{ v.locks_said or t('goals.locks_none') }}</p></header>
+    {# What is locked, by what opens it, each as the game's song list shows it; with nothing locked, songs as they are: open. #}
+    {% if v.locks %}
+    <ul class="lock-groups">
+      {% for g in v.locks[:6] %}
+      <li><a class="lock-group" href="#locks-sheet" data-sheet="locks-sheet" data-tab="lock-{{ g.id }}">
+        <span class="pile{% if g.many > 1 %} many{% endif %}">{% if g.pic %}{{ jacket(g.pic, g.word, g.small) }}{% else %}<span class="gj closed plate">{{ icon('item') }}<span class="gj-word{% if g.small %} small{% endif %}">{{ g.word }}</span></span>{% endif %}</span>
+        <b>{{ g.line }}</b><span>{{ g.what }}</span>{% if g.bar %}{{ share(g.open, g.of, g.said) }}{% else %}<span class="share">{{ g.said }}</span>{% endif %}
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <ul class="lock-groups plain" aria-hidden="true">{% for pic in v.pics[:8] %}<li>{{ jacket(pic, closed=False) }}</li>{% endfor %}</ul>
+    {% endif %}
+    <div class="goal-foot"><a class="btn" href="{{ url_for('songs_page') }}#songs-list">{{ t('goals.lock_songs') }}</a><a class="btn" href="#items-sheet" data-sheet="items-sheet">{{ t('goals.lock_items') }}</a>{% if v.locks %}<a class="tile-more" href="#locks-sheet" data-sheet="locks-sheet">{{ t('goals.locks_all') }}{{ icon('next') }}</a>{% endif %}</div>
+  </section>
+</div>
+{{ form_wrong(wrong) }}
+{% include "goals_sheets.html" %}
+{% endblock %}

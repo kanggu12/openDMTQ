@@ -1,0 +1,4 @@
+{# A quest as the game will show it, from the form as it is now (game_page.quest_look()); its goals' lines for the form's own (data-lines),
+   the name that stands where none is written, and what is said under the text where the game has no room for it. #}
+{% from "goals_macros.html" import quest_open with context %}
+{{ quest_open(look) }}<span hidden data-lines="{{ look.lines|tojson|forceescape }}" data-names="{{ look.names|tojson|forceescape }}" data-room="{{ look.room }}"{% if look.wrong %} data-look-wrong="{{ look.wrong|tojson|forceescape }}"{% endif %}></span>

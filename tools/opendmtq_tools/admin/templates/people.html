@@ -1,0 +1,3 @@
+{# People and when each did something; then those who have not: how far they are with it (one.far), or that they have not (waits). #}
+{% from "goals_macros.html" import how_far with context %}
+{% for one in people %}<li{% if not one.at %} class="not"{% endif %}><b>{{ one.name }}</b>{% if one.far %}{{ how_far(one.far.have, 1, one.far.words) }}{% else %}<span>{{ one.at or waits }}</span>{% endif %}</li>{% endfor %}

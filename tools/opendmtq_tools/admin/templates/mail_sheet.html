@@ -1,0 +1,57 @@
+{# A mail written in three steps, the game's own list line and window beside them as it is written (goals.js). The Game page's; on a
+   player's page for that player alone (v.to). v: songs, gear, players, locked_songs, soon (game_page.mail_needs()). #}
+{% from "settings_macros.html" import icon, head, foot, steps with context %}
+{% from "goals_macros.html" import number, keys, tile, song_field, item_field, whom with context %}
+<dialog class="sheet wide" id="mail-sheet" aria-labelledby="mail-sheet-title">
+  {{ head('mail-sheet', t('goals.mail_to', who=v.to.name) if v.to else t('goals.mail_new')) }}
+  {{ steps([('words', t('goals.step_words')), ('gift', t('goals.step_gift')), ('send', t('goals.step_send'))]) }}
+  <div class="sheet-split">
+    <div class="scene" aria-label="{{ t('goals.look') }}">
+      <div class="gs"><p class="gs-name mail" aria-hidden="true">MESSAGE</p>
+        <div class="gm"><span class="gm-pic" aria-hidden="true">{{ icon('mail') }}</span><span class="gm-line" data-says="line" data-none="{{ t('goals.mail_line') }}"></span><span class="gm-left" data-says-days="{{ tp('goals.days_left', n='{n}') }}">{{ t('goals.days_left', n=7) }}</span><span class="gk gold">{{ t('goals.game_open') }}</span></div>
+        <div class="gw"><p class="gw-text" data-says="text" data-none="{{ t('goals.mail_text') }}"></p><div class="gw-keys"><span class="gk">{{ t('goals.game_ok') }}</span></div></div>
+        <p class="scene-gift" hidden data-ko="{of} {n}" data-en="{n} {of}">{{ icon('gift') }}<span></span></p>
+        {# With a picture the mail has more on the players' site than in the game. #}
+        <div class="site-letter" hidden><p>{{ t('goals.mail_site') }}</p><b data-letter="line"></b><img alt="" data-letter-pic><span data-letter="text"></span></div>
+      </div>
+    </div>
+    <div class="sheet-body">
+      <form method="post" action="{{ url_for('game_mails') }}" id="mail-form" data-flow-form="*" data-inplace data-mail novalidate>
+        <input type="hidden" name="csrf" value="{{ csrf }}">{% if v.to %}<input type="hidden" name="page" value="player:{{ v.to.id }}"><input type="hidden" name="who" value="some"><input type="hidden" name="player" value="{{ v.to.id }}">{% else %}<input type="hidden" name="welcome" value="" data-of-values>{% endif %}
+        <fieldset class="step" data-page="words" data-path="*">
+          <legend class="step-title">{{ t('goals.mail_title') }}</legend>
+          {{ keys('tongue', t('goals.tongue'), [('ko', '한국어'), ('en', 'English')], lang) }}
+          {% for code in ('ko', 'en') %}
+          <div class="fields" data-show="tongue={{ code }}"{% if code != lang %} hidden{% endif %} lang="{{ code }}">
+            <div class="field"><label for="mail-line-{{ code }}">{{ t('goals.mail_line') }}</label><input class="input" id="mail-line-{{ code }}" name="line_{{ code }}" maxlength="40" autocomplete="off" data-tongue="{{ code }}" data-of="line"{% if code == lang %} required data-bad="{{ tp('goals.mail_bad_line') }}"{% endif %}></div>
+            <div class="field"><label for="mail-text-{{ code }}">{{ t('goals.mail_text') }}</label><textarea class="input" id="mail-text-{{ code }}" name="text_{{ code }}" rows="6" maxlength="600" data-tongue="{{ code }}" data-of="text"></textarea></div>
+          </div>
+          {% endfor %}
+          <div class="field pic-field"><span class="field-name" id="mail-pic-name">{{ t('goals.mail_pic') }}</span>
+            <label class="pem-box"><input type="file" name="picture" accept="image/png,image/jpeg,image/webp,image/gif" aria-labelledby="mail-pic-name" data-unread="{{ tp('goals.picture_read') }}">{{ icon('picture') }}<img alt="" hidden><span class="what"><b data-none="PNG, JPEG, WebP, GIF">PNG, JPEG, WebP, GIF</b></span><span class="act" data-none="{{ t('drop.choose') }}" data-some="{{ t('drop.change') }}">{{ t('drop.choose') }}</span></label>
+            <button type="button" class="linkish" data-pic-out hidden>{{ t('goals.mail_pic_out') }}</button></div>
+        </fieldset>
+        <fieldset class="step" data-page="gift" data-path="*">
+          <legend class="step-title">{{ t('goals.gift_title') }}</legend>
+          <div class="pick-tiles five">{% for key, mark, words in [('', 'mail', t('goals.gift_none')), ('max', 'coins', 'MAX POINT'), ('q', 'q', 'Q POINT'), ('exp', 'exp', 'EXP'), ('song', 'song', t('goals.gift_song')), ('item', 'item', t('goals.gift_item'))] %}{{ tile('radio', 'gift', key, mark, words, key == '') }}{% endfor %}</div>
+          <div data-show="gift=max" hidden>{{ number('gift_max', 'MAX POINT', 3000, 1, 99999999, (1000, 3000, 5000, 10000), 500) }}</div>
+          <div data-show="gift=q" hidden>{{ number('gift_q', 'Q POINT', 20, 1, 99999999, (5, 20, 50), 5) }}</div>
+          <div data-show="gift=exp" hidden>{{ number('gift_exp', 'EXP', 500, 1, 130408, (100, 500, 1000), 100) }}</div>
+          <div data-show="gift=song" hidden>{{ song_field('gift_song', t('goals.gift_song'), v.locked_songs[0] if v.locked_songs else v.songs[0]) }}</div>
+          <div data-show="gift=item" hidden>{{ item_field('gift_item', v.gear) }}</div>
+        </fieldset>
+        <fieldset class="step" data-page="send" data-path="*" data-go="{{ t('goals.mail_send') }}" data-close-after>
+          <legend class="step-title">{{ t('goals.send_when') if v.to else t('goals.send_title') }}</legend>
+          {% if not v.to %}{{ whom('mail', v.players, t('goals.who_new_mail')) }}{% endif %}
+          <div class="field"><span class="field-name">{{ t('goals.mail_when') }}</span>{{ keys('when', t('goals.mail_when'), [('now', t('goals.now')), ('at', t('goals.at'))], 'now') }}</div>
+          <div class="field" data-show="when=at" hidden><input class="input" type="datetime-local" name="at" value="{{ v.soon }}T18:00" aria-label="{{ t('goals.at') }}" data-bad="{{ tp('goals.bad_moment') }}"></div>
+          {# (One for new players waits for whoever comes.) #}
+          <div data-show="who=all,some">{{ number('days', t('goals.mail_days'), 7, 1, 365, (7, 14, 30, 365), 1, t('goals.days')) }}</div>
+          <div class="switches"><label class="switch"><span class="switch-name">{{ t('goals.mail_toast') }}</span><input type="checkbox" name="toast" value="1" checked><span class="track" aria-hidden="true"></span></label></div>
+          <div class="go-inline"><button class="btn btn-primary">{{ t('goals.mail_send') }}</button></div>
+        </fieldset>
+      </form>
+    </div>
+  </div>
+  {{ foot() }}
+</dialog>

@@ -108,7 +108,10 @@ def songs_page():
     no_game_data = not songs.has_game_data()
     for s in listed:
         s["last"] = ago(s["last_at"]) if s["last_at"] else ""
-    return render_template("songs.html", songs=listed, no_tree=False, no_game_data=no_game_data, job=wanted or None)
+    # What opens each, with the sheet that changes it: the page lists its songs without any of it while the database is away.
+    from . import game_page
+    locks, wrong = game_page.for_songs(listed), game_page.taken_wrong()
+    return render_template("songs.html", songs=listed, genres=sorted({s["genre"] for s in listed if s["genre"]}), locks=locks, wrong=wrong, no_game_data=no_game_data, job=wanted or None)
 
 
 def page_work(action, song_id=None, path=None):
