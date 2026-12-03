@@ -288,7 +288,7 @@ GOAL_EDITS = [
              bytes.fromhex("3e7fe7eb")),
             (0x994574, Was(80, "2c88a36ecba61195155f468f14a6245a"),
              bytes.fromhex(
-                "0e402de90c0098e50c0090e50010a0e3ac1d0aeb0c0090e5140090e5070250e30e40bdb80000a0b35a9405ba040080e29ffeffeb0e40bde8"
+                "0e402de90c0098e5100090e50010a0e3ac1d0aeb0c0090e5140090e5070250e30e40bdb80000a0b35a9405ba040080e29ffeffeb0e40bde8"
                 "000050e30020a0110000a0e30030a0e300008de50c9e05ea")),
             (0xC1BB88, bytes.fromhex("df76fbeb"),
              bytes.fromhex("79e2f5eb")),
