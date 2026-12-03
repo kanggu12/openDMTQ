@@ -25,6 +25,7 @@
 
 #include "gl_bridge.h"
 #include "pacing.h"
+#include "sharper.h"
 
 #include <ctime>
 #include <dlfcn.h>
@@ -559,6 +560,8 @@ std::uint64_t gl_special_glGetIntegerv(Thread& t) {
     fn(pname, out);
     std::int64_t v = out ? *out : 0;
     if (out && fix_value(pname, v)) *out = static_cast<GLint>(v);
+    // A picture a larger one stands for (sharper.h) is still the game's own to the game.
+    if (out && pname == GL_TEXTURE_BINDING_2D) *out = static_cast<GLint>(sharper_own(static_cast<GLuint>(*out)));
     return 0;
 }
 
@@ -788,6 +791,8 @@ std::uint64_t gl_special_glFramebufferTexture2D(Thread& t) {
     auto texture = static_cast<GLuint>(w.u32());
     auto level = static_cast<GLint>(w.u32());
     if (!fn) return gl_missing("glFramebufferTexture2D");
+    // Drawn into from now on: no picture a larger one could stand for (sharper.h).
+    sharper_written(texture);
     OnRealDefault real(target);
     fn(target, attachment, textarget, texture, level);
     return 0;

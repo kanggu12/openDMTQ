@@ -80,6 +80,8 @@ struct Settings {
     // The finished picture's brightness, contrast, saturation and gamma, each -100 to 100, 0 the game's own
     // (picture_colour.h): for this PC's display alone, and followed in the file while the game runs.
     picture::Colour colour;
+    // The game's pictures made larger for a window with more lines than they were drawn for (sharper.h).
+    bool sharper_pictures = true;
     // A counter of the frames a second in a corner of the game (overlay_win32.cpp): none, or on in its corner, the bottom
     // right unless another is chosen (measured on the game's screens, it covers the fewest of the game's own labels and
     // buttons there; every corner covers some on some screen).

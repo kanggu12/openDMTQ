@@ -89,6 +89,8 @@ if(NOT ANDROID)
   # libraries those need.
   if(WIN32)
     set(WIN_DEPS "" CACHE PATH "Folder with ANGLE's DLLs, the EGL and GLES headers and zlib (arm32/build_windows.sh)")
+    # The game's pictures made larger on the graphics card (desktop/sharper.h): the bridge's side is src/sharper.cpp.
+    set(PLAYER_SHARPER desktop/sharper_win32.cpp desktop/picture_enlarger.cpp desktop/film.cpp)
     set(PLAYER_WINDOW desktop/window_win32.cpp desktop/overlay_win32.cpp desktop/overlay_glass.cpp desktop/frame_rate.cpp desktop/error_box_win32.cpp
                       desktop/player.rc)
     set(PLAYER_OUTPUT desktop/output_wasapi.cpp)
@@ -102,7 +104,7 @@ if(NOT ANDROID)
     # DXGI waits for the display's refreshes, IMM is the text field's input method (window_win32.cpp).
     # oleaut32: the broadcast's encoder settings come as VARIANTs (live_mf.cpp); GDI+ draws the overlay and the error
     # box (overlay_win32.cpp, error_box_win32.cpp).
-    set(PLAYER_LIBS ${WIN_DEPS}/lib/libzlib1.dll.a user32 gdi32 shell32 dxgi imm32 oleaut32 gdiplus ${PLAYER_OUTPUT_LIBS} ${PLAYER_DECODER_LIBS})
+    set(PLAYER_LIBS ${WIN_DEPS}/lib/libzlib1.dll.a user32 gdi32 shell32 dxgi imm32 oleaut32 gdiplus uuid ${PLAYER_OUTPUT_LIBS} ${PLAYER_DECODER_LIBS})
     # The POSIX calls in the player's own files (open, pread, the clocks) are the runtime's Windows layer's, which
     # arm32core carries: the tests of those files need it as the player does.
     set(PLAYER_POSIX arm32core)
@@ -114,6 +116,7 @@ if(NOT ANDROID)
     set(PLAYER_DECODER desktop/decoder_ffmpeg.cpp)
     # No broadcast here: live_desktop.cpp alone, which does nothing on Linux.
     set(PLAYER_LIVE)
+    set(PLAYER_SHARPER)
     set(PLAYER_SYSTEM_INCLUDE)
     set(PLAYER_OUTPUT_LIBS)
     set(PLAYER_DECODER_LIBS)
@@ -143,6 +146,26 @@ if(NOT ANDROID)
     target_include_directories(livenettest PRIVATE src)
     target_compile_options(livenettest PRIVATE -Wall -Wextra)
     target_link_libraries(livenettest PRIVATE ${PLAYER_POSIX})
+    # The pictures' enlarger by itself (desktop/picture_enlarger.cpp): its network's weights are the file beside it, taken
+    # into the program by the assembler.
+    set(ANIMEVIDEO_WEIGHTS ${CMAKE_CURRENT_SOURCE_DIR}/desktop/third_party/realesrgan/animevideov3.half)
+    set_property(SOURCE desktop/picture_enlarger.cpp APPEND PROPERTY COMPILE_DEFINITIONS "ANIMEVIDEO_WEIGHTS=\"${ANIMEVIDEO_WEIGHTS}\"")
+    set_property(SOURCE desktop/picture_enlarger.cpp APPEND PROPERTY OBJECT_DEPENDS ${ANIMEVIDEO_WEIGHTS})
+    # The networks a song's film goes through (Anime4K's own shader files), put into the player as they are.
+    set(ANIME4K_DIR ${CMAKE_CURRENT_SOURCE_DIR}/desktop/third_party/anime4k)
+    set_property(SOURCE desktop/film.cpp APPEND PROPERTY COMPILE_DEFINITIONS "ANIME4K_DIR=\"${ANIME4K_DIR}\"")
+    set_property(SOURCE desktop/film.cpp APPEND PROPERTY OBJECT_DEPENDS ${ANIME4K_DIR}/Anime4K_Restore_CNN_VL.glsl
+                 ${ANIME4K_DIR}/Anime4K_Upscale_CNN_x2_VL.glsl ${ANIME4K_DIR}/Anime4K_Upscale_CNN_x2_M.glsl)
+    add_executable(enlargetest desktop/enlargetest.cpp desktop/picture_enlarger.cpp)
+    target_include_directories(enlargetest PRIVATE desktop)
+    target_compile_options(enlargetest PRIVATE -Wall -Wextra)
+    target_link_libraries(enlargetest PRIVATE uuid)
+    # A song's film by itself (desktop/film.cpp), in a context as the game's; ANGLE beside it, as beside the player.
+    add_executable(filmtest desktop/filmtest.cpp desktop/film.cpp)
+    target_include_directories(filmtest PRIVATE desktop src)
+    target_include_directories(filmtest SYSTEM PRIVATE ${PLAYER_SYSTEM_INCLUDE})
+    target_compile_options(filmtest PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    target_link_libraries(filmtest PRIVATE ${PLAYER_POSIX})
     # The faces the overlay over the game draws its words in (desktop/overlay_glass.cpp), loaded as the player loads
     # them: the launcher's own font files in fonts\ beside it, as beside the player.
     add_executable(glasstest desktop/glasstest.cpp desktop/overlay_glass.cpp)
@@ -160,9 +183,9 @@ if(NOT ANDROID)
   set(ARM32_GEN_DIR "" CACHE PATH "Folder with the generated bridge sources")
   add_executable(player desktop/main.cpp desktop/logd.cpp desktop/java_lang.cpp desktop/threads.cpp desktop/android_os.cpp desktop/unity.cpp
                  desktop/android_app.cpp desktop/audio.cpp desktop/mixer.cpp ${PLAYER_OUTPUT} desktop/media.cpp desktop/mp4.cpp desktop/decoder.cpp
-                 ${PLAYER_DECODER} desktop/sdk.cpp desktop/web.cpp desktop/http.cpp desktop/platform_sdk.cpp desktop/input.cpp desktop/keyplay.cpp desktop/soundmix.cpp desktop/game_screen.cpp desktop/ndk.cpp ${PLAYER_WINDOW} desktop/frames.cpp
+                 ${PLAYER_DECODER} desktop/sdk.cpp desktop/web.cpp desktop/http.cpp desktop/platform_sdk.cpp desktop/input.cpp desktop/keyplay.cpp desktop/soundmix.cpp desktop/game_screen.cpp desktop/ndk.cpp ${PLAYER_WINDOW} ${PLAYER_SHARPER} desktop/frames.cpp
                  desktop/own_folder.cpp desktop/settings.cpp desktop/live_desktop.cpp ${PLAYER_LIVE} desktop/glass_capture.cpp src/live_net.cpp src/live_ts.cpp src/live_sps.cpp
-                 src/jni_bridge.cpp ${ARM32_JNI_ENTRY} src/android_bridge.cpp src/egl_bridge.cpp src/gl_special.cpp src/offscreen.cpp ${ARM32_GEN_DIR}/gl_thunks.cpp
+                 src/jni_bridge.cpp ${ARM32_JNI_ENTRY} src/android_bridge.cpp src/egl_bridge.cpp src/gl_special.cpp src/offscreen.cpp src/sharper.cpp ${ARM32_GEN_DIR}/gl_thunks.cpp
                  desktop/post_pass.cpp desktop/cmaa2.cpp src/opensl_bridge.cpp src/pacing.cpp src/follow.cpp src/window_rate.cpp src/tweaks.cpp)
   # SMAA's reference shader (desktop/third_party/smaa/SMAA.hlsl) as the bytes of a C array, ending in a 0, for
   # desktop/post_pass.cpp: the file stays as its authors wrote it. Made again when the file changes.
@@ -211,7 +234,7 @@ endif()
 # Generated by build.sh: the GL thunks and the numbers of the hand-written bridges' stubs.
 set(ARM32_GEN_DIR "" CACHE PATH "Folder with the generated bridge sources")
 add_library(arm32 SHARED src/app.cpp src/jni_bridge.cpp src/tweaks.cpp ${ARM32_JNI_ENTRY}
-            src/gl_special.cpp src/offscreen.cpp ${ARM32_GEN_DIR}/gl_thunks.cpp src/egl_bridge.cpp src/pacing.cpp src/follow.cpp src/android_bridge.cpp src/opensl_bridge.cpp src/live.cpp src/live_net.cpp src/live_ts.cpp src/focus_watch.cpp src/window_rate.cpp)
+            src/gl_special.cpp src/offscreen.cpp src/sharper.cpp ${ARM32_GEN_DIR}/gl_thunks.cpp src/egl_bridge.cpp src/pacing.cpp src/follow.cpp src/android_bridge.cpp src/opensl_bridge.cpp src/live.cpp src/live_net.cpp src/live_ts.cpp src/focus_watch.cpp src/window_rate.cpp)
 target_include_directories(arm32 PRIVATE src ${ARM32_GEN_DIR})
 target_compile_options(arm32 PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-unused-function)
 target_link_libraries(arm32 PRIVATE arm32core android OpenSLES)

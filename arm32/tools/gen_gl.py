@@ -45,6 +45,13 @@ SPECIAL |= {
     "glFramebufferParameteri", "glGetFramebufferAttachmentParameteriv", "glGetFramebufferParameteriv",
 }
 
+# Implemented by hand in sharper.cpp: the game's pictures as it writes and binds them, which a computer player may exchange
+# for larger ones.
+SPECIAL |= {
+    "glBindTexture", "glTexStorage2D", "glTexStorage2DEXT", "glCompressedTexSubImage2D", "glTexSubImage2D", "glDeleteTextures",
+    "glTexParameteri",
+}
+
 # Calls that wait for the GPU: run detached from the guest (as reentrant host functions, after
 # the JIT has returned), so that a signal for the waiting thread, the garbage collector's
 # stop-the-world among them, is handled while it waits instead of after.

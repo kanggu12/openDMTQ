@@ -31,6 +31,7 @@
 #include "overlay_scale.h"
 #include "overlay_win32.h"
 #include "post_pass.h"
+#include "sharper.h"
 #include "refresh_meter.h"
 #include "offscreen.h"
 #include "pacing.h"
@@ -1961,6 +1962,8 @@ bool open_window(const std::string& title) {
     // Changed while the game runs too, by the launcher's sliders beside it or its command line: the settings file's time
     // looked at four times a second, and the file read when it changed. A thread of its own, so that no disk holds a frame.
     if (!settings_path().empty()) std::thread(follow_colour).detach();
+    // The game's pictures made larger, kept beside its data: before its first picture.
+    if (settings().sharper_pictures) sharper_start(app().host_data + "/../pictures");
     if ((g_area_w != app().width || g_area_h != app().height) && settings().upscaler != Settings::Upscaler::kBilinear) {
         // The upscaler's own line follows at the first frame (post_pass.cpp), with the sizes it scales between.
         jvm::log("player: the game draws at %dx%d for an area of %dx%d (render scale %d%%), upscaled by %s", app().width, app().height, g_area_w,

@@ -46,6 +46,8 @@ with the runtime carries the full texts in `assets/opendmtq` (`NOTICES.txt`, and
 | NVIDIA Image Scaling | MIT License | `arm32/desktop/third_party/nis`, ported to an OpenGL ES shader |
 | SMAA | MIT License | `arm32/desktop/third_party/smaa`, ported to an OpenGL ES shader |
 | Intel's CMAA 2 | Apache License 2.0 | `arm32/desktop/third_party/cmaa2`, ported to an OpenGL ES shader |
+| Real-ESRGAN's network `realesr-animevideov3` | BSD 3-clause | `arm32/desktop/third_party/realesrgan`, its weights kept as half floats; run by the player's own shaders (`arm32/desktop/picture_enlarger.cpp`) |
+| Anime4K's networks Restore VL, Upscale x2 VL and Upscale x2 M | MIT License | `arm32/desktop/third_party/anime4k`, as they are (`arm32/desktop/film.cpp` draws with them) |
 | Pretendard and DMTQ Wide (a cut of Saira), the fonts of what it draws over the game | SIL Open Font License 1.1 | The PC client's fonts, copied into the player's `fonts` folder by `arm32/bundle_windows.sh` |
 
 The player carries every text in `licenses/NOTICES.txt`. It goes out inside the PC client's installer

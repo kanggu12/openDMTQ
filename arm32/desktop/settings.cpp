@@ -21,6 +21,9 @@
 //   anti_aliasing off | cmaa2 | smaa         the edges of the game's shapes smoothed: not at all, or by Intel's CMAA 2 or
 //                                            SMAA 1x over the finished picture (msaa2, msaa4 and msaa8, which earlier
 //                                            launchers wrote, read as cmaa2: MSAA left the game's picture as it was)
+//   hd_textures   on | off                   the game's pictures (notes, jackets, menus) made twice as wide and high on
+//                                            the graphics card, for a window of more than 800 lines, or as the game
+//                                            has them
 //   brightness    -100..100                  the finished picture's brightness, contrast, saturation and gamma on this
 //   contrast                                 PC's display, 0 the game's own (a number out of it held to it); a broadcast
 //   saturation                               keeps the game's own (picture_colour.h)
@@ -209,6 +212,9 @@ bool load_settings(const std::string& path) {
                          value.c_str());
                 ok = true;
             }
+        } else if (key == "hd_textures") {
+            ok = value == "on" || value == "off";
+            if (ok) s.sharper_pictures = value == "on";
         } else if (int* one = colour_key(key, s.colour)) {
             // Each of the picture's four, a number out of -100 to 100 held to it.
             if ((ok = number(value, -2000000000, 2000000000, n))) {
@@ -298,6 +304,7 @@ bool load_settings(const std::string& path) {
              kCorners[static_cast<int>(s.show_fps)],
              s.audio_device.empty() ? "the default device" : "a chosen device", s.audio_exclusive ? "exclusive" : "shared",
              s.audio_buffer == 0 ? "a low" : s.audio_buffer == 1 ? "a normal" : "a safe", s.volume);
+    jvm::log("player: settings: high-resolution textures %s", s.sharper_pictures ? "on" : "off");
     // The picture's colour on a line of its own, when it is not the game's.
     if (!s.colour.own())
         jvm::log("player: settings: brightness %+d, contrast %+d, saturation %+d, gamma %+d", s.colour.brightness, s.colour.contrast, s.colour.saturation,

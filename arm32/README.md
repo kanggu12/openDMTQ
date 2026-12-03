@@ -336,6 +336,7 @@ arm32/build_desktop.sh      # Linux: the runner, the player and their tests, in 
 arm32/test_desktop.sh       # the same guest programs and checks on this machine, and the player's parts
 arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest glasstest player    # Windows, cross-built with llvm-mingw
 arm32/test_windows.sh       # the Windows programs' tests under Wine
+arm32/build_windows.sh enlargetest filmtest    # HD textures' own checks, for a Windows PC with a graphics card (run beside ANGLE's DLLs)
 arm32/bundle_windows.sh     # the player for Windows as a release ships it
 ```
 

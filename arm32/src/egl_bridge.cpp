@@ -4,6 +4,7 @@
 #include "gl_bridge.h"
 #include "live.h"
 #include "offscreen.h"
+#include "sharper.h"
 #include "pacing.h"
 #include "tweaks.h"
 
@@ -393,6 +394,7 @@ std::uint64_t egl_DestroyContext(Thread& t) {
     if (ok) {
         live_context_destroyed(ctx(c));
         offscreen_context_destroyed(ctx(c));
+        sharper_context_destroyed(ctx(c));
         handles().drop(HandleKind::kEglContext, c);
     }
     return ok;
@@ -455,6 +457,9 @@ std::uint64_t egl_SwapBuffers(Thread& t) {
     // A frame drawn offscreen (offscreen.h): to the window's own framebuffer through the player's passes, first, so that
     // live view and a broadcast take the picture players see.
     offscreen_swap(d, s);
+    // A piece of a larger picture that is ready for one of the game's (sharper.h), a computer player's alone.
+    static auto current_context = reinterpret_cast<EGLContext (*)()>(egl_proc("eglGetCurrentContext"));
+    sharper_swap(current_context ? current_context() : EGL_NO_CONTEXT);
     // The finished frame, for live view when it is on.
     live_frame(d, s);
     // A render scale's surface: its size as the window's is now.

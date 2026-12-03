@@ -13,6 +13,10 @@ Built into OpenDMTQ-Player.exe:
 - SMAA (its shader and its area and search textures): the MIT License below.
 - Intel's CMAA 2 (its compute shaders, ported to OpenGL ES and changed as their source says): the Apache License 2.0
   below.
+- Real-ESRGAN's network "animevideov3" (its weights, as half floats), which makes the game's pictures larger: the BSD
+  3-Clause License below.
+- Anime4K's networks for drawn pictures (its shaders "Restore VL", "Upscale x2 VL" and "Upscale x2 M", as they are),
+  which make a song's film finer: the MIT License below.
 
 Beside it:
 - ANGLE (libEGL.dll, libGLESv2.dll), OpenGL ES on Direct3D: the BSD license below.

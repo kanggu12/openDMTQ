@@ -60,6 +60,8 @@ notice() {
   notice "NVIDIA Image Scaling SDK" "$here/desktop/third_party/nis/licence.txt"
   notice "SMAA" "$here/desktop/third_party/smaa/LICENSE.txt"
   notice "CMAA 2" "$here/desktop/third_party/cmaa2/license.txt"
+  notice "Real-ESRGAN" "$here/desktop/third_party/realesrgan/LICENSE.txt"
+  notice "Anime4K" "$here/desktop/third_party/anime4k/LICENSE"
   # The overlay's faces (fonts\): Pretendard as it is, and DMTQ Wide, a cut of Saira under Saira's licence.
   notice "Pretendard" "$fonts/Pretendard-OFL.txt"
   notice "DMTQ Wide (from Saira)" "$fonts/Saira-OFL.txt"

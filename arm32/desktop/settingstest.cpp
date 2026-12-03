@@ -24,8 +24,10 @@
 #include "overlay_scale.h"
 // The frame counter's look: its sizes, its columns, its figure's colour, its frame time's words.
 #include "counter_look.h"
+#include "etc2.h"
 #include "player.h"
 #include "refresh_meter.h"
+#include "sharper_names.h"
 #include "sound_panel.h"
 #include "sound_mix.h"
 #include "typed_text.h"
@@ -1274,6 +1276,74 @@ void check_colour() {
     check(grey({0, 0, 0, 60}) > 0.55f && grey({0, 0, 0, -60}) < 0.45f, "gamma lifts and lowers the middle");
 }
 
+// A phone's compressed pictures read (etc2.h): a block of each of the five kinds with its alpha, each pixel as the format's
+// other readers give it.
+void check_etc2() {
+    struct Case {
+        const char *kind, *block, *pixels;
+    };
+    // RGBA, row by row.
+    const Case cases[] = {
+        {"individual", "047f09e04f4ca355c3aa7655c5918dc4",
+         "c3a16e00c3a16e00af8d5a00d5b38000d5b38000d5b38000d5b38000d5b38020"
+         "83fab60083fab600005a16001b924e004bc27e2e005a163c83fab600005a1620"},
+        {"differential", "9acc4a362fd00bfc1b88a2730d5dde1d",
+         "00627b4600627b220b7f98e242b6cfbe2599b2462599b27642b6cfb22599b2ff"
+         "005079b21f7aa3be005079766dc8f1ff00507922439ec7ff005079766dc8f1b2"},
+        {"planar", "21143741d32bd632d98f0e07eda45a47",
+         "b28fb21b89a7ba1e5fbec31b36d6cb15a8a08d267fb8952c55cf9d192ce7a51e"
+         "9eb1672875c96f194be0782c22f8802894c242236bda4a1541f1522618ff5a19"},
+        {"T", "0d64d3ffa5bb58daf295247efdf1c01b",
+         "001b4e37001b4e4f2244772b224477194b6da01922447737aa99553722447700"
+         "aa99554f2244771922447737001b4e004b6da04f2244772b2244772b001b4e00"},
+        {"H", "7113671f97bd0a58cf06bf77bfd4e6d6",
+         "d9ff956437aeae7db7ffff74b7ffff7459ae156dd9ff957637aeae7d37aeae6d"
+         "37aeae7637aeae6b37aeae6b59ae1564d9ff956d37aeae7db7ffff6f37aeae6f"},
+    };
+    auto bytes = [](const char* hex) {
+        std::vector<std::uint8_t> out;
+        for (; hex[0] && hex[1]; hex += 2) {
+            const char two[3] = {hex[0], hex[1], 0};
+            out.push_back(static_cast<std::uint8_t>(std::strtoul(two, nullptr, 16)));
+        }
+        return out;
+    };
+    for (const Case& c : cases) {
+        const std::vector<std::uint8_t> block = bytes(c.block), want = bytes(c.pixels);
+        check(player::etc2::decode(block.data(), block.size(), 4, 4, true) == want, c.kind);
+        // The same block without its alpha's half is the same colours, opaque.
+        std::vector<std::uint8_t> opaque = want;
+        for (std::size_t i = 3; i < opaque.size(); i += 4) opaque[i] = 255;
+        check(player::etc2::decode(block.data() + 8, 8, 4, 4, false) == opaque, c.kind);
+    }
+    check(player::etc2::decode(nullptr, 0, 4, 4, true).empty(), "too few bytes for the size are no picture");
+}
+
+// The larger pictures' files (sharper_names.h).
+void check_picture_files() {
+    namespace names = player::names;
+    std::vector<std::uint8_t> a(100);
+    for (std::size_t i = 0; i < a.size(); ++i) a[i] = static_cast<std::uint8_t>(i * 7);
+    const std::string name = names::file(0x9278, 64, 32, 2, a.data(), a.size());
+    check(name == names::file(0x9278, 64, 32, 2, a.data(), a.size()), "one picture, one name");
+    bool apart = true;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        a[i] ^= 1;
+        apart = apart && names::file(0x9278, 64, 32, 2, a.data(), a.size()) != name;
+        a[i] ^= 1;
+    }
+    check(apart, "one bit of any byte is another picture");
+    check(names::file(0x9274, 64, 32, 2, a.data(), a.size()) != name && names::file(0x9278, 32, 64, 2, a.data(), a.size()) != name &&
+              names::file(0x9278, 64, 32, 4, a.data(), a.size()) != name,
+          "and so is another format, shape or scale");
+    check(names::sound(names::head(128, 64, 3)), "a head as written is sound");
+    check(!names::sound(names::head(128, 64, 6)) && !names::sound(names::head(130, 64, 1)) && !names::sound(names::head(0, 0, 1)) && !names::sound(names::head(32768, 64, 1)),
+          "levels below a block, a size of no whole blocks, none and one too large are not");
+    names::Head old = names::head(128, 64, 3);
+    old.way = names::kWay + 1;
+    check(!names::sound(old), "a file made another way is made again");
+}
+
 }  // namespace
 
 // The display's refreshes as the refresh thread meets them (refresh_meter.h): a display at `hz` whose wakes come every
@@ -1918,6 +1988,10 @@ int main() {
     check(all.audio_exclusive, "audio_mode=exclusive is the device alone");
     check(all.audio_buffer == 0, "audio_buffer=low is 0");
     check(all.volume == 40, "volume=40 is 40");
+    // The game's pictures made larger: on unless the file says off.
+    check(player::Settings{}.sharper_pictures && read(path, "volume=1\n").sharper_pictures, "high-resolution textures are the default, as the launcher's");
+    check(!read(path, "hd_textures=off\n").sharper_pictures && read(path, "hd_textures=on\n").sharper_pictures, "hd_textures=off and on");
+    check(read(path, "hd_textures=4x\n").sharper_pictures, "a word it does not know keeps the default");
     // The picture's colour, each on its own, held to its range, the game's own where the file names none.
     {
         const player::Settings& c = read(path, "brightness=10\ncontrast=-20\nsaturation=+30\ngamma=-40\n");
@@ -1932,6 +2006,8 @@ int main() {
         check(!player::settings_colour("no-such-settings-file.txt", now), "no file: the colour stays");
     }
     check_colour();
+    check_etc2();
+    check_picture_files();
     // Each corner by its name, and none by default.
     check(player::Settings{}.show_fps == player::Settings::ShowFps::kOff, "no frame counter is the default");
     const char* const corners[] = {"off", "top_left", "top_right", "bottom_left", "bottom_right"};

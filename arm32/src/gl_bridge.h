@@ -103,6 +103,9 @@ extern const std::size_t kGlCount;
     X(glClientWaitSyncAPPLE) X(glWaitSync) X(glWaitSyncAPPLE) X(glGetSynciv) X(glGetSyncivAPPLE)        \
     X(glDebugMessageCallback) X(glDebugMessageCallbackKHR) X(glEGLImageTargetTexture2DOES)              \
     X(glEGLImageTargetRenderbufferStorageOES) X(glDeleteBuffers)                                          \
+    /* sharper.cpp: the game's pictures, written and bound */                                           \
+    X(glBindTexture) X(glTexStorage2D) X(glTexStorage2DEXT) X(glCompressedTexSubImage2D) X(glTexSubImage2D) \
+    X(glDeleteTextures) X(glTexParameteri)                                                                \
     /* offscreen.cpp: the calls that name or read framebuffer 0 */                                     \
     X(glBindFramebuffer) X(glGetIntegerv) X(glGetInteger64v) X(glGetFloatv) X(glGetBooleanv)             \
     X(glReadPixels) X(glReadnPixels) X(glReadnPixelsEXT) X(glReadnPixelsKHR) X(glCopyTexImage2D)         \
