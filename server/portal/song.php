@@ -1,6 +1,7 @@
 <?php
 /* One song: every chart with its leaderboard. */
 require __DIR__ . '/lib.php';
+require __DIR__ . '/goals_lib.php';
 // For those signed in only (a stranger goes to the sign-in page and comes back here).
 require_sign_in();
 
@@ -41,13 +42,29 @@ foreach ($patterns as $p) {
     $by_line[(int)$p['line']][] = $p;
 }
 
+// What is closed to this player of it, the song and each chart (goals_lib.php), and what a play of a chart costs; nothing on a
+// server without locks and prices.
+$closed = $song ? site_closed($db, site_me()) : [];
+$lock = $closed["song:$id"] ?? null;
+$prices = [];
+foreach ($song && $db ? array_intersect_key(odq_chart_prices(), array_flip($ids)) : [] as $pid => $price) {
+    if ($price['point_value'] > 0) {
+        // As the chart's key has it, and in full.
+        $prices[$pid] = [number_format($price['point_value']) . ($price['point_type'] === 2 ? ' Q' : ' MAX'), number_format($price['point_value']) . ($price['point_type'] === 2 ? ' Q POINT' : ' MAX POINT')];
+    }
+}
+
 page_header($song ? song_title($song) : t('song.notfound'), 'songs');
 if (!$song): ?>
   <?= lost(t('song.notfound'), t('nf.text'), [['/opendmtq/songs.php', t('go.songs')]]) ?>
 <?php page_footer(); exit; endif; ?>
-  <section class="songhead">
+  <section class="songhead<?= $lock ? ' closed' : '' ?>">
     <img class="songhead-back" src="<?= h(jacket($song)) ?>" alt=""<?= JACKET_ONERROR ?>>
-    <img class="songhead-pic" src="<?= h(jacket($song)) ?>" alt=""<?= JACKET_ONERROR ?>>
+    <?php if ($lock): // Closed as the song list shows it, the words that open it on the dark jacket. ?>
+      <span class="songhead-pic gj closed"><img src="<?= h(jacket($song)) ?>" alt=""<?= JACKET_ONERROR ?>><span class="gj-word<?= $lock['small'] ? ' small' : '' ?>" aria-hidden="true"><?= h($lock['word']) ?></span></span>
+    <?php else: ?>
+      <img class="songhead-pic" src="<?= h(jacket($song)) ?>" alt=""<?= JACKET_ONERROR ?>>
+    <?php endif; ?>
     <div class="songhead-text">
       <h2><?= h(song_title($song)) ?></h2>
       <dl>
@@ -56,6 +73,8 @@ if (!$song): ?>
         <?php if ($song['visualized_by']): ?><div><dt>BGA</dt><dd><?= h($song['visualized_by']) ?></dd></div><?php endif; ?>
       </dl>
     </div>
+    <?php // What opens it, across the head's foot. ?>
+    <?= $lock ? lock_how($lock) : '' ?>
   </section>
   <section class="card">
     <?php // One row per LINE mode, its Easy, Normal, Hard and Expert chart each in its own column
@@ -70,12 +89,19 @@ if (!$song): ?>
               $n = $counts[$pid] ?? 0;
               $records = t('records', ['n' => $n]);
               // What a screen reader says: the whole name, as the other pages write it.
-              $label = chart_label($p['line'], $p['difficulty'], $p['signature']); ?>
-            <a class="sig<?= (int)$p['signature'] ?><?= $pid === $pick ? ' on' : '' ?>" href="?id=<?= $id ?>&amp;chart=<?= $pid ?>" aria-label="<?= h($label) ?><?= $n ? ', ' . $records : '' ?>"><?= difficulty_name((int)$p['signature']) ?> <?= (int)$p['difficulty'] ?><?= $n ? '<span class="n">' . $records . '</span>' : '' ?></a>
+              $label = chart_label($p['line'], $p['difficulty'], $p['signature']);
+              // A closed chart has the lock's mark, one that costs something its price.
+              $shut = isset($closed["chart:$pid"]);
+              $price = $prices[$pid] ?? null; ?>
+            <a class="sig<?= (int)$p['signature'] ?><?= $pid === $pick ? ' on' : '' ?>" href="?id=<?= $id ?>&amp;chart=<?= $pid ?>" aria-label="<?= h($label) ?><?= $n ? ', ' . $records : '' ?><?= $shut ? ', ' . t('song.chart_closed') : '' ?><?= $price ? ', ' . t('song.price', ['price' => $price[1]]) : '' ?>"><span class="c"><?= difficulty_name((int)$p['signature']) ?> <?= (int)$p['difficulty'] ?></span><?= $shut ? goal_mark('lock') : '' ?><?= $price ? '<span class="cost">' . h($price[0]) . '</span>' : '' ?><?= $n ? '<span class="n">' . $records . '</span>' : '' ?></a>
           <?php endforeach; ?>
         </div>
       <?php endforeach; ?>
     </div>
+    <?php // The chart shown: what opens it, and what a play of it costs. ?>
+    <?php if (isset($closed["chart:$pick"]) || isset($prices[$pick])): ?>
+      <div class="chart-how"><?= isset($closed["chart:$pick"]) ? lock_how($closed["chart:$pick"]) : '' ?><?= isset($prices[$pick]) ? '<p class="chart-cost">' . goal_mark(str_ends_with($prices[$pick][0], 'Q') ? 'q' : 'max') . '<span>' . t('song.price', ['price' => $prices[$pick][1]]) . '</span></p>' : '' ?></div>
+    <?php endif; ?>
     <?php if (!$db): ?>
       <?= no_rankings() ?>
     <?php elseif (!$board): ?>

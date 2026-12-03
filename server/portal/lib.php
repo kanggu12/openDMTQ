@@ -806,14 +806,17 @@ function lang_switch(): string
         $fig = $db ? player_figures($db, $me) : null;
         $name = $fig ? (string)$fig['name'] : (string)$who;
         $first = mb_strtoupper(mb_substr($name, 0, 1));
-        $badge = '<span class="who-badge" aria-hidden="true">' . h($first !== '' ? $first : '?') . '</span>';
+        // How many mails wait for them, at the badge's corner as the game has it at its MESSAGE; none without any.
+        require_once __DIR__ . '/goals_lib.php';
+        $mails = $fig ? mails_unopened($db, $me) : 0;
+        $badge = '<span class="who-badge" aria-hidden="true">' . h($first !== '' ? $first : '?') . ($mails ? '<i class="count">' . min(99, $mails) . '</i>' : '') . '</span>';
         $sub = $fig ? '<span class="who-sub">' . ($fig['rank'] ? h(tp('player.rank_short', ['n' => $fig['rank']])) . ' · ' : '') . h((string)$who) . '</span>' : '';
         $text = '<span class="who-text"><span class="who-name">' . h($name) . '</span>' . $sub . '</span>';
         // Its words again beside it, for the badge alone (below 1100 px): under a pointer and on the keyboard's focus
         // (tips.js). Pressed, it goes to MY PAGE, which says the same at its top. Its name for a screen reader says where it
         // leads.
         $title = h($name . ($fig ? ' · ' . ($fig['rank'] ? t('player.rank_short', ['n' => $fig['rank']]) . ' · ' : '') . $who : ''));
-        $label = '<a class="auth-who" href="/opendmtq/me.php" aria-label="' . h(tp('me.open', ['name' => $name])) . '" data-tip="' . $title . '"'
+        $label = '<a class="auth-who" href="/opendmtq/me.php" aria-label="' . h(tp('me.open', ['name' => $name]) . ($mails ? ', ' . tp('mail.unopened', ['n' => $mails]) : '')) . '" data-tip="' . $title . ($mails ? ' · ' . t('mail.unopened', ['n' => $mails]) : '') . '"'
             . (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'me.php' ? ' aria-current="page"' : '') . '>' . $badge . $text . '</a>';
         $out .= $who !== null
             ? '<form class="auth-form" method="post" action="/opendmtq/login.php?logout=1">' . $label . '<button class="auth">' . t('nav.signout') . '</button></form>'
