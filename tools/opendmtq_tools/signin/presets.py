@@ -204,8 +204,10 @@ def fill(preset_id, answers):
         settings["urls"] = [ldap_url(u) for u in urls]
         return settings
     if given.get("issuer"):
-        # Typed or pasted whole: the issuer as it is, whatever the preset.
-        settings["issuer"] = given["issuer"]
+        # Typed or pasted whole: the issuer, whatever the preset. A slash at its end may be part of it, and stays; a service's page may
+        # show the address of its document in its place, and a name alone is an https address.
+        issuer = re.sub(r"/\.well-known/openid-configuration/?\Z", "", given["issuer"])
+        settings["issuer"] = issuer if "://" in issuer else "https://" + issuer
         return settings
     if preset_id == "google":
         settings["issuer"] = GOOGLE
@@ -229,7 +231,11 @@ def fill(preset_id, answers):
         application = given.get("application") or ""
         m = re.match(r"(https?://[^?#]*?)/application/o/([^/?#]+)", address)
         if m:
-            address, application = m.group(1), application or urllib.parse.unquote(m.group(2))
+            # (Its provider's page lists the addresses all of them share too, which name no application.)
+            shared = m.group(2) in ("authorize", "token", "userinfo", "introspect", "revoke", "device")
+            address, application = m.group(1), application or ("" if shared else urllib.parse.unquote(m.group(2)))
+        # The addresses of its own pages are the server's with /if/ and what follows it: /if/admin/#/core/applications.
+        address = re.sub(r"/if/.*\Z", "", address)
         if not PART.match(application):
             bad["application"] = "missing" if not application else "bad_characters"
         # Authentik's issuers end with a slash, which is part of them.
@@ -244,8 +250,8 @@ def fill(preset_id, answers):
     elif preset_id == "adfs":
         settings["issuer"] = address if address.endswith("/adfs") else address + "/adfs"
     elif preset_id == "okta":
-        # The administration's own address (example-admin.okta.com) is another site's: the sign-in's is without it.
-        settings["issuer"] = re.sub(r"\A(https://[^./]+?)-admin\.", r"\1.", address)
+        # The administration's own address (example-admin.okta.com/admin/apps) is another site's: the sign-in's is without it.
+        settings["issuer"] = re.sub(r"\A(https://[^./]+?)-admin\.([^/?#]+)(?:/admin(?:[/?#].*)?)?", r"\1.\2", address)
     else:
         bad["issuer"] = "missing"
     if bad:

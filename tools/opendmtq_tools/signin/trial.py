@@ -20,10 +20,11 @@ command line:
 
 words() gives a step its label, its note and what to do about it, in the page's language."""
 
+import re
 import secrets as randoms
 import urllib.parse
 
-from . import flows, ldap, limits, mapping, oidc, providers, reach
+from . import ldap, limits, mapping, oidc, providers, reach
 from .errors import WHYS, BadFields, SignInError
 
 # Each kind's steps: the key, and the reasons that stop there. A reason no step names stops at the first.
@@ -37,7 +38,7 @@ STEPS = {
         # The client's ID and secret, tried with a code that is none: the provider says which of the two was wrong.
         ("client", ("client_wrong", "secret_missing", "secret_unreadable")),
         # The return address, where the provider says so before anyone signs in; what it takes and what this server has.
-        ("return", ("return_refused", "return_https")),
+        ("return", ("return_refused", "return_https", "sign_out_refused")),
         # A trial sign-in in a browser: "ask" until one came back, then "ok" with who, or why it did not.
         ("person", ()),
     ),
@@ -115,8 +116,8 @@ def why_words(say, why, name="", **values):
 
 # The reasons with a line of what makes them pass (sso.fix_<why>); the others say it themselves.
 FIXES = ("no_answer", "timeout", "name_unknown", "tls_authority", "tls_name", "tls_none", "client_cert_needed", "no_library",
-         "secret_missing", "secret_unreadable", "not_oidc", "issuer_differs", "issuer_shared", "client_wrong", "return_refused",
-         "return_https", "token_time", "bind_wrong", "bind_needed", "base_unknown", "base_empty", "no_subject", "several",
+         "secret_missing", "secret_unreadable", "not_oidc", "issuer_differs", "issuer_shared", "no_keys", "client_wrong", "return_refused",
+         "sign_out_refused", "return_https", "token_time", "bind_wrong", "bind_needed", "base_unknown", "base_empty", "no_subject", "several",
          "rules_refuse", "no_account", "not_ldap")
 
 
@@ -200,6 +201,7 @@ def _try_oidc(db, tried, passed, found, return_url, login, password):
     passed["keys"] = {"fact": "keys", "n": len(keys)}
     passed["client"] = _try_client(db, tried, document, return_url)
     passed["return"] = {"fact": _try_return(db, tried, document, return_url), "return_url": return_url}
+    _try_sign_out(db, tried, document, return_url)
     passed["person"] = {"state": "ask", "fact": "try"}
 
 
@@ -211,8 +213,9 @@ def _try_client(db, tried, document, return_url):
     except SignInError as e:
         if e.why in ("code_refused", "return_refused"):
             return {"fact": "client", "client": tried.settings["client_id"]}
-        if e.why == "provider_error":
-            # It refused for a reason of its own before it looked at the client.
+        if e.why == "provider_error" or (e.why == "client_wrong" and _return_alone(db, tried, document, return_url)):
+            # It refused for a reason of its own before it looked at the client; or, as Authentik does, with the word for a wrong client
+            # because of the address to come back to.
             return {"fact": "client_unsure"}
         raise
     return {"fact": "client_unsure"}
@@ -220,6 +223,20 @@ def _try_client(db, tried, document, return_url):
 
 # A return address that no provider can know: the name is one that nobody can have.
 NOBODYS = "https://opendmtq.invalid/opendmtq/sso/callback"
+
+
+def _return_alone(db, tried, document, return_url):
+    """Whether a provider's own page names the return address as what is wrong, and not the client."""
+    try:
+        _ask_return(db, tried, document, return_url)
+    except SignInError as e:
+        return getattr(e, "named", False)
+    return False
+
+
+# How a provider's page names a return address it does not know (Keycloak: "Invalid parameter: redirect_uri", Authentik: "mismatching
+# redirection URI").
+NAMES_RETURN = re.compile(rb"redirect(?:ion)?[ _-]?ur[il]", re.I)
 
 
 def _try_return(db, tried, document, return_url):
@@ -236,19 +253,40 @@ def _try_return(db, tried, document, return_url):
         return "return" if e.why == "return_refused" else "return_unsure"
 
 
+def _try_sign_out(db, tried, document, return_url):
+    """Where signing out here signs out there too: the same address as the one to come back to after it, which many keep in a list of
+    its own (Zitadel, Okta). Asked as a browser that nobody is signed in with, so nobody is signed out."""
+    url = oidc.sign_out_address(tried, document, return_url) if tried.settings["sign_out_there"] else ""
+    if not url:
+        return
+    try:
+        status = oidc.ask(tried, db, url, headers={"Accept": "text/html"})[0]
+    except SignInError:
+        # On a host that this server does not reach, and the browser may.
+        return
+    if 400 <= status < 500:
+        # People would end on that answer, still signed in there.
+        raise SignInError("sign_out_refused", return_url=return_url)
+
+
 def _ask_return(db, tried, document, return_url):
     """What a provider answers a sign-in that comes back to an address: its status, and the page it goes on to. One that does not know
     the address says so on a page of its own, and sends nobody back there."""
-    flow = flows.Flow("", "test", randoms.token_urlsafe(32), randoms.token_urlsafe(48), return_url, {}, randoms.token_urlsafe(32))
-    status, headers, _ = oidc.ask(tried, db, oidc.address_for(tried, document, flow), headers={"Accept": "text/html"})
+    status, headers, body = oidc.ask(tried, db, oidc.address_for(tried, document, oidc.Nobody(return_url)), headers={"Accept": "text/html"})
     to = urllib.parse.urlsplit(headers.get("Location") or "")
+    error = dict(urllib.parse.parse_qsl(to.query)).get("error", "") if 300 <= status < 400 else ""
     if 300 <= status < 400 and (headers.get("Location") or "").startswith(return_url):
         # Sent straight back: with an error where something else of the request is not to its liking.
-        error = dict(urllib.parse.parse_qsl(to.query)).get("error", "")
         if error and error not in ("login_required", "interaction_required"):
             raise SignInError("provider_error", error=error if oidc.CODE.match(error) else "error")
-    elif 400 <= status < 500:
-        raise SignInError("return_refused", return_url=return_url)
+    elif error == "invalid_client":
+        # Authelia's page for a client that is none of its.
+        raise SignInError("client_wrong", client=tried.settings["client_id"])
+    elif error or 400 <= status < 500:
+        # Its own page says it, at that address or (Authelia, Ory Hydra) at the one that it sends to with the error.
+        refused = SignInError("return_refused", return_url=return_url)
+        refused.named = bool(NAMES_RETURN.search(body) or NAMES_RETURN.search(to.query.encode()))
+        raise refused
     elif status >= 500:
         raise SignInError("provider_error", error=f"HTTP {status}")
     return status, to.netloc, to.path

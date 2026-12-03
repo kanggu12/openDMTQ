@@ -42,6 +42,7 @@ WHYS = {
     "no_keys": ("down", ("address",)),              # it publishes no key this server can check a token with
     "client_wrong": ("down", ("client",)),          # the client's ID or secret is not its
     "return_refused": ("refused", ("return_url",)),  # it does not know the return address
+    "sign_out_refused": ("refused", ("return_url",)),  # it does not send a browser that signed out back to the address
     "return_https": ("refused", ("return_url",)),   # it takes https return addresses only
     "other_return": ("refused", ("return_url",)),   # the answer came to another service's return address
     "cancelled": ("refused", ()),                   # the person said no there, or closed it

@@ -11,6 +11,7 @@ import hmac
 import http.client
 import json
 import re
+import secrets as randoms
 import threading
 import time
 import urllib.error
@@ -29,6 +30,10 @@ KEYS_AGAIN = 60
 # How long a provider that answered is taken to be there, in seconds: a crowd at a door is sent on by one question. And how long
 # it may take to answer one whose document is at hand, or its sign-in page the first time, where that is another server.
 THERE, LEAVING, PAGE_SECONDS = 5, 4, 1
+
+# How long it is remembered whether a client may ask for its people's groups, in seconds: one that was just given the right to has
+# them soon after.
+GROUPS_KEEP = 300
 
 # The signatures a provider's ID token may have, whatever its discovery document lists: never one made with the client's
 # secret (HS256...), never none.
@@ -56,9 +61,13 @@ LONGEST = 4096
 # A provider's own short code for an error (RFC 6749): anything else of its answer stays out of the record and the pages.
 CODE = re.compile(r"[A-Za-z0-9_.-]{1,60}\Z")
 
+# The scope by which many name a person's groups, as their claim is called.
+GROUPS = "groups"
+
 # What was read of each provider, by its id: {"of": the settings it was read with, "document", "at", "keys", "keys_at", "answered":
 # when it last did, "page": whether its sign-in page answers this server where that is another one than the document's (None for
-# the same one, or not known yet)}.
+# the same one, or not known yet), "groups": whether the client may ask for the scope of that name (None for not known) and
+# "groups_at"}.
 _kept = {}
 _kept_lock = threading.Lock()
 
@@ -279,7 +288,8 @@ def _entry(provider):
     with _kept_lock:
         here = _kept.get(provider.id)
         if here is None or here["of"] != of:
-            here = _kept[provider.id] = {"of": of, "document": None, "at": 0.0, "keys": None, "keys_at": 0.0, "answered": None, "page": None}
+            here = _kept[provider.id] = {"of": of, "document": None, "at": 0.0, "keys": None, "keys_at": 0.0, "answered": None, "page": None,
+                                          "groups": None, "groups_at": 0.0}
         return here
 
 
@@ -314,10 +324,11 @@ def discover(provider, db=None, fresh=False, until=None, seen=None):
     _refused_certificate(status, body, at)
     said = _json(body) if status == 200 else None
     if said is None:
-        raise SignInError("not_oidc", address=at, detail=f"HTTP {status}" if status != 200 else "no JSON")
+        # The whole address: its path is what was typed wrong, where its server answers.
+        raise SignInError("not_oidc", address=issuer, detail=f"HTTP {status}" if status != 200 else "no JSON")
     named = said.get("issuer")
     if not isinstance(named, str) or not named:
-        raise SignInError("not_oidc", address=at, detail="no issuer")
+        raise SignInError("not_oidc", address=issuer, detail="no issuer")
     if "{" in named:
         # https://login.microsoftonline.com/{tenantid}/v2.0: the address of every organisation.
         raise SignInError("issuer_shared", issuer=issuer)
@@ -433,7 +444,44 @@ def authorize_url(db, provider, flow, other=False):
     return address, state, nonce and S256 challenge. other: for someone who wants another account than the one the provider
     knows their browser by. Raises what discover() raises."""
     said = discover_for_sign_in(provider, db)
-    return _with(address_for(provider, said, flow), {"prompt": _asking(provider, said)}) if other else address_for(provider, said, flow)
+    url = address_for(provider, said, flow, asks_groups(provider, db, said, flow.return_url))
+    return _with(url, {"prompt": _asking(provider, said)}) if other else url
+
+
+def asks_groups(provider, db, document, return_url):
+    """Whether a sign-in asks for the scope "groups" too, though the settings do not name it: many name a person's groups only to a
+    client that asks for them so (Authelia, Dex, Kanidm). Some refuse the whole sign-in over a scope that the client was not given
+    (Keycloak, Authelia), so a sign-in without a person is begun with it first, and its answer remembered. Raises SignInError where
+    that is not answered and never was: without it, somebody would be told that they are in none of their groups."""
+    s, kept = provider.settings, _entry(provider)
+    if (s["preset"], s["scopes"], s["claim_groups"]) != ("oidc", presets.SCOPES, GROUPS) or GROUPS not in _listed(document, "scopes_supported", []):
+        # Another service's own scopes are known, and what an owner typed is what is asked for.
+        return False
+    if kept["page"] is False:
+        # A sign-in page that this server cannot ask.
+        return False
+    if kept["groups"] is not None and time.monotonic() - kept["groups_at"] < GROUPS_KEEP:
+        return kept["groups"]
+    try:
+        status, headers, _ = ask(provider, db, address_for(provider, document, Nobody(return_url), True), headers={"Accept": "text/html"}, until=reach.within(LEAVING))
+    except SignInError:
+        if kept["groups"] is None:
+            raise
+        return kept["groups"]
+    error = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(headers.get("Location") or "").query)).get("error")
+    if status >= 400 or (error and error != "invalid_scope"):
+        # Refused for something else, which the person's own browser is about to be told: nothing is known of the scope.
+        return bool(kept["groups"])
+    kept.update(groups=not error, groups_at=time.monotonic())
+    return kept["groups"]
+
+
+class Nobody:
+    """A sign-in's values, of one that nobody comes back from."""
+
+    def __init__(self, return_url):
+        self.return_url = return_url
+        self.state, self.nonce, self.challenge = (randoms.token_urlsafe(32) for _ in range(3))
 
 
 def _asking(provider, document):
@@ -444,11 +492,11 @@ def _asking(provider, document):
     return "select_account" if has or "select_account" in _listed(document, "prompt_values_supported", []) else "login"
 
 
-def address_for(provider, document, flow):
-    """The authorization address of a document with a flow's values."""
+def address_for(provider, document, flow, groups=False):
+    """The authorization address of a document with a flow's values. groups: with the scope of that name beside the settings' own."""
     return _with(document["authorization_endpoint"], {
         "response_type": "code", "client_id": provider.settings["client_id"], "redirect_uri": flow.return_url,
-        "scope": provider.settings["scopes"], "state": flow.state, "nonce": flow.nonce, "code_challenge": flow.challenge,
+        "scope": provider.settings["scopes"] + (" " + GROUPS if groups else ""), "state": flow.state, "nonce": flow.nonce, "code_challenge": flow.challenge,
         "code_challenge_method": "S256"})
 
 
@@ -647,7 +695,11 @@ def sign_out_url(db, provider, back, state=""):
     never an ID token: none is kept after a sign-in."""
     if not provider.settings["sign_out_there"]:
         return ""
-    said = ready(provider, db)
+    return sign_out_address(provider, ready(provider, db), back, state)
+
+
+def sign_out_address(provider, said, back, state=""):
+    """The same of a document that was read: "" where it names no sign-out."""
     url = said.get("end_session_endpoint")
     if not _may_name(provider.settings["issuer"], url, asked=False):
         return ""

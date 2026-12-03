@@ -21,6 +21,7 @@ import unittest
 import urllib.parse
 from unittest import mock
 
+from opendmtq_tools import strings
 from opendmtq_tools.signin import errors, events, flows, handoff, ldap, links, mapping, oidc, owner, providers, reach, trial
 from opendmtq_tools.signin.errors import SignInError
 from opendmtq_tools.signin.mapping import Person
@@ -64,7 +65,10 @@ class Lying(http.server.ThreadingHTTPServer):
         self.document, self.claims, self.info, self.answers, self.token = {}, {}, {}, {}, None
         # The return addresses registered there; None for one that shows its sign-in page for any.
         self.registered = None
-        self.asked, self.forms = [], []
+        # The scopes the client may ask for; None for any.
+        self.scopes = None
+        # The paths asked for, the query of each, and the forms sent.
+        self.asked, self.queries, self.forms = [], [], []
         self.nonce = ""
 
     def jwks(self):
@@ -105,6 +109,7 @@ class Answers(http.server.BaseHTTPRequestHandler):
         """The document, the keys, the userinfo, the sign-in page."""
         s, path = self.server, urllib.parse.urlsplit(self.path).path
         s.asked.append(path)
+        s.queries.append(dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)))
         here = s.issuer
         if path in s.answers:
             return self.say(*s.answers[path])
@@ -121,6 +126,8 @@ class Answers(http.server.BaseHTTPRequestHandler):
         to = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)).get("redirect_uri")
         if s.registered is not None and to not in s.registered:
             return self.say(400, b"<html>Invalid parameter: redirect_uri</html>")
+        if s.scopes is not None and set(s.queries[-1].get("scope", "").split()) - set(s.scopes):
+            return self.say(303, b"", [("Location", f"{to}?error=invalid_scope&state=x")])
         return self.say(200, b"<html>the sign-in page</html>")
 
     def do_POST(self):
@@ -558,8 +565,58 @@ class OpenIdConnect(SignedIn):
         # An address its provider does not know: a page of the provider's own, with an error.
         self.there.answers[urllib.parse.urlsplit(self.there.issuer).path + "/auth"] = (400, b"Invalid parameter: redirect_uri")
         self.assertEqual([s["why"] for s in trial.run(self.db, "oidc", {}, p, RETURN)["steps"] if s["state"] == "bad"], ["return_refused"])
+        # One that sends the browser on to a page of its own with the error (Authelia's own answers).
+        for error, step, why in (("invalid_request&error_description=The+%27redirect_uri%27+parameter+does+not+match", "return", "return_refused"),
+                                 ("invalid_client&error_description=Client+authentication+failed", "client", "client_wrong")):
+            self.there.answers[urllib.parse.urlsplit(self.there.issuer).path + "/auth"] = (303, b"", [("Location", f"{self.there.issuer}/consent/completion?error={error}")])
+            self.assertEqual([(s["key"], s["why"]) for s in trial.run(self.db, "oidc", {}, p, RETURN)["steps"] if s["state"] == "bad"], [(step, why)])
         with self.assertRaises(errors.BadFields):
             trial.run(self.db, "oidc", {"settings": {"issuer": "", "client_id": ""}})
+
+    def test_an_address_called_a_wrong_client(self):
+        # SSO-077: Authentik's token address answers an address it does not know as a wrong client; its sign-in page says which of the
+        # two it is, and the owner reads that.
+        given = {"settings": {"preset": "authentik", "issuer": self.there.issuer, "client_id": "opendmtq"}, "secrets": {"client_secret": "x"}}
+        self.there.answers["/token"] = (400, {"error": "invalid_client", "error_description": "Client authentication failed (e.g., unknown client, no "
+                                              "client authentication included, or unsupported authentication method)"})
+        page = urllib.parse.urlsplit(self.there.issuer).path + "/auth"
+        for said, step, why in ((b"<h1>Redirect URI Error</h1> The request fails due to a missing, invalid, or mismatching redirection URI (redirect_uri).", "return", "return_refused"),
+                                (b"<h1>Client ID Error</h1> The client identifier (client_id) is missing or invalid.", "client", "client_wrong"), (None, "client", "client_wrong")):
+            self.there.answers.pop(page, None)
+            if said:
+                self.there.answers[page] = (400, said)
+            answer = trial.run(self.db, "oidc", given, return_url=RETURN)
+            self.assertEqual([(s["key"], s["why"]) for s in answer["steps"] if s["state"] == "bad"], [(step, why)])
+            self.assertEqual([s["values"].get("fact") for s in answer["steps"] if s["key"] == "client"], ["client_unsure" if step == "return" else None])
+        # One without a signing key signs with the client's secret and publishes none.
+        self.there.document["id_token_signing_alg_values_supported"], self.there.published = ["HS256"], []
+        stopped, = [s for s in trial.run(self.db, "oidc", given, return_url=RETURN)["steps"] if s["state"] == "bad"]
+        words = trial.words(lambda key, **values: strings.text("en", key, **values), stopped)
+        self.assertEqual((stopped["why"], words["fix"]), ("no_keys", "The client at the service needs a signing key (RS256)."))
+        # An application's name typed wrong: the address that was asked is named whole.
+        self.there.answers[urllib.parse.urlsplit(oidc.document_url(self.there.issuer)).path] = (404, b"Not Found")
+        stopped, = [s for s in trial.run(self.db, "oidc", given, return_url=RETURN)["steps"] if s["state"] == "bad"]
+        self.assertEqual((stopped["why"], stopped["values"]["address"]), ("not_oidc", self.there.issuer))
+
+    def test_the_sign_out_there_comes_back(self):
+        # SSO-077: a service that keeps the addresses to come back to after a sign-out apart (Zitadel's own answer) is found to lack this one
+        # by the check, not by the people who end on it.
+        given = {"settings": {"issuer": self.there.issuer, "client_id": "opendmtq", "sign_out_there": True}, "secrets": {"client_secret": "x"}}
+        page = urllib.parse.urlsplit(self.there.issuer).path + "/logout"
+        bad = lambda: [(s["key"], s["why"], s["values"].get("return_url")) for s in trial.run(self.db, "oidc", given, return_url=RETURN)["steps"] if s["state"] == "bad"]
+        self.there.answers[page] = (400, {"error": "invalid_request", "error_description": "post_logout_redirect_uri invalid"})
+        self.assertEqual(bad(), [("return", "sign_out_refused", RETURN)])
+        # It is asked as a browser is sent there.
+        self.assertEqual(self.there.queries[-1], {"client_id": "opendmtq", "post_logout_redirect_uri": RETURN})
+        for what in ((302, b"", [("Location", RETURN)]), (200, b"Do you want to log out?")):
+            self.there.answers[page] = what
+            self.assertEqual(bad(), [])
+        # One that this server does not reach is the browser's; one that nobody asked for is not asked.
+        self.there.document["end_session_endpoint"] = "https://id.invalid/end"
+        self.assertEqual(bad(), [])
+        del self.there.document["end_session_endpoint"]
+        self.there.answers[page], given["settings"]["sign_out_there"], n = (400, b""), False, len(self.there.asked)
+        self.assertEqual((bad(), page in self.there.asked[n:]), ([], False))
 
     def test_where_people_come_back_to(self):
         # SSO-026: a service that was never signed in with and whose server has another address since; one that does not know the
@@ -742,6 +799,58 @@ class OpenIdConnect(SignedIn):
         for _ in range(2):
             self.assertEqual(start(), "")
             later()
+
+    def test_the_scope_that_names_groups(self):
+        # SSO-070: a service that names groups to a client that asks for them so (Authelia, Dex) is asked for them without a setting,
+        # and one whose client may not ask for them still signs people in.
+        def scope():
+            """What a sign-in's address asks for."""
+            self.there.asked, self.there.queries = [], []
+            url = handoff.start(self.db, self.p.id, "site", BASE)[0]
+            return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))["scope"]
+
+        page = urllib.parse.urlsplit(self.there.issuer).path + "/auth"
+        usual, whole = "openid profile email", "openid profile email groups"
+        self.p = self.provider(settings={"preset": "oidc"})
+        # One that has no such scope.
+        self.assertEqual((scope(), page in self.there.asked), (usual, False))
+        self.there.document["scopes_supported"] = ["openid", "groups"]
+        oidc.forget(self.p.id)
+        # Begun without a person once, for everybody who comes in the next minutes.
+        self.assertEqual((scope(), self.there.asked.count(page)), (whole, 1))
+        self.assertEqual((scope(), self.there.asked.count(page)), (whole, 0))
+        # A client that lost the right to it, and got it back.
+        self.there.scopes = usual.split()
+        with mock.patch.object(oidc, "GROUPS_KEEP", -1):
+            self.assertEqual(scope(), usual)
+            self.there.scopes = None
+            self.assertEqual(scope(), whole)
+            # An answer that says nothing of the scope changes nothing.
+            for answer in ((500, b""), (400, b"Invalid parameter: redirect_uri"), (303, b"", [("Location", RETURN + "?error=temporarily_unavailable")])):
+                self.there.answers[page] = answer
+                self.assertEqual(scope(), whole, answer)
+                oidc.forget(self.p.id)
+                self.assertEqual(scope(), usual, answer)
+                del self.there.answers[page]
+                self.assertEqual(scope(), whole)
+        # Nobody is told that they are in no group because the question was not answered.
+        real = oidc.ask
+
+        def silent(provider, db, url, *a, **k):
+            """The sign-in page does not answer."""
+            if "/auth?" in url:
+                raise SignInError("timeout", address="x", seconds=4)
+            return real(provider, db, url, *a, **k)
+        with mock.patch.object(oidc, "ask", silent), mock.patch.object(oidc, "GROUPS_KEEP", -1):
+            self.assertEqual(scope(), whole)
+            oidc.forget(self.p.id)
+            self.assertEqual(self.why_of(handoff.start, self.db, self.p.id, "site", BASE), "timeout")
+        # What an owner typed is what is asked for, and so is a service's own preset.
+        for settings in ({"scopes": "openid email"}, {"claim_groups": "roles"}, {"preset": "keycloak"}):
+            oidc.forget(self.p.id)
+            providers.change(self.db, self.p.id, {"settings": settings})
+            self.assertNotIn("groups", scope(), settings)
+            providers.change(self.db, self.p.id, {"settings": {"scopes": usual, "claim_groups": "groups", "preset": "oidc"}})
 
     def test_another_account(self):
         # SSO-078: someone whom the service knows by an account that may not come in: it is asked to ask them, with the word it has for

@@ -110,7 +110,12 @@ def oidc_person(settings, claims):
     named = settings.get("claim_login") or ""
     email = str(claims.get("email") or "")
     login = next((str(v) for v in (claim(claims, n) for n in ([named] if named else LOGIN_CLAIMS)) if v not in (None, "")), "")
-    groups = as_list(claim(claims, settings["claim_groups"])) if settings.get("claim_groups") else []
+    groups = claim(claims, settings["claim_groups"]) if settings.get("claim_groups") else None
+    if isinstance(groups, dict):
+        # Zitadel names a person's roles as an object's own names, with what each was given by behind it: {"players": {"4023…": "example.com"}}.
+        # One with nothing behind it is not given.
+        groups = [name for name, by in groups.items() if by]
+    groups = as_list(groups)
     return Person(str(claims.get("sub") or ""), login or email, str(claims.get("name") or ""), email, groups, claims)
 
 

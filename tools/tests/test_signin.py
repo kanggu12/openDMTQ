@@ -165,9 +165,17 @@ class Presets(unittest.TestCase):
                  "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0"),
                 ("google", {}, "https://accounts.google.com"),
                 ("authentik", {"address": "https://id.example.com", "application": "opendmtq"}, "https://id.example.com/application/o/opendmtq/"),
+                ("authentik", {"address": "https://id.example.com/if/admin/#/core/applications", "application": "opendmtq"},
+                 "https://id.example.com/application/o/opendmtq/"),
+                ("authentik", {"address": "https://id.example.com/application/o/authorize/", "application": "opendmtq"},
+                 "https://id.example.com/application/o/opendmtq/"),
+                ("authentik", {"address": "https://id.example.com/application/o/opendmtq/"}, "https://id.example.com/application/o/opendmtq/"),
                 ("adfs", {"address": "adfs.example.com"}, "https://adfs.example.com/adfs"),
+                ("okta", {"address": "https://example-admin.okta.com/admin/apps/active"}, "https://example.okta.com"),
                 ("okta", {"address": "https://example-admin.okta.com/"}, "https://example.okta.com"),
-                ("oidc", {"issuer": "https://id.example.com/"}, "https://id.example.com/")):
+                ("oidc", {"issuer": "https://id.example.com/"}, "https://id.example.com/"),
+                ("oidc", {"issuer": "id.example.com/oauth2"}, "https://id.example.com/oauth2"),
+                ("oidc", {"issuer": "https://id.example.com/.well-known/openid-configuration"}, "https://id.example.com")):
             settings = presets.fill(preset, {**answers, "client_id": "c"})
             self.assertEqual((settings["issuer"], settings["preset"], settings["client_id"]), (issuer, preset, "c"))
             self.assertEqual(providers.check_settings("oidc", settings), {}, preset)
@@ -175,7 +183,8 @@ class Presets(unittest.TestCase):
             back = presets.answers_of(preset, settings)
             self.assertEqual(presets.fill(preset, {**back, "client_id": "c"}), settings, preset)
         for preset, answers, bad in (("keycloak", {}, {"address": "missing", "realm": "missing"}), ("entra", {}, {"tenant": "missing"}),
-                                     ("authentik", {"address": "x"}, {"application": "missing"}), ("oidc", {}, {"issuer": "missing"}),
+                                     ("authentik", {"address": "x"}, {"application": "missing"}),
+                                     ("authentik", {"address": "https://id.example.com/application/o/token/"}, {"application": "missing"}), ("oidc", {}, {"issuer": "missing"}),
                                      ("ad", {}, {"address": "missing"}), ("gibberish", {}, {"preset": "unknown"})):
             with self.assertRaises(BadFields) as caught:
                 presets.fill(preset, answers)
@@ -698,6 +707,11 @@ class Mapping(unittest.TestCase):
             self.assertEqual(mapping.role_of(rules({"claim": claim, "has": has, "role": "admin"}), sena), "admin" if fits else "refuse", claim)
         # Someone in no group: Keycloak leaves the claim out.
         self.assertEqual(mapping.oidc_person(settings, {"sub": "s2"}).groups, [])
+        # Zitadel's roles are an object's names, each with the organizations that gave it; a whole claim of a name with colons.
+        roles = "urn:zitadel:iam:org:project:roles"
+        given = {"sub": "402332522966460938", roles: {"players": {"402332417286842890": "example.zitadel.example.test"},
+                                                      "regulars": {"402332417286842890": "example.zitadel.example.test"}, "opendmtq-admins": {}}}
+        self.assertEqual(mapping.oidc_person({**settings, "claim_groups": roles}, given).groups, ["players", "regulars"])
         self.assertEqual((mapping.rules_give_admin(rules(admin)), mapping.rules_give_admin(rules(player))), (True, False))
 
     def test_a_new_accounts_id(self):

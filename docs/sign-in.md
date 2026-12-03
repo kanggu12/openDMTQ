@@ -130,9 +130,10 @@ groups, so admin rights come from the Accounts page.
 In its admin interface:
 
 1. **Applications**, **Applications**, **New Application**: a name and a **Slug**, `opendmtq` for one.
-2. The provider type **OAuth2/OIDC**: **Client type** **Confidential**, the redirect address under **Redirect URIs**,
-   and a **Signing Key** (the self-signed certificate Authentik comes with will do). Without one it signs with the
-   secret, which this server does not take.
+2. The provider type **OAuth2/OIDC**: an **Authorization flow** (`default-provider-authorization-implicit-consent`, or
+   the one with `explicit-consent`, which asks each person whether they agree), **Client type** **Confidential**, the
+   redirect address under **Redirect URIs** with the type **Authorization**, and a **Signing Key** (the self-signed
+   certificate Authentik comes with will do). Without one it signs with the secret, which this server does not take.
 3. **Applications**, **Providers**, the new one: its **Client ID** and **Client Secret**, to copy.
 
 | Here | From there |
@@ -141,7 +142,12 @@ In its admin interface:
 | Application slug | The slug |
 | Client ID, Client secret | As above |
 
-Its groups come with it, by their names.
+Its groups come with it, by their names: those a person is in themselves. Where a group is within another, both are named
+here.
+
+With **Signing out signs out of the service too**, the provider's **Invalidation flow** (**Advanced flow settings**) is
+`default-invalidation-flow`, and no address of the type **Post Logout** is registered: people are signed out there and
+end on Authentik's own page.
 
 ### AD FS
 
@@ -182,7 +188,15 @@ In its Admin Console:
 A client (an "application", a "relying party") there for a web application with a secret, the authorization code flow
 and the redirect address. Its ID and secret go in here, with the **Issuer address**: the one that opens with
 `/.well-known/openid-configuration` after it. The claim with a person's groups is `groups` unless **More settings**
-names another; a dot goes into an object, as in `realm_access.roles`.
+names another; a dot goes into an object, as in `realm_access.roles`, and where the claim itself is an object, the names
+in it are the groups. A service that gives groups for a scope of that name (Authelia, Dex) is asked for it where the
+client may have it.
+
+With **Signing out signs out of the service too**, the redirect address is registered a second time where a service has a
+list of its own for it: **Post Logout URIs** in Zitadel, **Sign-out redirect URIs** in Okta.
+
+In Zitadel the roles of a project are the groups: **Assert Roles on Authentication** is on in the project, and the claim
+here is `urn:zitadel:iam:org:project:roles`.
 
 A service on your own network may have an `http` address. One on the internet has `https`.
 
@@ -220,6 +234,8 @@ directory keeps it, else from the groups that name them (`member`, `uniqueMember
 | Service account | A system account, `uid=opendmtq,cn=sysaccounts,cn=etc,dc=example,dc=com`, or a person's, `uid=reader,cn=users,cn=accounts,dc=example,dc=com`, and its password |
 | Certificate | `http://ipa.example.com/ipa/config/ca.crt`, saved as a file |
 
+A group is one under `cn=groups,cn=accounts`, by its name alone. Groups within groups count.
+
 ### 389 Directory Server
 
 | Here | What it is |
@@ -234,8 +250,6 @@ What never changes of a person is `nsUniqueId`.
 
 As OpenLDAP. Under **More settings** are the places of the people and the groups, the filter that finds a person
 (`{login}` is what they typed) and the attributes with their ID and with what never changes of them (`objectGUID`,
-A group is one under `cn=groups,cn=accounts`, by its name alone. Groups within groups count.
-
 `entryUUID`, `ipaUniqueID`, `nsUniqueId`, or another that every person has once).
 
 ## People and their accounts
