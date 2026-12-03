@@ -1204,15 +1204,15 @@ class Maintenance(Folder):
         self.assertEqual(code, 0, said)
         self.assertEqual(st.LauncherState.load().values["fps"], "160")
 
-    def test_the_sound_set_in_the_game_stays_after_it(self):
-        # --play's game, in which the in-game menu sets master 29 and the bass preset: the stand-in writes them into the
-        # settings file it was given as the player does (the whole file again, through a rename). They are the
-        # launcher's when the game ends, and the next --play gives them to the player again.
+    def test_the_sound_and_the_picture_set_in_the_game_stay_after_it(self):
+        # --play's game, in which the in-game menu sets master 29 and the bass preset, the HD textures off and the picture
+        # brighter: the stand-in writes them into the settings file it was given as the player does (the whole file again,
+        # through a rename). They are the launcher's when the game ends, and the next --play gives them to the player again.
         code, said = self.run_main(["--server", self.site.url, "--sign-in", stub.ACCOUNT], stdin=stub.PASSWORD + "\n")
         self.assertEqual(code, 0, said)
         menu = os.path.join(os.path.dirname(self.player), "menu.txt")
         with open(menu, "w", encoding="utf-8") as f:
-            f.write("volume=29\neq=bass\neq_low=6\neq_mid=0\neq_high=0\n")
+            f.write("volume=29\neq=bass\neq_low=6\neq_mid=0\neq_high=0\nhd_textures=off\nbrightness=12\n")
         with open(self.player, encoding="utf-8") as f:
             stand_in = f.read()
         with open(self.player, "w", encoding="utf-8") as f:
@@ -1221,11 +1221,12 @@ class Maintenance(Folder):
         self.assertEqual(code, 0, said)
         values = st.LauncherState.load().values
         self.assertEqual((values["volume"], values["eq"], values["eq_low"]), (29, "bass", 6))
+        self.assertEqual((values["hd_textures"], values["brightness"]), ("off", 12))
         # The next game's menu sets nothing: the player is given what the last one left.
         os.remove(menu)
         code, said = self.run_main(["--play"])
         self.assertEqual(code, 0, said)
-        for line in ("volume=29", "eq=bass", "eq_low=6"):
+        for line in ("volume=29", "eq=bass", "eq_low=6", "hd_textures=off", "brightness=12"):
             self.assertIn(line, self.started()["settings"].splitlines())
 
     def test_they_run_on_their_own(self):

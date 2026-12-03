@@ -1,8 +1,8 @@
 """The launcher's pages, as the site's: a title in the wide face and a line under it (heading), then cards. Each builder
 fills the page's column.
 
-A setting row changes the remembered state right away (app.changed); the player reads the settings at the next PLAY,
-so nothing changes under a game that is running.
+A setting row changes the remembered state right away (app.changed); the player reads the settings at the next PLAY, and
+the picture's (values.LIVE) while it runs.
 """
 
 import logging
@@ -246,12 +246,15 @@ def rows_that_come(page):
     return [words for key in ROWS_THAT_COME.get(page, ()) for words in i18n.TEXT[key] if words]
 
 
-def _columns(parent, ui, weights=(3, 2), gap_above=0, bg=theme.BG, stack_below=None):
+def _columns(parent, ui, weights=(3, 2), gap_above=0, bg=theme.BG, stack_below=None, gap=None, line=False):
     """Cards side by side: a frame for each column, as wide as its share of the row less the gaps; one under another
     when the row is narrower than STACK_BELOW (the smallest window, beside the menu column). The shares come from the
     row's own width alone: a grid that sized them from what they hold would loop for ever, as the text in each wraps to
     the width it is given and so asks for what it got (one pixel going back and forth between the columns). `bg`: the
-    page's field, or a card's deck for lists side by side in a card; `stack_below` another width for those."""
+    page's field, or a card's deck for lists side by side in a card; `stack_below` another width for those, and `gap` their
+    gap side by side (COLUMN_GAP stands them over the insides of two cards side by side); `line`: a card's faint line between
+    them while they stand one under another, as between its other rows."""
+    gap = ui.px(CARD_GAP if gap is None else gap)
     row = tk.Frame(parent, bg=bg)
     row.pack(fill="x", pady=(ui.px(gap_above), 0))
     columns = []
@@ -259,6 +262,7 @@ def _columns(parent, ui, weights=(3, 2), gap_above=0, bg=theme.BG, stack_below=N
         column = tk.Frame(row, bg=bg)
         columns.append(column)
     laid = {"stacked": None}
+    lines = [tk.Frame(row, bg=theme.DIVIDER, height=1) for _ in columns[1:]] if line else []
 
     def fit(event):
         stacked = event.width < ui.px(stack_below or STACK_BELOW)
@@ -267,31 +271,47 @@ def _columns(parent, ui, weights=(3, 2), gap_above=0, bg=theme.BG, stack_below=N
             laid["stacked"] = stacked
             for i, column in enumerate(columns):
                 if stacked:
-                    column.grid(row=i, column=0, sticky="nsew", padx=0, pady=(ui.px(CARD_GAP) if i else 0, 0))
+                    # A row of the grid for each, and one for the line before it where there is one.
+                    column.grid(row=2 * i, column=0, sticky="nsew", padx=0, pady=(ui.px(CARD_GAP) if i and not line else 0, 0))
                 else:
-                    column.grid(row=0, column=i, sticky="nsew", padx=(ui.px(CARD_GAP) if i else 0, 0), pady=0)
+                    column.grid(row=0, column=i, sticky="nsew", padx=(gap if i else 0, 0), pady=0)
+            for i, between in enumerate(lines):
+                if stacked:
+                    between.grid(row=2 * i + 1, column=0, sticky="we", pady=ui.px(widgets.ROW_GAP))
+                else:
+                    between.grid_forget()
         if stacked:
             row.columnconfigure(0, minsize=event.width, weight=0)
             for i in range(1, len(weights)):
                 row.columnconfigure(i, minsize=0, weight=0)
             return
-        room = max(1, event.width - ui.px(CARD_GAP) * (len(weights) - 1))
+        room = max(1, event.width - gap * (len(weights) - 1))
         given = 0
         for i, weight in enumerate(weights):
             width = room * weight // sum(weights) if i < len(weights) - 1 else room - given
             given += width
-            row.columnconfigure(i, minsize=width + (ui.px(CARD_GAP) if i else 0), weight=0)
+            row.columnconfigure(i, minsize=width + (gap if i else 0), weight=0)
 
     row.bind("<Configure>", fit)
     # Side by side until the row is laid out (the first <Configure> settles it).
     for i, column in enumerate(columns):
-        column.grid(row=0, column=i, sticky="nsew", padx=(ui.px(CARD_GAP) if i else 0, 0))
+        column.grid(row=0, column=i, sticky="nsew", padx=(gap if i else 0, 0))
     row.odq_stacked = lambda: bool(laid["stacked"])
     return columns
 
 
 # A row of cards side by side narrower than this (logical pixels) puts them one under another.
 STACK_BELOW = 760
+# A drop-down's height in a setting's row with the ring's room round it (logical pixels): the tallest of the controls.
+CONTROL_TALL = 40
+# Two columns inside a card across the page, which stand where the insides of two cards side by side do: the cards' gap and
+# each one's padding (widgets.Card's 24); one under another where those cards are, too.
+COLUMN_GAP = CARD_GAP + 2 * 24
+COLUMNS_BELOW = STACK_BELOW - 2 * 24
+# The colour's sliders end where the stills over them do, however wide the window is (logical pixels: more than any has).
+COLOUR_MOST = 4000
+# How long the card's width has to stay for the stills to be drawn for it (milliseconds), as the page's background does.
+STILL_SETTLE = 60
 
 
 # ---------------------------------------------------------------------------------------------- PLAY
@@ -827,13 +847,12 @@ def screen_rows(app, parent):
         # The rows and hints that follow from it, in place.
         follow()
 
-    # The groups side by side where the page is wide, one height (one under another in a narrow window): Display and
-    # Quality, then Frames across the page under them.
-    left, right = _columns(parent, ui, weights=(1, 1))
-    card = _card(left, ui, w("screen.display"), last=True, fill=True)
-    shown = widgets.RowList(card.body, ui)
-    shown.pack(fill="x")
-    rows["mode"] = mode_row(app, shown.add().body, lambda: follow())
+    # The display's card across the page: its mode at the left; at the right the window's size, or in full screen the
+    # display it fills.
+    card = widgets.Card(parent, ui, w("screen.display"))
+    card.pack(fill="x")
+    left, right = _columns(card.body, ui, weights=(1, 1), bg=theme.PANEL, stack_below=COLUMNS_BELOW, gap=COLUMN_GAP, line=True)
+    rows["mode"] = mode_row(app, left, lambda: follow())
     # Sizes that fit the display with room for the title bar and the taskbar (values.fits, which --set window= uses
     # too); fitted always stays.
     sizes = [size for size in choices.WINDOW_SIZES if choices.fits(size, display)]
@@ -841,31 +860,43 @@ def screen_rows(app, parent):
         # A size set on the command line keeps its row.
         sizes.append(v["window"])
     options = [(size, w("screen.size.auto") if size == "auto" else size.replace("x", " × ")) for size in sizes]
+    shown = widgets.RowList(right, ui)
+    shown.pack(fill="x")
     rows["size_slot"] = shown.add(shown=v["display"] == "window")
-    widgets.setting_row(rows["size_slot"].body, ui, w("screen.size"),
-                        lambda p: widgets.Select(p, ui, options, v["window"], lambda size: setter("window", size),
-                                                 width=22),
-                        w("screen.size.hint")).pack(fill="x")
-    slot = shown.add()
-    widgets.label(slot.body, ui, displays_line(w, display, found), font=ui.fonts.small, fg=theme.MUTED,
-                  wrap_margin=0).pack(fill="x")
+    # The size's hint says the display's own beside it, which the size is chosen by.
+    sized = widgets.setting_row(rows["size_slot"].body, ui, w("screen.size"),
+                                lambda p: widgets.Select(p, ui, options, v["window"], lambda size: setter("window", size),
+                                                         width=22),
+                                w("screen.size.hint") + " " + w("screen.size.display", size=display_size(w, display)))
+    sized.pack(fill="x")
+    rows["display_slot"] = shown.add(shown=v["display"] != "window")
+    filled = widgets.setting_row(
+        rows["display_slot"].body, ui, w("screen.main"),
+        lambda p: tk.Label(p, text=display_size(w, display), font=ui.fonts.body, fg=theme.TEXT, bg=theme.PANEL, anchor="w"),
+        other_displays(w, found) or " ")
+    filled.pack(fill="x")
+    # The three rows as tall as the tallest of their controls, a drop-down, so that the words of the two beside each other
+    # stand on one line whichever they are.
+    for row in (rows["mode"], sized, filled):
+        row.rowconfigure(0, minsize=ui.px(CONTROL_TALL))
+    # Frames and Quality side by side under it where the page is wide, one height (one under another in a narrow window).
+    left, right = _columns(parent, ui, weights=(1, 1), gap_above=CARD_GAP)
     # The frame limits: the display's own rate, every rate up to the fastest display's, and no limit (fps_options).
     # The main display's rate as it runs a game (game_rate), for the hints when the displays are not listed.
     hz = game_rate(display)
-    # Quality beside Display, made before Frames: Tab goes as the page reads, the pair, then the line under it.
-    quality = _card(right, ui, w("screen.picture"), last=True, fill=True)
-    card = widgets.Card(parent, ui, w("screen.frames"))
-    card.pack(fill="x", pady=(ui.px(CARD_GAP), 0))
+    card = _card(left, ui, w("screen.frames"), last=True, fill=True)
     frames = widgets.RowList(card.body, ui)
     frames.pack(fill="x")
     rows["vsync"] = widgets.setting_row(
         frames.add().body, ui, w("screen.vsync"),
-        lambda p: widgets.Toggle(p, ui, v["vsync"] == "on", lambda on: setter("vsync", "on" if on else "off")), " ")
+        lambda p: widgets.Toggle(p, ui, v["vsync"] == "on", lambda on: setter("vsync", "on" if on else "off")), " ",
+        hints=[w("screen.vsync.hint." + state) for state in ("on", "off")])
     rows["vsync"].pack(fill="x")
     rows["fps"] = widgets.setting_row(
         frames.add().body, ui, w("screen.fps"),
         lambda p: widgets.Select(p, ui, fps_options(w, found, hz, v["fps"]), v["fps"], lambda f: setter("fps", f),
-                                 width=22), " ")
+                                 width=22), " ",
+        hints=fps_hints(w, v["fps"], single_rate(found, hz)))
     rows["fps"].pack(fill="x")
     # The frame counter over the game, on or off; while on, its corner (the bottom right unless another is picked). Its
     # hint keeps the room of the longer of the two, as Mode's does: on brings the corner's row.
@@ -880,15 +911,19 @@ def screen_rows(app, parent):
                         lambda p: widgets.Select(p, ui, options, v["fps_position"],
                                                  lambda corner: setter("fps_position", corner), width=22),
                         w("screen.counter.position.hint")).pack(fill="x")
+    quality = _card(right, ui, w("screen.picture"), last=True, fill=True)
     picture = widgets.RowList(quality.body, ui)
     picture.pack(fill="x")
     # The game's pictures made finer, or as they are: the hint says which. First, as it changes the picture most, and so
     # that the upscaler's row, when it comes in, moves only the one under it.
+    slot = picture.add()
     rows["hd"] = widgets.setting_row(
-        picture.add().body, ui, w("screen.hd"),
+        slot.body, ui, w("screen.hd"),
         lambda p: widgets.Toggle(p, ui, v["hd_textures"] == "on", lambda on: setter("hd_textures", "on" if on else "off")), " ",
         hints=[w("screen.hd.hint." + state) for state in ("on", "off")])
     rows["hd"].pack(fill="x")
+    # What the last game held back of them, under the hint: nothing while all were shown.
+    follow_last = last_picture_line(app, slot.body)
     options = [(scale, w("screen.scale.full") if scale == "100" else "%s%%" % scale) for scale in choices.RENDER_SCALE]
     widgets.setting_row(picture.add().body, ui, w("screen.scale"),
                         lambda p: widgets.Select(p, ui, options, v["render_scale"],
@@ -926,14 +961,46 @@ def screen_rows(app, parent):
         counter = values["show_fps"] == "on"
         rows["counter"].say(w("screen.counter.hint." + ("on" if counter else "off")))
         frames.show(rows["corner_slot"], counter)
-        shown.show(rows["size_slot"], values["display"] == "window")
+        window = values["display"] == "window"
+        # The one that comes before the one that goes: the card is never without either.
+        for slot, wanted in sorted(((rows["size_slot"], window), (rows["display_slot"], not window)), key=lambda one: not one[1]):
+            shown.show(slot, wanted)
         picture.show(rows["upscaler_slot"], values["render_scale"] != "100")
         rows["upscaler"].say(w("screen.upscaler.hint." + values["upscaler"]))
         rows["aa"].say(w("screen.aa.hint." + values["anti_aliasing"]))
+        rows["hd"].control.set(values["hd_textures"] == "on")
         rows["hd"].say(w("screen.hd.hint." + values["hd_textures"]))
+        follow_last()
         follow_colour()
 
     follow()
+    return follow
+
+
+def last_picture_line(app, parent):
+    """One line under HD textures when the last game held some of them back and they are on: which, and why, as the player
+    measured it (player.last_picture). Returns follow(), which shows it, changes it or takes it away as the result file and
+    the setting are now."""
+    ui, w = app.ui, app.words
+    box = tk.Frame(parent, bg=theme.PANEL)
+    # What it says now: the state and the words, or None and no line.
+    said = {"line": None}
+
+    def follow():
+        if not box.winfo_exists():
+            return
+        line = player.picture_words(w, player.last_picture()) if app.state.values["hd_textures"] == "on" else None
+        if line == said["line"]:
+            return
+        said["line"] = line
+        for child in box.winfo_children():
+            child.destroy()
+        if line is None:
+            box.pack_forget()
+            return
+        widgets.check_line(box, ui, "change", line).pack(fill="x")
+        box.pack(fill="x", pady=(ui.px(8), 0))
+
     return follow
 
 
@@ -943,31 +1010,31 @@ def signed(n):
 
 
 def colour_card(app, parent):
-    """The picture's brightness, contrast, saturation and gamma: four sliders, each marked at its middle, the game's own
-    colours, and beside them a still that changes as a slider moves (picture.Still: its left half the game's own, its
-    right half as set). Reset colour stands at the card's title while any of them is not in the middle. Returns follow(),
+    """The picture's brightness, contrast, saturation and gamma: a still twice across the card, as the game has it and as
+    set, and under it four sliders, each marked at its middle, the game's own; the still changes as a slider moves
+    (picture.Still). Reset colour stands at the card's title while any of them is not in the middle. Returns follow(),
     which shows the settings as they are now."""
     ui, w = app.ui, app.words
     card = widgets.Card(parent, ui, w("screen.colour"))
     card.pack(fill="x", pady=(ui.px(CARD_GAP), 0))
-    # A little more for the sliders than for the still: each of their 201 values a pixel of the track or near it.
-    left, right = _columns(card.body, ui, weights=(5, 4), bg=theme.PANEL)
     sliders = {}
     # The values the still shows: a slider's as it moves, the settings' otherwise.
     shown = {name: app.state.values[name] for name in choices.COLOUR}
     reset = widgets.Button(card.head, ui, w("screen.colour.reset"), lambda: put_back())
-    rows = widgets.RowList(left, ui)
-    rows.pack(fill="x")
-    # The still and, under each half, what it is. Its picture is drawn at the width the column has.
-    still = {"of": None, "image": None}
-    view = tk.Label(right, bd=0, highlightthickness=0, bg=theme.PANEL, anchor="w")
+    # The still, drawn at the width the card has, and under each of its two pictures what it is.
+    still = {"of": None, "image": None, "job": None}
+    top = tk.Frame(card.body, bg=theme.PANEL)
+    top.pack(fill="x")
+    view = tk.Label(top, bd=0, highlightthickness=0, bg=theme.PANEL, anchor="w")
     view.pack(fill="x", anchor="n")
-    under = tk.Frame(right, bg=theme.PANEL)
-    under.pack(fill="x", pady=(ui.px(6), 0))
-    for place, key in enumerate(("own", "set")):
-        under.columnconfigure(place, weight=1, uniform="half")
-        tk.Label(under, text=w("screen.colour." + key), font=ui.fonts.small, fg=theme.MUTED, bg=theme.PANEL, anchor="w",
-                 width=1).grid(row=0, column=place, sticky="we", padx=(ui.px(4) if place else 0, 0))
+    under = tk.Frame(top, bg=theme.PANEL)
+    under.pack(fill="x", pady=(ui.px(6), ui.px(CARD_GAP)))
+    under.columnconfigure((0, 1), weight=1, uniform="half")
+    names = [tk.Label(under, text=w("screen.colour." + key), font=ui.fonts.small, fg=theme.MUTED, bg=theme.PANEL, anchor="w",
+                      width=1) for key in ("own", "set")]
+    # The sliders under them, two beside two where the card holds them so: the left column's under the one picture, the
+    # right's under the other.
+    columns = _columns(card.body, ui, weights=(1, 1), bg=theme.PANEL, stack_below=COLUMNS_BELOW, gap=COLUMN_GAP)
 
     def paint():
         """The still with the values it shows now."""
@@ -980,13 +1047,31 @@ def colour_card(app, parent):
         view.odq_picture = drawn
 
     def fit(event):
-        """The still as wide as its column, drawn again when that changed."""
-        width = min(event.width, ui.px(STILL_MOST))
-        if width > 1 and (still["of"] is None or still["of"].width != width):
-            still["of"] = picture_colour.Still(width)
-            paint()
+        """The card's width changed: the still at once the first time, and once the width has been the same for a moment
+        while a window is drawn wider or narrower (a large still takes a quarter of a second to draw)."""
+        if still["job"]:
+            view.after_cancel(still["job"])
+            still["job"] = None
+        if still["of"] is None:
+            draw(event.width)
+        elif still["of"].width != event.width:
+            still["job"] = view.after(STILL_SETTLE, lambda: draw(event.width))
 
-    right.bind("<Configure>", fit, add="+")
+    def draw(width):
+        """The still as wide as the card, its two pictures as far apart as the sliders' columns, or close together where
+        those stand one under another."""
+        still["job"] = None
+        if width <= 1 or not view.winfo_exists():
+            return
+        gap = ui.px(CARD_GAP if width < ui.px(COLUMNS_BELOW) else COLUMN_GAP)
+        for place, name in enumerate(names):
+            name.grid(row=0, column=place, sticky="we", padx=(0, gap // 2) if place == 0 else (gap - gap // 2, 0))
+        still["of"] = picture_colour.Still(width, gap)
+        paint()
+
+    top.bind("<Configure>", fit, add="+")
+    # A page that goes in that moment takes its wait with it.
+    view.bind("<Destroy>", lambda event: still["job"] and view.after_cancel(still["job"]), add="+")
 
     def moving(name, value):
         shown[name] = value
@@ -1007,13 +1092,14 @@ def colour_card(app, parent):
         follow()
 
     least, most = choices.COLOUR_RANGE
-    for name in choices.COLOUR:
+    for place, name in enumerate(choices.COLOUR):
         row = widgets.setting_row(
-            rows.add().body, ui, w("screen.colour." + name),
+            columns[place // 2], ui, w("screen.colour." + name),
             lambda p, name=name: widgets.Slider(p, ui, app.state.values[name], lambda value: chosen(name, value), least=least,
                                                 most=most, step=5, say=signed, fill=True, shortest=BAND_LEAST,
-                                                moving=lambda value: moving(name, value), hold=3))
-        row.pack(fill="x")
+                                                longest=COLOUR_MOST, moving=lambda value: moving(name, value), hold=3,
+                                                number=0))
+        row.pack(fill="x", pady=(ui.px(CARD_GAP) if place % 2 else 0, 0))
         sliders[name] = row.control
 
     def follow():
@@ -1035,10 +1121,6 @@ def colour_card(app, parent):
     return follow
 
 
-# The still's widest (logical pixels): as wide as its half of the page in a wide window, not wider.
-STILL_MOST = 640
-
-
 def game_rate(display):
     """The rate a display runs a game at: the highest of its modes at its size where Windows says its rate is dynamic
     (Windows runs such a panel at 60 Hz while the desktop is still, and at its full rate once a game asks, as the player
@@ -1048,21 +1130,21 @@ def game_rate(display):
     return display.get("hz") or display.get("top")
 
 
-def displays_line(w, display, found):
-    """The line under the display's rows: the main display's size and the rate it runs a game at (with its highest when
-    it is set lower), then the other displays' rates when there are others ("Other displays: 180 Hz")."""
+def display_size(w, display):
+    """The main display's size and the rate it runs a game at, with its highest when it is set lower."""
     rate = game_rate(display)
-    line = w("screen.main", w=display["width"], h=display["height"]) + (w("screen.main.hz", hz=rate) if rate else "")
+    line = "%d × %d" % (display["width"], display["height"]) + (w("screen.main.hz", hz=rate) if rate else "")
     top = display.get("top")
     if rate and top and top > rate:
         # Set lower than it can run: what it can run at too.
         line += w("screen.main.up_to", top=top)
-    others = [d for d in found if not d.get("main")]
-    if others:
-        rates = ", ".join("%d Hz" % game_rate(d) for d in others if game_rate(d))
-        if rates:
-            line += " · " + w("screen.others", rates=rates)
     return line
+
+
+def other_displays(w, found):
+    """The other displays' rates when there are others ("Other displays: 180 Hz"), else nothing."""
+    rates = ", ".join("%d Hz" % game_rate(d) for d in found if not d.get("main") and game_rate(d))
+    return w("screen.others", rates=rates) if rates else ""
 
 
 def single_rate(found, hz):
@@ -1112,6 +1194,12 @@ def fps_hint(w, vsync, fps, hz):
         # Each frame the same number of refreshes: the rate a whole fraction of the display's.
         return w("screen.fps.hint.vsync.exact", hz=hz, fps=int(round(hz / float(refreshes))))
     return w("screen.fps.hint.vsync.near", hz=hz, n=fps)
+
+
+def fps_hints(w, fps, hz):
+    """Every hint the frame limit may have on this PC: the row keeps the room of the longest, whatever is chosen."""
+    limits = list(choices.FPS) + [fps]
+    return list(dict.fromkeys(fps_hint(w, vsync, limit, hz) for vsync in (True, False) for limit in limits))
 
 
 def _focus_order(widget):

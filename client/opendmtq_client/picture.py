@@ -4,7 +4,8 @@ Screen page shows them on.
 
 The still is drawn here: no picture of the game ships with the launcher. It has what a song has for the four to change:
 a dark part with shapes hardly lighter than the dark, a middle with skin and cloth and sky, notes in their strong colours
-with a white middle, and a bright line. Its left half is as the game has it, its right half the same scene as set.
+with a white middle, and a bright line. It stands there twice: at the left as the game has it, at the right the same scene
+as set.
 """
 
 import math
@@ -16,7 +17,7 @@ from opendmtq_client import theme
 # The four by the names of the settings file, in the order of the page, and their range; 0 is the game's own.
 NAMES = ("brightness", "contrast", "saturation", "gamma")
 RANGE = (-100, 100)
-# The still's shape: the game's own.
+# The shape of each of the still's two pictures: the game's own.
 SHAPE = (16, 9)
 # How many steps a side the table of colours has: the curves bend gently, so that between these the straight line of the
 # table is within a level of 255 of the arithmetic at most colours (tests/test_picture.py), and a table is made in less
@@ -121,8 +122,8 @@ def _note(picture, x, y, r, colour):
 
 
 def scene(width, height):
-    """The still's one half, as the game has it: the same on both sides, so that what differs between them is the
-    settings alone."""
+    """The still's scene, as the game has it: the same on both sides, so that what differs between them is the settings
+    alone."""
     w, h = width * SS, height * SS
     # A night sky down to a lit horizon: the dark, then the middle.
     picture = _down((w, h), "#04060c", "#31506e")
@@ -163,26 +164,25 @@ def scene(width, height):
     picture = _glow(picture, line, "#3fa9ff", w * 0.012)
     ImageDraw.Draw(picture).rectangle([x - w * 0.004, 0, x + w * 0.004, h * 0.90], fill=(244, 251, 255))
     # The notes over the dark, the middle and the line's light.
-    r = h * 0.105
-    for (cx, cy), colour in zip(((0.17, 0.22), (0.42, 0.44), (0.60, 0.17), (0.87, 0.46)), _NOTES):
+    r = h * 0.125
+    for (cx, cy), colour in zip(((0.13, 0.26), (0.36, 0.50), (0.57, 0.24), (0.905, 0.46)), _NOTES):
         picture = _note(picture, cx * w, cy * h, r, colour)
     return picture.resize((width, height), Image.LANCZOS)
 
 
 class Still:
-    """The still at one size: its half drawn once, the other coloured again as the settings change."""
+    """The still at one width: its scene drawn once, the second picture coloured again as the settings change, `gap` between
+    the two (the card's deck shows there)."""
 
-    def __init__(self, width):
-        self.width, self.height = width, int(round(width * SHAPE[1] / float(SHAPE[0])))
-        self.half = self.width // 2
-        self.own = scene(self.half, self.height)
+    def __init__(self, width, gap):
+        self.width, self.gap = width, gap
+        self.each = (width - gap) // 2
+        self.height = int(round(self.each * SHAPE[1] / float(SHAPE[0])))
+        self.own = scene(self.each, self.height)
 
     def shown(self, values):
-        """The still with the right half as `values` have it."""
-        whole = Image.new("RGB", (self.width, self.height))
+        """The two pictures side by side, the right one as `values` have it."""
+        whole = Image.new("RGB", (self.width, self.height), _rgb(theme.PANEL))
         whole.paste(self.own, (0, 0))
-        whole.paste(through(self.own, values), (self.width - self.half, 0))
-        # The line between the halves, as wide as the launcher's own edges.
-        seam = max(1, int(math.ceil(self.width / 480.0)))
-        ImageDraw.Draw(whole).rectangle([self.width - self.half - seam, 0, self.width - self.half - 1 + (seam > 1), self.height], fill=_rgb(theme.PANEL))
+        whole.paste(through(self.own, values), (self.width - self.each, 0))
         return whole

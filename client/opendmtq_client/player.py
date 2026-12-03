@@ -29,6 +29,10 @@ SETTINGS = "player-settings.txt"
 # The last game's sound as the player measured it, which it writes beside the settings file (arm32/desktop/mixer.cpp,
 # Mixer::write_result): the Sound page's Last game card and --status show it.
 RESULT = "last-game-sound.txt"
+# The same of its HD textures (arm32/desktop/sharper_win32.cpp): which of them were shown, or why the game's own were.
+PICTURE_RESULT = "last-game-picture.txt"
+PICTURE_STATES = ("ok", "memory", "software", "cannot")
+FILM_STATES = ("ok", "slow", "busy", "cannot")
 # How the player had the device: shared, the engine's shortest period shared, the device alone, or none at all.
 RESULT_MODES = ("shared", "shared-low", "exclusive", "none")
 # How long the player may take to list the sound devices.
@@ -139,6 +143,35 @@ def last_sound(path=None):
     except ValueError:
         return None
     return values
+
+
+def last_picture(path=None):
+    """The last game's HD textures as the player wrote them: {"on": whether they were on, "pictures": one of
+    PICTURE_STATES, "film": one of FILM_STATES, "made" and "kept": how many}. None when there is no file, or it is not one
+    the player wrote."""
+    try:
+        with open(path or os.path.join(st.config_dir(), PICTURE_RESULT), encoding="utf-8") as f:
+            lines = [line.partition("=") for line in f.read().splitlines() if not line.startswith("#")]
+    except (OSError, UnicodeDecodeError):
+        return None
+    values = {key.strip(): value.strip() for key, _sep, value in lines}
+    if values.get("pictures") not in PICTURE_STATES or values.get("film") not in FILM_STATES:
+        return None
+    try:
+        counts = {key: int(values.get(key, 0)) for key in ("made", "kept")}
+    except ValueError:
+        return None
+    return dict(counts, on=values.get("hd_textures") == "on", pictures=values["pictures"], film=values["film"])
+
+
+def picture_words(w, result):
+    """What the last game held back of the HD textures, as the Screen page and --status say it (`w`: the words of a
+    language), from last_picture's result: None when they were off, when all were shown, or before any game."""
+    if not result or not result["on"]:
+        return None
+    if result["pictures"] != "ok":
+        return w("screen.hd.last." + result["pictures"])
+    return w("screen.hd.last.film") if result["film"] != "ok" else None
 
 
 def milliseconds(n):

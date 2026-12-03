@@ -1131,6 +1131,46 @@ def colour_check(app, out, tag, problems):
         problems.append("%s: Reset colour left %s" % (tag, {name: app.state.values[name] for name in choices.COLOUR}))
 
 
+def picture_last_check(app, out, tag, problems):
+    """The Screen page's line under HD textures after a game that held some of them back (last-game-picture.txt beside the
+    settings file): which and why, shown when the game ends with the page on show, gone after a game that showed all of
+    them and while they are off; measured as every screen is."""
+    import tkinter as tk
+    from opendmtq_client import widgets as wd
+    w = app.words
+    path = os.path.join(os.environ["OPENDMTQ_CLIENT_DIR"], "last-game-picture.txt")
+    app.go("screen")
+    settle(app)
+
+    def said():
+        words = [w("screen.hd.last." + key) for key in ("memory", "software", "cannot", "film")]
+        return [x.cget("text") for x in widgets_of(app.body.inner) if isinstance(x, tk.Label) and x.winfo_ismapped() and x.cget("text") in words]
+
+    if said():
+        problems.append("%s: before a game the Screen page says %r" % (tag, said()))
+    for pictures, film, key in (("memory", "ok", "memory"), ("software", "ok", "software"), ("cannot", "ok", "cannot"), ("ok", "slow", "film"), ("ok", "ok", None)):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("hd_textures=on\npictures=%s\nfilm=%s\nmade=0\nkept=3\n" % (pictures, film))
+        # The window's own follow-up of a game that ended.
+        app.follow_page("play", "screen")
+        settle(app)
+        if said() != ([w("screen.hd.last." + key)] if key else []):
+            problems.append("%s: after a game with pictures=%s and film=%s the Screen page says %r" % (tag, pictures, film, said()))
+        if key in ("memory", "film"):
+            to_card(app, w("screen.picture"))
+            shot(app.root, out, tag + "_screen-held-" + key)
+            measure(app, tag + "_screen-held-" + key, problems)
+        if key == "memory":
+            # Switched off, there is nothing to say of them; on again, it is said again.
+            switch = [x for x in widgets_of(card_of(app, w("screen.picture"))) if isinstance(x, wd.Toggle)][0]
+            for wanted in ([], [w("screen.hd.last.memory")]):
+                switch.set(not switch.value, notify=True)
+                settle(app)
+                if said() != wanted:
+                    problems.append("%s: HD textures switched, the Screen page says %r, not %r" % (tag, said(), wanted))
+    os.remove(path)
+
+
 def counter_check(app, problems, tag):
     """The FPS counter switched from the keyboard on the Screen page: Space on its toggle turns it on, its Position row
     comes under it; Space again turns it off, the row goes; the keyboard stays on the toggle each time, and the corner
@@ -1416,15 +1456,15 @@ def variants_check(app, site, out, tag, problems):
     app.changed("fps_position", "bottom_right")
     app.go("screen")
     settle(app)
-    # Scrolled as far as the Quality card needs (the Display card beside it or, in a narrow window, over it), then back to
-    # the top of the row the window's top edge would cut: no line of text half out of sight under the header
-    # (docs/images/client-screen.png is this screen in English at 1180x760).
+    # Scrolled as far as the Quality card needs (the Frames card beside it or, in a narrow window, over it), then back to
+    # the top of the row the window's top edge would cut: no line of text half out of sight under the header.
     to_card(app, w("screen.picture"))
     shot(app.root, out, tag + "_screen-upscaler")
     measure(app, tag + "_screen-upscaler", problems)
     redraw_check(app, problems, tag)
     counter_check(app, problems, tag)
     colour_check(app, out, tag, problems)
+    picture_last_check(app, out, tag, problems)
     opened_list_check(app, out, tag, problems)
     # A download under way, drawn from its numbers (the real one is in the guide).
     import threading

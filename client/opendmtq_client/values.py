@@ -67,9 +67,12 @@ EQ_RANGE = (-12, 12)
 # The volumes, each a whole number from 0 to 100: the master (volume, as earlier launchers wrote it), and the music and
 # the effects as a share of it.
 VOLUMES = ("volume", "music_volume", "effects_volume")
-# The sound's settings the player's in-game menu may write back into the settings file (the launcher takes them from
-# there when its window comes back to the front, app.LauncherApp.took_back).
-AUDIO_BACK = VOLUMES + ("eq",) + EQ_BANDS
+# What the player's in-game menu may write back into the settings file (the launcher takes it from there when its window
+# comes back to the front, app.LauncherApp.took_back): its Sound panel's settings and its Picture panel's.
+MENU_BACK = VOLUMES + ("eq",) + EQ_BANDS + ("hd_textures",) + COLOUR
+# What a running game follows when the launcher or its command line changes the file (the player looks at it four times a
+# second, window_win32.cpp); the rest is read as it starts.
+LIVE = ("hd_textures",) + COLOUR
 # Keyboard play: the lanes' keys play a song's lanes, or play nothing.
 KEYBOARD = ("on", "off")
 # Each LINE mode's keys, by its setting's name, and how many lanes the mode has (the game's rows, counted from the top).
@@ -336,13 +339,13 @@ def normalize(values, strict=True):
 
 
 def took_back(values, text):
-    """The sound's settings in a settings file the player wrote back (AUDIO_BACK, each line name=value) that differ from
+    """The settings in a settings file the player's in-game menu wrote back (MENU_BACK, each line name=value) that differ from
     `values`, as {name: value}; a line that is none, or a value the launcher does not take, is left out."""
     found = {}
     for line in text.splitlines():
         name, sep, value = line.partition("=")
         name = name.strip()
-        if not sep or name not in AUDIO_BACK:
+        if not sep or name not in MENU_BACK:
             continue
         # A value as a person may write it in Notepad: in quotes, with spaces round it (a line end of Windows' is gone
         # with splitlines).
@@ -353,7 +356,7 @@ def took_back(values, text):
             continue
     # The bands as the file has them, and a preset's own when it names one (normalize keeps them together).
     merged = normalize(dict(values, **found), strict=False)
-    return {name: merged[name] for name in AUDIO_BACK if merged[name] != values.get(name)}
+    return {name: merged[name] for name in MENU_BACK if merged[name] != values.get(name)}
 
 
 def settings_text(values):

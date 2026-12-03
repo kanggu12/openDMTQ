@@ -127,7 +127,8 @@ def main():
         shots.settle(app)
         # The page as a person sees it: each control's first column of pixels that is not the card's own colour, on
         # the line through its middle (the keyboard's ring is the card's colour while it is away). Measured card by card:
-        # the page's names column is one, so each card's controls start on one line (two cards side by side have two).
+        # the page's names column is one, so each card's controls start on one line (two cards side by side have two, and
+        # so do two columns side by side in a card).
         from PIL import Image
         from opendmtq_client import art, theme
         card = art._rgb(theme.PANEL)
@@ -138,6 +139,9 @@ def main():
                 continue
             holder = widget
             while holder is not None and not isinstance(holder, widgets.Card):
+                beside = getattr(holder.master, "odq_stacked", None)
+                if beside is not None and not beside():
+                    break
                 holder = holder.master
             # In view first (a page taller than the window), then seen as it is now.
             app.body.show_widget(control)

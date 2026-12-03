@@ -1,6 +1,7 @@
-"""The sound the player's in-game menu sets during a game stays the launcher's own after the game: the window takes it
-back when the game ends, shows it on the Sound page when it comes back to the front, keeps it in its settings, and the
-next PLAY gives it to the player again; the same when the window was closed while the game ran (the next start has it).
+"""The sound and the picture the player's in-game menu sets during a game stay the launcher's own after the game: the window
+takes them back when the game ends, shows them on their pages when it comes back to the front, keeps them in its settings,
+and the next PLAY gives them to the player again; the same when the window was closed while the game ran (the next start has
+them).
 
 Run inside the opendmtq-client-ui container only (client/tests/ui/run.sh); it refuses anywhere else, because it opens
 windows. The server is the tests' stand-in site (tests/stub.py) on this machine's loopback, the player a stand-in that
@@ -162,12 +163,31 @@ def main():
     shown = sound_page_shows(app)
     if shown[:2] != [29, 40]:
         problems.append("after the game the Sound page shows %s for master and music, not 29 and 40" % shown[:2])
+    # ---- The Picture panel's likewise: the Screen page shows them as they are, and the next PLAY gives them.
+    app.nav_go("screen")
+    shots.settle(app)
+    change_in_game(hd_textures="off", brightness=12, gamma=-30)
+    play_through(app)
+    app.root.event_generate("<FocusIn>")
+    shots.settle(app)
+    values = app.state.values
+    if (values["hd_textures"], values["brightness"], values["gamma"]) != ("off", 12, -30):
+        problems.append("after the game the launcher has hd_textures %s, brightness %s, gamma %s" % (
+            values["hd_textures"], values["brightness"], values["gamma"]))
+    colours = [x.value for x in shots.widgets_of(app.body.inner) if isinstance(x, widgets.Slider)]
+    quality = shots.card_of(app, app.words("screen.picture"))
+    switch = [x.value for x in shots.widgets_of(quality) if isinstance(x, widgets.Toggle)]
+    if colours != [12, 0, 0, -30] or switch != [False]:
+        problems.append("after the game the Screen page shows the colours %s and HD textures %s" % (colours, switch))
     # ---- The next PLAY gives the player what its menu set, not the launcher's settings from before the game.
     play_through(app)
     given = last_start()
     if (given.get("volume"), given.get("music_volume"), given.get("eq")) != ("29", "40", "bass"):
         problems.append("the next PLAY gave the player volume=%s music_volume=%s eq=%s" % (
             given.get("volume"), given.get("music_volume"), given.get("eq")))
+    if (given.get("hd_textures"), given.get("brightness"), given.get("gamma")) != ("off", "12", "-30"):
+        problems.append("the next PLAY gave the player hd_textures=%s brightness=%s gamma=%s" % (
+            given.get("hd_textures"), given.get("brightness"), given.get("gamma")))
     # ---- The window closed while the game runs: it goes at the game's end, and the next start has what was set.
     change_in_game(volume=55)
     play_through(app, close_meanwhile=True)

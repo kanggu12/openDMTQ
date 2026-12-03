@@ -1679,19 +1679,21 @@ class Slider(tk.Frame):
     so it starts on the same line as the controls above and under it; the knob stands on the track, inside its ends. A
     range that goes below zero (an equaliser's band) is lit from its zero, marked on the track. `say(value)` is the
     number's words ("+3 dB"); `step` what an arrow key moves it by; `moving(value)`, when given, runs at every value a drag
-    passes (a picture that follows it); `hold`: a drag that comes as near to zero as this stands on it."""
+    passes (a picture that follows it); `hold`: a drag that comes as near to zero as this stands on it; `number`: how many
+    characters its number has room for, where a page's sliders all have shorter ones than SLIDER_NUMBER."""
 
     def __init__(self, parent, ui, value, command, bg=None, width=320, least=0, most=100, step=5, say=str, fill=False,
-                 shortest=None, moving=None, hold=0):
+                 shortest=None, longest=None, moving=None, hold=0, number=None):
         bg = bg or parent.cget("bg")
         super().__init__(parent, bg=bg)
         self.ui, self.command, self.value, self.bg = ui, command, int(value), bg
         self.least, self.most, self.step, self.say = least, most, step, say
         self.moving, self.hold = moving, hold
         # `fill`: as long as the room its place gives it (setting_row grids it across its control column), between
-        # SLIDER_LEAST (or `shortest`, for a range of few steps: an equaliser's band) and SLIDER_MOST; it starts at the
-        # least, so that it never asks a card for more than it has.
-        self.fill, self.shortest = fill, ui.px(shortest or SLIDER_LEAST)
+        # SLIDER_LEAST (or `shortest`, for a range of few steps: an equaliser's band) and SLIDER_MOST (or `longest`, where
+        # the number ends on the line of something over it: the colour's stills); it starts at the least, so that it never
+        # asks a card for more than it has.
+        self.fill, self.shortest, self.longest = fill, ui.px(shortest or SLIDER_LEAST), ui.px(longest or SLIDER_MOST)
         self.odq_fill = fill
         self.w, self.h = (self.shortest if fill else ui.px(width)), ui.px(26)
         self.colour = theme.OK
@@ -1703,7 +1705,7 @@ class Slider(tk.Frame):
         self.canvas.pack(side="left")
         # As wide as the longest words any slider says ("-12 dB"), so that the slider never moves as its number changes and
         # the numbers of a page's sliders end on one line.
-        widest = max(len(say(least)), len(say(most)), len(say(0)), SLIDER_NUMBER)
+        widest = max(len(say(least)), len(say(most)), len(say(0)), SLIDER_NUMBER if number is None else number)
         self.number = tk.Label(self, text="", font=ui.fonts.body_bold, fg=theme.TEXT, bg=bg, width=widest, anchor="e")
         self.number.pack(side="left", padx=(ui.px(10), 0))
         self.canvas.bind("<Button-1>", self._drag)
@@ -1728,11 +1730,11 @@ class Slider(tk.Frame):
             self.bind("<Configure>", self._fit, add="+")
 
     def _fit(self, event):
-        """The track as long as the slider's width leaves it (a fill slider), between SLIDER_LEAST and SLIDER_MOST; drawn
+        """The track as long as the slider's width leaves it (a fill slider), between its shortest and its longest; drawn
         again only when that changed (the window made wider or narrower)."""
         px = self.ui.px
         room = event.width - self.number.winfo_reqwidth() - px(10) - 2 * self.inset
-        track = max(self.shortest, min(px(SLIDER_MOST), room))
+        track = max(self.shortest, min(self.longest, room))
         if track != self.w:
             self.w = track
             self.canvas.configure(width=self.w)
@@ -2469,6 +2471,9 @@ class RowList(tk.Frame):
         self.ui, self.pady = ui, pady
         # The slots in their order, and which of them show.
         self.slots, self.shown = [], {}
+        # The rows that do not show follow the list's width as the others do: one that comes in later has its height by
+        # then, and the cards round it are laid out once.
+        self.bind("<Configure>", lambda event: [self._wrap(s, event.width) for s in self.slots if not self.shown[s]], add="+")
 
     def add(self, shown=True):
         """A new slot at the end: a frame to build its row in (slot.body), its line before it shown as needed."""
@@ -2481,6 +2486,16 @@ class RowList(tk.Frame):
         self.show(slot, shown)
         return slot
 
+    def _wrap(self, slot, width):
+        """A hidden slot's words wrapped for the width it will have: the list's own."""
+        found = [slot] if width > 1 else []
+        while found:
+            widget = found.pop()
+            wrap = getattr(widget, "odq_wrap", None)
+            if wrap is not None and widget.master is not None and widget.master.master is slot.body:
+                wrap(width)
+            found.extend(widget.winfo_children())
+
     def show(self, slot, shown):
         """Show or hide one slot; the others stay mapped as they are (a slot taken off the screen and put back would
         show the card empty for a moment)."""
@@ -2491,15 +2506,7 @@ class RowList(tk.Frame):
         if shown:
             # Its words wrapped for the width it will have (the list's own) before it shows, as a row shown for the
             # first time would otherwise show them wrapped narrow for a moment.
-            width = self.winfo_width()
-            if width > 1:
-                found = [slot]
-                while found:
-                    widget = found.pop()
-                    wrap = getattr(widget, "odq_wrap", None)
-                    if wrap is not None and widget.master is not None and widget.master.master is slot.body:
-                        wrap(width)
-                    found.extend(widget.winfo_children())
+            self._wrap(slot, self.winfo_width())
             # Packed in its place among the shown ones: before the next shown slot, else after the last.
             index = self.slots.index(slot)
             later = [s for s in self.slots[index + 1:] if self.shown[s]]

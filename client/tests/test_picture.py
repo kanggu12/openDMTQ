@@ -57,18 +57,22 @@ class Arithmetic(unittest.TestCase):
 
 
 class Still(unittest.TestCase):
-    def test_the_left_half_is_the_games_own_and_the_right_as_set(self):
-        still = picture.Still(320)
-        own = still.shown(OWN)
-        self.assertEqual(own.size, (320, 180))
-        # Both halves the same scene while the four stand in the middle.
-        left, right = own.crop((0, 0, 158, 180)), own.crop((160, 0, 318, 180))
-        self.assertEqual(left.tobytes(), right.tobytes())
-        for name in picture.NAMES:
-            for n in (-50, 50):
-                whole = still.shown(dict(OWN, **{name: n}))
-                self.assertEqual(whole.crop((0, 0, 158, 180)).tobytes(), left.tobytes(), name)
-                self.assertNotEqual(whole.crop((160, 0, 318, 180)).tobytes(), right.tobytes(), name)
+    def test_the_left_one_is_the_games_own_and_the_right_one_as_set(self):
+        # Two pictures of the game's shape side by side, the card's deck between them, at an even width and an odd one.
+        for width in (664, 665):
+            still = picture.Still(width, 24)
+            own = still.shown(OWN)
+            self.assertEqual(own.size, (width, 180))
+            ends = (0, 0, 320, 180), (width - 320, 0, width, 180)
+            self.assertEqual(len(set(own.crop((320, 0, width - 320, 180)).getdata())), 1)
+            # Both the same scene while the four stand in the middle.
+            left, right = (own.crop(end).tobytes() for end in ends)
+            self.assertEqual(left, right)
+            for name in picture.NAMES:
+                for n in (-50, 50):
+                    whole = still.shown(dict(OWN, **{name: n}))
+                    self.assertEqual(whole.crop(ends[0]).tobytes(), left, name)
+                    self.assertNotEqual(whole.crop(ends[1]).tobytes(), right, name)
 
     def test_the_table_is_the_arithmetic(self):
         """The still goes through a table of colours: a level from the arithmetic itself at most colours, a few at nearly all

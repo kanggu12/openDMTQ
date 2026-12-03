@@ -270,12 +270,13 @@ class Values(unittest.TestCase):
         self.assertEqual((pages.game_rate(fixed), fixed["drr"]), (60, False))
         self.assertEqual(max(numbers(pages.fps_choices([fixed], "auto"))), 180)
         main = {"width": 2560, "height": 1600, "hz": 60, "top": 180, "drr": False}
-        self.assertEqual(pages.displays_line(w, main, [fixed]), "Main display: 2560 × 1600 at 60 Hz (up to 180 Hz)")
+        self.assertEqual(pages.display_size(w, main), "2560 × 1600 at 60 Hz (up to 180 Hz)")
+        self.assertEqual((pages.other_displays(w, [fixed]), pages.other_displays(w, both)), ("", "Other displays: 180 Hz"))
         # Windows saying nothing of a dynamic rate (no divider): the player plays at the rate it is set to, so that is
         # the one named, with its highest beside it (before, it named the highest as if it were dynamic).
         unsaid = displays.summarise("\\\\.\\DISPLAY1", 2560, 1600, 60, [(2560, 1600, 60), (2560, 1600, 180)], None, main=True)
         self.assertEqual((pages.game_rate(unsaid), unsaid["drr"]), (60, None))
-        self.assertEqual(pages.displays_line(w, unsaid, [unsaid]), "Main display: 2560 × 1600 at 60 Hz (up to 180 Hz)")
+        self.assertEqual(pages.display_size(w, unsaid), "2560 × 1600 at 60 Hz (up to 180 Hz)")
         self.assertEqual(pages.game_rate(drr), 180)
         # What the launcher's log says of each at its start: the rate now, the top, and the dynamic rate.
         self.assertEqual(displays.describe([drr]), [
@@ -318,10 +319,13 @@ class Values(unittest.TestCase):
         state.set_value("eq", "treble")
         state.set_value("eq_mid", "5")
         self.assertEqual((state.values["eq"], state.values["eq_mid"], state.values["eq_high"]), ("custom", 5, 6))
-        # What the player's in-game menu wrote back: the sound's keys that differ, nothing else, nothing it cannot be.
+        # What the player's in-game menu wrote back: the keys of its panels that differ, nothing else, nothing it cannot be.
         back = choices.took_back(choices.normalize({}), "display=window\nvolume=40\nmusic_volume=x\neq=custom\n"
                                                          "eq_low=3\neq_mid=0\neq_high=0\nkeyboard=off\n")
         self.assertEqual(back, {"volume": 40, "eq": "custom", "eq_low": 3})
+        back = choices.took_back(choices.normalize({"gamma": 5}), "hd_textures=off\nbrightness=-12\ncontrast=0\nsaturation=101\ngamma=0\n"
+                                                                  "render_scale=50\n")
+        self.assertEqual(back, {"hd_textures": "off", "brightness": -12, "gamma": 0})
         self.assertEqual(choices.took_back(choices.normalize({}), choices.settings_text({})), {})
 
     def test_the_buffer_is_low_as_the_players_default(self):

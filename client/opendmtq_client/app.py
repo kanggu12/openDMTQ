@@ -25,7 +25,7 @@ NAV = ("play", "screen", "sound", "controls", "online", "help", "about")
 # The pages that show what a game changes (the last game, the last game's sound, the player's log, the app PLAY got
 # first): drawn again when a game ends while one of them is on show. The others show settings, which a game leaves as
 # they were.
-GAME_PAGES = ("play", "sound", "help", "online")
+GAME_PAGES = ("play", "screen", "sound", "help", "online")
 # The room under the column's foot (PLAY, the guide's buttons) to the window's edge, and how far a lamp sits down to stand
 # on the status's first line (logical pixels).
 FOOT_UNDER, STATUS_LAMP_DROP = 20, 3
@@ -101,7 +101,7 @@ class LauncherApp:
         self.update_found = None        # a newer launcher the look at the start found (updates.Result), or None
         self.pumps = 0                  # turns of the task pump, for the slower look for an installer's server
         self.page_follow = None         # the page's (or the guide's step's) own update for settings changed from
-        #                                 outside: the Sound page's controls for what the in-game menu wrote back
+        #                                 outside: the Sound and Screen pages' controls for what the in-game menu wrote back
         self.took_mtime = None          # the settings file's time when the window last looked at it (took_back)
         self.records = None             # the last records the server gave for the sign-in in use: {"key": (address,
         #                                 account), "answer": server.records' answer or None, "at"}; None before any
@@ -1323,8 +1323,8 @@ class LauncherApp:
         self.state.save()
         self.write_settings()
         self.user_acted()
-        # The colours reach a running game too (the player looks at the file); the rest is read as it starts.
-        self.set_status(i18n.Said("status.saved_now" if name in choices.COLOUR else "status.saved"), "normal")
+        # Some reach a running game too (the player looks at the file); the rest is read as it starts.
+        self.set_status(i18n.Said("status.saved_now" if name in choices.LIVE else "status.saved"), "normal")
 
     def write_settings(self):
         """The player's settings file as the launcher's settings are now; a failure is logged, the next PLAY writes it
@@ -1345,7 +1345,7 @@ class LauncherApp:
             return None
 
     def took_back(self):
-        """The sound's settings the player's in-game menu wrote back into its settings file since the launcher last
+        """The settings the player's in-game menu wrote back into its settings file since the launcher last
         wrote or read it (values.took_back): kept as the launcher's own, and the page on show updated in place. Asked
         each time the window comes back to the front; a file the window has seen as it is now is not read again."""
         mtime = self._settings_mtime()

@@ -466,7 +466,7 @@ def settings_time():
 
 
 def take_back(state):
-    """The sound's settings the player's in-game menu wrote back into its settings file (values.took_back: those that
+    """The sound's and the picture's settings the player's in-game menu wrote back into its settings file (values.took_back: those that
     differ from the launcher's), made the launcher's own; returns them ({} for none). The caller saves the state."""
     from opendmtq_client import values as choices
     try:
@@ -477,7 +477,7 @@ def take_back(state):
         return {}
     found = choices.took_back(state.values, text)
     if found:
-        log.info("the in-game menu set the sound: %s", ", ".join("%s=%s" % item for item in sorted(found.items())))
+        log.info("the in-game menu set: %s", ", ".join("%s=%s" % item for item in sorted(found.items())))
     # The preset last: a band set makes the equaliser custom, and a preset the file names puts its own bands back.
     for name in sorted(found, key=lambda n: n == "eq"):
         state.set_value(name, found[name])
