@@ -1226,6 +1226,54 @@ void keyboard_play_checks() {
     check(!keys::saves_play("POST", R"([{"method":"game.savePl)") && !keys::saves_play("POST", ""), "a body cut short or empty saves nothing");
 }
 
+// The picture's colour (picture_colour.h): what it keeps, at every setting.
+void check_colour() {
+    using player::picture::Colour;
+    const int ends[] = {-100, -50, 0, 50, 100};
+    bool ends_stay = true, rises = true, inside = true, greys = true;
+    for (int b : ends) for (int c : ends) for (int s : ends) for (int g : ends) {
+        const player::picture::ColourAmounts a = player::picture::amounts({b, c, s, g});
+        const player::picture::Rgb black = player::picture::coloured({0, 0, 0}, a), white = player::picture::coloured({1, 1, 1}, a);
+        // Black black and white white: no dark screen turns grey, no bright note is flattened against a limit.
+        ends_stay = ends_stay && black.r < 0.001f && black.g < 0.001f && black.b < 0.001f && white.r > 0.999f && white.g > 0.999f && white.b > 0.999f;
+        float last = -1;
+        for (int i = 0; i <= 255; ++i) {
+            const float v = static_cast<float>(i) / 255;
+            const player::picture::Rgb o = player::picture::coloured({v, v, v}, a);
+            rises = rises && o.r > last;
+            last = o.r;
+            greys = greys && std::fabs(o.r - o.g) < 0.001f && std::fabs(o.r - o.b) < 0.001f;
+        }
+        for (int i = 0; i < 125; ++i) {
+            const player::picture::Rgb o = player::picture::coloured({static_cast<float>(i % 5) / 4, static_cast<float>(i / 5 % 5) / 4, static_cast<float>(i / 25) / 4}, a);
+            for (float v : {o.r, o.g, o.b}) inside = inside && v >= 0 && v <= 1 && !std::isnan(v);
+        }
+    }
+    check(ends_stay, "black stays black and white white, whatever the four are");
+    check(rises, "a lighter grey stays lighter: no two levels run together");
+    check(greys, "a grey stays a grey");
+    check(inside, "no colour leaves 0 to 1");
+    const player::picture::ColourAmounts own = player::picture::amounts({});
+    bool same = true;
+    for (int i = 0; i < 4096; ++i) {
+        const float r = static_cast<float>(i % 16) / 15, g = static_cast<float>(i / 16 % 16) / 15, b = static_cast<float>(i / 256) / 15;
+        const player::picture::Rgb o = player::picture::coloured({r, g, b}, own);
+        same = same && std::fabs(o.r - r) < 0.0005f && std::fabs(o.g - g) < 0.0005f && std::fabs(o.b - b) < 0.0005f;
+    }
+    check(same && Colour{}.own() && !(Colour{0, 0, 0, 1}.own()), "all four in the middle are the game's own colours");
+    // Each does what its name says to a middle grey and a middle red.
+    auto grey = [](Colour c) { return player::picture::coloured({0.5f, 0.5f, 0.5f}, player::picture::amounts(c)).r; };
+    auto dark = [](Colour c) { return player::picture::coloured({0.2f, 0.2f, 0.2f}, player::picture::amounts(c)).r; };
+    auto spread = [](Colour c) {
+        const player::picture::Rgb o = player::picture::coloured({0.6f, 0.4f, 0.4f}, player::picture::amounts(c));
+        return o.r - o.g;
+    };
+    check(grey({50, 0, 0, 0}) > 0.55f && grey({-50, 0, 0, 0}) < 0.45f, "brightness lifts and lowers the middle");
+    check(std::fabs(grey({0, 80, 0, 0}) - 0.5f) < 0.001f && dark({0, 80, 0, 0}) < 0.17f && dark({0, -80, 0, 0}) > 0.23f, "contrast turns about the middle");
+    check(spread({0, 0, 60, 0}) > 0.25f && spread({0, 0, -60, 0}) < 0.12f && spread({0, 0, -100, 0}) < 0.001f, "saturation strengthens a colour, weakens it, and takes it away");
+    check(grey({0, 0, 0, 60}) > 0.55f && grey({0, 0, 0, -60}) < 0.45f, "gamma lifts and lowers the middle");
+}
+
 }  // namespace
 
 // The display's refreshes as the refresh thread meets them (refresh_meter.h): a display at `hz` whose wakes come every
@@ -1870,6 +1918,20 @@ int main() {
     check(all.audio_exclusive, "audio_mode=exclusive is the device alone");
     check(all.audio_buffer == 0, "audio_buffer=low is 0");
     check(all.volume == 40, "volume=40 is 40");
+    // The picture's colour, each on its own, held to its range, the game's own where the file names none.
+    {
+        const player::Settings& c = read(path, "brightness=10\ncontrast=-20\nsaturation=+30\ngamma=-40\n");
+        check(c.colour == player::picture::Colour{10, -20, 30, -40}, "brightness, contrast, saturation and gamma, each its own");
+        check(read(path, "brightness=500\ngamma=-101\ncontrast=much\n").colour == player::picture::Colour{100, 0, 0, -100}, "out of range held to it, no number left out");
+        check(read(path, "volume=3\n").colour.own(), "the game's own colours are the default");
+        // Read again while the game runs, nothing else of the file taken.
+        player::picture::Colour now;
+        read(path, "volume=77\nsaturation=25\n");
+        player::settings().volume = 5;
+        check(player::settings_colour(path, now) && now == player::picture::Colour{0, 0, 25, 0} && player::settings().volume == 5, "the colour alone read again");
+        check(!player::settings_colour("no-such-settings-file.txt", now), "no file: the colour stays");
+    }
+    check_colour();
     // Each corner by its name, and none by default.
     check(player::Settings{}.show_fps == player::Settings::ShowFps::kOff, "no frame counter is the default");
     const char* const corners[] = {"off", "top_left", "top_right", "bottom_left", "bottom_right"};

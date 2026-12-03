@@ -14,6 +14,9 @@
 //     (the plain stretch is no pass: the window's surface keeps the render scale's fixed size, and ANGLE stretches it)
 //   or a plain copy when the picture is already the window's size.
 //
+// Last of all, when the player set any of them, brightness, contrast, saturation and gamma (colour_frame): over the
+// window's own framebuffer, whatever drew it, after the broadcast took the game's own colours.
+//
 // The programs are made once per context, at the first frame (before the title, in the game's first second, when no
 // frame of a song can stutter for it), and what that took is logged; what the passes take a frame on this thread is
 // logged every 600 frames (PLAYER_POST_FINISH=1 waits for the GPU at both ends, to count its work too). A program that
@@ -22,6 +25,7 @@
 
 #include "cmaa2.h"
 #include "offscreen.h"
+#include "picture_colour.h"
 #include "player.h"
 
 #include "host.h"
@@ -31,12 +35,14 @@
 // EXT_disjoint_timer_query's names, for the GPU times in the stats.
 #include <GLES2/gl2ext.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <dlfcn.h>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -61,6 +67,9 @@ namespace {
 // What the settings asked for (post_configure), read at every frame.
 std::atomic<int> g_upscaler{0};      // 0 the plain stretch, 1 AMD FSR 1, 2 NVIDIA NIS
 std::atomic<int> g_anti_aliasing{0};  // Settings::AntiAliasing's order
+// The picture's colour as the player set it, one value a byte (-100 to 100) so that a frame reads all four in one load; 0:
+// the game's own, and no pass. It changes while the game runs, as the settings file does (post_colour).
+std::atomic<std::uint32_t> g_colour{0};
 // RCAS's sharpness in stops (AMD's sample's default).
 constexpr float kRcasStops = 0.25f;
 // NIS's sharpness: 0, its scaler with no sharpening added (NIS_Config.h maps 0 to none). The SDK's samples' 50 % drew
@@ -682,6 +691,32 @@ void main() {
 }
 )";
 
+// Brightness, contrast, saturation and gamma, as picture_colour.h does them (and says why so), pixel for pixel over the
+// window's finished picture. Eight bits a channel come in and go out: between two levels the pixel's place decides
+// (interleaved gradient noise, the same at each frame, under half a level), so that a smooth shade stays smooth where a
+// curve pulls the levels apart, and a level the curves leave alone stays exactly that level.
+const char* kColour = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D source;
+// The gain near black, the saturation's factor, the contrast's power, the gamma's power (player::picture::amounts).
+uniform vec4 amounts;
+out vec4 color;
+float most(vec3 v) { return max(v.r, max(v.g, v.b)); }
+float least(vec3 v) { return min(v.r, min(v.g, v.b)); }
+void main() {
+    vec3 light = pow(texelFetch(source, ivec2(gl_FragCoord.xy), 0).rgb, vec3(2.2));
+    light *= amounts.x / (1.0 + (amounts.x - 1.0) * most(light));
+    float y = dot(light, vec3(0.2126, 0.7152, 0.0722));
+    float s = min(amounts.y, min((1.0 - y) / max(most(light) - y, 1e-5), y / max(y - least(light), 1e-5)));
+    vec3 e = pow(max(vec3(0.0), y + (light - y) * s), vec3(1.0 / 2.2));
+    float top = clamp(most(e), 1e-4, 1.0);
+    float t = top < 0.5 ? 0.5 * pow(2.0 * top, amounts.z) : 1.0 - 0.5 * pow(2.0 - 2.0 * top, amounts.z);
+    e *= pow(t, amounts.w) / top;
+    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+    color = vec4(e + grain * 0.998 / 255.0, 1.0);
+}
+)";
+
 // SMAA's reference shader (third_party/smaa/SMAA.hlsl as it is, its bytes put into the build by CMake as an array,
 // smaa_hlsl.inc, ending in a 0), between a preamble that chooses its GLSL path and its High preset and a main for each
 // pass.
@@ -1039,8 +1074,8 @@ void bind_unit(const Gl& g, int unit, GLuint texture) {
 // The steps of a frame's picture timed apart: the passes, each on the CPU (this thread's time) and on
 // the GPU (EXT_disjoint_timer_query, where the driver has it). kStepGame is the GPU's time from the end of the last frame's
 // passes to the start of this one's: the game's own drawing of the frame (timestamps only).
-enum Step { kStepGame, kStepCopy, kStepCmaa2, kStepSmaaEdges, kStepSmaaWeights, kStepSmaaBlend, kStepEasu, kStepRcas, kStepNis, kSteps };
-const char* const kStepNames[kSteps] = {"game", "copy", "CMAA 2", "SMAA edges", "SMAA weights", "SMAA blend", "EASU", "RCAS", "NIS"};
+enum Step { kStepGame, kStepCopy, kStepCmaa2, kStepSmaaEdges, kStepSmaaWeights, kStepSmaaBlend, kStepEasu, kStepRcas, kStepNis, kStepColour, kSteps };
+const char* const kStepNames[kSteps] = {"game", "copy", "CMAA 2", "SMAA edges", "SMAA weights", "SMAA blend", "EASU", "RCAS", "NIS", "colour"};
 
 // The GPU's clock by EXT_disjoint_timer_query: a timestamp at each step's start and at the end, in a ring of frames read
 // back a few frames later when they are there (never waited for); where the driver has no timestamps, the time of each
@@ -1423,7 +1458,8 @@ bool present(const arm32::OffscreenFrame& f) {
         g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, 0);
         g.blit(0, 0, f.width, f.height, 0, 0, f.out_width, f.out_height, GL_COLOR_BUFFER_BIT, scaled ? GL_LINEAR : GL_NEAREST);
     }
-    if (arm32::g_stats) steps_done();
+    // The colour's pass, when it runs, is this frame's last step: it ends the frame's times itself (colour_frame).
+    if (arm32::g_stats && !g_colour.load(std::memory_order_relaxed)) steps_done();
     restore_state(g, saved);
     if (finish) g.finish();
     // The cost on this thread: once in the log after the first 600 frames; with the stats on, every 5 s by step.
@@ -1442,7 +1478,99 @@ bool present(const arm32::OffscreenFrame& f) {
     return true;
 }
 
+// An EGL entry point of the system's library (ANGLE's on Windows), looked up by name.
+void* egl_proc(const char* name) {
+    static void* lib = dlopen(arm32::kHostEgl, RTLD_NOW | RTLD_LOCAL);
+    return lib ? dlsym(lib, name) : nullptr;
+}
+
+// The colour's own objects, in the context they were made in.
+struct ColourPass {
+    EGLContext context = EGL_NO_CONTEXT;
+    GLuint program = 0, vertex_array = 0, copy = 0, copy_fbo = 0;  // the picture as it was, which the pass reads
+    GLint amounts = -1;
+    int w = 0, h = 0;
+};
+
 }  // namespace
+
+void post_colour(const picture::Colour& c) {
+    // A byte each, two's complement; all 0 is no pass.
+    auto byte = [](int v) { return static_cast<std::uint32_t>(static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(v, picture::kColourLeast, picture::kColourMost)))); };
+    g_colour.store(byte(c.brightness) | byte(c.contrast) << 8 | byte(c.saturation) << 16 | byte(c.gamma) << 24, std::memory_order_relaxed);
+}
+
+void colour_frame(EGLDisplay display, EGLSurface surface) {
+    // The game's own colours: one atomic load a frame and nothing else.
+    const std::uint32_t set = g_colour.load(std::memory_order_relaxed);
+    if (!set) return;
+    const Gl& g = gl();
+    if (!g.ok) return;
+    auto value = [set](int shift) { return static_cast<int>(static_cast<std::int8_t>(set >> shift & 0xff)); };
+    static auto query = reinterpret_cast<EGLBoolean (*)(EGLDisplay, EGLSurface, EGLint, EGLint*)>(egl_proc("eglQuerySurface"));
+    static auto current = reinterpret_cast<EGLContext (*)()>(egl_proc("eglGetCurrentContext"));
+    EGLint w = 0, h = 0;
+    if (!query || !current || !query(display, surface, EGL_WIDTH, &w) || !query(display, surface, EGL_HEIGHT, &h) || w <= 0 || h <= 0) return;
+    const EGLContext context = current();
+    static ColourPass p;
+    Saved saved;
+    save_state(g, saved);
+    if (p.context != context) {
+        // The first frame with a colour set, or the game's new context: the program, once.
+        p = ColourPass{};
+        p.context = context;
+        const std::int64_t began = now_ns();
+        g.gen_vertex_arrays(1, &p.vertex_array);
+        p.program = link(g, "the colour", compile(g, GL_VERTEX_SHADER, "the passes' vertex shader", {kVertex}),
+                         compile(g, GL_FRAGMENT_SHADER, "the colour", {kColour}));
+        if (p.program) {
+            g.use_program(p.program);
+            g.uniform_int(g.uniform_location(p.program, "source"), 0);
+            p.amounts = g.uniform_location(p.program, "amounts");
+        }
+        arm32::log("player: picture: the colour's program made in %lld ms on the render thread", static_cast<long long>((now_ns() - began) / 1000000));
+    }
+    if (p.program && (p.w != w || p.h != h)) {
+        // The copy the pass reads, at the window's size.
+        g.delete_textures(1, &p.copy);
+        g.delete_framebuffers(1, &p.copy_fbo);
+        p.copy = p.copy_fbo = 0;
+        p.w = w;
+        p.h = h;
+        if (!target(g, GL_RGBA8, w, h, &p.copy, &p.copy_fbo)) {
+            arm32::log("player: picture: no copy of %dx%d for the colour here: the game's own colours", w, h);
+            g.delete_program(p.program);
+            p.program = 0;
+        }
+    }
+    if (p.program) {
+        if (arm32::g_stats) {
+            gpu_times_start(g, context);
+            step(kStepColour);
+        }
+        for (GLenum s : kSwitches) g.disable(s);
+        g.color_mask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        // The window's picture as it is, then back over it through the curves.
+        g.bind_framebuffer(GL_READ_FRAMEBUFFER, 0);
+        g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, p.copy_fbo);
+        g.blit(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        g.bind_vertex_array(p.vertex_array);
+        bind_unit(g, 0, p.copy);
+        g.use_program(p.program);
+        const picture::ColourAmounts a = picture::amounts({value(0), value(8), value(16), value(24)});
+        g.uniform_vec4(p.amounts, a.gain, a.saturation, a.contrast, a.power);
+        draw(g, p.program, 0, w, h);
+    }
+    if (arm32::g_stats) {
+        steps_done();
+        // Without the passes before it, its own times are the frame's.
+        if (!arm32::g_offscreen.load(std::memory_order_relaxed)) {
+            ++g_cpu_frames;
+            report_steps("the colour alone");
+        }
+    }
+    restore_state(g, saved);
+}
 
 void post_configure(int upscaler, int anti_aliasing, int render_scale) {
     // An upscaler only below 100 %: at the window's size there is nothing to scale.

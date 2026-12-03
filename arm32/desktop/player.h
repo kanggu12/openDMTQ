@@ -6,6 +6,8 @@
 #include "jvm.h"
 // Keyboard play's lanes, which the settings name (keyboard_play.h).
 #include "keyboard_play.h"
+// The picture's colour, which they carry (picture_colour.h).
+#include "picture_colour.h"
 
 #include <algorithm>
 #include <atomic>
@@ -75,6 +77,9 @@ struct Settings {
     // many times that on a laptop's graphics): a choice for a player who sees jagged edges.
     enum class AntiAliasing { kOff, kCmaa2, kSmaa };
     AntiAliasing anti_aliasing = AntiAliasing::kOff;
+    // The finished picture's brightness, contrast, saturation and gamma, each -100 to 100, 0 the game's own
+    // (picture_colour.h): for this PC's display alone, and followed in the file while the game runs.
+    picture::Colour colour;
     // A counter of the frames a second in a corner of the game (overlay_win32.cpp): none, or on in its corner, the bottom
     // right unless another is chosen (measured on the game's screens, it covers the fewest of the game's own labels and
     // buttons there; every corner covers some on some screen).
@@ -131,6 +136,9 @@ inline DrawSize draw_size(int w, int h, int scale) {
 }
 // Reads a settings file into settings(); false when there is none (the defaults stay).
 bool load_settings(const std::string& path);
+// The picture's colour alone as a settings file has it now, nothing else read or said: the launcher's sliders and its
+// command line change it while the game runs. False when the file cannot be read.
+bool settings_colour(const std::string& path, picture::Colour& out);
 // Writes keys changed in the game (the sound panel's: volume, music_volume, effects_volume, eq, eq_low, eq_mid, eq_high)
 // back into the settings file at `path`, only those, each in its place; every other line kept as it is in the file just
 // before (what the launcher wrote meanwhile stays), the file's line ends and byte order mark kept; a key the file has

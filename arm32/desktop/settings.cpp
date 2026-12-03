@@ -21,6 +21,10 @@
 //   anti_aliasing off | cmaa2 | smaa         the edges of the game's shapes smoothed: not at all, or by Intel's CMAA 2 or
 //                                            SMAA 1x over the finished picture (msaa2, msaa4 and msaa8, which earlier
 //                                            launchers wrote, read as cmaa2: MSAA left the game's picture as it was)
+//   brightness    -100..100                  the finished picture's brightness, contrast, saturation and gamma on this
+//   contrast                                 PC's display, 0 the game's own (a number out of it held to it); a broadcast
+//   saturation                               keeps the game's own (picture_colour.h)
+//   gamma
 //   show_fps      off | on | top_left |      the frames a second and the frame time in that corner of the game; on is
 //                 top_right | bottom_left |  the bottom right, where it covers the fewest of the game's own labels and
 //                 bottom_right               buttons (measured on its screens; the launcher puts it there unless its
@@ -119,7 +123,29 @@ bool key_value(std::string line, bool first, std::string& key, std::string& valu
     return true;
 }
 
+// Where a key of the picture's colour is kept, or null for another key.
+int* colour_key(const std::string& key, picture::Colour& c) {
+    return key == "brightness" ? &c.brightness : key == "contrast" ? &c.contrast : key == "saturation" ? &c.saturation : key == "gamma" ? &c.gamma : nullptr;
+}
+
 }  // namespace
+
+bool settings_colour(const std::string& path, picture::Colour& out) {
+    std::ifstream f(utf8_path(path));
+    if (!f) return false;
+    picture::Colour c;
+    std::string line, key, value;
+    bool first = true;
+    while (std::getline(f, line)) {
+        const bool read = key_value(line, first, key, value);
+        first = false;
+        int n = 0;
+        int* one = read ? colour_key(key, c) : nullptr;
+        if (one && number(value, -2000000000, 2000000000, n)) *one = std::clamp(n, picture::kColourLeast, picture::kColourMost);
+    }
+    out = c;
+    return true;
+}
 
 bool load_settings(const std::string& path) {
     std::ifstream f(utf8_path(path));
@@ -182,6 +208,12 @@ bool load_settings(const std::string& path) {
                 jvm::log("player: settings: anti_aliasing=%s is no choice any more (MSAA left the game's picture as it was): CMAA 2 in its place",
                          value.c_str());
                 ok = true;
+            }
+        } else if (int* one = colour_key(key, s.colour)) {
+            // Each of the picture's four, a number out of -100 to 100 held to it.
+            if ((ok = number(value, -2000000000, 2000000000, n))) {
+                *one = std::clamp(n, picture::kColourLeast, picture::kColourMost);
+                if (*one != n) jvm::log("player: settings: %s=%s is out of -100 to 100: %d", key.c_str(), value.c_str(), *one);
             }
         } else if (key == "show_fps") {
             // Each corner's name to its kind, in the order of the enum, and on for the bottom right, the counter's own
@@ -266,6 +298,10 @@ bool load_settings(const std::string& path) {
              kCorners[static_cast<int>(s.show_fps)],
              s.audio_device.empty() ? "the default device" : "a chosen device", s.audio_exclusive ? "exclusive" : "shared",
              s.audio_buffer == 0 ? "a low" : s.audio_buffer == 1 ? "a normal" : "a safe", s.volume);
+    // The picture's colour on a line of its own, when it is not the game's.
+    if (!s.colour.own())
+        jvm::log("player: settings: brightness %+d, contrast %+d, saturation %+d, gamma %+d", s.colour.brightness, s.colour.contrast, s.colour.saturation,
+                 s.colour.gamma);
     // The rest of the sound on a line of its own.
     jvm::log("player: settings: music %d%%, effects %d%% of the volume; equaliser %s (low %+d, middle %+d, high %+d dB)", s.music_volume,
              s.effects_volume, s.eq.c_str(), s.eq_low, s.eq_mid, s.eq_high);

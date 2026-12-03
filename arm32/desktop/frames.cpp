@@ -6,6 +6,7 @@
 // saved as PNG files in the data folder's shots/, for checks to look at. Where the picture's passes run (post_pass.cpp),
 // the same frame as the game drew it is saved beside it, <name>-game.png: the passes' own work, pixel for pixel.
 #include "live.h"
+#include "post_pass.h"
 #include "player.h"
 
 #include "host.h"
@@ -191,6 +192,9 @@ void live_load(JavaVM*, JNIEnv*, const std::string&) {}
 void live_frame(EGLDisplay display, EGLSurface surface) {
     // The broadcast first, while the frame is the one that goes to the screen.
     desktop_live_frame(display, surface);
+    // Then the player's own brightness, contrast, saturation and gamma, for this PC's display alone: who watches a
+    // broadcast or a replay has a display of their own (one atomic load while they stand at their middle).
+    player::colour_frame(display, surface);
     // Then what the overlay's glass wants of it, read without the overlay over it (one atomic load while none is up).
     glass_frame(display, surface);
     // The frame's moment first, then the count: a reader that sees the count sees this frame's time or a later one.

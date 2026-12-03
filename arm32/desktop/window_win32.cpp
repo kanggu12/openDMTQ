@@ -57,6 +57,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <filesystem>
 #include <thread>
 #include <vector>
 
@@ -403,6 +404,29 @@ void boost_refreshes(bool on) {
     if (SUCCEEDED(hr)) boosted = on;
     jvm::log("player: dynamic refresh rate: the boost %s (0x%08lx)", on ? (SUCCEEDED(hr) ? "asked for" : "not given") : "let go",
              static_cast<unsigned long>(hr));
+}
+
+// The picture's colour as the settings file has it, whenever the launcher or its command line changes the file: the game
+// shows it at its next frame. The file is replaced whole each time, so it is there or it is not; a moment without it, or
+// one it cannot be read in, leaves the colour as it is, and the next look reads it.
+void follow_colour() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    const std::filesystem::path path = utf8_path(settings_path());
+    std::error_code error;
+    auto seen = std::filesystem::last_write_time(path, error);
+    picture::Colour now = settings().colour;
+    for (;;) {
+        Sleep(250);
+        const auto time = std::filesystem::last_write_time(path, error);
+        if (error || time == seen) continue;
+        picture::Colour read;
+        if (!settings_colour(settings_path(), read)) continue;
+        seen = time;
+        if (read == now) continue;
+        now = read;
+        post_colour(now);
+        jvm::log("player: the picture: brightness %+d, contrast %+d, saturation %+d, gamma %+d", now.brightness, now.contrast, now.saturation, now.gamma);
+    }
 }
 
 // The display's refreshes, as the runtime paces by them (pacing.h's g_display_vblank): DXGI wakes this thread at each
@@ -1932,6 +1956,11 @@ bool open_window(const std::string& title) {
     // The passes over the game's frames the PC's settings ask for (post_pass.h), before the game makes its surface: an
     // upscaler below 100 %, anti-aliasing. Neither asked for, the game's frames reach the window as they always did.
     post_configure(static_cast<int>(settings().upscaler), static_cast<int>(settings().anti_aliasing), settings().render_scale);
+    // The picture's brightness, contrast, saturation and gamma over all of it, when any is not the game's own.
+    post_colour(settings().colour);
+    // Changed while the game runs too, by the launcher's sliders beside it or its command line: the settings file's time
+    // looked at four times a second, and the file read when it changed. A thread of its own, so that no disk holds a frame.
+    if (!settings_path().empty()) std::thread(follow_colour).detach();
     if ((g_area_w != app().width || g_area_h != app().height) && settings().upscaler != Settings::Upscaler::kBilinear) {
         // The upscaler's own line follows at the first frame (post_pass.cpp), with the sizes it scales between.
         jvm::log("player: the game draws at %dx%d for an area of %dx%d (render scale %d%%), upscaled by %s", app().width, app().height, g_area_w,
