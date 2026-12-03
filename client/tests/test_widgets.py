@@ -9,8 +9,8 @@ from opendmtq_client import widgets
 
 class Brand(unittest.TestCase):
     def test_the_version_stands_close_to_the_wordmark(self):
-        # WIN-540: in the launcher and the installer, on the rows they share: the version's line as far from the Q as OPEN
-        # is from its own line (0.14 of the mark), and its words from the line by less than half their size.
+        # WIN-540: in the launcher and the installer, on the rows they share: the version's line 0.22 of the mark from
+        # the Q, and its words from the line by less than half their size.
         from opendmtq_client import art
         seen = []
         for mark, label in ((26, "PC CLIENT"), (24, "SETUP")):
@@ -30,7 +30,7 @@ class Brand(unittest.TestCase):
                     if words:
                         to_words.append((words[0] - line[-1] - 1) / scale)
                 seen.append((label, scale, round(min(to_line), 3), round(min(to_words), 1)))
-        self.assertTrue(all(0.09 <= line <= 0.19 and 4 <= words <= 8 for _, _, line, words in seen), seen)
+        self.assertTrue(all(0.17 <= line <= 0.27 and 4 <= words <= 8 for _, _, line, words in seen), seen)
 
 
 class Wheel(unittest.TestCase):

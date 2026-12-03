@@ -165,9 +165,9 @@ def brand(scale=1.0, version="", mark=26, label="PC CLIENT"):
     block = version_block(label, version, scale) if version else None
     if block is None:
         return logo
-    # The line as far from the Q as OPEN is from its own (0.42 of OPEN's size, 0.14 of the mark's), on the same rows: the
+    # The line 0.22 of the mark's height from the Q, about as far as the words are from the line, on the same rows: the
     # wordmark's picture ends in the room its lean takes, which the line, leaning alike, stands in.
-    gap = -int(round(0.16 * mark * scale))
+    gap = -int(round(0.08 * mark * scale))
     width = logo.width + gap + block.width
     height = max(logo.height, block.height)
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))

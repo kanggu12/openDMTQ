@@ -962,10 +962,11 @@ td.actions { width: 1%; text-align: right; }
 .stage-mark .logo .m { filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55)); }
 .stage-mark .logo .m b { background: linear-gradient(180deg, #f1ffe4 0%, var(--accent) 58%, #58c31b 100%); -webkit-background-clip: text; background-clip: text; }
 /* A line, then what this is over its number (--num its size: a display figure, the scale's heading size on a phone, then
-   growing with the wordmark from 20 px). Close to the wordmark, as its own parts are to each other: the line as far from
-   the Q as OPEN is from its line (0.42 of OPEN's size, 0.14 of the mark's), standing in the room the Q's lean takes, and
-   the words from the line by 0.42 of theirs. The launcher and the installer have it the same (client art.py brand()). */
-.server-ver { --num: var(--t-xl); --foot: clamp(4px, 1vw, 14px); position: relative; flex: none; display: grid; gap: 3px; margin-left: calc(var(--mark) * -0.09); padding: 0 0 var(--foot) calc(var(--num) * 0.42 + 2px); color: #fff; }
+   growing with the wordmark from 20 px). Close to the wordmark, with room on both sides of the line: the line 0.22 of the
+   mark's height from the Q, standing in the room the Q's lean takes, and the words from the line by 0.42 of their size
+   (by the small wordmark of a bar the two are the same 6 px). The launcher and the installer have it the same (client
+   art.py brand()). */
+.server-ver { --num: var(--t-xl); --foot: clamp(4px, 1vw, 14px); position: relative; flex: none; display: grid; gap: 3px; margin-left: calc(var(--mark) * -0.01); padding: 0 0 var(--foot) calc(var(--num) * 0.42 + 2px); color: #fff; }
 .server-ver::before { content: ""; position: absolute; left: 0; top: 2px; bottom: var(--foot); width: 2px; background: var(--accent); transform: skewX(-14deg); }
 .server-ver span { font: italic 800 var(--t-2xs)/1 var(--wide); letter-spacing: 0.08em; color: #d7dde4; }
 .server-ver b { font: 800 var(--num)/1.05 var(--display); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }

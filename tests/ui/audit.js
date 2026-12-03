@@ -2344,14 +2344,14 @@ async function portalFlows(contexts) {
   // (data-tip: under a pointer, on a press, on the focus).
   check('the home page shows the version beside the logo', /v\d+\.\d+\.\d+$/.test((await textOf(front, '.stage-mark')).trim())
     && await front.$eval('.server-ver', e => e.dataset.tip) === 'abc1234', await textOf(front, '.stage-mark'));
-  // Its line as near the wordmark as the wordmark's own parts are to each other, at every width: their boxes' distance
+  // Its line close to the wordmark at every width, with room between them: their boxes' distance
   // in the wordmark's height (its box has the room its last letter leans into), and the words' from the line in their own.
   const near = [];
   for (const [w, h] of [[360, 740], [768, 1000], [1280, 800], [1920, 1080]]) {
     await front.setViewport({ width: w, height: h });
     near.push([w, ...await front.evaluate(nearMark)]);
   }
-  check('the version stands close to the wordmark at every width', near.every(([, line, words]) => Math.abs(line) <= 0.1 && words <= 0.5), JSON.stringify(near));
+  check('the version stands close to the wordmark at every width', near.every(([, line, words]) => Math.abs(line) <= 0.15 && words <= 0.5), JSON.stringify(near));
   check('the front page offers the app and the broadcasts first',
     await front.$eval('.stage-acts .button', a => new URL(a.href).pathname).catch(() => '') === '/apk' && await visible(front, '#watch-live') && await visible(front, '.stage-meta a[href="download.php"]'));
   // The site's answers, its pages, files and JSON alike, are never shown inside another site's page, never taken for
@@ -2699,7 +2699,7 @@ async function portalFlows(contexts) {
     byMark.push([w, await textOf(bar, '.bar .logo .server-ver'), ...await bar.evaluate(nearMark).catch(() => [9, 9])]);
   }
   check('the bar fits at every width, with the longest name and the OFFLINE light', spilled.length === 0, spilled.join(', '));
-  check('the admin pages show the version by the wordmark at every width', byMark.every(([, said, line, words]) => /^ADMIN\s*v0\.9\.3$/.test(said.trim()) && Math.abs(line) <= 0.1 && words <= 0.5), JSON.stringify(byMark));
+  check('the admin pages show the version by the wordmark at every width', byMark.every(([, said, line, words]) => /^ADMIN\s*v0\.9\.3$/.test(said.trim()) && Math.abs(line) <= 0.15 && words <= 0.5), JSON.stringify(byMark));
   await bar.close();
   await linkTo('');
   await linker.close();
