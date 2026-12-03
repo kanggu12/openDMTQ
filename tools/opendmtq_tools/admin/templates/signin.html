@@ -7,8 +7,9 @@
 {% from "settings_macros.html" import icon, sprite with context %}
 {% from "signin_macros.html" import sso_sprite, mark, chips, copy_address with context %}
 {# A form of one button, sent in place: what it does and to which service. #}
-{# The button pressed last keeps the keyboard's place where the page came anew with it (a place earlier or later). #}
-{% macro act(s, action, words, cls='btn btn-sm', ask='', yes='') %}<form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}"{% if page.open == [s.id, action] %} autofocus{% endif %}{% if ask %} data-ask="{{ ask }}" data-yes="{{ yes }}"{% endif %}>{{ words }}</button></form>{% endmacro %}
+{# The button pressed last keeps the keyboard's place where the page came anew with it (a place earlier or later); at the end of
+   the order, where it is no more, the other one has it. #}
+{% macro act(s, action, words, cls='btn btn-sm', ask='', yes='') %}<form method="post" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}"{% if page.open == [s.id, action] or (page.open[0] == s.id and (page.open[1] == 'up' and s.first and action == 'down' or page.open[1] == 'down' and s.last_place and action == 'up')) %} autofocus{% endif %}{% if ask %} data-ask="{{ ask }}" data-yes="{{ yes }}"{% endif %}>{{ words }}</button></form>{% endmacro %}
 {# A sign-in of the owner's own through the service, in a window of its own: the page it ends on says what came of it. #}
 {% macro try(s, cls='btn') %}<form method="post" target="_blank" rel="noopener"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="try"><input type="hidden" name="service" value="{{ s.id }}"><button class="{{ cls }}">{{ t('sso.go_try') }}</button></form>{% endmacro %}
 <section class="card settings sign-in-ways" id="sign-in-ways">
@@ -49,7 +50,7 @@
           {% if s.kind == 'oidc' and s.state.key != 'address' %}<tr class="across"><td>{{ t('sso.redirect') }}</td><td>{{ copy_address(s.return_url) }}</td></tr>{% endif %}
         </table>
         <section class="sign-ins" aria-labelledby="way-{{ s.id }}-last"><h4 id="way-{{ s.id }}-last">{{ t('sso.events') }}</h4>
-          {% if s.events %}<ol>{% for e in s.events %}<li><span class="lamp {{ e.lamp }}"></span><span class="who">{% if e.who %}<b>{{ e.who }}</b> {% endif %}{{ e.words }}{% if e.more %} <span class="more">{{ t('sso.came_more', n=e.more) }}</span>{% endif %}</span><span class="when" data-tip="{{ e.at }}" tabindex="0">{{ e.door ~ ' · ' if e.door else '' }}{{ e.ago }}</span>{% if e.why %}<span class="why">{{ e.why }}</span>{% endif %}</li>{% endfor %}</ol>
+          {% if s.events %}<ol>{% for e in s.events %}<li><span class="lamp {{ e.lamp }}"></span><span class="who">{% if e.who %}<b>{{ e.who }}</b> {% endif %}{{ e.words }}{% if e.times > 1 %} <span class="more">{{ t('sso.came_times', n=e.times) }}</span>{% endif %}</span><span class="when" data-tip="{{ e.at }}" tabindex="0">{{ e.door ~ ' · ' if e.door else '' }}{{ e.ago }}</span>{% if e.why %}<span class="why">{{ e.why }}</span>{% endif %}</li>{% endfor %}</ol>
           {% else %}<p class="meta">{{ t('sso.events_none') }}</p>{% endif %}
         </section>
       </div>
@@ -58,8 +59,8 @@
         {% if s.kind == 'oidc' and s.state.go not in ('try', 'on') and s.state.key != 'secret' %}{{ try(s, 'btn btn-sm') }}{% endif %}
         {% if s.state.go not in ('change', 'put') %}<a class="btn btn-sm" href="#sheet-{{ s.id }}" role="button" data-sheet="sheet-{{ s.id }}" aria-haspopup="dialog">{{ t('set.change') }}</a>{% endif %}
         {% if s.on %}{{ act(s, 'off', t('sso.turn_off')) }}{% endif %}
-        {# Which order it is: the one of the buttons on the sign-in pages. #}
-        {% if not (s.first and s.last_place) %}<span class="order" role="group" aria-labelledby="way-{{ s.id }}-order"><span id="way-{{ s.id }}-order">{{ t('sso.move_title') }}</span>{% if not s.first %}{{ act(s, 'up', t('sso.move_up')) }}{% endif %}{% if not s.last_place %}{{ act(s, 'down', t('sso.move_down')) }}{% endif %}</span>{% endif %}
+        {# Which order it is: the one of the buttons on the sign-in pages, or the one the directories are asked in. #}
+        {% if not (s.first and s.last_place) %}<span class="order" role="group" aria-labelledby="way-{{ s.id }}-order"><span id="way-{{ s.id }}-order">{{ s.order }}</span>{% if not s.first %}{{ act(s, 'up', t('sso.move_up')) }}{% endif %}{% if not s.last_place %}{{ act(s, 'down', t('sso.move_down')) }}{% endif %}</span>{% endif %}
         <span class="grow"></span>{{ act(s, 'remove', t('sso.remove'), 'btn btn-sm btn-danger', tp('sso.remove_ask', name=s.name), tp('sso.remove')) }}
       </div>
     </div></div>

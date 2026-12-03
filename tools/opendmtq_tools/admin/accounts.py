@@ -252,12 +252,13 @@ def service_action(action, name, service):
 
 def look_up(account, service, login):
     """A directory's person by their ID there, said in the sheet's list before they are linked; why not, for one who signs in to
-    another account, and for an account that has its person there."""
+    another account, and for an account that has its person there. The ID typed is what is looked at, and changed where it is
+    nobody's, or somebody's who has an account."""
     try:
         person, _ = signin_work.person(service, login, account)
         lines = [{"state": "ok", "label": person.who, "note": person.name if person.name != person.who else "", "certs": False}]
     except Refused as e:
-        lines = [{"state": "bad", "label": t("sso.step_base"), "note": e.words, "certs": False}]
+        lines = [{"state": "bad", "label": login, "note": e.words, "certs": False, "put": "login" if e.code in ("nobody", "several", "person_linked") else ""}]
     signin_forms.keep_check("link-check", lines[0]["state"] != "bad", lines)
 
 

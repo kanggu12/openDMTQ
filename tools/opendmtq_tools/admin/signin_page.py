@@ -153,6 +153,9 @@ def check_lines(kind, answer):
         asks = next((s for s in mine if s["state"] == "ask"), None)
         if stopped:
             values = stopped["values"]
+            if keys[0] == "person" and values.get("login"):
+                # The ID that was typed, which is what is wrong.
+                label = values["login"]
             note = sentence(why_words(stopped["why"], values), values.values())
             fix = f"sso.fix_{stopped['why']}"
             put, certs = owner.put_right(stopped["why"], kind), stopped["why"] in owner.CERT_WHYS
@@ -249,24 +252,24 @@ def event(e):
     told = why != "cancelled" and e["outcome"] in ("refused", "down", "not_allowed", "off")
     return {"ago": ago(e["at"]), "at": datetime.datetime.fromtimestamp(e["at"]).strftime("%Y-%m-%d %H:%M"), "who": who,
             "door": t(door) if door else next((d["words"] for d in doors([e.get("door")])), ""), "words": t(owner.came(e)), "lamp": lamp,
-            "why": sentence(why_words(why, {"login": who, **(e.get("values") or {})}), (who,)) if told else "", "more": e.get("more", 0)}
+            "why": sentence(why_words(why, {"login": who, **(e.get("values") or {})}), (who,)) if told else "", "times": e.get("times", 1)}
 
 
 def by_person(events):
-    """The newest sign-in of each person among a service's last ones, the newest first, with how many more there were of theirs
-    (more): one person's many wrong passwords hide nobody else. The owner's own trials and links are theirs alone, and those
-    nobody's name is known of are one for each reason."""
+    """What came of each person's sign-ins among a service's last ones, each once, the newest first, with how often it did (times): one
+    person's many wrong passwords hide nobody else. The owner's own trials and links are apart from them."""
     newest = {}
     for e in events:
-        who = (e.get("who") or "").casefold()
-        seen = newest.setdefault((who, e.get("door") in owner.OWNERS, "" if who else (e["outcome"], e.get("why"))), {**e, "more": -1})
-        seen["more"] += 1
+        # What is said of it is what makes it the same: a wrong password and a wrong ID are one.
+        same = ((e.get("who") or "").casefold(), e.get("door") in owner.OWNERS, owner.came(e), "" if e["outcome"] == "wrong" else e.get("why"))
+        newest.setdefault(same, {**e, "times": 0})["times"] += 1
     return list(newest.values())[:PEOPLE_SHOWN]
 
 
 def service(row, first=False, last=False):
     """A service's row (the sign-in module's public() with its return address' state and its last sign-ins) as its tile, its
-    details and its change read it."""
+    details and its change read it. first, last: its place among those of its kind: the buttons of the sign-in pages, or the
+    directories, which are asked one after the other."""
     # settings.py is imported once the API's table is there, as lifecycle.py does it.
     from . import settings
     preset = BY_KEY.get(row.get("preset")) or BY_KEY[row["kind"]]
@@ -293,7 +296,7 @@ def service(row, first=False, last=False):
             # (Nobody can have signed in with one that was never on: where it is then.)
             "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else owner.host_of(row) if row.get("never_on") else t("sso.last_none"),
             "return_url": (row.get("returns") or {}).get("now", ""), "events": [event(e) for e in by_person(row.get("events") or [])],
-            "on": bool(row.get("on")), "linked": row.get("linked", 0), "first": first, "last_place": last, "asks": asks["key"], "form": signin_forms.values(row)}
+            "on": bool(row.get("on")), "linked": row.get("linked", 0), "first": first, "last_place": last, "order": t("sso.move_title_ldap" if ldap else "sso.move_title"), "asks": asks["key"], "form": signin_forms.values(row)}
 
 
 def new_values():
@@ -457,7 +460,8 @@ def page_values():
     # The steps that add one have the address of the service they kept on their way, which is registered by now.
     addresses = signin_work.new_addresses([r for r in listed if r["id"] != draft])
     addresses.update({r["preset"]: (r["key"], r["returns"]["now"]) for r in listed if r["id"] == draft and r["kind"] == "oidc"})
-    return {"local": local_accounts(), "services": [service(r, i == 0, i == len(listed) - 1) for i, r in enumerate(listed)],
+    of_kind = {r["id"]: [one["id"] for one in listed if one["kind"] == r["kind"]] for r in listed}
+    return {"local": local_accounts(), "services": [service(r, of_kind[r["id"]][0] == r["id"], of_kind[r["id"]][-1] == r["id"]) for r in listed],
             "choices": choices(addresses, [r["name"] for r in listed if r["id"] != draft]), "new": new_values(),
             # (Its address as it was understood, by its fields: a whole one that was pasted is cut to the part that is asked for.)
             "answers": next(({f"{r['preset']}_{k}": v for k, v in r["answers"].items()} for r in listed if r["id"] == draft), {}),

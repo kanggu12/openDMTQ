@@ -3,7 +3,7 @@
    one-time link they get. One sheet for the whole list: the button that opens it says whose account it is (data-account,
    admin.js), or the page's address does (link). #}
 {% from "settings_macros.html" import icon, head, foot, steps, checklist with context %}
-{% from "signin_macros.html" import mark with context %}
+{% from "signin_macros.html" import mark, check_acts with context %}
 {% set one = services|length == 1 %}
 {% set ldap = services|selectattr('kind', 'equalto', 'ldap')|map(attribute='id')|join(',') %}
 {% set oidc = services|selectattr('kind', 'equalto', 'oidc')|map(attribute='id')|join(',') %}
@@ -27,8 +27,8 @@
       {# Found by the service account, and said who it is before anything is linked. #}
       <fieldset class="step sign-in-check" data-page="found" data-path="link" data-check data-go="{{ t('sso.link_go') }}"{% if not one %} data-when="service={{ ldap }}"{% endif %}>
         <legend class="step-title">{{ t('sso.link_found_title') }}</legend>
-        {{ checklist('link-check', [t('sso.step_base')]) }}
-        <div class="check-acts"><button class="btn btn-sm" formnovalidate data-inplace data-run name="step" value="check">{{ t('set.check_again') }}</button></div>
+        {{ checklist('link-check', [t('sso.step_base')], puts=True) }}
+        {{ check_acts([('login', t('sso.put_login'))]) }}
         <div class="go-inline"><button class="btn btn-primary">{{ t('sso.link_go') }}</button></div>
       </fieldset>{% endif %}
       {% if oidc %}<fieldset class="step" data-page="once" data-path="link" data-go="{{ t('sso.link_make') }}"{% if not one %} data-when="service={{ oidc }}"{% endif %}>

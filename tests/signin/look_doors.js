@@ -136,6 +136,8 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
     await page.waitForSelector('.account-made #link-message', { timeout: 10000 }).catch(() => {});
     await pause(300);
     await measure('link made');
+    const gap = await page.evaluate(() => document.querySelector('#link-message').getBoundingClientRect().top - document.querySelector('.account-made .meta').getBoundingClientRect().bottom);
+    check(`${tagged()} link made: room between the line and the message`, gap >= 10, gap);
     await shot('accounts-link-3-made');
     // In a directory: the person looked up, then linked.
     for (const [login, word] of [['taemin.k', 'found'], ['yuna.s', 'taken'], ['yerin', 'nobody']]) {
@@ -151,6 +153,15 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
       await step(`accounts-link-5-${word}`, `link ${word}`, 'found');
       const can = await page.$$eval('#sheet-link .btn-primary', all => all.filter(b => b.getClientRects().length).every(b => !b.disabled));
       check(`${tagged()} link ${word}: linked only where there is somebody for it`, can === (word === 'found'), can);
+      // An ID that is nobody's, or somebody's who has an account: the button is the one that changes it.
+      const acts = await page.$$eval('#sheet-link .step.on .check-acts button', all => all.filter(b => b.getClientRects().length).map(b => `${b.dataset.put || 'again'} ${b.classList.contains('btn') ? 'button' : 'link'}`).join());
+      check(`${tagged()} link ${word}: what puts it right`, acts === (word === 'found' ? 'again button' : 'login button,again link'), acts);
+      const said = await page.$eval('#sheet-link .step.on .checks .what', e => e.textContent);
+      check(`${tagged()} link ${word}: the ID that was looked up`, said === login, said);
+      if (word === 'found') continue;
+      await page.click('#sheet-link .step.on .check-acts [data-put=login]');
+      await pause(200);
+      check(`${tagged()} link ${word}: its button leads to the ID`, await page.$eval('#sheet-link .on[data-page]', p => p.dataset.page) === 'login');
     }
   };
 };

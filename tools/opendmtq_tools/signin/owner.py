@@ -373,6 +373,9 @@ def came(event):
     if event.get("why") in events.NOT_ASKED:
         # Nobody looked at that password: it may have been right.
         return "sso.came_not_asked"
+    if event["outcome"] == "down" and put_right(event.get("why"), ""):
+        # It answered, and this server could not go on with it: as its tile says it.
+        return "sso.came_stopped"
     own = OWNERS.get(event.get("door"), ("", {}))[1]
     return own.get(event["outcome"]) or CAME.get(event["outcome"], "sso.came_refused")
 
@@ -494,13 +497,17 @@ def _noted(db, provider, answer):
 
 
 def move(db, provider_id, by):
-    """A service one place earlier (by -1) or later (1) in the order: every id in its new order. Raises provider_gone."""
-    ids = [p.id for p in providers.listed(db)]
-    if provider_id not in ids:
+    """A service one place earlier (by -1) or later (1) among those of its kind, as a sign-in page has the buttons of the one and asks
+    the directories in the order of the other: every id in its new order. Raises provider_gone."""
+    listed = providers.listed(db)
+    kind = next((p.kind for p in listed if p.id == provider_id), None)
+    if kind is None:
         raise SignInError("provider_gone")
-    at = ids.index(provider_id)
-    to = min(max(at + by, 0), len(ids) - 1)
-    ids.insert(to, ids.pop(at))
+    ids, same = [p.id for p in listed], [p.id for p in listed if p.kind == kind]
+    beside = same[min(max(same.index(provider_id) + by, 0), len(same) - 1)]
+    to = ids.index(beside)
+    ids.remove(provider_id)
+    ids.insert(to, provider_id)
     return providers.order(db, ids)
 
 

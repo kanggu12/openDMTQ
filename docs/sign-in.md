@@ -368,8 +368,8 @@ Most directories lock a person after a number of wrong passwords, and one typed 
 - The service's tile says what is wrong, and its button is the one that puts it right: **Change** opens at the step of
   the address, the secret or the certificate it is about, and **Test the connection** asks a service again that did not
   answer.
-- **Test** under **Details** goes through the whole check again. The last sign-ins are there too, the newest of each
-  person: who, when, where, how many more, and why one did not go through.
+- **Test** under **Details** goes through the whole check again. The last sign-ins are there too, for each person what
+  came of them and how often, with when, where, and why one did not go through.
 - What the person reads on the sign-in page is short, and says no more of the service than they need. The reason in full
   is in those last sign-ins, and the [log of changes](admin.md#the-pages) has who signed in with what.
 

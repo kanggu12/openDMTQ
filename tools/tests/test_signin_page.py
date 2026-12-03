@@ -254,8 +254,8 @@ class Pages(unittest.TestCase):
         self.assertIn("'where' if step == 'return'", page)
 
     def test_the_last_sign_ins_are_people(self):
-        # PAGE-345: the newest of each person, with how many more there were; the owner's own doors and somebody's change of mind
-        # in their own words.
+        # PAGE-345: what came of each person's sign-ins, once, with how often it did; the owner's own doors and somebody's change of
+        # mind in their own words.
         now = int(time.time())
         one = lambda who, outcome, why="", door="site", ago=0: {"at": now - ago, "who": who, "door": door, "outcome": outcome, "why": why, "values": {}, "account": ""}
         rows = [one("juno", "wrong", "password_wrong", ago=n) for n in range(40)] + [one("Juno", "ok", ago=50), one("sena", "ok", ago=60),
@@ -263,15 +263,19 @@ class Pages(unittest.TestCase):
                 one("mina", "not_allowed", "rules_refuse", "test", 95), one("mina", "ok", door="link", ago=99)]
         with admin.app.test_request_context("/"):
             shown = [signin_page.event(e) for e in signin_page.by_person(rows)]
-            self.assertEqual([(e["who"], e["words"], e["more"]) for e in shown], [
-                ("juno", "Wrong ID or password", 40), ("sena", "Signed in", 0), ("", "Cancelled", 1), ("mina", "Could sign in", 2)])
-            self.assertEqual([(e["lamp"], e["door"]) for e in shown[2:]], [("off", "Players' site"), ("on", "Try signing in")])
+            self.assertEqual([(e["who"], e["words"], e["times"]) for e in shown], [
+                ("juno", "Wrong ID or password", 40), ("Juno", "Signed in", 1), ("sena", "Signed in", 1), ("", "Cancelled", 2),
+                ("mina", "Could sign in", 1), ("mina", "Could not sign in", 1), ("mina", "Linked", 1)])
+            self.assertEqual([(e["lamp"], e["door"]) for e in shown[3:5]], [("off", "Players' site"), ("on", "Try signing in")])
             self.assertEqual(signin_page.event(rows[-1])["words"], "Linked")
             self.assertEqual(signin_page.event(rows[-2])["words"], "Could not sign in")
             # A password that was not even sent is no wrong one, and no trouble of the service's.
             stopped = signin_page.event(one("juno", "refused", "person_stopped"))
             self.assertEqual((stopped["words"], stopped["lamp"]), ("Not checked", "off"))
             self.assertIn("juno", str(stopped["why"]))
+            # A service that answered, and would not go on with this server, is not one that did not answer.
+            self.assertEqual([signin_page.event(one("juno", "down", why))["words"] for why in ("no_answer", "timeout", "client_wrong", "tls_authority")],
+                             ["No answer", "No answer", "Cannot connect", "Cannot connect"])
             many = [one(f"person-{n}", "ok", ago=n) for n in range(30)]
             self.assertEqual(len(signin_page.by_person(many)), signin_page.PEOPLE_SHOWN)
 
