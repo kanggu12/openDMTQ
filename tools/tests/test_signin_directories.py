@@ -145,6 +145,22 @@ class Directories(SignedIn):
                         there.had(sena, time.time() + there.later)
                     self.assertEqual(self.sign_in(db, "sena").why, "person_locked")
 
+    def test_someone_who_is_off_there(self):
+        # SSO-069: switched off or locked at the directory, whatever password they type: they are told so each time, and not that
+        # they typed too many wrong ones; switched on again they sign in at once.
+        for db in self.each():
+            there = self.made()
+            sena = there.person("sena")
+            p = self.kept(db, there, tries=2)
+            for answer, why in (((53, "Account inactivated. Contact system administrator.", None), "person_off"),
+                                ((49, "80090308: LdapErr: DSID-0C090447, comment: AcceptSecurityContext error, data 775, v4563", None), "person_locked")):
+                there.bound[sena] = answer
+                self.assertEqual([self.sign_in(db, "sena").why for _ in range(4)], [why] * 4)
+            there.bound.clear()
+            self.assertEqual(self.sign_in(db, "sena").account, "sena")
+            providers.remove(db, p.id)
+            db.execute("DELETE FROM SiteUser")
+
     def test_a_lock_that_is_not_shown(self):
         # SSO-069: a directory that shows how it locks and not its counts, and one that shows neither, with the owner's own number of
         # wrong ones; where the first wrong one locks, people still sign in.

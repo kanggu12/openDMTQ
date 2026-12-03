@@ -672,8 +672,8 @@ def ask(directory, login, password, limit=None):
         if limit is not None and e.why == "password_expired":
             # Theirs, and to be changed: they come back with another one.
             limit.right()
-        elif limit is not None and (e.outcome == "down" or e.why in ("person_tries", "person_stopped")):
-            # Cut off before the directory said anything of it, or not sent.
+        elif limit is not None and (e.outcome in ("down", "off") or e.why in ("person_tries", "person_stopped")):
+            # Cut off before the directory said anything of it, or not sent; or theirs cannot sign in, whatever the password is.
             limit.unasked()
         elif limit is not None:
             limit.wrong()
