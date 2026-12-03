@@ -12,7 +12,7 @@ import urllib.parse
 from flask import flash, redirect, request, session, url_for
 from markupsafe import Markup
 
-from ..signin import certs, owner, presets, providers
+from ..signin import certs, mapping, owner, presets, providers
 from ..signin.errors import BadFields
 from . import lifecycle, signin_work
 from .core import Refused, t
@@ -82,6 +82,21 @@ def pem(name):
     return None if typed in (None, KEPT) else typed.strip()
 
 
+def groups_of(form, name):
+    """The groups of a field, a directory's by the place that was shown or chosen under it (<name>_place and what comes after it)."""
+    at = {mapping.own_name(place).casefold(): place for key, sent in form.lists() if key.startswith(f"{name}_place") for place in sent}
+    return [at.get(group.casefold(), group) for group in owner.names_of(form.get(name, ""))]
+
+
+def groups_shown(groups):
+    """The same back: {"text", "places"} of a field's groups. One whose name would not say which it is (two of one name, a comma in
+    it) stands there with its whole place."""
+    names = [owner.called(group) for group in groups]
+    alone = [names.count(name) == 1 and "," not in name for name in names]
+    return {"text": ", ".join(name if ok else group for name, group, ok in zip(names, groups, alone)),
+            "places": [{"name": name, "place": group} for name, group, ok in zip(names, groups, alone) if ok and mapping.is_place(group)]}
+
+
 def given_of(form, preset_id, kept=True):
     """What a form of the steps says, in the owner's names; a step that was not on its way sends nothing, and leaves its part
     as it is. preset_id: the service it is about; the form names the one its first answers are asked as (the issuer whole, for
@@ -105,8 +120,8 @@ def given_of(form, preset_id, kept=True):
         if text is not None:
             out[name] = text
     if "who" in form:
-        out.update(who=form["who"], groups=owner.names_of(form.get("groups", "")), domain=form.get("domain", "").strip(),
-                   doors=form.getlist("door"), admin_groups=owner.names_of(form.get("admins", "")))
+        out.update(who=form["who"], groups=groups_of(form, "groups"), domain=form.get("domain", "").strip(),
+                   doors=form.getlist("door"), admin_groups=groups_of(form, "admins"))
     if form.get("links"):
         out["links"] = form["links"]
     if not kept and form.get(f"{asks}_key"):
@@ -131,8 +146,8 @@ def values(row):
     # A kept certificate by its subject, as no file names it.
     subject = {name: (settings.describe_cert(s[name]) or {}).get("subject") or name for name in kept if kept[name] == KEPT}
     return {**(row.get("answers") or {}), "issuer": s.get("issuer", ""), **plain, "sign_out_there": bool(s.get("sign_out_there")), **hosts(s.get("urls")),
-            "ca": kept["ca"], "ca_kept": subject.get("ca", ""), "cert": kept["client_cert"], "cert_kept": subject.get("client_cert", ""), "key": key, "who": people["who"], "groups": ", ".join(people["groups"]),
-            "domain": people["domain"], "admins": ", ".join(people["admin_groups"]), "doors": list(row.get("doors") or []), "name": row["name"]}
+            "ca": kept["ca"], "ca_kept": subject.get("ca", ""), "cert": kept["client_cert"], "cert_kept": subject.get("client_cert", ""), "key": key, "who": people["who"], "groups": groups_shown(people["groups"]),
+            "domain": people["domain"], "admins": groups_shown(people["admin_groups"]), "doors": list(row.get("doors") or []), "name": row["name"]}
 
 
 # ------------------------------------------------------------------------------------------------ what came of it
@@ -162,10 +177,12 @@ def whole(anchor=""):
 
 def say_wrong(error, form_id, form):
     """A refusal of a form of the steps: beside the field it is about, else as the page's own words."""
-    fields = error.extra.get("fields") or {}
-    if fields and in_place():
-        name, reason = next(iter(fields.items()))
-        session["signin_wrong"] = {"form": form_id, "field": field_of(name, form), "words": str(signin_work.said(name, reason))}
+    name = next(iter(error.extra.get("fields") or {}), "")
+    # (The groups are asked in a step of their own: another change finds one gone, or twice, as well.)
+    if name and in_place() and (name not in ("groups", "admin_groups") or "who" in form):
+        # With the places to choose from, where several groups have one name.
+        session["signin_wrong"] = {"form": form_id, "field": field_of(name, form), "words": error.extra["says"],
+                                   "places": [[field_of(c["field"], form), c["group"], c["places"]] for c in error.extra.get("choices", ())]}
     elif error.words is not None:
         flash(error.words, error.tone)
 
@@ -181,7 +198,8 @@ def check(form, service, preset_id, form_id, region):
         answer = signin_work.test(given, service, form.get("try_login", "").strip()[:200])
         lines, ok = signin_page.check_lines(kind, answer), answer["ok"]
         if ok and form.get("action") == "add":
-            service = keep_draft(given, service).id
+            # (Who may sign in is asked after it, and looked at when they are kept.)
+            service = keep_draft({k: v for k, v in given.items() if k not in owner.PEOPLE}, service).id
     except (BadFields, Refused) as e:
         refused = signin_work.refusal(e, preset_id) if isinstance(e, BadFields) else e
         say_wrong(refused, form_id, form)

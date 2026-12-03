@@ -27,7 +27,7 @@ HAVE_FLASK = importlib.util.find_spec("flask") is not None
 if HAVE_FLASK:
     from opendmtq_tools import admin
     from opendmtq_tools.admin import signin_forms
-    from tests import test_admin, test_signin, test_signin_providers
+    from tests import made_directory, test_admin, test_signin, test_signin_providers
 
 PAGE = "/opendmtq/admin/signin"
 ACCOUNTS = "/opendmtq/admin/accounts"
@@ -150,8 +150,8 @@ class OnAServer(unittest.TestCase):
     @staticmethod
     def wrong(page):
         """What is not right in a form of the steps, as the page hands it to its script: (the form, the field, the words)."""
-        m = re.search(r'<p id="sign-in-wrong" data-region hidden(?: data-form="([^"]*)" data-field="([^"]*)")?>([^<]*)</p>', page)
-        return m.group(1), m.group(2), html.unescape(m.group(3))
+        m = re.search(r'<div id="sign-in-wrong" data-region hidden(?: data-form="([^"]*)" data-field="([^"]*)" data-words="([^"]*)")?>', page)
+        return m.group(1), m.group(2), html.unescape(m.group(3) or "")
 
 
 class Steps(OnAServer):
@@ -405,6 +405,62 @@ class Directory(OnAServer):
         self.assertIn('name="filter" value="(cn={login})"', sheet)
         self.assertIn('name="attr_login" value=""', sheet)
 
+    def test_the_groups_a_person_types(self):
+        # SSO-123: a place in a directory has commas of its own.
+        players, admins = "cn=players,ou=groups,dc=corp,dc=example", "CN=Domain Admins,CN=Users,DC=corp,DC=example"
+        for text, want in [("players, regulars\n", ["players", "regulars"]), (f"{players}, regulars", [players, "regulars"]),
+                           (f"regulars,{admins}, {players},staff", ["regulars", admins, players, "staff"]),
+                           ("cn=a,ou=g,o=corp,cn=b,ou=g,o=corp", ["cn=a,ou=g,o=corp", "cn=b,ou=g,o=corp"]),
+                           (r"cn=Lee\, Juno,dc=corp,dc=example", [r"cn=Lee\, Juno,dc=corp,dc=example"]), ("players, players,,", ["players"])]:
+            with self.subTest(text):
+                self.assertEqual(owner.names_of(text), want)
+
+    def test_a_group_is_the_one_that_is_meant(self):
+        # SSO-123: a directory with two groups of one name, asked over LDAP.
+        there = made_directory.Directory()
+        there.__enter__()
+        self.addCleanup(there.__exit__)
+        there.person("sena", groups=[there.group("players")])
+        school, staff = there.group("players", "ou=school,dc=example,dc=test"), there.group("staff")
+        mine = there.url.partition("://")[2]
+        steps = {"preset": "openldap", "host": mine.split(":")[0], "port": mine.split(":")[1], "bind_dn": made_directory.READER, "bind_password": "reader",
+                 "base": "ou=people,dc=example,dc=test", "ca_path": there.ca, "who": "groups", "door": ["site", "admin"], "name": "Books"}
+        # The check that comes first keeps the service without looking at who may sign in, which is asked after it.
+        page = self.post(self.steps(**steps, step="check", groups="nobodys"), script=True, follow_redirects=True).get_data(as_text=True)
+        self.assertIn('id="add-check-ldap" data-region data-ok="1"', page)
+        draft = self.kept()[-1].id
+        send = lambda **more: self.post(self.steps(**steps, service=draft, **more), script=True, follow_redirects=True).get_data(as_text=True)
+        self.assertEqual(self.wrong(send(groups="nobodys, staff")), ("add-form", "groups", "The directory has no group named nobodys."))
+        # Two have the name: both places to choose from, under the field, for each field that names them.
+        page = send(groups="players, staff", admins="players")
+        self.assertEqual(self.wrong(page), ("add-form", "admins", "The directory has several groups named players. Choose one."))
+        picks = re.findall(r'name="(\w+)_place_(\d)" value="([^"]+)"', page)
+        self.assertEqual(sorted(picks), sorted((field, n, at) for field, n in (("admins", "1"), ("groups", "2")) for at in (school, "cn=players,ou=groups,dc=example,dc=test")))
+        self.assertTrue(self.kept()[-1].never_on)
+        # One chosen: kept by its place, which stands small under its name.
+        send(groups="Players, staff", groups_place_2=school, admins="staff")
+        one = self.kept()[-1]
+        self.assertEqual((one.on, [(r["group"], r["role"]) for r in one.rules["rules"]]), (True, [(staff, "admin"), (school, "player"), (staff, "player")]))
+        page = self.page()
+        tile = page[page.index(f'id="way-{one.id}-more"'):]
+        self.assertIn(f'<td>Members of players, staff<span class="set-note">{school}</span><span class="set-note">{staff}</span></td>', tile)
+        sheet = page[page.index(f'id="w-{one.id}-who"'):]
+        self.assertIn('name="groups" value="players, staff"', sheet)
+        self.assertIn(f'<p class="set-note" data-group="players"><input type="hidden" name="groups_place" value="{school}">{school}</p>', sheet)
+        # Sent again as it stands there it is the same group; another is asked about again.
+        who = {"action": "who", "of": "service", "service": one.id, "who": "groups", "door": ["site"], "name": "Books", "admins": ""}
+        self.post({**who, "groups": "players", "groups_place": [school, staff]}, script=True)
+        self.assertEqual([r["group"] for r in self.kept()[-1].rules["rules"]], [school])
+        page = self.post({**who, "groups": "players"}, script=True, follow_redirects=True).get_data(as_text=True)
+        self.assertEqual(self.wrong(page)[1], "groups")
+        # The API says the places too.
+        with admin.app.test_request_context():
+            _, token = admin.tokens.make("groups", "write", ("admin", True, None))
+        token = {"Authorization": "Bearer " + token}
+        answer = self.install.client.put(f"/opendmtq/api/v1/sign-in/providers/{one.id}", json={"groups": ["players"]}, headers=token)
+        self.assertEqual((answer.status_code, answer.json["error"]["fields"], answer.json["error"]["choices"]),
+                         (400, {"groups": "group_twice"}, [{"field": "groups", "group": "players", "places": ["cn=players,ou=groups,dc=example,dc=test", school]}]))
+
     def test_a_certificate_is_kept_in_the_server(self):
         with tempfile.TemporaryDirectory() as folder:
             made = test_signin.made_up_certificates(folder)
@@ -477,10 +533,13 @@ class Directory(OnAServer):
             came["now"] = handoff.Arrived("ok", "", "admin", "x", "Active Directory", "minseo", "minseo", True)
             self.assertEqual(sign_in("minseo", "theirs").status_code, 302)
             self.assertEqual(asked, [("minseo", "theirs", "admin")])
-            for outcome, why, says in [("wrong", "password_wrong", "Wrong ID or password"), ("not_allowed", "not_admin", "minseo of Active Directory has no admin rights"),
+            for outcome, why, says in [("wrong", "password_wrong", "Wrong ID or password"),
+                                       ("wrong", "person_tries", "Too many failed sign-ins for minseo. Try again in 17 minutes."), ("not_allowed", "not_admin", "minseo of Active Directory has no admin rights"),
                                        ("off", "person_locked", "minseo is locked at Active Directory"), ("down", "timeout", "Active Directory is not answering")]:
-                came["now"] = handoff.Arrived(outcome, why, "admin", "x", "Active Directory", "minseo")
-                with self.subTest(why):
+                came["now"] = handoff.Arrived(outcome, why, "admin", "x", "Active Directory", "minseo", values={"minutes": 17})
+                with self.subTest(why), admin.core.db() as con:
+                    # (Each a first wrong one from here.)
+                    con.execute("DELETE FROM SignInTry")
                     self.assertIn(says, html.unescape(sign_in("minseo", "theirs").get_data(as_text=True)))
         with admin.core.db() as con:
             self.assertEqual([r[0] for r in con.execute("SELECT target FROM AuditLog WHERE what = 'login:ok' ORDER BY id DESC LIMIT 1")], ["minseo, 127.0.0.1, Active Directory"])

@@ -81,7 +81,7 @@ def services():
                              (5 * HOUR, "j.park", "admin", "not_allowed", "not_admin"), (DAY, "yuna", "site", "refused", "cancelled"),
                              (2 * DAY, "minseo", "launcher", "ok", ""))),
         provider("ad", "ldap", "Active Directory", players, {"urls": ["ldaps://dc1.corp.example:636"], "bind_dn": "dmtq@corp.example", "base": "", "ca": CA},
-                 groups=("dmtq-players", "Studio"), ok_at=ago(40 * MINUTE),
+                 groups=("CN=dmtq-players,OU=Groups,DC=corp,DC=example", "CN=Studio,OU=Groups,DC=corp,DC=example"), ok_at=ago(40 * MINUTE),
                  events=came((40 * MINUTE, "dohyun.lee", "site", "ok", ""), (2 * HOUR, "seoyeon", "site", "wrong", "password_wrong"),
                              (2 * HOUR, "seoyeon", "site", "ok", ""), (DAY, "t.cho", "launcher", "off", "person_locked"))),
         provider("google", "oidc", "Google", ["site"], {"issuer": "https://accounts.google.com", "client_id": "401822-dmtq.apps.googleusercontent.com"},
@@ -181,6 +181,17 @@ def find(db, provider, login, until=None):
         db.execute("DELETE FROM IdentityLink WHERE subject = 'id-yuna.s'")
         db.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at) VALUES (?, 'id-yuna.s', 'yuna', 'yuna.s', ?)", (provider.id, ago(DAY)))
     return Person("id-" + login, login, PEOPLE[login][0 if core.lang() == "ko" else 1], "", ["dmtq-players", "Studio", "VPN"])
+
+
+def group_places(db, kind, fields, old=None):
+    """The places of a directory's groups as a save looks for them: Studio is two of them, the others one each."""
+    rules = providers.whole_fields(kind, fields, old)["rules"].get("rules") or []
+    names = {n: rule["group"] for n, rule in enumerate(rules) if kind == "ldap" and "=" not in rule.get("group", "=")}
+    two = {f"rules.rules.{n}.group": [f"CN={name},OU={unit},DC=corp,DC=example" for unit in ("Groups", "Guests,OU=Building 2")]
+           for n, name in names.items() if name.casefold() == "studio"}
+    if two:
+        raise BadFields(dict.fromkeys(two, "group_twice"), two)
+    return {name: f"CN={name},OU=Groups,DC=corp,DC=example" for name in names.values()}
 
 
 def tried(db, kind, fields, old=None, return_url="", login="", password=""):
@@ -301,7 +312,7 @@ if __name__ == "__main__":
     with test_admin.Install() as install:
         accounts(install.db)
         # Nobody at the other end: what is asked of a service is answered here.
-        trial.run, ldap.find = tried, find
+        trial.run, ldap.find, providers._group_places = tried, find, group_places
         signin_work.this_pc.site_url = site_url
         # The server as it runs: healthy, at its address.
         core.server_health = lambda fresh=False: {"ok": True, "https": now["https"], "patch": "0.13.0"}

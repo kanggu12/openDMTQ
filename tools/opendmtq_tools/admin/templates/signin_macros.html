@@ -141,6 +141,10 @@
       </fieldset>
 {% endmacro %}
 
+{# Where a directory's groups are, small under the field that names them; the places to choose from come here as well, where
+   several groups have one name (admin.js). #}
+{% macro group_places(name, groups) %}<div data-places="{{ name }}">{% for g in (groups.places if groups else []) %}<p class="set-note" data-group="{{ g.name }}"><input type="hidden" name="{{ name }}_place" value="{{ g.place }}">{{ g.place }}</p>{% endfor %}</div>{% endmacro %}
+
 {# Who may sign in, and where: the people as three cards, their group or domain asked for under the one that needs it, then
    the places, and the group that gets admin rights where the admin pages are one of them. #}
 {% macro who_step(p, path, list, v, places) %}
@@ -152,7 +156,7 @@
           <label class="pick-card"><input type="radio" name="who" value="all"{% if v.who == 'all' %} checked{% endif %} data-short="{{ t('sso.who_all_short') }}"><span class="tile-ico">{{ icon('people') }}</span><b>{{ t('sso.who_all') }}</b><span>{{ t('sso.who_all_fact') }}</span></label>
           {% if not (one and google) %}<fieldset class="part-cards"{% if google %} data-show="preset!=google"{% endif %}>
             <label class="pick-card"><input type="radio" name="who" value="groups"{% if v.who == 'groups' %} checked{% endif %} data-short="{{ t('sso.who_groups_short', groups='{groups}') }}"><span class="tile-ico">{{ icon('group') }}</span><b>{{ t('sso.who_groups') }}</b><span>{{ t('sso.who_groups_fact') }}</span></label>
-            <fieldset class="part under-card" data-show="who=groups"{% if v.who != 'groups' %} hidden disabled{% endif %}><div class="field"><label for="{{ p }}-groups">{{ t('sso.groups') }}</label><input class="input" id="{{ p }}-groups" name="groups" value="{{ v.groups or '' }}" required maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="dmtq-players" data-bad="{{ tp('sso.bad_empty') }}"></div></fieldset>
+            <fieldset class="part under-card" data-show="who=groups"{% if v.who != 'groups' %} hidden disabled{% endif %}><div class="field"><label for="{{ p }}-groups">{{ t('sso.groups') }}</label><input class="input" id="{{ p }}-groups" name="groups" value="{{ v.groups.text if v.groups else '' }}" required maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="dmtq-players" data-bad="{{ tp('sso.bad_empty') }}"></div>{{ group_places('groups', v.groups) }}</fieldset>
           </fieldset>{% endif %}
           {% if google %}<fieldset class="part-cards"{% if not one %} data-show="preset=google" hidden disabled{% endif %}>
             <label class="pick-card"><input type="radio" name="who" value="domain"{% if v.who == 'domain' %} checked{% endif %} data-short="{{ t('sso.who_domain_short', domain='{domain}') }}"><span class="tile-ico">{{ icon('group') }}</span><b>{{ t('sso.who_domain') }}</b><span>{{ t('sso.who_domain_fact') }}</span></label>
@@ -163,7 +167,7 @@
         <h3 class="group-title">{{ t('sso.where_in') }}</h3>
         {# A field of the form's own: that none is chosen is said under the last (admin.js: data-one-of). #}
         <div class="switches field" data-one-of="{{ tp('sso.bad_doors') }}">{% for d in places %}<label class="switch"><input type="checkbox" name="door" value="{{ d.key }}"{% if d.key in v.doors %} checked{% endif %}><span class="switch-name">{{ icon(d.mark) }}<span data-word>{{ d.words }}</span></span><span class="track" aria-hidden="true"></span></label>{% endfor %}</div>
-        {% if not (one and google) %}<fieldset class="part" data-show="door=admin{% if google %}&amp;preset!=google{% endif %}"{% if 'admin' not in v.doors %} hidden disabled{% endif %}><div class="field"><label for="{{ p }}-admins">{{ t('sso.admins') }}</label><input class="input" id="{{ p }}-admins" name="admins" value="{{ v.admins or '' }}" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('sso.admins_hint') }}"></div></fieldset>{% endif %}
+        {% if not (one and google) %}<fieldset class="part" data-show="door=admin{% if google %}&amp;preset!=google{% endif %}"{% if 'admin' not in v.doors %} hidden disabled{% endif %}><div class="field"><label for="{{ p }}-admins">{{ t('sso.admins') }}</label><input class="input" id="{{ p }}-admins" name="admins" value="{{ v.admins.text if v.admins else '' }}" maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{ t('sso.admins_hint') }}"></div>{{ group_places('admins', v.admins) }}</fieldset>{% endif %}
       </fieldset>
 {% endmacro %}
 

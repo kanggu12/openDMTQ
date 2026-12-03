@@ -68,10 +68,12 @@ def view(db, provider, base):
     out["where"] = known["address"]
     out["door_words"] = [say(key) for door, key in DOORS.items() if door in out["doors"]]
     people = out["settings"]
-    out["who_words"] = (say("sso.who_groups_short", groups=", ".join(people["groups"])) if people["who"] == "groups" else
+    out["who_words"] = (say("sso.who_groups_short", groups=", ".join(map(owner.called, people["groups"]))) if people["who"] == "groups" else
                         say("sso.who_domain_short", domain=people["domain"]) if people["who"] == "domain" else
                         say("sso.who_linked_short") if people["who"] == "linked" else say("sso.who_all_short"))
-    out["admin_words"] = say("sso.admins_group", group=", ".join(people["admin_groups"])) if people["admin_groups"] else say("sso.admins_accounts")
+    out["admin_words"] = say("sso.admins_group", group=", ".join(map(owner.called, people["admin_groups"]))) if people["admin_groups"] else say("sso.admins_accounts")
+    # Where a directory's are, under their names.
+    out["who_places"], out["admin_places"] = owner.places(people["groups"] if people["who"] == "groups" else ()), owner.places(people["admin_groups"])
     out["fail_says"] = reason(out["fail_why"], {**known, **values}, row["name"]) if out["fail_why"] else ""
     out["signins"] = [{**{k: e[k] for k in ("at", "who", "account")}, "door_words": say(DOORS[e["door"]]) if e["door"] in DOORS else "",
                        "came": say(CAME.get(e["outcome"], "sso.came_refused")),
@@ -178,20 +180,7 @@ def trial_address(db, base, args):
     if provider.kind != "oidc":
         raise Stopped("no_trial", say("sso.no_trial", name=provider.name))
     made = handoff.open_once(db, base, "trial", provider.id)
-    return {"name": provider.name, "url": made["url"], "expires": made["expires"], "trial": made["result"]}
-
-
-def trial_came(db, base, args):
-    """What came of that sign-in: {"done": False} until the browser is back."""
-    result = handoff.trial_result(db, args["trial"])
-    if result is None:
-        return {"done": False}
-    # What they are here, as the page between says it.
-    rights = {"admin": "sso.land_admin", "player": "sso.land_player"}.get(result.get("role"), "sso.land_nowhere")
-    return {"done": True, "passed": result["ok"], "says": reason(result["why"], result.get("values"), args.get("name", "")) if result.get("why") else "",
-            "who": result.get("who") or "", "email": result.get("email") or "", "groups": list(result.get("groups") or []),
-            "account": say("sso.land_id_new", id=result["account"]) if result.get("account") and result.get("new") else result.get("account") or "",
-            "rights": say(rights) if result.get("who") else ""}
+    return {"name": provider.name, "url": made["url"], "expires": made["expires"]}
 
 
 def link(db, base, args):
@@ -215,7 +204,7 @@ def unlink(db, base, args):
 
 
 ACTIONS = {"list": listed, "presets": choices, "try-new": try_new, "test": test, "add": add, "change": change, "turn": turn, "order": order,
-           "remove": remove, "trial": trial_address, "trial-came": trial_came, "link": link, "unlink": unlink}
+           "remove": remove, "trial": trial_address, "link": link, "unlink": unlink}
 
 
 def note(db, args, what, target):
@@ -233,7 +222,9 @@ def act(db, what, base, args):
     except BadFields as e:
         preset = (args.get("given") or {}).get("preset") or (named(db, args["service"]).preset if args.get("service") else "")
         fields = owner.named(e.fields, preset)
-        return {"ok": False, "why": "bad_fields", "says": "", "fields": [[name, say(f"sso.field_{why}")] for name, why in fields.items()]}
+        return {"ok": False, "why": "bad_fields", "says": "", "fields": [[name, owner.field_words(say, name, why, e.choices)] for name, why in fields.items()],
+                # The places to choose from, where several groups have a name.
+                "places": {name: [place for at in groups.values() for place in at] for name, groups in e.choices.items()}}
     except LinksAsked as e:
         return {"ok": False, "why": "links_asked", "says": "", "linked": e.linked}
     except SignInError as e:

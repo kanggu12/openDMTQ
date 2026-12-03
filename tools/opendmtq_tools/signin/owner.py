@@ -27,7 +27,7 @@ import re
 import time
 import urllib.parse
 
-from . import events, handoff, ldap, links, presets, providers, trial
+from . import events, handoff, ldap, links, mapping, presets, providers, trial
 from .errors import WHYS, BadFields, SignInError
 
 WHO = ("all", "groups", "domain", "linked")
@@ -73,10 +73,37 @@ def rules_of(rules, make_accounts):
             "admin_groups": [r["group"] for r in entries if r.get("role") == "admin" and r.get("group")]}
 
 
+# A part of a place in a directory, and the ones such a place ends with: what comes after them is the next group.
+PLACE_PART = re.compile(r"([A-Za-z][A-Za-z0-9.-]*)\s*=")
+PLACE_ENDS = ("dc", "o", "c")
+
+
 def names_of(value):
-    """The groups a person typed, as a list: commas (or line ends) between them, each once."""
-    parts = re.split(r"[,\n]", value) if isinstance(value, str) else list(value or ())
-    return list(dict.fromkeys(p.strip() for p in parts if isinstance(p, str) and p.strip()))
+    """The groups a person typed, as a list: commas (or line ends) between them, each once. A place in a directory
+    (cn=players,ou=groups,dc=example,dc=com) has commas of its own and is one group."""
+    if not isinstance(value, str):
+        return list(dict.fromkeys(p.strip() for p in value or () if isinstance(p, str) and p.strip()))
+    out, last = [], ""
+    # (A comma in a name is written with a backslash in a place.)
+    for part in (p.strip() for p in re.split(r"(?<!\\)[,\n]", value)):
+        found = PLACE_PART.match(part)
+        kind = found.group(1).lower() if found else ""
+        if kind and last and not (last in PLACE_ENDS and kind not in PLACE_ENDS):
+            out[-1] += "," + part
+        elif part:
+            out.append(part)
+        last = kind
+    return list(dict.fromkeys(out))
+
+
+def called(group):
+    """A group's name, as a person reads it: a place in a directory by its first part."""
+    return mapping.own_name(group) if mapping.is_place(group) else group
+
+
+def places(groups):
+    """The places in a directory among a rule's groups, beside their names."""
+    return [g for g in groups if mapping.is_place(g)]
 
 
 def people(given, old=None):
@@ -167,9 +194,30 @@ def named(bad, preset_id=""):
     return out
 
 
-def first_wrong(error, preset_id=""):
-    """The first field of a BadFields as a person is told it: (its name here, why)."""
-    return next(iter(named(error.fields, preset_id).items()), ("", "wrong_type"))
+def by_list(error, rules):
+    """A BadFields of providers.py with a group of the rules said by the owner's list that names it (groups, admin_groups);
+    choices: {the list: {the group as it was typed: the places of those of that name, none where there is none}}."""
+    bad, choices = {}, {}
+    for key, why in error.fields.items():
+        at = re.fullmatch(r"rules\.rules\.(\d+)\.group", key)
+        rule = rules["rules"][int(at.group(1))] if at and int(at.group(1)) < len(rules["rules"]) else None
+        if rule is None:
+            bad[key] = why
+            continue
+        mine = "admin_groups" if rule["role"] == "admin" else "groups"
+        bad.setdefault(mine, why)
+        choices.setdefault(mine, {})[rule["group"]] = list(error.choices.get(key, ()))
+    return BadFields(bad, choices)
+
+
+def field_words(say, name, why, choices=None):
+    """Why a field cannot be kept as it is, in words: say(key, **values) gives a line of the pages'."""
+    if why in ("group_unknown", "group_twice"):
+        # Which of the groups in the field it is.
+        these = [group for group, at in ((choices or {}).get(name) or {}).items() if bool(at) == (why == "group_twice")]
+        return say(f"sso.field_{why}", group=", ".join(these))
+    # The end of a return address is the only one that is taken by another's address.
+    return say("sso.field_key_taken" if (name, why) == ("key", "taken") else f"sso.field_{why}")
 
 
 def given_of(provider):
@@ -288,7 +336,10 @@ def add(db, given):
     if not given.get("name"):
         # The service's own name, where no other has it.
         made["name"] = free_name(made["name"], {p.name.casefold() for p in providers.listed(db)})
-    return providers.add(db, made)
+    try:
+        return providers.add(db, made)
+    except BadFields as e:
+        raise by_list(e, made["rules"]) from e
 
 
 def change(db, provider_id, given):
@@ -299,7 +350,11 @@ def change(db, provider_id, given):
     if given.get("preset") not in (None, "", old.preset):
         # Another service has other people: it is another one.
         raise BadFields({"preset": "unknown"})
-    return providers.change(db, provider_id, fields(given, old))
+    made = fields(given, old)
+    try:
+        return providers.change(db, provider_id, made)
+    except BadFields as e:
+        raise by_list(e, made.get("rules") or old.rules) from e
 
 
 def test(db, given, provider_id="", base="", login="", password=""):

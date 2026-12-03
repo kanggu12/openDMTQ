@@ -646,7 +646,9 @@ def refused(name, ip, came):
     # One that a directory takes back (a person of its own while it is away, a right password that may not sign in) is no guess.
     if came is None or came.counts:
         note_failure(ip)
-    flash(t("login.wrong") if outcome == "wrong" else signin_page.said(outcome, why, came.name, came.who), "bad")
+    # (A person whose password was typed wrong too often is told for how long their directory is not asked.)
+    flash(t("login.wrong") if outcome == "wrong" and why != "person_tries"
+          else signin_page.said(outcome, why, came.name, came.who or name, minutes=came.values.get("minutes", "")), "bad")
 
 
 @app.route(BASE + "/logout", methods=["POST"])

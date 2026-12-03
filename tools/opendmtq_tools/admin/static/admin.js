@@ -1576,7 +1576,14 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
           const more = field.closest('details');
           if (more) more.open = true;
           if (field.hidden) field.closest('[data-drop]').querySelector('[data-way]').click();
-          field.setCustomValidity(wrong.textContent);
+          field.setCustomValidity(wrong.dataset.words);
+          // Several groups of one name: their places, to choose one, under the field that names them. One chosen is its answer.
+          for (const pick of wrong.querySelectorAll('[data-group]')) {
+            const at = form.querySelector(`[data-places="${CSS.escape(pick.dataset.of)}"]`);
+            for (const old of at.querySelectorAll(`[data-group="${CSS.escape(pick.dataset.group)}"]`)) old.remove();
+            at.append(pick);
+            pick.addEventListener('change', () => { for (const f of [field, form.elements[pick.dataset.of]]) { f.setCustomValidity(''); unmark(f); } });
+          }
           // "Left empty, it stays" is not so any more.
           if (field.type === 'password') field.placeholder = '';
           sayWrong(form, field);
@@ -1855,6 +1862,15 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
         follow(form);
       });
       form.addEventListener('input', e => {
+        // A group's place goes with its name.
+        const places = form.querySelector(`[data-places="${CSS.escape(e.target.name || '')}"]`);
+        if (places) {
+          const names = e.target.value.toLowerCase().split(/[,\n]/).map(n => n.trim());
+          for (const part of places.children) {
+            part.hidden = !names.includes(part.dataset.group.toLowerCase());
+            for (const f of part.querySelectorAll('input')) f.disabled = part.hidden;
+          }
+        }
         if (!e.target.matches('[data-service-name]')) return;
         // Emptied, the preset's own name comes back with the next preset chosen.
         if (e.target.value) e.target.dataset.typed = '1'; else delete e.target.dataset.typed;

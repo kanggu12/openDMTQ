@@ -43,7 +43,7 @@
     </article>
     <div class="set-more" id="way-{{ s.id }}-more-wrap"{% if page.open[0] != s.id %} hidden{% endif %}><p class="set-more-title">{{ s.name }}</p><div id="way-{{ s.id }}-more" data-region>
       <div class="way-details">
-        <table class="kv set-rows">{% for label, value, code in s.facts %}<tr><td>{{ label }}</td><td>{% if code %}<code>{{ value }}</code>{% else %}{{ value }}{% endif %}</td></tr>{% endfor %}
+        <table class="kv set-rows">{% for label, value, code, places in s.facts %}<tr><td>{{ label }}</td><td>{% if code %}<code>{{ value }}</code>{% else %}{{ value }}{% endif %}{% for place in places %}<span class="set-note">{{ place }}</span>{% endfor %}</td></tr>{% endfor %}
           {% for label, c in s.certs %}<tr><td>{{ label }}</td><td>{{ c.words }}{% if c.fingerprint %}<span class="set-note">{{ c.fingerprint }}</span>{% endif %}</td></tr>{% endfor %}
           {% if s.kind == 'oidc' and s.state.key != 'address' %}<tr class="across"><td>{{ t('sso.redirect') }}</td><td>{{ copy_address(s.return_url) }}</td></tr>{% endif %}
         </table>
@@ -71,7 +71,10 @@
     </article>
   </div>
 </section>
-{# What was not right in a form of the steps, for the script to say beside its field. #}
-<p id="sign-in-wrong" data-region hidden{% if page.wrong %} data-form="{{ page.wrong.form }}" data-field="{{ page.wrong.field }}"{% endif %}>{{ page.wrong.words if page.wrong else '' }}</p>
+{# What was not right in a form of the steps, for the script to say beside its field; with the places to choose from under it
+   where a directory has several groups of one name. #}
+<div id="sign-in-wrong" data-region hidden{% if page.wrong %} data-form="{{ page.wrong.form }}" data-field="{{ page.wrong.field }}" data-words="{{ page.wrong.words }}"{% endif %}>
+  {% for field, name, places in (page.wrong.places if page.wrong else []) %}<fieldset class="choices places" data-of="{{ field }}" data-group="{{ name }}"><legend>{{ name }}</legend>{% set nth = loop.index %}{% for place in places %}<label class="choice"><input type="radio" name="{{ field }}_place_{{ nth }}" value="{{ place }}" required data-bad="{{ tp('sso.bad_links') }}"><code>{{ place }}</code></label>{% endfor %}</fieldset>{% endfor %}
+</div>
 {% include "signin_sheets.html" %}
 {% endblock %}

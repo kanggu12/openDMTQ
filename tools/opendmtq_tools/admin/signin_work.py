@@ -20,12 +20,6 @@ LABELS = {"preset": "sso.at_service", "key": "sso.redirect", "name": "sso.name",
           "who": "sso.row_who", "groups": "sso.groups_short", "domain": "sso.domain", "admin_groups": "sso.admins"}
 
 
-def said(name, reason):
-    """Why a field cannot be kept as it is, in words."""
-    # The end of a return address is the only one that is taken by another's address.
-    return t("sso.field_key_taken" if (name, reason) == ("key", "taken") else f"sso.field_{reason}")
-
-
 def refusal(error, preset_id="", name=""):
     """What stopped a change of a service (a SignInError or the database's own error), as the Refused that says it. preset_id:
     whose fields they are; name: the service's."""
@@ -33,11 +27,14 @@ def refusal(error, preset_id="", name=""):
     if isinstance(error, BadFields):
         fields = owner.named(error.fields, preset_id)
         field, reason = next(iter(fields.items()), ("", "wrong_type"))
-        words = said(field, reason)
+        words = owner.field_words(t, field, reason, error.choices)
         label = t(LABELS[field]) if field in LABELS else field
-        return Refused(400, "bad_fields", Markup("{}: {}").format(label, words), message=f"{field}: {core.plain(words)}", fields=fields)
+        # Where a directory has several groups of a name: their places, to choose from.
+        choices = [{"field": of, "group": group, "places": at} for of, groups in error.choices.items() for group, at in groups.items() if at]
+        return Refused(400, "bad_fields", Markup("{}: {}").format(label, words), message=f"{field}: {core.plain(words)}", fields=fields,
+                       says=core.plain(words), **({"choices": choices} if choices else {}))
     if isinstance(error, LinksAsked):
-        return Refused(409, "links_asked", t("sso.why_links_asked", name=name, n=error.linked), linked=error.linked)
+        return Refused(409, "links_asked", t("sso.why_links_asked", name=name, linked=error.linked), linked=error.linked)
     if isinstance(error, SignInError):
         status, code = {"provider_gone": (404, "provider_not_found"), "no_account": (404, "account_not_found")}.get(error.why, (409, error.why))
         # An account that is gone is said as the Accounts page says it.

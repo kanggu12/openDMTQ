@@ -214,7 +214,7 @@ class SiteWords(unittest.TestCase):
     SAME = {"signin.or": "sso.or", "signin.with": "sso.button", "signin.others": "sso.others", "signin.ldap_too": "sso.ldap_too", "signin.way_down": "sso.out_down",
             "signin.way_person_off": "sso.person_person_off", "signin.way_person_locked": "sso.person_person_locked",
             "signin.way_password_expired": "sso.person_password_expired", "signin.way_rules_refuse": "sso.person_rules_refuse",
-            "signin.way_no_account": "sso.person_no_account", "signin.way_no_free_id": "sso.person_no_free_id"}
+            "signin.way_person_tries": "sso.person_person_tries", "signin.way_no_account": "sso.person_no_account", "signin.way_no_free_id": "sso.person_no_free_id"}
 
     def setUp(self):
         if not os.path.isdir(self.PORTAL):

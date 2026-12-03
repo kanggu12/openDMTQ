@@ -1,4 +1,4 @@
-"""The sign-in services from a terminal, as the admin pages' Sign-in page has them (docs/sign-in.md), on every install kind:
+"""The sign-in services from a terminal, as the admin pages' Sign-in page has them, on every install kind:
 
     signin [list [NAME]]                    the services people sign in with beside the server's own accounts: each one's state,
                                             where it signs people in and who may; one of them with its settings and sign-ins
@@ -126,7 +126,9 @@ class SignIn:
         why = answer.get("why")
         if why == "bad_fields":
             # Each under its option; nothing of the change was kept.
-            lines = [f"{OPTIONS.get(name, name)}: {words}" for name, words in answer["fields"]]
+            lines = []
+            for name, words in answer["fields"]:
+                lines += [f"{OPTIONS.get(name, name)}: {words}", *(f"  {place}" for place in answer.get("places", {}).get(name, ()))]
             self.place.die("\n".join([*lines, "Nothing was changed."]))
         if why == "links_asked":
             n = db.counted(answer["linked"], "account is", "accounts are")
@@ -224,7 +226,8 @@ class SignIn:
                 ("Service", f"{one['service']}, {one['where']}" if one["where"] else one["service"])]
         if one["fail_says"] and one["state"] == "down":
             rows.append(("Since " + self.when(one["fail_at"]), one["fail_says"]))
-        rows += [("Where it signs in", ", ".join(one["door_words"]) or "Nowhere"), ("Who can sign in", one["who_words"]), ("Admin rights", one["admin_words"])]
+        rows += [("Where it signs in", ", ".join(one["door_words"]) or "Nowhere"), ("Who can sign in", one["who_words"]), *(("", place) for place in one["who_places"]),
+                 ("Admin rights", one["admin_words"]), *(("", place) for place in one["admin_places"])]
         if one["return_url"]:
             # With another address than the one registered there, nobody comes back from it.
             rows.append(("New redirect address" if one["state"] == "address" else "Redirect address", one["return_url"]))

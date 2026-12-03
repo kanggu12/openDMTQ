@@ -19,6 +19,8 @@ from opendmtq_tools.signin import ldap, links, owner, presets, providers, trial
 from opendmtq_tools.signin.errors import SignInError
 from opendmtq_tools.signin.mapping import Person
 
+from . import made_directory
+
 # The command line's modules, beside the tools in the repository (the tools container has them mounted so).
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cli")
 if CLI not in sys.path:
@@ -219,6 +221,24 @@ class Commands(unittest.TestCase):
         self.assertEqual(providers.listed(self.con())[0].settings["issuer"], "https://id.example.com/realms/studio")
         self.assertEqual(self.run_it(*away, "--client-secret-file", self.secret, "--links", "keep")[0], 0)
         self.assertIn("Linked accounts: 1", self.run_it("list")[1])
+
+    @unittest.skipUnless(providers.library("ldap"), "needs ldap3 (the tools image has it)")
+    def test_a_group_several_have_the_name_of(self):
+        # SSO-124: a directory that is asked over LDAP.
+        with made_directory.Directory() as there:
+            there.passwords[made_directory.READER] = PASSWORD
+            ca = os.path.join(self.place.root, "ca.pem")
+            with open(ca, "w", encoding="ascii") as f:
+                f.write(there.ca)
+            players, school = there.group("players"), there.group("players", "ou=school,dc=example,dc=test")
+            books = ("add", "openldap", "--name", "Books", "--address", there.url, "--base", "ou=people,dc=example,dc=test", "--bind-dn", made_directory.READER,
+                     "--bind-password-file", self.password, "--ca", ca)
+            self.assertEqual(self.run_it(*books, "--group", "nobodys")[1].split("\n", 1)[1],
+                             "error --group: The directory has no group named nobodys.\nNothing was changed.")
+            self.assertEqual(self.run_it(*books, "--group", "players")[1].split("\n", 1)[1],
+                             f"error --group: The directory has several groups named players. Choose one.\n  {players}\n  {school}\nNothing was changed.")
+            self.assertEqual(self.run_it(*books, "--group", school)[0], 0)
+            self.assertIn(f"Who can sign in: Members of players\n: {school}\nAdmin rights:", self.run_it("list", "Books")[1])
 
     def test_turned_off_and_on_ordered_and_removed(self):
         self.keycloak()

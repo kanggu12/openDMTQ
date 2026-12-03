@@ -1948,9 +1948,9 @@ Body (JSON):
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
 - `client_key_password` (string, optional): The key's password.
 - `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
-- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `groups` (list of string, optional): With groups: whose people. The whole of what the service calls a group: its name, its path (/staff/players) or its place in a directory. A directory's group is kept by its place: a name that several have is refused with the places.
 - `domain` (string, optional): With domain: which one.
-- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+- `admin_groups` (list of string, optional): The groups that get admin rights, named as groups are. Empty: the Accounts page says who has them.
 
 Answer: `201` with [SignInProviderAnswer](#signinprovideranswer).
 
@@ -2005,9 +2005,9 @@ Body (JSON):
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
 - `client_key_password` (string, optional): The key's password.
 - `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
-- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `groups` (list of string, optional): With groups: whose people. The whole of what the service calls a group: its name, its path (/staff/players) or its place in a directory. A directory's group is kept by its place: a name that several have is refused with the places.
 - `domain` (string, optional): With domain: which one.
-- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+- `admin_groups` (list of string, optional): The groups that get admin rights, named as groups are. Empty: the Accounts page says who has them.
 - `login` (string, optional): A directory: one person's ID there to look up, with no password.
 
 Answer: `200` with [SignInTest](#signintest).
@@ -2079,9 +2079,9 @@ Body (JSON):
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
 - `client_key_password` (string, optional): The key's password.
 - `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
-- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `groups` (list of string, optional): With groups: whose people. The whole of what the service calls a group: its name, its path (/staff/players) or its place in a directory. A directory's group is kept by its place: a name that several have is refused with the places.
 - `domain` (string, optional): With domain: which one.
-- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+- `admin_groups` (list of string, optional): The groups that get admin rights, named as groups are. Empty: the Accounts page says who has them.
 - `links` (string, optional): Where the change may make it another service while accounts are linked to its people: keep (the same service at a new address, the accounts stay linked) or drop (another service, the links go and the accounts stay). One of `keep`, `drop`.
 
 Answer: `200` with [SignInProviderAnswer](#signinprovideranswer).
@@ -2175,9 +2175,9 @@ Body (JSON):
 - `client_key` (string, optional): That certificate's key: its text or its path. The text is kept encrypted, as every secret is.
 - `client_key_password` (string, optional): The key's password.
 - `who` (string, optional): Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked (only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account. One of `all`, `groups`, `domain`, `linked`.
-- `groups` (list of string, optional): With groups: whose people. A group's name, or its whole path or place.
+- `groups` (list of string, optional): With groups: whose people. The whole of what the service calls a group: its name, its path (/staff/players) or its place in a directory. A directory's group is kept by its place: a name that several have is refused with the places.
 - `domain` (string, optional): With domain: which one.
-- `admin_groups` (list of string, optional): The groups that get admin rights. Empty: the Accounts page says who has them.
+- `admin_groups` (list of string, optional): The groups that get admin rights, named as groups are. Empty: the Accounts page says who has them.
 - `login` (string, optional): A directory: one person's ID there to look up, with no password.
 
 Answer: `200` with [SignInTest](#signintest).
@@ -2940,8 +2940,17 @@ A refusal.
 - `code` (string): What went wrong, as a short word (snake_case). Each route lists its own.
 - `message` (string): The same in an English sentence, for a person.
 - `nearest` (string, optional): With 404 cannot_open from GET /setup/folder: the folder the setup's picker opens instead, the nearest one above that can be read.
-- `fields` (object of string, optional): With 400 bad_fields: each setting of a sign-in service that cannot be kept, and why (missing, unknown, taken, not_https, not_address, secret_again...).
+- `fields` (object of string, optional): With 400 bad_fields: each setting of a sign-in service that cannot be kept, and why (missing, unknown, taken, not_https, not_address, secret_again, group_unknown, group_twice...).
+- `choices` (list of [GroupPlaces](#groupplaces), optional): With group_twice: the groups of that name in the directory, to send the place of one instead.
 - `linked` (integer, optional): With 409 links_asked: how many accounts are linked to the service's people.
+
+#### GroupPlaces
+
+Groups of one name in a directory.
+
+- `field` (string): The setting that names it. One of `groups`, `admin_groups`.
+- `group` (string): The name, as it was sent.
+- `places` (list of string): Where each of them is (cn=players,ou=groups,dc=example,dc=com).
 
 #### Job
 

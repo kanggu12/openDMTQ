@@ -269,8 +269,30 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await checked();
         await step('signin-add-ad-4-check-person', 'ad person', 'check_ldap');
         await next();
+        // Two groups of one name: back at the step that names it, with the places of both.
+        await pick('groups');
+        await type('input[name=groups]', 'dmtq-players, Studio');
         await next();
         await step('signin-add-ad-6-go', 'ad go', 'go');
+        await (await mainButton()).click();
+        await page.waitForSelector('dialog.sheet[open] .step.on .places', { timeout: 10000 }).catch(() => {});
+        await pause(200);
+        await step('signin-add-ad-7-which', 'ad which group', 'who');
+        const places = await page.$$eval('dialog.sheet[open] .step.on .places .choice', all => all.map(c => c.textContent.trim()));
+        check(`${tag} directory: two groups of one name, both places to choose from`, places.length === 2 && places.every(p => p.startsWith('CN=Studio,')), places);
+        await next();
+        check(`${tag} directory: none of them chosen is said`, !!(await page.$('dialog.sheet[open] .step.on .field-error')));
+        await page.click('dialog.sheet[open] .step.on .places .choice:last-child');
+        await pause(150);
+        check(`${tag} directory: one chosen is the answer`, !(await page.$('dialog.sheet[open] .step.on .field-error')));
+        await shot('signin-add-ad-7-which-chosen');
+        await next();
+        await anew(async () => (await mainButton()).click());
+        check(`${tag} directory: added`, (await tiles()).join() === 'on', await tiles());
+        await page.click('.tile-more');
+        await pause(300);
+        await measure('ad details');
+        await shot('signin-add-ad-8-details', true);
       },
       // Where a check stops: nothing there, an authority not known (and its certificate given), a wrong secret.
       stops: async () => {

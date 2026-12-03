@@ -135,9 +135,10 @@ SIGN_IN_SETTINGS = [
     Field("client_key_password", "string", "The key's password.", optional=True),
     Field("who", "string", "Who may sign in: all (everyone with an account there), groups, domain (google: one Google Workspace domain), or linked "
           "(only accounts linked to them on the Accounts page). Left out when it is added: all, and linked for google, where anyone has an account.", optional=True, enum=["all", "groups", "domain", "linked"]),
-    Field("groups", "[string]", "With groups: whose people. A group's name, or its whole path or place.", optional=True),
+    Field("groups", "[string]", "With groups: whose people. The whole of what the service calls a group: its name, its path (/staff/players) or its place in a "
+          "directory. A directory's group is kept by its place: a name that several have is refused with the places.", optional=True),
     Field("domain", "string", "With domain: which one.", optional=True),
-    Field("admin_groups", "[string]", "The groups that get admin rights. Empty: the Accounts page says who has them.", optional=True)]
+    Field("admin_groups", "[string]", "The groups that get admin rights, named as groups are. Empty: the Accounts page says who has them.", optional=True)]
 SIGN_IN_KEY = Field("key", "string", "With a page of its own: the end of its return address, /opendmtq/sso/callback/<key>: lower-case letters, digits and "
                     "hyphens. Left out: the one GET /sign-in/presets gives. It never changes.", optional=True)
 SIGN_IN_LOGIN = Field("login", "string", "A directory: one person's ID there to look up, with no password.", optional=True)
@@ -155,8 +156,13 @@ SHAPES = {
         Field("nearest", "string", "With 404 cannot_open from GET /setup/folder: the folder the setup's picker opens instead, "
               "the nearest one above that can be read.", optional=True),
         Field("fields", "{string}", "With 400 bad_fields: each setting of a sign-in service that cannot be kept, and why "
-              "(missing, unknown, taken, not_https, not_address, secret_again...).", optional=True),
+              "(missing, unknown, taken, not_https, not_address, secret_again, group_unknown, group_twice...).", optional=True),
+        Field("choices", "[GroupPlaces]", "With group_twice: the groups of that name in the directory, to send the place of one instead.", optional=True),
         Field("linked", "integer", "With 409 links_asked: how many accounts are linked to the service's people.", optional=True)]),
+    "GroupPlaces": Shape("Groups of one name in a directory.", [
+        Field("field", "string", "The setting that names it.", enum=["groups", "admin_groups"]),
+        Field("group", "string", "The name, as it was sent."),
+        Field("places", "[string]", "Where each of them is (cn=players,ou=groups,dc=example,dc=com).")]),
     "Job": Shape("Work that runs in the background: an app build, an import, a restore, and on the admin pages a backup made, "
                  "a change to the songs, a repair or a deletion of the server's data, and Play on this PC.", [
         Field("id", "string", "Its id, for GET /jobs/{job}."),
@@ -2029,7 +2035,7 @@ WRITE_ERRORS = [(403, "read_only", "A read token, on a route that takes a write 
                                          "nothing is written until the server has started again on it.")]
 
 # What an error may say besides its code and message, in ErrorBody: these of a refusal's own details only.
-ERROR_FIELDS = ("nearest", "fields", "linked")
+ERROR_FIELDS = ("nearest", "fields", "choices", "linked")
 
 # The largest whole number the database keeps (SQLite's 64-bit integers): the most a number in a path may be.
 INT_MAX = 2 ** 63 - 1

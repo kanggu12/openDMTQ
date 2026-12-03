@@ -181,7 +181,7 @@ def who_words(row):
     """Who may sign in with a service, in one line: everyone, the groups or the domain named, or the linked accounts."""
     r = rules_of(row)
     if r["who"] == "groups":
-        return t("sso.who_groups_short", groups=", ".join(r["groups"]))
+        return t("sso.who_groups_short", groups=", ".join(map(owner.called, r["groups"])))
     if r["who"] == "domain":
         return t("sso.who_domain_short", domain=r["domain"])
     return t("sso.who_linked_short" if r["who"] == "linked" else "sso.who_all_short")
@@ -251,11 +251,13 @@ def service(row, first=False, last=False):
     # The steps ask a preset's own answers, or the issuer whole where it was set so (the API, the command line).
     asks = preset if ldap or not preset.get("asks") or row.get("answers") else BY_KEY["oidc"]
     facts += [(t("sso.row_who"), who_words(row), False),
-              (t("sso.row_admins"), t("sso.admins_group", group=", ".join(rules["admin_groups"])) if rules["admin_groups"] else t("sso.admins_accounts"), False)]
+              (t("sso.row_admins"), t("sso.admins_group", group=", ".join(map(owner.called, rules["admin_groups"]))) if rules["admin_groups"] else t("sso.admins_accounts"), False)]
+    # Where a directory's groups are, small under their names.
+    places = {t("sso.row_who"): owner.places(rules["groups"] if rules["who"] == "groups" else ()), t("sso.row_admins"): owner.places(rules["admin_groups"])}
     # The certificates of the owner's own, each with its subject, its end and its fingerprint.
     certs = [(t(words), settings.cert_line(s[name])) for name, words in (("ca", "set.row_ca"), ("client_cert", "db.field_cert")) if s.get(name)]
     return {"id": row["id"], "kind": row["kind"], "name": row["name"], "preset": preset, "mark": preset["mark"],
-            "state": state(row), "doors": doors(row.get("doors")), "facts": facts, "certs": certs,
+            "state": state(row), "doors": doors(row.get("doors")), "facts": [(*fact, places.get(fact[0], ())) for fact in facts], "certs": certs,
             # (Nobody can have signed in with one that was never on: where it is then.)
             "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else owner.host_of(row) if row.get("never_on") else t("sso.last_none"),
             "return_url": (row.get("returns") or {}).get("now", ""), "events": [event(e) for e in (row.get("events") or [])[:5]],
