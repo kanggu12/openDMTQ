@@ -100,7 +100,7 @@ def cleanup_python(con):
     con.execute("DELETE FROM AdminSession WHERE until < ?", (now,))
     con.execute("DELETE FROM OneTimeLink WHERE expires < ?", (now,))
     con.execute("DELETE FROM ShownOnce WHERE expires < ?", (now,))
-    con.execute("DELETE FROM SignInTry WHERE at < ?", (now - 600,))
+    con.execute("DELETE FROM SignInTry WHERE at < ?", (now - 1800,))
     con.execute("DELETE FROM Lease WHERE until < ?", (now,))
     # The sign-ins that left for a provider and did not come back, and the record of the ones that did: a month of it, each
     # provider's newest 1,000 (maintenance.php's PROVIDER_DAYS and PROVIDER_ROWS).

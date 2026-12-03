@@ -508,10 +508,11 @@ def finish(db, provider, flow, code, until=None):
         if (lacking or not mapping.oidc_person(provider.settings, claims).login) and document.get("userinfo_endpoint"):
             # The token's own claims stay: they are the signed ones.
             claims = {**_userinfo(provider, db, document["userinfo_endpoint"], tokens, claims["sub"], until), **claims}
-        if provider.settings["claim_groups"] in (claims.get("_claim_names") or {}) and any("group" in r for r in provider.rules.get("rules") or []):
-            # Entra ID leaves the groups out of a token for a person in more than two hundred: no rule may be read without them.
-            raise SignInError("token_bad", detail=provider.settings["claim_groups"])
-        return mapping.oidc_person(provider.settings, claims)
+        person = mapping.oidc_person(provider.settings, claims)
+        elsewhere = claims.get("_claim_names")
+        # Entra ID leaves the groups out of a token for a person in more than two hundred, and names where to ask for them.
+        person.cut = isinstance(elsewhere, dict) and provider.settings["claim_groups"] in elsewhere
+        return person
 
     return _through(provider, until, work)
 

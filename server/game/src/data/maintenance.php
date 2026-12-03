@@ -1,7 +1,7 @@
 <?php
 /*
  * The clean-ups: a year of plays and of purchases kept, and what has run out deleted (the admin pages'
- * sign-ins, the one-time links, the values shown once, the sign-in tries past their ten minutes, the leases), the jobs and
+ * sign-ins, the one-time links, the values shown once, the sign-in tries past their half hour, the leases), the jobs and
  * the record of changes kept to their newest, every account's game sign-ins kept to its newest eight. One statement each,
  * through the data layer: SQLite's start runs them as it ran the year's clean-up (setup-db.php), and on a network database
  * the worker runs them once a day (php setup-db.php --maintenance), whatever the number of replicas.
@@ -11,11 +11,11 @@ require_once __DIR__ . '/db.php';
 
 final class OdqMaintenance
 {
-    // What is kept: a year of plays and purchases, ten minutes of sign-in tries, twenty ended jobs, 5,000 changes, the
+    // What is kept: a year of plays and purchases, half an hour of sign-in tries (the longest any door looks back), twenty ended jobs, 5,000 changes, the
     // newest eight sign-ins of an account (src/signin.php's OPENDMTQ_SIGN_INS), thirty days of each sign-in provider's
     // sign-ins and at most its newest 1,000 (tools/opendmtq_tools/signin/events.py's KEEP_DAYS and KEEP_ROWS).
     public const YEAR = 365 * 86400;
-    public const TRIES = 600;
+    public const TRIES = 1800;
     public const JOBS = 20;
     public const CHANGES = 5000;
     public const SIGN_INS = 8;

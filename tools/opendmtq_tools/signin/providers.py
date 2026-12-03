@@ -31,7 +31,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from . import certs, presets, reach, secrets
+from . import certs, mapping, presets, reach, secrets
 from .errors import BadFields, LinksAsked, SignInError
 
 KINDS = ("oidc", "ldap")
@@ -65,6 +65,8 @@ FIELD_WHYS = (
     "key_password",     # an encrypted key its password does not open
     "needs_password",   # a service account with no password: a directory takes that for nobody at all
     "secret_again",     # kept for another address: it is typed again for this one
+    "group_unknown",    # no group of that name in the directory
+    "group_twice",      # several: which of them it is, by its place
 )
 
 # More providers than any sign-in page could show.
@@ -75,6 +77,9 @@ RULES_MAX = 50
 
 # The column off's number for a provider that was never on.
 NEVER_ON = 2
+
+# How long a save looks for the groups its rules name.
+PLACES_SECONDS = 5
 
 # The providers' guard: every change of one waits for the one before it, on every replica.
 GUARD = "signin-providers"
@@ -500,6 +505,39 @@ def _refuse(bad):
         raise BadFields(bad)
 
 
+def _group_places(db, kind, fields, old=None):
+    """The places of the groups a directory's rules name without one: {the name: its place}, for what is kept. A name alone could
+    be another group's later, made by whoever may make groups somewhere in the directory. {} where the directory does not
+    answer now: it is asked at each sign-in then. Raises BadFields for a name no group or several have, with their places."""
+    rules = whole_fields(kind, fields, old)["rules"].get("rules") or []
+    at = {n: rule["group"] for n, rule in enumerate(rules) if "group" in rule and not mapping.is_place(rule["group"])}
+    if kind != "ldap" or not at or not library(kind) or (old is not None and not {"rules", "settings", "secrets"} & set(fields)):
+        return {}
+    from . import ldap, trial
+    found, bad, choices = {}, {}, {}
+    try:
+        with ldap.Directory(trial.Tried(kind, fields, old), db, reach.within(PLACES_SECONDS)) as directory:
+            for n, name in at.items():
+                try:
+                    found[name] = directory.group_place(name)
+                except SignInError as e:
+                    if e.why not in ("group_unknown", "group_twice"):
+                        raise
+                    bad[f"rules.rules.{n}.group"], choices[f"rules.rules.{n}.group"] = e.why, e.values.get("places", "").split("; ")
+    except SignInError:
+        # Not one that answers as it is set: its test says why, and its rules stand as they are written.
+        return {}
+    if bad:
+        raise BadFields(bad, {k: v for k, v in choices.items() if v != [""]})
+    return found
+
+
+def _placed(rules, places):
+    """Rules with a place for each name that has one (_group_places)."""
+    return {**rules, "rules": [{**rule, "group": places.get(rule["group"], rule["group"])} if "group" in rule else rule
+                               for rule in rules.get("rules") or []]}
+
+
 def _sealed(db, provider_id, typed, kept):
     """A provider's secrets after typed (clear texts by name) came: the kept ones with the new sealed, a "" taken away."""
     out = dict(kept)
@@ -526,6 +564,7 @@ def add(db, fields):
         raise BadFields({"kind": "missing" if not kind else "unknown"})
     _refuse(check_fields(kind, fields))
     whole = whole_fields(kind, fields)
+    whole["rules"] = _placed(whole["rules"], _group_places(db, kind, fields))
     provider_id = randoms.token_hex(8)
     # Sealed before the transaction: the key's first look may write (its row made), which waits for no guard then.
     sealed = _sealed(db, provider_id, fields.get("secrets", {}), {})
@@ -569,7 +608,7 @@ def change(db, provider_id, fields):
         why = certs.pair_problem(new_cert, old.secret(db, "client_key"),
                                  old.secret_or_empty(db, "client_key_password") if password is None else password)
         _refuse({"secrets.client_key": why} if why else {})
-    new = _sealed(db, provider_id, typed, {})
+    new, places = _sealed(db, provider_id, typed, {}), _group_places(db, old.kind, fields, old)
     now = int(time.time())
 
     def work(tx):
@@ -579,6 +618,7 @@ def change(db, provider_id, fields):
         if here is None:
             raise SignInError("provider_gone")
         whole = whole_fields(here.kind, fields, here)
+        whole["rules"] = _placed(whole["rules"], places)
         if whole["name"].casefold() in {p.name.casefold() for p in listed(tx) if p.id != provider_id}:
             raise BadFields({"name": "taken"})
         moved = moved_secret(here.kind, here.settings, whole["settings"])

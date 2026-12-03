@@ -52,11 +52,17 @@ def at_of(host, port):
 
 # ------------------------------------------------------------------------------------------------ one connection
 
+class TooMuch(OSError):
+    """More came than an answer may be long."""
+
+
 class _Ends:
     """A socket whose every wait ends at one moment (until): a provider that sends a byte now and then holds nobody longer
-    than one that sends none."""
+    than one that sends none. room: the most bytes that are still taken (None: as many as come), so that one that never stops
+    fills no memory."""
 
     until = None
+    room = None
     # What ended it, for whoever is told only that it ended (a library that turns it into words of its own).
     failed = None
     # The first byte that came: whether the other side speaks what it should.
@@ -76,6 +82,11 @@ class _Ends:
         """The next bytes, within the time left."""
         data = self._timed(super().recv, args)
         self.first = self.first or data[:1]
+        if self.room is not None:
+            self.room -= len(data)
+            if self.room < 0:
+                self.failed = TooMuch("an answer without end")
+                raise self.failed
         return data
 
     def recv_into(self, *args):

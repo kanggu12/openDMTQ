@@ -471,7 +471,7 @@
     },
     {
       "name": "SignInTry",
-      "about": "Refused sign-ins at every door (site, admin, api), for the throttles: ten minutes kept.",
+      "about": "Refused sign-ins at every door (site, admin, api; sso: sign-ins begun at a provider; directory: wrong passwords of a directory's people, each person by a hash), for the throttles: half an hour kept.",
       "backup": false,
       "since": 1,
       "columns": [

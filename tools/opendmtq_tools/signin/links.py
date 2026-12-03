@@ -29,6 +29,13 @@ def by_account(db):
     return out
 
 
+def last_by_login(db, login):
+    """When each provider last signed in someone it calls login: {(its id, ""): the second}."""
+    return {(provider, ""): at for provider, at in
+            db.rows("SELECT provider, MAX(last_at) FROM IdentityLink WHERE LOWER(name) = ? AND last_at IS NOT NULL GROUP BY provider",
+                    (str(login).lower(),))}
+
+
 def count(db, provider_id):
     """How many accounts are linked to a provider's people."""
     return int(db.value("SELECT COUNT(*) FROM IdentityLink WHERE provider = ?", (str(provider_id),), 0) or 0)

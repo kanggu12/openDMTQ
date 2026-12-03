@@ -20,7 +20,7 @@ import unicodedata
 
 from .. import shared
 from ..data.db import DbError
-from . import events, flows, ldap, links, mapping, oidc, providers, reach
+from . import events, flows, ldap, limits, links, mapping, oidc, providers, reach
 from .errors import SignInError
 
 # The path every provider is told to come back to, after the server's address.
@@ -97,7 +97,7 @@ class Arrived:
     def public(self):
         """The internal check's answer (POST /opendmtq/sso/check): nothing the door may not know."""
         return {"outcome": self.outcome, "why": self.why, "account": self.account, "provider": self.provider, "name": self.name,
-                "counts": self.counts}
+                "counts": self.counts, **({"minutes": self.values["minutes"]} if self.why == "person_tries" else {})}
 
 
 def return_url(base, key):
@@ -277,7 +277,7 @@ def _keep_result(db, carry, result):
 # ------------------------------------------------------------------------------------------------ an ID and a password
 
 # How much each refusal says, where several directories were asked: the most telling one is the answer.
-TELLS = {"nobody": 0, "several": 2, "password_wrong": 3, "person_locked": 4}
+TELLS = {"nobody": 0, "several": 2, "password_wrong": 3, "person_tries": 4, "person_locked": 5}
 
 
 def check_password(db, login, password, door, owner="", address=""):
@@ -287,6 +287,9 @@ def check_password(db, login, password, door, owner="", address=""):
     over, and the outcome is "down" only where none of the others knew them. Only for an ID no account here has a password of:
     the caller looks at the accounts first. The owner's ID, an ID that is none (is_login) and one that asks_directories() has
     no directory for are "wrong", unasked. Never more than CHECK_SECONDS in all.
+
+    A person's wrong passwords are counted whatever address they come from (limits.py): a directory is not asked for someone who
+    had too many, and the answer is person_tries with the minutes.
 
     counts says whether the door keeps the try counted as a wrong one. Where no directory answered it does not for a person
     whose password is at a directory alone; it does for an ID with a password here, which was wrong: that one could be guessed
@@ -298,16 +301,21 @@ def check_password(db, login, password, door, owner="", address=""):
         asked, own = _whom(db, login, door)
     except DB_ERRORS:
         return Arrived("down", "database", door)
+    strangers = []
     for n, (provider, name, subject) in enumerate(asked):
         # Each its share of the time left: one that hangs leaves the next its own.
-        share = reach.within(max(0.0, until - time.monotonic()) / (len(asked) - n))
-        arrived, noted = _ask_one(db, provider, name, subject, password, door, owner, share)
+        share, limit = reach.within(max(0.0, until - time.monotonic()) / (len(asked) - n)), limits.Limit(db, provider.id, name)
+        arrived, noted = _ask_one(db, provider, name, subject, password, door, owner, share, limit)
         if noted:
             _quietly(lambda: events.note(db, provider.id, door, arrived.outcome, arrived.why, arrived.who, arrived.account, address,
                                          arrived.values))
         if arrived.outcome in ("ok", "off", "not_allowed") and arrived.why != "person_locked":
-            # Their password was right there: no other directory is asked for them.
+            # Their password was right there: no other directory is asked for them, and one that does not know them had no wrong one.
+            for other in strangers:
+                _quietly(other.unasked)
             return arrived
+        if arrived.why == "nobody":
+            strangers.append(limit)
         if _tells(arrived) > _tells(best):
             best = arrived
     best.counts = best.counts or own
@@ -322,22 +330,26 @@ def _tells(arrived):
 
 def _whom(db, login, door):
     """Who is asked for a typed ID, in order: [(the directory, the login to ask it for, the subject it must be or "")]; and
-    whether the ID has a password of its own here."""
+    whether the ID has a password of its own here. The directory that signed this login in last is the first: of two that both
+    know one, the other would be shown a password that is not its person's, and count it against them."""
     here = providers.serving(db, door, "ldap")
     row = db.row("SELECT name, pass FROM SiteUser WHERE name = ?", (login,)) if here else None
-    out = []
+    out, last = [], links.last_by_login(db, login) if here else {}
     if row is not None:
         for link in links.of_account(db, row[0]):
             # What they are called there now, where that is not what they are called here (sena-2, a new ID on MY PAGE).
             out += [(p, link["name"] or login, link["subject"]) for p in here if p.id == link["provider"]]
+            last[(link["provider"], link["subject"])] = link["last_at"] or 0
     if row is None or mapping.is_external(row[1]):
         # Nobody's ID here, or one without a password: whoever has that login there.
         seen = {(p.id, name.casefold()) for p, name, _ in out}
         out += [(p, login, "") for p in here if (p.id, login.casefold()) not in seen]
+    # (In the order they are in already where none of them did, or at one moment.)
+    out.sort(key=lambda one: -last.get((one[0].id, one[2]), 0))
     return out, row is not None and not mapping.is_external(row[1])
 
 
-def _ask_one(db, provider, name, subject, password, door, owner, until):
+def _ask_one(db, provider, name, subject, password, door, owner, until, limit):
     """One directory asked for one person: (the Arrived, whether it goes into the record)."""
     person, account = None, ""
     try:
@@ -345,7 +357,7 @@ def _ask_one(db, provider, name, subject, password, door, owner, until):
         if problem:
             # Its tile says so already; nobody was asked.
             return Arrived("down", problem, door, provider.id, provider.name), False
-        person = ldap.check(db, provider, name, password, until)
+        person = ldap.check(db, provider, name, password, until, limit)
         if subject and person.subject != subject:
             # Another person has that login there now: the account is not theirs.
             person = None

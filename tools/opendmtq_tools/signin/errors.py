@@ -69,8 +69,12 @@ WHYS = {
     "password_wrong": ("wrong", ("login",)),        # the password is not theirs
     "person_off": ("off", ("login",)),              # switched off at the provider
     "person_locked": ("off", ("login",)),           # locked there after wrong passwords
+    "person_tries": ("wrong", ("login", "minutes")),  # too many wrong passwords were typed for them here: the directory is not asked
     "password_expired": ("off", ("login",)),        # the password ran out there, or must be changed first
     "rules_refuse": ("not_allowed", ("login",)),    # the rules let them in nowhere
+    "groups_cut": ("refused", ("login", "group")),  # the provider did not give all their groups, and a rule names one
+    "group_unknown": ("down", ("group",)),          # a rule's group is in the directory no more
+    "group_twice": ("down", ("group", "places")),   # two groups have the name a rule gives without a place
     "no_account": ("not_allowed", ("login",)),      # the provider makes no accounts, and none here is linked to them
     "account_off": ("off", ("login",)),             # the account here is switched off
     "no_free_id": ("not_allowed", ("login",)),      # no ID could be made of their name here
@@ -85,6 +89,8 @@ WHYS = {
     "ran_out": ("refused", ()),                     # more than ten minutes, used already, or begun in another browser
     "too_many": ("refused", ()),                    # an address began too many sign-ins in ten minutes
     "bad_request": ("refused", ("field",)),         # a parameter that is missing or is not one
+    # -------- a change of a provider
+    "links_asked": ("refused", ("linked",)),        # another service while accounts are linked to its people (LinksAsked)
 }
 
 # A door's word for each outcome: what a person at a sign-in form reads, where a why would say too much to a stranger.
@@ -92,7 +98,7 @@ OUTCOMES = ("ok", "wrong", "off", "not_allowed", "down", "refused")
 
 # What a person at a door may read of why, beside the outcome's own words: their own sign-in's, never one of the
 # provider's setup (that is the owner's, on the Sign-in page).
-PERSONS = ("cancelled", "ran_out", "person_off", "person_locked", "password_expired", "account_off", "no_account",
+PERSONS = ("cancelled", "ran_out", "person_off", "person_locked", "person_tries", "password_expired", "account_off", "no_account",
            "rules_refuse", "not_admin", "no_free_id", "owners_id", "person_linked", "account_linked", "provider_off", "door_closed",
            "token_time", "too_many")
 
@@ -129,11 +135,13 @@ class LinksAsked(SignInError):
 class BadFields(SignInError):
     """A provider's fields that cannot be kept as they are. fields: {the field's name: why}, every one at once, so that a
     form marks them all ("name": "missing", "settings.issuer": "not_https", "rules.rules.1.role": "unknown"); the names of
-    why are providers.FIELD_WHYS."""
+    why are providers.FIELD_WHYS. choices: what a field may be instead, where there is a list of it ("rules.rules.0.group": the
+    places of the groups of that name)."""
 
-    def __init__(self, fields):
+    def __init__(self, fields, choices=None):
         super().__init__("bad_fields")
         self.fields = dict(fields)
+        self.choices = dict(choices or {})
 
     def __str__(self):
         return "bad_fields (" + ", ".join(f"{k}: {v}" for k, v in sorted(self.fields.items())) + ")"

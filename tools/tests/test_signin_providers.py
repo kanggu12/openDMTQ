@@ -189,6 +189,16 @@ class SignedIn(FreshDatabases):
         for kept in (oidc._kept, reach._gates, ldap._slow, ldap._took):
             kept.clear()
 
+    def another(self, db):
+        """Another connection to the same database."""
+        from opendmtq_tools.data import db as dbm
+        from .test_data_common import sqlite_settings
+        if db is not self.lite:
+            return self.connect()
+        made = dbm.Database.connect(sqlite_settings(self.folder), "test", timed=False, schema=self.schema)
+        self.addCleanup(made.close)
+        return made
+
     def why_of(self, work, *args, **kw):
         """The reason work stops for, "" when it does not."""
         try:
@@ -390,7 +400,10 @@ class OpenIdConnect(SignedIn):
         # Entra ID's way to say that a person is in too many groups to name.
         self.there.answers.clear()
         self.there.claims = {"groups": None, "_claim_names": {"groups": "src1"}}
-        self.assertEqual(self.go().why, "token_bad")
+        self.assertEqual(self.go().why, "groups_cut")
+        # Where no rule looks at a group, that keeps nobody out.
+        providers.change(self.db, self.p.id, {"rules": {"rules": [], "default": "player"}})
+        self.assertEqual(self.go().outcome, "ok")
 
     def test_a_document_that_is_none(self):
         # SSO-075: every way a discovery document can be wrong, named; nothing is sent to an address it has no business with.
@@ -558,16 +571,6 @@ class OpenIdConnect(SignedIn):
                 self.assertEqual(sorted(came), [f"sena-{n}" for n in (10, 11, 4, 5, 6, 7, 8, 9)])
                 self.assertEqual(db.value("SELECT pass FROM SiteUser WHERE name = 'sena'"), "pbkdf2_sha256$x")
 
-    def another(self, db):
-        """Another connection to the same database."""
-        from opendmtq_tools.data import db as dbm
-        from .test_data_common import sqlite_settings
-        if db is not self.lite:
-            return self.connect()
-        made = dbm.Database.connect(sqlite_settings(self.folder), "test", timed=False, schema=self.schema)
-        self.addCleanup(made.close)
-        return made
-
 
 @unittest.skipUnless(HAVE, "needs cryptography (the tools image has it)")
 class Reaching(SignedIn):
@@ -646,7 +649,7 @@ class Reaching(SignedIn):
 
     def asked(self, port, secure=True, **settings):
         """What a provider at port comes to: the SignInError of its discovery."""
-        p = trial._Tried("oidc", {"settings": {"issuer": f"http{'s' if secure else ''}://127.0.0.1:{port}/x", "client_id": "c",
+        p = trial.Tried("oidc", {"settings": {"issuer": f"http{'s' if secure else ''}://127.0.0.1:{port}/x", "client_id": "c",
                                                "ca": self.read("ca"), **settings}}, None)
         try:
             oidc.discover(p, self.lite)
@@ -696,7 +699,7 @@ class Reaching(SignedIn):
         with self.serving("right", clients=True, cuts=True) as port, mock.patch.object(reach, "secure", late):
             for client, why in (({}, "client_cert_needed"), ({"client_cert": self.read("not-us")}, "client_cert_refused")):
                 self.assertEqual(self.asked(port, **client).why, why)
-                p = trial._Tried("ldap", {"settings": {"urls": [f"ldaps://127.0.0.1:{port}"], "base": "dc=example,dc=test",
+                p = trial.Tried("ldap", {"settings": {"urls": [f"ldaps://127.0.0.1:{port}"], "base": "dc=example,dc=test",
                                                        "ca": self.read("ca"), **client}}, None)
                 self.assertEqual(self.why_of(ldap.find, None, p, "sena"), why)
 
@@ -707,7 +710,7 @@ class Reaching(SignedIn):
         self.assertEqual(self.asked(closed).why, "no_answer")
         with silent(b"HTTP/1.1 400 Bad Request\r\n\r\n") as port:
             self.assertEqual(self.asked(port).why, "tls_none")
-        p = trial._Tried("oidc", {"settings": {"issuer": "https://nobody.invalid/x", "client_id": "c"}}, None)
+        p = trial.Tried("oidc", {"settings": {"issuer": "https://nobody.invalid/x", "client_id": "c"}}, None)
         self.assertEqual(self.why_of(oidc.discover, p, self.lite), "name_unknown")
 
     def test_a_crowd_at_one_that_hangs(self):
@@ -801,8 +804,9 @@ class Directories(SignedIn):
         super().setUp()
         self.people, self.asked = {}, []
 
-        def check(db, provider, login, password, until=None):
-            """A directory by its name in people: {login: (password, Person)}, or the reason it gives everyone."""
+        def check(db, provider, login, password, until=None, limit=None):
+            """A directory by its name in people: {login: (password, Person)}, or the reason it gives everyone. (What is counted
+            of wrong ones is test_signin_directories.py's.)"""
             self.asked.append((provider.name, login))
             there = self.people[provider.name]
             if isinstance(there, str):
@@ -946,11 +950,11 @@ class Directories(SignedIn):
         mock.patch.stopall()
         for first, why in ((b"HTTP/1.1 400 Bad Request\r\n\r\n", "not_ldap"), (b"\x30\x84\x00\x00\x00\x02\x01\x01", "not_ldap")):
             with self.subTest(first), silent(first) as port:
-                p = trial._Tried("ldap", {"settings": {"urls": [f"ldap://127.0.0.1:{port}"]}}, None)
+                p = trial.Tried("ldap", {"settings": {"urls": [f"ldap://127.0.0.1:{port}"]}}, None)
                 self.assertEqual(self.why_of(ldap.people, self.lite, p, until=reach.within(2)), why)
         with socket.create_server(("127.0.0.1", 0)) as s:
             closed = s.getsockname()[1]
-        p = trial._Tried("ldap", {"settings": {"urls": [f"ldaps://127.0.0.1:{closed}", f"ldap://127.0.0.1:{closed}"]}}, None)
+        p = trial.Tried("ldap", {"settings": {"urls": [f"ldaps://127.0.0.1:{closed}", f"ldap://127.0.0.1:{closed}"]}}, None)
         self.assertEqual(self.why_of(ldap.people, self.lite, p), "no_answer")
         answer = trial.run(self.lite, "ldap", {"settings": {"urls": [f"ldaps://127.0.0.1:{closed}"]}})
         self.assertEqual([(s["key"], s["state"], s["why"]) for s in answer["steps"]][:2], [("reach", "bad", "no_answer"), ("tls", "skip", "")])

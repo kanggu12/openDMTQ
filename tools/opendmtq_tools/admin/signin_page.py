@@ -147,11 +147,11 @@ def sentence(words, names=()):
     return Markup(text if as_is else text[:1].upper() + text[1:])
 
 
-def said(outcome, why, name, who="", account=""):
+def said(outcome, why, name, who="", account="", minutes=""):
     """What a person at a sign-in page is told of a sign-in that did not go through: the words of their own sign-in's reason
     (the sign-in module's errors.PERSONS), else the outcome's, which say nothing of the service's setup."""
     key = f"sso.person_{why}"
-    return filled(key if key in strings.STRINGS["en"] else f"sso.out_{outcome}", {"name": name, "who": who, "account": account})
+    return filled(key if key in strings.STRINGS["en"] else f"sso.out_{outcome}", {"name": name, "who": who, "account": account, "minutes": minutes})
 
 
 def check_lines(kind, answer):

@@ -611,15 +611,15 @@ class Mapping(unittest.TestCase):
     """SSO-040 to SSO-042: a person and what the rules make of them."""
 
     def test_the_groups_a_rule_means(self):
-        # SSO-040: a group's own name, its path's end, its place in a directory; another branch's group of the same name only
-        # where the rule names no branch.
+        # SSO-040: a group's whole name, its path (a top one's with its first slash or without), its place in a directory in any
+        # spelling; never another branch's group of the same name.
         for wanted, group, fits in (
-                ("admins", "admins", True), ("admins", "/staff/admins", True), ("/staff/admins", "/staff/admins", True),
+                ("admins", "admins", True), ("admins", "/admins", True), ("admins", "/staff/admins", False), ("/staff/admins", "/staff/admins", True),
                 ("/staff/admins", "/guests/admins", False), ("staff", "/staff/admins", False), ("Admins", "/staff/admins", False),
-                ("admins", "cn=Admins,ou=groups,dc=example,dc=com", True), ("ou=groups", "cn=admins,ou=groups,dc=example,dc=com", False),
+                ("admins", "cn=Admins,ou=groups,dc=example,dc=com", False), ("ou=groups", "cn=admins,ou=groups,dc=example,dc=com", False),
                 ("CN=admins, OU=groups,DC=example,DC=com", "cn=Admins,ou=groups,dc=example,dc=com", True),
                 ("cn=admins,ou=guests,dc=example,dc=com", "cn=admins,ou=groups,dc=example,dc=com", False),
-                ("Admins, all", "cn=Admins\\, all,dc=example,dc=com", True), ("groups", "cn=admins,ou=groups,dc=example,dc=com", False),
+                ("cn=Admins\\, all,dc=example,dc=com", "CN=Admins\\, All, DC=example,DC=com", True), ("groups", "cn=admins,ou=groups,dc=example,dc=com", False),
                 ("5f1c0000-0000-0000-0000-000000000000", "5f1c0000-0000-0000-0000-000000000000", True)):
             self.assertEqual(mapping.group_fits(wanted, group), fits, (wanted, group))
 
@@ -627,7 +627,7 @@ class Mapping(unittest.TestCase):
         # SSO-041: in their order, the default for everyone else; a claim alone, in a list, in an object, named by an address.
         settings = presets.fill("keycloak", {"address": "id.example.com", "realm": "main"})
         sena = mapping.oidc_person(settings, {"sub": "s1", "preferred_username": "sena", "email": "sena@example.com", "name": "Sena K.",
-                                              "groups": ["/staff/admins", "players"], "realm_access": {"roles": ["dj", "mod"]},
+                                              "groups": ["/admins", "players"], "realm_access": {"roles": ["dj", "mod"]},
                                               "https://example.com/level": 7, "verified": True})
         self.assertEqual((sena.subject, sena.login, sena.name, sena.email, sena.who), ("s1", "sena", "Sena K.", "sena@example.com", "sena"))
         rules = lambda *r, default="refuse": {"rules": list(r), "default": default}

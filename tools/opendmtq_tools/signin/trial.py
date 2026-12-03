@@ -23,7 +23,7 @@ words() gives a step its label, its note and what to do about it, in the page's 
 import secrets as randoms
 import urllib.parse
 
-from . import flows, ldap, mapping, oidc, providers, reach
+from . import flows, ldap, limits, mapping, oidc, providers, reach
 from .errors import WHYS, BadFields, SignInError
 
 # Each kind's steps: the key, and the reasons that stop there. A reason no step names stops at the first.
@@ -48,9 +48,9 @@ STEPS = {
         ("bind", ("bind_wrong", "bind_off", "bind_needed", "secret_missing", "secret_unreadable", "no_library")),
         ("base", ("base_unknown", "base_empty", "filter_bad", "referred")),
         # The login to try, where one was given: the person found, their password where that was given too.
-        ("person", ("nobody", "several", "no_subject", "password_wrong", "person_off", "person_locked", "password_expired")),
+        ("person", ("nobody", "several", "no_subject", "password_wrong", "person_off", "person_locked", "person_tries", "password_expired")),
         # What the rules make of them.
-        ("rights", ("rules_refuse",)),
+        ("rights", ("rules_refuse", "groups_cut", "group_unknown", "group_twice")),
     ),
 }
 
@@ -119,7 +119,7 @@ FIXES = ("no_answer", "timeout", "name_unknown", "tls_authority", "tls_name", "t
          "rules_refuse", "no_account", "not_ldap")
 
 
-class _Tried(providers.Provider):
+class Tried(providers.Provider):
     """A provider as a sheet has it now, kept or not: its settings and rules whole, its secrets the typed ones in clear, else
     the kept provider's."""
 
@@ -156,7 +156,7 @@ def run(db, kind, fields, old=None, return_url="", login="", password=""):
            if k.startswith(("settings", "secrets", "rules"))}
     if bad:
         raise BadFields(bad)
-    tried = _Tried(kind, fields, old)
+    tried = Tried(kind, fields, old)
     passed, found = {}, {}
     try:
         (_try_oidc if kind == "oidc" else _try_ldap)(db, tried, passed, found, return_url, login, password)
@@ -258,10 +258,11 @@ def _try_ldap(db, tried, passed, found, return_url, login, password):
         passed["base"] = {"fact": "people_more" if found["more"] else "people", "people": ", ".join(found["people"][:5])}
         if not login:
             return
-        entry = directory.entry(login)
-        person = directory.person(entry, login)
-        if password:
-            directory.password_fits(entry, person.login, password)
+        # A person's wrong passwords count here as at every door, for the provider that is kept.
+        limit = limits.Limit(db, tried.old.id, login) if password and tried.old is not None else None
+        if limit is not None:
+            limit.enter()
+        person = ldap.ask(directory, login, password, limit)
     found["person"] = {"login": person.login, "name": person.name, "email": person.email, "groups": person.groups}
     found["role"] = mapping.role_of(tried.rules, person)
     passed["person"] = ({"fact": "signed_in", "who": person.who, "n": len(person.groups)} if password

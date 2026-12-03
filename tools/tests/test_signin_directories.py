@@ -1,0 +1,262 @@
+"""Signing in with an ID and a password where the directory is one made here (made_directory.py), asked over LDAP as a real one is:
+whose password it is shown and how often, which groups make an admin, and answers that no honest directory gives. The real ones
+are in tests/signin/run.sh."""
+
+import resource
+import threading
+import time
+import unittest
+from unittest import mock
+
+from opendmtq_tools.signin import handoff, mapping, providers, reach, trial
+from opendmtq_tools.signin.errors import BadFields, SignInError
+
+from .made_directory import READER, Directory
+from .test_signin_providers import HAVE, SignedIn
+
+PLAYERS = {"rules": [], "default": "player"}
+
+
+@unittest.skipUnless(HAVE and providers.library("ldap"), "needs ldap3 and cryptography (the tools image has them)")
+class Directories(SignedIn):
+    """Directories that are there, on each database of the run."""
+
+    def made(self, **how):
+        """A directory that runs until the test's end."""
+        there = Directory()
+        for name, value in how.items():
+            setattr(there, name, value)
+        there.__enter__()
+        self.addCleanup(there.__exit__)
+        return there
+
+    def kept(self, db, there, name="Office", rules=PLAYERS, **more):
+        """A provider that asks it, switched on."""
+        return providers.add(db, {"kind": "ldap", "name": name, "on": True, "settings": there.settings(**more),
+                                  "secrets": {"bind_password": "reader"}, "rules": rules})
+
+    def sign_in(self, db, login, password="pw", address="192.0.2.7"):
+        """What the site's question comes to."""
+        return handoff.check_password(db, login, password, "site", "owner", address)
+
+    def each(self):
+        """Every database of the run, each in its own subtest."""
+        for db in self.dbs:
+            with self.subTest(dialect=db.dialect):
+                yield db
+
+    def test_two_that_know_one_login(self):
+        # SSO-069: two directories with a person of the same login each: whoever signs in is asked of their own after the first
+        # time, and the other one's person is not locked by it.
+        for db in self.each():
+            office, school = self.made(lock_after=3), self.made(lock_after=3)
+            mine, theirs = office.person("juno", "office pw"), school.person("juno", "school pw")
+            self.kept(db, office, "Office")
+            self.kept(db, school, "School")
+            self.assertEqual(self.sign_in(db, "juno", "office pw").account, "juno")
+            # (Not in the same second.)
+            db.execute("UPDATE IdentityLink SET last_at = last_at - 5")
+            for _ in range(6):
+                self.assertEqual(self.sign_in(db, "Juno", "school pw").account, "juno-2")
+            self.assertEqual((office.wrong.get(mine, 0), school.wrong.get(theirs, 0)), (1, 0))
+            self.assertEqual([pw for _, pw in office.shown], ["office pw", "school pw"])
+            # And back: one of each at most, whoever comes when.
+            db.execute("UPDATE IdentityLink SET last_at = last_at - 5")
+            for _ in range(3):
+                self.assertEqual(self.sign_in(db, "juno", "office pw").account, "juno")
+            self.assertEqual((office.wrong.get(mine, 0), school.wrong.get(theirs, 0)), (0, 1))
+
+    def test_a_persons_wrong_passwords(self):
+        # SSO-069: somebody who guesses at one person's password, from another address each time and in every way the login can be
+        # written: four are sent on and no more, for half an hour or until the person signs in; nobody is locked at the directory.
+        for db in self.each():
+            there = self.made(lock_after=5)
+            sena, hara = there.person("sena", mail=["sena.kim@corp.example"]), there.person("hara")
+            self.kept(db, there, filter="(|(uid={login})(mail={login}))")
+            self.assertEqual(self.sign_in(db, "sena").account, "sena")
+            there.shown.clear()
+            spelled = ["sena", "SENA", "sena.kim@corp.example", "Sena.Kim@Corp.Example"] * 4 + ["sena@corp.example", "sena@elsewhere.example"] * 2
+            came = [self.sign_in(db, login, f"guess {n}", f"198.51.100.{n}") for n, login in enumerate(spelled)]
+            self.assertEqual([c.why for c in came[:5]], ["password_wrong"] * 4 + ["person_tries"])
+            # (What is no login there says what it says of any: two more for the login it begins with.)
+            self.assertEqual({c.why for c in came[4:16]}, {"person_tries"})
+            self.assertEqual([c.why for c in came[16:]], ["nobody", "nobody", "person_tries", "person_tries"])
+            self.assertEqual(({c.outcome for c in came}, {c.counts for c in came}), ({"wrong"}, {True}))
+            self.assertTrue(28 <= came[-1].public()["minutes"] <= 30, came[-1].public())
+            self.assertEqual((len(there.shown), there.wrong[sena]), (4, 4))
+            # The person too, with the right one: told so; the others here are not.
+            self.assertEqual((self.sign_in(db, "sena").why, self.sign_in(db, "hara").account), ("person_tries", "hara"))
+            # Nor does the test on the Sign-in page guess on.
+            answer = trial.run(db, "ldap", {}, providers.listed(db)[0], login="sena", password="guess")
+            self.assertEqual([s["why"] for s in answer["steps"] if s["state"] == "bad"], ["person_tries"])
+            # Half an hour after the first of them.
+            db.execute("UPDATE SignInTry SET at = at - 1801 WHERE door = 'directory'")
+            self.assertEqual(self.sign_in(db, "sena").account, "sena")
+            self.assertEqual(there.wrong.get(sena), None)
+            # A person who forgot theirs and remembers: from the start each time.
+            for _ in range(3):
+                self.assertEqual([self.sign_in(db, "hara", pw).outcome for pw in ("a", "b", "c", "pw")], ["wrong"] * 3 + ["ok"])
+            self.assertNotIn(hara, there.wrong)
+            # A login that nobody has says no more of itself than one that somebody has.
+            self.assertEqual([self.sign_in(db, "nobody-here", "x").outcome for _ in range(6)], ["wrong"] * 6)
+            self.assertEqual(self.sign_in(db, "nobody-here", "x").why, "person_tries")
+            self.assertEqual([tuple(r) for r in db.rows("SELECT address FROM SignInTry WHERE address LIKE '%sena%' OR address LIKE '%nobody%'")], [])
+
+    def test_guesses_at_one_moment(self):
+        # SSO-069: sixteen at once are no more than one after another.
+        for db in self.each():
+            there = self.made(lock_after=5)
+            sena = there.person("sena")
+            self.kept(db, there)
+            out, gate = [], threading.Barrier(16)
+
+            def guess(con, n):
+                """One of them."""
+                gate.wait()
+                out.append(self.sign_in(con, "sena", f"guess {n}").why)
+
+            running = [threading.Thread(target=guess, args=(self.another(db), n)) for n in range(16)]
+            for r in running:
+                r.start()
+            for r in running:
+                r.join(60)
+            self.assertTrue(set(out) <= {"password_wrong", "person_tries", "timeout"} and len(out) == 16, out)
+            self.assertLessEqual(there.wrong.get(sena, 0), 4)
+
+    def test_a_directory_that_is_cut_off_costs_nobody_a_try(self):
+        # SSO-069: a password that was not looked at is no wrong one.
+        there = self.made()
+        there.person("sena")
+        self.kept(self.lite, there)
+
+        def gone(me, asked):
+            """Gone before the person's own password is answered: the reader's is the only one it takes."""
+            return me.end(0x61, 0) if asked[1][1].decode() == READER else me.con.shutdown(2)
+
+        with mock.patch("tests.made_directory.Asked.bind", gone):
+            self.assertEqual({self.sign_in(self.lite, "sena").outcome for _ in range(6)}, {"down"})
+        self.assertEqual(self.sign_in(self.lite, "sena").account, "sena")
+
+    def test_the_group_a_rule_means(self):
+        # SSO-040: an admins' group by its name alone, in a directory where the people of a club make groups of their own.
+        rules = {"rules": [{"group": "Admins", "role": "admin"}], "default": "player"}
+        for db in self.each():
+            there = self.made()
+            office = there.group("admins")
+            there.person("sena", groups=[office])
+            p = self.kept(db, there, rules=rules)
+            self.assertEqual(p.rules["rules"], [{"group": office, "role": "admin"}], "kept by its place")
+            club = there.group("admins", "ou=book-club,dc=example,dc=test")
+            there.person("mallory", groups=[club])
+            self.assertEqual((self.sign_in(db, "sena").admin, self.sign_in(db, "mallory").admin), (True, False))
+            # Two of the name now: which of them, with the places to choose from.
+            for work in (lambda: providers.change(db, p.id, {"rules": rules}), lambda: self.kept(db, there, "Second", rules)):
+                with self.assertRaises(BadFields) as bad:
+                    work()
+                self.assertEqual(bad.exception.fields, {"rules.rules.0.group": "group_twice"})
+                self.assertEqual({tuple(v) for v in bad.exception.choices.values()}, {(office, club)})
+            with self.assertRaises(BadFields) as bad:
+                providers.change(db, p.id, {"rules": {"rules": [{"group": "nowhere", "role": "admin"}]}})
+            self.assertEqual((bad.exception.fields, bad.exception.choices), ({"rules.rules.0.group": "group_unknown"}, {}))
+            # A change of something else asks nothing of it.
+            asked = len(there.searched)
+            providers.change(db, p.id, {"name": "Head office"})
+            self.assertEqual(len(there.searched), asked)
+
+    def test_a_group_named_while_the_directory_was_away(self):
+        # SSO-040: kept by its name, and looked at when someone of such a group signs in.
+        rules = {"rules": [{"group": "banned", "role": "refuse"}, {"group": "admins", "role": "admin"}], "default": "player"}
+        for db in self.each():
+            there = self.made()
+            office, club = there.group("admins"), "cn=admins,ou=book-club,dc=example,dc=test"
+            there.person("sena", groups=[office])
+            there.person("mallory", groups=[club])
+            there.person("hara")
+            with mock.patch.object(reach, "connect", side_effect=SignInError("no_answer", address="x")):
+                p = self.kept(db, there, rules=rules)
+            self.assertEqual(p.rules["rules"][1]["group"], "admins")
+            self.assertEqual((self.sign_in(db, "sena").admin, self.sign_in(db, "mallory").admin), (True, False))
+            # The club makes one: whose the rule's is cannot be told, and the owner's record says so.
+            there.group("admins", "ou=book-club,dc=example,dc=test")
+            for login in ("sena", "mallory"):
+                came = self.sign_in(db, login)
+                self.assertEqual((came.outcome, came.why, office in came.values["places"]), ("down", "group_twice", True))
+            self.assertEqual(self.sign_in(db, "hara").account, "hara")
+
+    def test_groups_that_are_not_all_there(self):
+        # SSO-041: someone in more groups than the directory gives, or this server follows, and a rule that keeps one group out:
+        # not let in by what was left out. Where no rule looks at a group, or an earlier one fits, nothing is missing.
+        for db in self.each():
+            for how, many, groups in (("memberof", 600, {}), ("memberof", 60, {"ranges": 50, "answers": "half"}), ("search", 60, {"size": 50}), ("search", 600, {})):
+                with self.subTest(how=how, many=many, **groups):
+                    there = self.made(**groups)
+                    banned, staff = there.group("banned"), there.group("staff")
+                    sena = there.person("sena", groups=[staff])
+                    named = [there.group(f"g{n}") for n in range(many)]
+                    # The last of them is inside the one that is kept out.
+                    there.entries[named[-1]]["memberOf"] = [banned]
+                    there.entries[banned]["member"] = [named[-1]]
+                    there.entries[sena]["memberOf"] = named + [staff]
+                    for place in (*named, staff):
+                        there.entries[place]["member"] = [sena]
+                    rule = lambda group, role: {"group": group, "role": role}
+                    settings = {"groups": how, "groups_filter": "(member={dn})"}
+                    p = self.kept(db, there, rules={"rules": [rule(banned, "refuse")], "default": "player"}, **settings)
+                    came = self.sign_in(db, "sena")
+                    self.assertEqual((came.outcome, came.why), ("refused", "groups_cut"))
+                    self.assertEqual(db.value("SELECT COUNT(*) FROM SiteUser"), 0)
+                    providers.change(db, p.id, {"rules": PLAYERS})
+                    self.assertEqual(self.sign_in(db, "sena").account, "sena")
+                    if how == "memberof" and not groups:
+                        providers.change(db, p.id, {"rules": {"rules": [rule(named[0], "player"), rule(banned, "refuse")], "default": "refuse"}})
+                        self.assertEqual(self.sign_in(db, "sena").account, "sena")
+                    providers.remove(db, p.id)
+                    db.execute("DELETE FROM SiteUser")
+
+    def test_more_groups_than_one_answer_has(self):
+        # SSO-041: Active Directory gives a person's groups in parts: all of them are read.
+        there = self.made(ranges=20)
+        banned = there.group("banned")
+        there.person("sena", groups=[there.group(f"g{n}") for n in range(50)] + [banned])
+        self.kept(self.lite, there, rules={"rules": [{"group": banned, "role": "refuse"}], "default": "player"}, groups="memberof")
+        self.assertEqual(self.sign_in(self.lite, "sena").why, "rules_refuse")
+
+    def test_an_answer_without_end(self):
+        # SSO-015: a directory that answers without end, or with something no answer is: given up, with the memory of a sign-in.
+        before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        for answers in ("endless", "deep"):
+            there = self.made(answers=answers)
+            p = self.kept(self.lite, there, answers)
+            began = time.monotonic()
+            came = self.sign_in(self.lite, "sena")
+            self.assertEqual((came.outcome, came.why), ("down", "not_ldap"), answers)
+            self.assertLess(time.monotonic() - began, 4)
+            providers.turn(self.lite, p.id, False)
+        # In kilobytes: what Linux counts in.
+        self.assertLess(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before, 120_000)
+
+    def test_an_id_that_is_none(self):
+        # SSO-015: what a directory gives for a person's lasting id, where no database could keep it or two would be one.
+        for db in self.each():
+            there = self.made()
+            for login, subject in (("long", "x" * 256), ("zero", "a\0b"), ("line", "a\nb"), ("none", "")):
+                there.person(login, subject=subject)
+            there.person("sena", cn=["Se\0na"], displayName=["S" * 5000])
+            self.kept(db, there)
+            for login in ("long", "zero", "line", "none"):
+                self.assertEqual(self.sign_in(db, login).why, "no_subject", login)
+            self.assertEqual(self.sign_in(db, "sena").account, "sena")
+            # A password as a form can send one, and no text can be written: a wrong one.
+            self.assertEqual(self.sign_in(db, "sena", "\ud800").outcome, "wrong")
+            self.assertEqual(self.sign_in(db, "\ud800sena").outcome, "wrong")
+
+    def test_a_persons_place(self):
+        # SSO-040: the same group in another spelling of its place; a path at the top with its slash or without.
+        person = mapping.Person("s", "sena", groups=["cn=Admins, all,ou=x", "CN=Staff, OU=Groups,DC=example", "/admins", "/club/admins"])
+        role = lambda group: mapping.role_of({"rules": [{"group": group, "role": "admin"}], "default": "player"}, person)
+        self.assertEqual([role(g) for g in ("cn=staff,ou=groups,dc=example", "staff", "admins", "/admins", "/club/admins", "club/admins", "Admins")],
+                         ["admin", "player", "admin", "admin", "admin", "admin", "player"])
+
+
+if __name__ == "__main__":
+    unittest.main()

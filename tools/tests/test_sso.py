@@ -533,7 +533,7 @@ class Doors(unittest.TestCase):
             r = self.browser.post("/opendmtq/sso/check", data=raw, headers={"X-OpenDMTQ-Internal": header, "Content-Type": "application/json"})
             return r.status_code, r.get_json()
 
-        def check(_db, provider, login, password, until=None):
+        def check(_db, provider, login, password, until=None, limit=None):
             """A directory with one person."""
             if (login, password) != ("juno", "a made-up password"):
                 raise SignInError("password_wrong" if login == "juno" else "nobody", login=login)

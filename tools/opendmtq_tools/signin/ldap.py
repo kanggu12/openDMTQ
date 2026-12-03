@@ -14,6 +14,7 @@ import uuid
 
 from . import mapping, presets, reach
 from .errors import SignInError
+from .mapping import tidy
 
 CONNECT_SECONDS = 3
 OPERATION_SECONDS = 5
@@ -25,6 +26,19 @@ WHOLE_SECONDS = 10
 # at on the way (a person in hundreds of them is found by the directory's own rule, or not by their groups).
 GROUP_DEPTH = 8
 GROUPS_MOST = 500
+
+# The longest answer to one question, in bytes: a person in thousands of groups has a tenth of it.
+ANSWER_MOST = 4 << 20
+# The longest lasting id a person may have: what the links' column takes.
+SUBJECT_MOST = 255
+
+# What a group is in any directory: by its kind, or by having members.
+GROUP = ("(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=posixGroup)"
+         "(objectClass=groupOfEntries)(member=*)(uniqueMember=*)(memberUid=*))")
+# Active Directory gives an attribute's first 1,500 values under a name that says so (memberOf;range=0-1499), and the next ones
+# when it is asked for them: this many times at most.
+PART = re.compile(r";range=\d+-(\d+)\Z", re.I)
+PARTS_MOST = 40
 
 # How long an address that did not answer is tried last, in seconds: the next sign-ins go to the directory's other server.
 LAST_FOR = 60
@@ -153,16 +167,18 @@ class Directory:
         """The library set on the open socket. No schema is read (a sign-in needs none), no referral followed, no name
         checked against a schema that is not there."""
         server = ldap3.Server(host, port=port, use_ssl=False, get_info=ldap3.NONE)
-        self.con = ldap3.Connection(server, auto_bind=ldap3.AUTO_BIND_NONE, auto_referrals=False, check_names=False,
-                                    raise_exceptions=False)
+        # (An attribute in parts is read here, _rest(): the library says nothing where a part does not come.)
+        self.con = ldap3.Connection(server, auto_bind=ldap3.AUTO_BIND_NONE, auto_referrals=False, auto_range=False,
+                                    return_empty_attributes=False, check_names=False, raise_exceptions=False)
         self.con.socket = self.socket
         self.con.closed = False
         self.con.strategy._outstanding = {}
         self.con.strategy._start_listen()
 
     def _until(self, seconds):
-        """The next question's end: seconds from now, or the look's own end where that is sooner."""
+        """The next question's end: seconds from now, or the look's own end where that is sooner; and how long its answer may be."""
         self.socket.until = min(self.until, reach.within(seconds))
+        self.socket.room = ANSWER_MOST
 
     def _asked(self, ask):
         """One question put to the directory: its result's code. What ended the connection instead is raised by name."""
@@ -177,7 +193,7 @@ class Directory:
             if self.socket is not None and self.socket.first not in (b"", b"\x30"):
                 # Every LDAP message begins with this byte: something else answers there.
                 raise SignInError("not_ldap", address=self.at) from e
-            if isinstance(failed, OSError):
+            if isinstance(failed, OSError) and not isinstance(failed, reach.TooMuch):
                 error = reach.tls_error(failed, self.at, seconds=max(1, round(time.monotonic() - began)))
                 # Encrypted by now: cut off, not unencrypted.
                 raise self._cut() if error.why in ("tls_none", "tls_failed") else error from e
@@ -247,8 +263,9 @@ class Directory:
         return None
 
     def search(self, base, filter_, attributes, most=0, only_this=False, as_set=""):
-        """The entries filter_ finds under base (only_this: base's own): ([{"dn", "attributes": {name in lower case: [bytes]}}],
-        whether there are more than most). as_set: the filter as the owner set it, for the words: nothing typed is in them."""
+        """The entries filter_ finds under base (only_this: base's own): ([{"dn", "attributes": {name in lower case: [bytes]}, "cut":
+        whether an attribute has more values than these}], whether there are more entries). as_set: the filter as the owner set it,
+        for the words: nothing typed is in them."""
         import ldap3
         from ldap3.core import exceptions
         self._until(OPERATION_SECONDS)
@@ -264,9 +281,36 @@ class Directory:
         for one in self.con.response or []:
             # What else comes among the entries names other servers' places (a domain's other partitions): not followed.
             if one.get("type") == "searchResEntry":
-                found.append({"dn": one["dn"], "attributes": {name.split(";")[0].lower(): list(values) for name, values in
-                                                              one["raw_attributes"].items()}})
+                has, cut = {}, False
+                for name, values in one["raw_attributes"].items():
+                    # (Beside its first values' own name, Active Directory gives the plain one with none.)
+                    mine = has.setdefault(name.split(";")[0].lower(), [])
+                    mine += values or []
+                    part = PART.search(name)
+                    if part:
+                        rest, short = self._rest(one["dn"], name.split(";")[0], int(part.group(1)) + 1)
+                        mine += rest
+                        cut = cut or short
+                found.append({"dn": one["dn"], "attributes": has, "cut": cut})
         return found, code == SIZE_LIMIT
+
+    def _rest(self, dn, name, at):
+        """An attribute's values from the at-th on, part by part; and whether there are more than the directory gave."""
+        out = []
+        for _ in range(PARTS_MOST):
+            code = self._asked(lambda n=f"{name};range={at}-*": self.con.search(dn, "(objectClass=*)", "BASE", attributes=[n]))
+            entry = next((one for one in self.con.response or [] if one.get("type") == "searchResEntry"), None)
+            if code != OK or entry is None:
+                return out, True
+            given = {k: v for k, v in entry["raw_attributes"].items() if k.lower().startswith(name.lower() + ";range=")}
+            for values in given.values():
+                out += values or []
+            part = next((p for p in map(PART.search, given) if p), None)
+            if part is None:
+                # "range=3000-*": the last of them. No answer of the kind: not given.
+                return out, not given
+            at = int(part.group(1)) + 1
+        return out, True
 
     def _search_refused(self, code, base, as_set):
         """Why a search was refused."""
@@ -332,37 +376,64 @@ class Directory:
         raw = (has.get(s["attr_id"].lower()) or [b""])[0]
         # Active Directory's objectGUID is 16 bytes, shown everywhere as the text its tools make of them.
         subject = str(uuid.UUID(bytes_le=bytes(raw))) if s["attr_id"].lower() == "objectguid" and len(raw) == 16 else text_of(raw)
-        if not subject:
+        if not subject or len(subject) > SUBJECT_MOST or re.search(r"[\x00-\x1f\x7f]", subject):
+            # None, or one that no database keeps as it is: cut or changed it could be another person's.
             raise SignInError("no_subject", attribute=s["attr_id"])
         attributes = {name: [text_of(v) for v in values] for name, values in has.items()}
         # A rule names an attribute as the owner wrote it; the directory's own spelling may have other capitals.
         claims = {**attributes, **{rule["claim"]: attributes.get(rule["claim"].lower(), []) for rule in
                                    self.provider.rules.get("rules") or [] if "claim" in rule}}
         called = first(s["attr_login"]) or login
-        return mapping.Person(subject, called, first(s["attr_name"]), first(s["attr_mail"]), self.groups(entry, called), claims)
+        groups, cut = self.groups(entry, called)
+        return mapping.Person(subject, called, first(s["attr_name"]), first(s["attr_mail"]), groups, claims, cut,
+                              self._meant(groups, entry["dn"]))
 
     def groups(self, entry, login):
-        """The places of every group an entry is in, through other groups too."""
+        """The places of every group an entry is in, through other groups too; and whether there are more than these."""
         how, named = self.settings["groups"], [text_of(v) for v in entry["attributes"].get("memberof", [])]
         if how == "auto":
             how = "memberof" if named else "search"
         if how == "memberof":
-            return self._up(named)
+            return self._up(named, entry["cut"])
         base = self.settings["groups_base"] or self.root(entry["dn"])
         if how == "chain":
-            found, _ = self.search(base, f"(&(objectClass=group)(member:{IN_CHAIN}:={escape(entry['dn'])}))", ["cn"])
-            return [one["dn"] for one in found]
+            found, more = self.search(base, f"(&(objectClass=group)(member:{IN_CHAIN}:={escape(entry['dn'])}))", ["cn"])
+            return [one["dn"] for one in found], more
         return self._named_in(base, entry["dn"], login)
 
-    def _up(self, named):
-        """The groups named, and the ones each of them says it is in itself, level by level, each once."""
+    def _meant(self, groups, dn):
+        """The rules' names without a place that are groups of this person's: each the one group of its name. (providers.add()
+        puts the place into the rule; a name alone is one kept while the directory did not answer.)"""
+        names = {mapping.own_name(g).casefold() for g in groups}
+        places, out = {tidy(g) for g in groups}, set()
+        for rule in self.provider.rules.get("rules") or []:
+            name = rule.get("group", "")
+            if name and not mapping.is_place(name) and name.strip().casefold() in names:
+                if tidy(self.group_place(name, dn)) in places:
+                    out.add(name)
+        return out
+
+    def group_place(self, name, of=""):
+        """The place of the one group with that name. Raises group_unknown, and group_twice with the places of all of them. of: a
+        place in the tree it is looked for in, where the directory has several."""
+        base = self.settings["groups_base"] or self.root(of or self.settings["base"])
+        found, more = self.search(base, f"(&(cn={escape(name.strip())}){GROUP})", ["cn"], most=10)
+        if not found:
+            raise SignInError("group_unknown", group=name)
+        if len(found) > 1 or more:
+            raise SignInError("group_twice", group=name, places="; ".join(one["dn"] for one in found))
+        return found[0]["dn"]
+
+    def _up(self, named, cut):
+        """The groups named, and the ones each of them says it is in itself, level by level, each once; and whether there are more
+        (cut: the directory did not give all of the person's own)."""
         seen = {tidy(dn): dn for dn in named}
         level = list(seen.values())
         for _ in range(GROUP_DEPTH):
             above = []
             for dn in level:
                 if len(seen) >= GROUPS_MOST:
-                    return list(seen.values())
+                    return list(seen.values()), True
                 try:
                     found, _ = self.search(dn, "(objectClass=*)", ["memberOf"], only_this=True)
                 except SignInError as e:
@@ -370,35 +441,39 @@ class Directory:
                         raise
                     # A group the service account may not read, or one on another server: it is still the person's.
                     continue
+                cut = cut or any(one["cut"] for one in found)
                 for value in found[0]["attributes"].get("memberof", []) if found else []:
                     name = text_of(value)
                     if tidy(name) not in seen:
                         seen[tidy(name)] = name
                         above.append(name)
             if not above:
-                break
+                return list(seen.values()), cut
             level = above
-        return list(seen.values())
+        # Further up than anyone builds them: what is there is not known.
+        return list(seen.values()), True
 
     def _named_in(self, base, dn, login):
-        """The groups that name the person, and the ones that name those, level by level, each once."""
+        """The groups that name the person, and the ones that name those, level by level, each once; and whether there are more."""
         seen, level = {}, [(dn, login)]
         for _ in range(GROUP_DEPTH):
             above = []
             for place, name in level:
                 marks = {"dn": escape(place), "login": escape(name)}
                 wanted = re.sub(r"\{(dn|login)\}", lambda m: marks[m.group(1)], self.settings["groups_filter"])
-                found, _ = self.search(base, wanted, ["cn"], most=GROUPS_MOST, as_set=self.settings["groups_filter"])
+                found, more = self.search(base, wanted, ["cn"], most=GROUPS_MOST, as_set=self.settings["groups_filter"])
+                if more or len(seen) >= GROUPS_MOST:
+                    return list({**seen, **{tidy(one["dn"]): one["dn"] for one in found}}.values()), True
                 for one in found:
-                    if tidy(one["dn"]) not in seen and len(seen) < GROUPS_MOST:
+                    if tidy(one["dn"]) not in seen:
                         seen[tidy(one["dn"])] = one["dn"]
                         # A group is in another by its place alone: a login that no entry can have, so that a person called
                         # like it is never taken for it.
                         above.append((one["dn"], "\0"))
             if not above:
-                break
+                return list(seen.values()), False
             level = above
-        return list(seen.values())
+        return list(seen.values()), True
 
     def password_fits(self, entry, login, password):
         """Nothing when the password is the entry's own; raises why it is not, or why they may not sign in with it."""
@@ -411,17 +486,20 @@ class Directory:
         raise SignInError(why, login=login)
 
 
+def _is_text(typed):
+    """Whether a typed text can be sent at all: half of a letter (a lone surrogate, which a script can send) is none."""
+    try:
+        return bool(typed.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
+
+
 def text_of(value):
     """An attribute's value as text: what it is in UTF-8, else its bytes in hexadecimal."""
     try:
         return bytes(value).decode("utf-8")
     except UnicodeDecodeError:
         return bytes(value).hex()
-
-
-def tidy(dn):
-    """A place in one spelling, to tell whether two are the same: no spaces around its signs, no capitals."""
-    return re.sub(r"\s*([,=])\s*", r"\1", dn).casefold()
 
 
 def _look(db, provider, until, work):
@@ -437,32 +515,54 @@ def _look(db, provider, until, work):
     return reach.pass_through(provider, at, until, look)
 
 
-def check(db, provider, login, password, until=None):
+def ask(directory, login, password, limit=None):
+    """check() on an open connection: the person's entry and groups as the service account sees them, then their own bind, the
+    last on the connection. With no password, the person alone."""
+    of = directory.provider.id
+    try:
+        entry = directory.entry(login)
+    except SignInError as e:
+        if password and e.why in ("nobody", "several"):
+            if limit is not None:
+                limit.nobody()
+            time.sleep(min(_took.get(of, 0.05), max(0.0, directory.until - time.monotonic())))
+        raise
+    began = time.monotonic()
+    person = directory.person(entry, login)
+    if not password:
+        return person
+    if limit is not None:
+        limit.before(person.subject)
+    try:
+        directory.password_fits(entry, person.login, password)
+    except SignInError as e:
+        if limit is not None and e.why == "password_expired":
+            # Theirs, and to be changed: they come back with another one.
+            limit.right()
+        elif limit is not None and e.outcome == "down":
+            # Cut off before the directory said anything of it.
+            limit.unasked()
+        raise
+    finally:
+        _took[of] = min(1.0, time.monotonic() - began)
+    if limit is not None:
+        limit.right()
+    return person
+
+
+def check(db, provider, login, password, until=None, limit=None):
     """The Person (mapping.py) whose login and password these are. A person not found takes the time of one that is: the
     answer and its time tell no stranger which names there are. until: the moment it ends by (reach.within). Raises
     SignInError: the reaching ones, secret_*, bind_*, base_unknown, filter_bad, referred, no_subject, several, nobody,
-    password_wrong, person_off, person_locked, password_expired. An empty password is password_wrong before anything is asked
-    (a directory takes it for nobody at all, and says it signed in)."""
-    if not password:
+    password_wrong, person_off, person_locked, password_expired, and what limit does (limits.Limit, the count of this person's
+    wrong passwords). An empty password is password_wrong before anything is asked (a directory takes it for nobody at all, and
+    says it signed in)."""
+    if not password or not _is_text(password):
         raise SignInError("password_wrong", login=login)
-
-    def work(directory):
-        """The person's entry and groups as the service account sees them, then their own bind, the last on the connection."""
-        try:
-            entry = directory.entry(login)
-        except SignInError as e:
-            if e.why in ("nobody", "several"):
-                time.sleep(min(_took.get(provider.id, 0.05), max(0.0, directory.until - time.monotonic())))
-            raise
-        began = time.monotonic()
-        person = directory.person(entry, login)
-        try:
-            directory.password_fits(entry, person.login, password)
-        finally:
-            _took[provider.id] = min(1.0, time.monotonic() - began)
-        return person
-
-    return _look(db, provider, until, work)
+    if limit is not None:
+        # Told before anyone is asked: whoever had too many takes no connection of the directory's.
+        limit.enter()
+    return _look(db, provider, until, lambda directory: ask(directory, login, password, limit))
 
 
 def find(db, provider, login, until=None):

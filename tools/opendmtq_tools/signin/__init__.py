@@ -8,6 +8,7 @@ players' site and the PC launcher, beside the server's own accounts.
     certs.py       the owner's certificate authority and client certificate for one
     oidc.py        an OpenID Connect provider asked
     ldap.py        a directory asked
+    limits.py      wrong passwords at a directory, counted for the person
     mapping.py     a provider's person, the rights the rules give, their account here
     links.py       whose person each account is (IdentityLink)
     flows.py       the sign-ins under way (SignInFlow)

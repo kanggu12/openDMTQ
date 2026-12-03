@@ -8,8 +8,10 @@ The rules are read in their order and the first that fits decides; the default s
                {"group": "players", "role": "player"}],
      "default": "refuse"}
 
-A rule's group is a group's own name (opendmtq-admins), its whole path (/staff/opendmtq-admins) or its whole place in a
-directory (cn=opendmtq-admins,ou=groups,dc=example,dc=com). A provider whose rules name no admin leaves an account's admin
+A rule's group is the whole of what a provider calls one: its name (opendmtq-admins), its path (/staff/opendmtq-admins) or its
+place in a directory (cn=opendmtq-admins,ou=groups,dc=example,dc=com). A name alone is a path with nothing before it, or the
+one group of that name in a directory: whoever may make groups somewhere else there makes no admin with one called alike. A
+provider whose rules name no admin leaves an account's admin
 rights as the Accounts page gives them: the owner makes someone an admin there, and their next sign-in does not undo it."""
 
 import re
@@ -29,6 +31,9 @@ EXTERNAL = "external:"
 # How often a sign-in begins again when another one changed what it had just read (a crowd of new people of one name).
 AGAIN = 20
 
+# A place in a directory: an attribute and its value, then the rest.
+PLACE = re.compile(r"[A-Za-z][A-Za-z0-9.-]*\s*=\s*((?:[^,\\]|\\.)+)")
+
 # The claims a person's login is looked for in, where the owner named none (AD FS and Entra ID give upn, others the first).
 LOGIN_CLAIMS = ("preferred_username", "upn", "unique_name", "nickname")
 
@@ -36,15 +41,18 @@ LOGIN_CLAIMS = ("preferred_username", "upn", "unique_name", "nickname")
 class Person:
     """Who a provider says signed in. subject: its lasting id of theirs; login: what they sign in with there; name: what they
     are called; email: their address ("" for any of the three it did not say); groups: their groups' names, paths or places,
-    as it gave them; claims: the ID token's and the userinfo's claims, or a directory entry's attributes, for the rules."""
+    as it gave them; claims: the ID token's and the userinfo's claims, or a directory entry's attributes, for the rules; cut:
+    there are more groups than it gave; named: the rules' bare names that a directory says are groups of theirs."""
 
-    def __init__(self, subject, login="", name="", email="", groups=(), claims=None):
+    def __init__(self, subject, login="", name="", email="", groups=(), claims=None, cut=False, named=()):
         self.subject = subject
         self.login = login
         self.name = name
         self.email = email
         self.groups = list(groups)
         self.claims = dict(claims or {})
+        self.cut = cut
+        self.named = set(named)
 
     @property
     def who(self):
@@ -85,27 +93,39 @@ def oidc_person(settings, claims):
 
 
 def group_fits(wanted, group):
-    """Whether a person's group is the one a rule names: the whole of it, or its own name at a path's end (/staff/admins) or
-    in a directory's place (cn=admins,ou=groups,...). A rule that names a path or a place is compared whole: another branch's
-    group of the same name is another group. A directory's names are the same in any letter case; a path's are not."""
+    """Whether a person's group is the one a rule names: the whole of it, a path at the top with its slash or without, a place in
+    a directory in any spelling of it. Another branch's group of the same name is another group. A directory's names are the
+    same in any letter case; a path's are not."""
     wanted, group = wanted.strip(), group.strip()
-    if wanted == group:
+    if wanted == group or "/" + wanted == group:
         return True
-    place = re.match(r"[A-Za-z][A-Za-z0-9.-]*\s*=\s*((?:[^,\\]|\\.)+)", group)
-    if place and "=" in group:
-        if "=" in wanted:
-            tidy = lambda dn: re.sub(r"\s*([,=])\s*", r"\1", dn).casefold()
-            return tidy(wanted) == tidy(group)
-        # The first part's value is the group's own name; a comma in it is written with a backslash.
-        return re.sub(r"\\(.)", r"\1", place.group(1)).strip().casefold() == wanted.casefold()
-    return "/" not in wanted and "/" in group and group.rsplit("/", 1)[1] == wanted
+    return is_place(wanted) and is_place(group) and tidy(wanted) == tidy(group)
+
+
+def is_place(name):
+    """Whether a rule's group is a place in a directory (cn=admins,ou=groups,dc=example,dc=com), no name alone."""
+    return PLACE.match(name.strip()) is not None
+
+
+def own_name(place):
+    """The name in a place's first part: a comma in it is written with a backslash."""
+    found = PLACE.match(place.strip())
+    return re.sub(r"\\(.)", r"\1", found.group(1)).strip() if found else place
+
+
+def tidy(dn):
+    """A place in one spelling, to tell whether two are the same: no spaces around its signs, no capitals."""
+    return re.sub(r"\s*([,=])\s*", r"\1", dn).casefold()
 
 
 def role_of(rules, person):
-    """What the rules make of a person: "admin", "player" or "refuse"."""
+    """What the rules make of a person: "admin", "player" or "refuse". Raises groups_cut where a rule names a group and the
+    provider did not give all of theirs: whether it fits is not known then, nor what comes after it."""
     for rule in rules.get("rules") or []:
         if "group" in rule:
-            fits = any(group_fits(rule["group"], g) for g in person.groups)
+            fits = rule["group"] in person.named or any(group_fits(rule["group"], g) for g in person.groups)
+            if not fits and person.cut:
+                raise SignInError("groups_cut", login=person.who, group=rule["group"])
         else:
             fits = rule["has"] in as_list(claim(person.claims, rule["claim"]))
         if fits:

@@ -33,7 +33,7 @@ foreach ([[$now - 1, 'gone'], [$now + 3600, 'kept']] as [$until, $tag]) {
     $db->run("INSERT INTO SignInFlow (state_hash, provider, door, nonce, verifier, return_url, carry, expires) VALUES (:h, 'p1', 'site', 'n', 'v', 'u', '{}', :e)",
         [':h' => "f-$tag", ':e' => $until]);
 }
-$db->run("INSERT INTO SignInTry (door, address, attempt, at_admin, at) VALUES ('site', '192.168.1.20', '', 0, :t)", [':t' => $now - 601]);
+$db->run("INSERT INTO SignInTry (door, address, attempt, at_admin, at) VALUES ('site', '192.168.1.20', '', 0, :t)", [':t' => $now - 1801]);
 $db->run("INSERT INTO SignInTry (door, address, attempt, at_admin, at) VALUES ('site', '192.168.1.20', '', 0, :t)", [':t' => $now - 30]);
 // Jobs: 25 ended and one running; the record of changes: 5,003 rows.
 for ($i = 1; $i <= 25; $i++) {
@@ -73,7 +73,7 @@ check_same('DB-048 what has run out goes, what has not stays',
     [['s-kept'], ['l-kept'], ['o-kept'], ['lease-kept']],
     [array_column($db->rows('SELECT id_hash FROM AdminSession'), 'id_hash'), array_column($db->rows('SELECT hash FROM OneTimeLink'), 'hash'),
      array_column($db->rows('SELECT token_hash FROM ShownOnce'), 'token_hash'), array_column($db->rows('SELECT name FROM Lease'), 'name')]);
-check_same('DB-048 ten minutes of sign-in tries', [$now - 30], array_map('intval', array_column($db->rows('SELECT at FROM SignInTry'), 'at')));
+check_same('DB-048 half an hour of sign-in tries', [$now - 30], array_map('intval', array_column($db->rows('SELECT at FROM SignInTry'), 'at')));
 check_same('DB-048 the running job and the newest twenty ended', array_merge(['running'], array_map(fn($i) => "job$i", range(6, 25))),
     array_column($db->rows('SELECT id FROM Job ORDER BY ended IS NULL DESC, ended'), 'id'));
 check_same('DB-048 the newest 5,000 changes', [5000, 4, 5003], array_map('intval', array_values($db->row('SELECT COUNT(*) AS n, MIN(at) AS a, MAX(at) AS b FROM AuditLog'))));
