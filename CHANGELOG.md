@@ -6,6 +6,24 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+### Added
+
+- Sign-in services: people sign in with an account they have already, at an OpenID Connect service (Keycloak, Microsoft
+  Entra ID, Google, Authentik, AD FS, Okta or any other) or in a directory (Active Directory, OpenLDAP, FreeIPA, 389
+  Directory Server or any other, over LDAPS or StartTLS). Each serves the players' site, the PC client and the admin
+  pages as the owner chooses. A server has none until the owner adds one, and the accounts made here and the owner's own
+  sign in as before, also while a service does not answer ([the guide](docs/sign-in.md)).
+- The admin pages' Sign-in page: a tile for each service with its state and its last sign-in, and one question a step
+  to add one: which service, where it is (with the redirect address to register there), its client or service account, a
+  check that goes through what a sign-in will need and says where it stops, who can sign in, and the name on the button.
+  Certificates of the owner's own authority and a client certificate are part of it.
+- Who can sign in: everyone at the service, the members of groups, or only the accounts linked by hand. A first sign-in
+  makes the account, a group can give admin rights (for 30 days from the person's last sign-in), and an account that is
+  there already is linked to its person on the Accounts page.
+- The PC client signs in with the server's services in the PC's own browser, and with `--sign-in-with` on the command
+  line.
+- `./opendmtq signin` and the API's `/sign-in` routes do all of it without the pages.
+
 ### Changed
 
 - `./opendmtq expose` keeps the port the server has (8791 on a new one), which is the port to forward on the router.
@@ -14,6 +32,15 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The admin pages show the server's version by the OpenDMTQ name once you are signed in, as the site's home page and the
   PC client do, and everywhere it stands closer to the name.
 - The admin pages' cards say what they are for, and what there is for you to do, in a sentence or two.
+
+### Fixed
+
+- On the Windows zip, macOS, Debian 13 and Ubuntu 26.04 the **PLAYERS' SITE** button and the players' links of the admin
+  pages, opened from another computer, led to 127.0.0.1, and **Play on this PC** was offered to a visit that a tunnel on the
+  server PC brought from elsewhere.
+- On Windows a server whose PC was switched off while it ran could say at its next start that it already runs in another
+  window, and start nothing.
+- A database that refuses the client certificate was said to have no TLS on a busy server PC.
 
 ## [0.12.0] - 2026-12-03
 
