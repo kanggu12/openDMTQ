@@ -234,6 +234,8 @@ What never changes of a person is `nsUniqueId`.
 
 As OpenLDAP. Under **More settings** are the places of the people and the groups, the filter that finds a person
 (`{login}` is what they typed) and the attributes with their ID and with what never changes of them (`objectGUID`,
+A group is one under `cn=groups,cn=accounts`, by its name alone. Groups within groups count.
+
 `entryUUID`, `ipaUniqueID`, `nsUniqueId`, or another that every person has once).
 
 ## People and their accounts

@@ -97,9 +97,9 @@ class Directory(socketserver.ThreadingTCPServer):
         # When each one's wrong passwords were, and how much later it is there than here.
         self.times, self.later = {}, 0
 
-    def person(self, login, password="pw", subject=None, groups=(), **more):
+    def person(self, login, password="pw", subject=None, groups=(), under="ou=people,dc=example,dc=test", **more):
         """A person kept: their place."""
-        place = f"uid={login},ou=people,dc=example,dc=test"
+        place = f"uid={login},{under}"
         self.entries[place] = {"objectClass": ["inetOrgPerson"], "uid": [login], "entryUUID": [login + "-id" if subject is None else subject],
                                "cn": [login], "memberOf": list(groups), **more}
         self.passwords[place] = password

@@ -279,6 +279,24 @@ class Directories(SignedIn):
             providers.change(db, p.id, {"name": "Head office"})
             self.assertEqual(len(there.searched), asked)
 
+    def test_freeipas_groups(self):
+        # SSO-040: FreeIPA has every group a second time in a flat tree for old programs, and roles that may be called like one: the group
+        # is meant; a person's entry names the rules about them beside their groups, which are none.
+        for db in self.each():
+            there = self.made()
+            office = there.group("players", "cn=groups,cn=accounts,dc=example,dc=test")
+            there.group("players", "cn=groups,cn=compat,dc=example,dc=test")
+            role = there.group("players", "cn=roles,cn=accounts,dc=example,dc=test")
+            rule = "ipaUniqueID=7a1c0000-0000-11ee-a000-000000000001,cn=hbac,dc=example,dc=test"
+            for login, groups in (("juno", [office, rule]), ("mina", [role, rule])):
+                there.person(login, groups=groups, under="cn=users,cn=accounts,dc=example,dc=test")
+                there.person(login, groups=groups, under="cn=users,cn=compat,dc=example,dc=test")
+            p = self.kept(db, there, preset="freeipa", base="", attr_id="entryUUID", rules={"rules": [{"group": "players", "role": "player"}], "default": "refuse"})
+            self.assertEqual(p.rules["rules"], [{"group": office, "role": "player"}])
+            self.assertEqual((self.sign_in(db, "juno").why, self.sign_in(db, "mina").why), ("", "rules_refuse"))
+            with ldap.Directory(p, db) as directory:
+                self.assertEqual(directory.person(directory.entry("juno"), "juno").groups, [office])
+
     def test_a_group_named_while_the_directory_was_away(self):
         # SSO-040: kept by its name, and looked at when someone of such a group signs in.
         rules = {"rules": [{"group": "banned", "role": "refuse"}, {"group": "admins", "role": "admin"}], "default": "player"}
@@ -372,6 +390,8 @@ class Directories(SignedIn):
         for code, words, policy, why in (
                 (53, "Account inactivated. Contact system administrator.", b"0\x84\0\0\0\x03\x81\x01\x01", "person_off"),
                 (19, "Exceed password retry limit. Please try later.", b"0\x84\0\0\0\x03\x81\x01\x01", "person_locked"),
+                (53, "Too many failed logins.\n", None, "person_locked"), (53, "Entry permanently locked.\n", None, "person_locked"),
+                (53, "Account (Kerberos principal) is expired", None, "person_off"),
                 (49, "password expired!", b"0\x84\0\0\0\x03\x81\x01\0", "password_expired"),
                 (0, "", b"0\x84\0\0\0\x0e\xa0\x84\0\0\0\x05\x80\x03\x01Q\x80\x81\x01\x02", "password_expired"),
                 # One of the sign-ins it gives after the end, and one whose password ends soon: they are in.
@@ -379,7 +399,7 @@ class Directories(SignedIn):
                 (0, "", b"0\x84\0\0\0\x0b\xa0\x84\0\0\0\x05\x80\x03\x01Q\x80", "")):
             there = self.made()
             there.bound[there.person("sena")] = (code, words, policy)
-            p = self.kept(self.lite, there, f"Answered {code}, {policy[-2:].hex()}")
+            p = self.kept(self.lite, there, f"Answered {code}, {words[:20].strip()} {(policy or b'')[-2:].hex()}")
             self.assertEqual(self.sign_in(self.lite, "sena").why, why, policy)
             providers.turn(self.lite, p.id, False)
 

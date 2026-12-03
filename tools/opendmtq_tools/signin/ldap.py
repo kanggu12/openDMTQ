@@ -70,6 +70,8 @@ PASSWORD_POLICY = "1.3.6.1.4.1.42.2.27.8.5.1"
 START_TLS = "1.3.6.1.4.1.1466.20037"
 # What the directories that have no number for it write of an account that was switched off.
 OFF = r"inactivated|disabled"
+# FreeIPA's words for an account that came to its end, and for one it locked.
+ENDED, LOCKED = r"principal\) is expired", r"lock|retry limit|too many failed"
 
 # LDAP's result codes that are told apart here.
 OK, SIZE_LIMIT, REFERRAL, NO_SUCH_OBJECT, BAD_DN, CREDENTIALS = 0, 4, 10, 32, 34, 49
@@ -265,7 +267,7 @@ class Directory:
             # 0 ran out, 1 locked, 2 to be changed first. (389 Directory Server calls an account that was switched off locked
             # here, and only its words tell the two apart.)
             return {0: "password_expired", 1: "person_locked", 2: "password_expired"}.get(policy, "password_wrong")
-        for sign, why in ((OFF, "person_off"), (r"lock|retry limit", "person_locked"), (r"expired", "password_expired")):
+        for sign, why in ((OFF, "person_off"), (ENDED, "person_off"), (LOCKED, "person_locked"), (r"expired", "password_expired")):
             if re.search(sign, words, re.I):
                 return why
         return "password_wrong"
@@ -366,8 +368,15 @@ class Directory:
         """Where people are looked for: the place the owner named, or the directory's own with the preset's part before it."""
         if self.settings["base"]:
             return self.settings["base"]
-        root = self.root()
-        inside = presets.BASE_IN.get(self.settings["preset"])
+        return self._inside(presets.BASE_IN, self.root())
+
+    def groups_base(self, of):
+        """Where groups are looked for: the place the owner named, or the tree that the place of is in with the preset's part before it."""
+        return self.settings["groups_base"] or self._inside(presets.GROUPS_IN, self.root(of))
+
+    def _inside(self, places, root):
+        """A tree's name with the preset's part of it in front, where it has one."""
+        inside = places.get(self.settings["preset"])
         return f"{inside},{root}" if inside and root else root
 
     def entry(self, login):
@@ -423,11 +432,13 @@ class Directory:
     def groups(self, entry, login):
         """The places of every group an entry is in, through other groups too; and whether there are more than these."""
         how, named = self.settings["groups"], [text_of(v) for v in entry["attributes"].get("memberof", [])]
+        # (FreeIPA lists the rules that name a person too, who may log in where and who may be root: those have a number for a name.)
+        named = [one for one in named if not one.lower().startswith("ipauniqueid=")]
         if how == "auto":
             how = "memberof" if named else "search"
         if how == "memberof":
             return self._up(named, entry["cut"])
-        base = self.settings["groups_base"] or self.root(entry["dn"])
+        base = self.groups_base(entry["dn"])
         if how == "chain":
             found, more = self.search(base, f"(&(objectClass=group)(member:{IN_CHAIN}:={escape(entry['dn'])}))", ["cn"])
             return [one["dn"] for one in found], more
@@ -448,7 +459,7 @@ class Directory:
     def group_place(self, name, of=""):
         """The place of the one group with that name. Raises group_unknown, and group_twice with the places of all of them. of: a
         place in the tree it is looked for in, where the directory has several."""
-        base = self.settings["groups_base"] or self.root(of or self.settings["base"])
+        base = self.groups_base(of or self.settings["base"])
         found, more = self.search(base, f"(&(cn={escape(name.strip())}){GROUP})", ["cn"], most=10)
         if not found:
             raise SignInError("group_unknown", group=name)

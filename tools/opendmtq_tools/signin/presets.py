@@ -137,8 +137,10 @@ PRESETS = (
      "fills": {}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},
 )
 
-# Where a preset's people are, in front of the directory's own name, for a base that was not typed.
+# Where a preset's people are, in front of the directory's own name, for a base that was not typed; and its groups: in the rest of it
+# are FreeIPA's second list of them (cn=compat), and roles and host groups, which may be called the same.
 BASE_IN = {"freeipa": "cn=users,cn=accounts"}
+GROUPS_IN = {"freeipa": "cn=groups,cn=accounts"}
 
 # Google's one issuer.
 GOOGLE = "https://accounts.google.com"
