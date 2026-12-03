@@ -917,8 +917,9 @@ type.
   - On every database it then applies the versions of `server/schema/schema.json` the database lacks, each recorded in
     `OdqSchema`: version 1 (0.12.0) makes every table the schema has that is missing, on a database server all of them,
     and on SQLite takes in the files earlier releases kept beside the database ([Data](#data)); version 2 (0.13.0) adds
-    the sign-in services' tables and the key their secrets are encrypted with. A database a newer release prepared is
-    left as it is, and the part does not start.
+    the sign-in services' tables and the key their secrets are encrypted with; version 3 (0.14.0) adds the locks', the
+    quests' and the mails' tables and counts each player's plays on each chart from the plays kept so far. A database a
+    newer release prepared is left as it is, and the part does not start.
   - On SQLite it then runs the clean-ups: plays and purchases older than a year, and the sign-ins, links, tries,
     leases and jobs that ran out (`src/data/maintenance.php`; on every database the worker runs them once a day).
   - Last, it notes the address this start serves (`ServerState`'s `address`): a start at another address than the last
@@ -1029,6 +1030,12 @@ erDiagram
   Member ||--o{ PlayerUnlock : "products a level unlock opened"
   Member ||--o{ PlayerPurchase : "purchases"
   Member ||--o| PlayerBan : "a ban"
+  PlayLock ||--o{ PlayerOpen : "settled for one player"
+  Member ||--o{ PlayerOpen : "songs, charts and items"
+  Quest ||--o{ PlayerQuest : "progress, by round"
+  Member ||--o{ PlayerQuest : "quests"
+  Mail ||--o{ PlayerMail : "opened"
+  Member ||--o{ PlayerMail : "mails"
   Member ||--o{ SignIn : "the game's sign-ins, by puid"
   Webhook ||--o{ WebhookMessage : "its queued messages"
   Member {
@@ -1052,6 +1059,7 @@ erDiagram
     CHAR isPerfectPlay
     INTEGER judgement "accuracy in tenths of a percent"
     INTEGER keys "1: the play that set the score used the keyboard"
+    INTEGER plays "how often the player has played the chart"
   }
   PlayLog {
     INTEGER id PK
@@ -1080,6 +1088,7 @@ erDiagram
     INTEGER play_at
     INTEGER toast_id "the waiting notice's number"
     INTEGER maint_seen "the last maintenance change told in the game"
+    INTEGER mail_at "up to when the player was told of mails"
   }
   SiteUser {
     TEXT name PK
@@ -1142,8 +1151,74 @@ erDiagram
     INTEGER product_id PK
     INTEGER at
   }
+  PlayLock {
+    TEXT kind PK "song, chart or item"
+    INTEGER target PK "its number"
+    TEXT mode "any or all of the rules"
+    TEXT rules "JSON, the kinds of goals.json"
+    INTEGER keep_played "1: who has a record there keeps it"
+    INTEGER from_at "null: at once"
+    INTEGER until_at "null: until taken off"
+    INTEGER changed_at
+    TEXT changed_by
+  }
+  PlayerOpen {
+    INTEGER guid PK
+    TEXT kind PK
+    INTEGER target PK
+    TEXT state "open, closed or told"
+    TEXT how "rule, paid, quest, mail or hand"
+    INTEGER at
+  }
+  Quest {
+    INTEGER id PK
+    TEXT place "weekly, game or level"
+    INTEGER pos "in its place's line"
+    TEXT set_key "the ready-made set it came with"
+    INTEGER is_on
+    TEXT words "JSON, both languages"
+    TEXT goals "JSON"
+    TEXT gifts "JSON"
+    TEXT who "all, new or some"
+    INTEGER since_guid "new: players numbered after it"
+    TEXT players "some: their numbers, JSON"
+    INTEGER level "of the level place"
+    INTEGER from_at
+    INTEGER until_at
+    INTEGER made_at
+    INTEGER changed_at
+  }
+  PlayerQuest {
+    INTEGER guid PK
+    INTEGER quest_id PK
+    INTEGER round PK "0: once for good"
+    TEXT counts "JSON, each goal's"
+    INTEGER done_at
+    INTEGER changed_at
+  }
+  Mail {
+    INTEGER id PK
+    TEXT set_key "the ready-made mail it is"
+    TEXT words "JSON, both languages"
+    TEXT gift "JSON"
+    TEXT who "all, new or some"
+    INTEGER since_guid
+    TEXT players
+    INTEGER notice "1: told over the game"
+    INTEGER show_at
+    INTEGER until_at
+    INTEGER made_at
+    TEXT made_by
+    INTEGER withdrawn_at
+  }
+  PlayerMail {
+    INTEGER guid PK
+    INTEGER mail_id PK
+    INTEGER opened_at
+    TEXT how "game or site"
+  }
   GameSetting {
-    TEXT name PK "unlimited, start_mpoint, start_qpoint, start_level"
+    TEXT name PK "unlimited, start_mpoint, start_qpoint, start_level, each quest place's rule and turn"
     TEXT value
   }
   MemberNumber {
@@ -1193,7 +1268,7 @@ erDiagram
 | Table | Holds |
 |---|---|
 | `Member` | One row per account and phone: the player's ids, the phone's device id, the name, the equipped items |
-| `Play` | Each player's best on each chart (one row, `Play_one` keeps it so), with the keyboard's mark of the play that set its score |
+| `Play` | Each player's best on each chart (one row, `Play_one` keeps it so), with the keyboard's mark of the play that set its score, and how often the player has played the chart |
 | `PlayLog` | Every saved play, a year of them: the monthly rankings, the site's recent plays and new records; whether each was played with the keyboard |
 | `AchievementDate` | When each player earned each achievement |
 | `BoardStamp` | The rankings' change number: what the kept boards were worked out at (one row on SQLite, 16 on a database server) |
@@ -1202,11 +1277,14 @@ erDiagram
 | `SiteUser` | The site's accounts, made on the admin pages; when an account last signed out everywhere else |
 | `ApiToken` | The API's tokens, made on the admin pages: a hash of each, and the admin it belongs to |
 | `PlayerState`, `PlayerItem`, `PlayerUnlock`, `PlayerPurchase`, `PlayerBan` | Each player's game state beyond their scores: the currencies, the experience, their own unlimited switch, the items given, taken and bought, what a level unlock opened, a year of purchases, a ban |
-| `GameSetting` | The server's game settings: unlimited currency for everyone, and what a new player starts with |
+| `PlayLock`, `PlayerOpen` | What is closed until a condition holds (a song, a chart, an item) with its rules, and what is settled for one player beside them: opened by a payment, a quest, a mail or by hand, or closed by hand ([Locks, quests and mails](#locks-quests-and-mails)) |
+| `Quest`, `PlayerQuest` | The quests of the game's QUEST screen, in each place's order, and how far each player is with each, a row a round |
+| `Mail`, `PlayerMail` | The mails of the game's MESSAGE, and who opened which, with the gift given in the same moment |
+| `GameSetting` | The server's game settings: unlimited currency for everyone, what a new player starts with, and for each place of the QUEST screen how its line turns and where it stands |
 | `SignIn` | The game's sign-ins, each account's newest eight: the SHA-256 of the access token the platform login handed out, the key the game's login gave for it, the player, and the play that game started last |
 | `MemberNumber` | The highest player number handed out, one row: a new account takes the one after it, never a deleted player's |
 | `Webhook`, `WebhookMessage`, `WebhookState`, `WebhookTop` | The Notices page's Discord and Slack webhooks, the queue of their messages, and what the sending loop knew at its last look that found something new (each chart's #1 among it): a look that finds nothing writes nothing |
-| `PlayerDevice` | The kind of device each account last signed in from (Android or the PC client), for the Accounts page's list of players |
+| `PlayerDevice` | The kind of device each account last signed in from (Android or the PC client), for the Accounts page's list of players, and whether its app shows the words of locks, quests and mails |
 | `OdqSchema` | The schema's versions applied to this database, one row each |
 | `ServerState` | One named value a row: the site's notice, the address this start serves and the last move, the maintenance's last change, the pages' own settings (the daily backup, the figures and the logs), the database's own id |
 | `ServerKey` | The server's own secrets: the site's and the admin pages' cookie keys and the internal key, and the key the sign-in services' secrets are encrypted with, made with the database by its migrations; the owner's site account and its last sign-out everywhere else |

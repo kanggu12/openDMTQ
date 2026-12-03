@@ -339,6 +339,18 @@ final class OdqMigrate
         return self::makeKeys($db, ['secrets']);
     }
 
+    /*
+     * How often each player has played each chart (Play's plays), counted from the plays kept so far, at least once for a
+     * record: the saves count on from there (game.php), so that a year later, when the play log has let go of these plays,
+     * the number stays. A best that has its number already keeps it.
+     */
+    private static function php_play_counts(OdqDb $db, array $options): string
+    {
+        $db->run('UPDATE Play SET plays = max(1, (SELECT COUNT(*) FROM PlayLog WHERE PlayLog.user_id = Play.user_id AND PlayLog.pattern_id = Play.pattern_id))
+                  WHERE plays = 0');
+        return $db->changes() > 0 ? 'the plays of ' . $db->changes() . ' records counted' : '';
+    }
+
     /* The keys of $names that the database does not have yet, each 64 hexadecimal digits: what was made, for the
        migration's report. */
     private static function makeKeys(OdqDb $db, array $names): string

@@ -3617,7 +3617,7 @@ class AccountLinkTest(unittest.TestCase):
             with sqlite3.connect(admin.core.DB) as con:
                 con.execute("UPDATE Member SET puid = CAST(id AS TEXT)")
                 # Sena on a phone, then on the PC client: the newest login's kind. Twin (9) on a phone, never played.
-                con.executemany("INSERT INTO PlayerDevice VALUES (?, ?, ?)", [("7", "android", now - 7200), ("9", "android", now - 50)])
+                con.executemany("INSERT INTO PlayerDevice (puid, kind, at) VALUES (?, ?, ?)", [("7", "android", now - 7200), ("9", "android", now - 50)])
                 con.execute("INSERT OR REPLACE INTO PlayerDevice VALUES ('7', 'pc', ?)", (now - 60,))
                 con.executemany("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (7, 1, 1, 'A', 900, 1, ?)",
                                 [(now - 3 * 86400,), (now - 3 * 3600,)])
