@@ -474,6 +474,19 @@ def settings_time():
         return None
 
 
+def take_back_newer(state):
+    """take_back, when the player's settings file was written after the launcher last kept its own settings: by a game that
+    runs now, or ran since. An older file has nothing of the game's (Start over, or a file that could not be written)."""
+    written = settings_time()
+    try:
+        kept = os.stat(st.LauncherState.path()).st_mtime_ns
+    except OSError:
+        kept = None
+    if written is None or (kept is not None and written <= kept):
+        return {}
+    return take_back(state)
+
+
 def take_back(state):
     """The sound's and the picture's settings the player's in-game menu wrote back into its settings file (values.took_back: those that
     differ from the launcher's), made the launcher's own; returns them ({} for none). The caller saves the state."""

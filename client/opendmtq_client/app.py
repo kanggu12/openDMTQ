@@ -102,7 +102,8 @@ class LauncherApp:
         self.pumps = 0                  # turns of the task pump, for the slower look for an installer's server
         self.page_follow = None         # the page's (or the guide's step's) own update for settings changed from
         #                                 outside: the Sound and Screen pages' controls for what the in-game menu wrote back
-        self.took_mtime = None          # the settings file's time when the window last looked at it (took_back)
+        # The settings file's time when the window last looked at it (took_back): as it is now, main.py has taken it.
+        self.took_mtime = self._settings_mtime()
         self.not_kept = False           # a dialog said that the settings cannot be written (keep)
         self.records = None             # the last records the server gave for the sign-in in use: {"key": (address,
         #                                 account), "answer": server.records' answer or None, "at"}; None before any
@@ -1374,20 +1375,12 @@ class LauncherApp:
     def took_back(self):
         """The settings the player's in-game menu wrote back into its settings file since the launcher last
         wrote or read it (values.took_back): kept as the launcher's own, and the page on show updated in place. Asked
-        each time the window comes back to the front; a file the window has seen as it is now is not read again."""
+        each time the window comes back to the front; a file the window has seen as it is now is not read again (what was
+        in it before the window opened, main.py took)."""
         mtime = self._settings_mtime()
         if mtime is None or mtime == self.took_mtime:
             return
         self.took_mtime = mtime
-        import os
-        try:
-            kept = os.stat(st.LauncherState.path()).st_mtime_ns
-        except OSError:
-            kept = None
-        if kept is not None and mtime <= kept:
-            # Written before the launcher last kept its settings (by the launcher itself, or by the command line's
-            # --set, which keeps them after): nothing in it the launcher does not have.
-            return
         if not actions.take_back(self.state):
             return
         self.keep()

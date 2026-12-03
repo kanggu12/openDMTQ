@@ -987,6 +987,67 @@ class BesideAGame(Folder):
         later = os.stat(st.LauncherState.path()).st_mtime_ns + 1_000_000_000
         os.utime(player.settings_path(), ns=(later, later))
 
+    def test_set_changes_only_what_it_names(self):
+        # Brightness and the volume set in the game's panels, then --set of another: theirs stay, in the file a running game
+        # follows and in the launcher's own settings. (Before, --set wrote the launcher's earlier ones over them.)
+        self.run_main(["--set", "contrast=10"])
+        self.panel(brightness=69, volume=35, eq="bass", eq_low=6)
+        code, said = self.run_main(["--set", "saturation=-60"])
+        self.assertEqual((code, said), (0, "saturation=-60\n"))
+        wanted = {"brightness": "69", "contrast": "10", "saturation": "-60", "volume": "35", "eq": "bass"}
+        self.assertEqual({name: self.file()[name] for name in wanted}, wanted)
+        values = st.LauncherState.load().values
+        self.assertEqual({name: str(values[name]) for name in wanted}, wanted)
+        # The ones named win over the panel's, and the buttons' twins change theirs alone.
+        self.panel(gamma=44, volume=20)
+        self.run_main(["--set", "gamma=-5"])
+        self.assertEqual((self.file()["gamma"], self.file()["volume"]), ("-5", "20"))
+        self.panel(volume=15, brightness=1)
+        self.run_main(["--reset-keys"])
+        self.assertEqual((self.file()["volume"], self.file()["brightness"]), ("15", "1"))
+        # And what only looks shows them as they are.
+        self.panel(volume=16)
+        self.assertIn("volume=16,", self.run_main(["--status"])[1])
+
+    def test_a_file_older_than_the_settings_changes_none(self):
+        # Start over, and a file the launcher could not write: nothing in it is the game's.
+        from opendmtq_client import player
+        self.run_main(["--set", "brightness=40"])
+        self.run_main(["--reset", "--yes"])
+        os.utime(player.settings_path(), ns=(1, 1))
+        self.run_main(["--set", "volume=30"])
+        self.assertEqual((self.file()["brightness"], self.file()["volume"]), ("0", "30"))
+
+    def test_what_is_set_while_a_game_runs_stays_when_it_ends(self):
+        # The stand-in player runs the launcher's own command line during its game, then its panel writes the volume.
+        with open(self.player, encoding="utf-8") as f:
+            stand_in = f.read()
+        client = os.path.dirname(os.path.dirname(os.path.abspath(main.__file__)))
+        with open(self.player, "w", encoding="utf-8") as f:
+            f.write("\n".join([
+                "import os, subprocess, sys",
+                "if '--settings' in sys.argv and os.environ.pop('SET_IN_GAME', None):",
+                "    subprocess.run([sys.executable, '-m', 'opendmtq_client', '--set', 'vsync=off', '--set', 'keys_2line=G H',",
+                "                    '--set', 'brightness=7'], cwd=%r, check=True)" % client,
+                "    _path = sys.argv[sys.argv.index('--settings') + 1]",
+                "    _text = open(_path, encoding='utf-8').read()",
+                "    open(_path, 'w', encoding='utf-8').write(_text.replace('\\nvolume=100', '\\nvolume=64'))",
+                stand_in]))
+        with mock.patch.dict(os.environ, SET_IN_GAME="1"):
+            code, said = self.run_main(["--play"])
+        self.assertEqual(code, 0, said)
+        now = st.LauncherState.load()
+        self.assertEqual([now.values[name] for name in ("vsync", "keys_2line", "brightness", "volume")], ["off", "G H", 7, 64])
+        self.assertTrue({"vsync", "keys_2line", "brightness"} <= now.chosen)
+        # What --play itself had to keep is there too.
+        self.assertEqual(now.last_session["exit_code"], 0)
+        self.assertTrue(now.signed_in())
+        # The next game starts with all of it.
+        self.run_main(["--play"])
+        lines = self.started()["settings"].splitlines()
+        for line in ("vsync=off", "keys_2line=G H", "brightness=7", "volume=64"):
+            self.assertIn(line, lines)
+
     def test_a_full_disk(self):
         # A change that cannot be kept is refused in words, once, and nothing of it is done; what only looks works; a game
         # plays with the settings there are, and its end is said as ever.

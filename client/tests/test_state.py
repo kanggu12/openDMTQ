@@ -189,6 +189,47 @@ class State(Folder):
         s.save()
         self.assertEqual(st.LauncherState.load().values["volume"], 50)
 
+    def test_what_two_commands_keep_stays(self):
+        # One of them waits for a game and has something of its own to keep at its end; another changed the rest meanwhile.
+        first = st.LauncherState.load()
+        for name in ("one", "two", "three"):
+            first.add_server("http://%s.test" % name, name)
+        first.set_value("volume", 40)
+        first.save()
+        other = st.LauncherState.load()
+        other.set_value("vsync", "off")
+        other.set_value("volume", 70)
+        other.language = "ko"
+        other.server("http://one.test").update(account="player", cookie="c", expires=9)
+        other.remove_server("http://two.test")
+        other.add_server("http://four.test", "four")
+        other.keep()
+        first.last_session = {"seconds": 12, "exit_code": 0, "crashed": False}
+        first.set_value("gamma", 5)
+        first.set_value("volume", 30)
+        first.server("http://one.test")["linked"] = "player"
+        first.keep()
+        now = st.LauncherState.load()
+        # Each setting, and each thing of a server's, as the one that changed it has it; as the last where both did.
+        self.assertEqual([now.values[name] for name in ("vsync", "gamma", "volume")], ["off", 5, 30])
+        self.assertEqual(now.chosen, {"vsync", "gamma", "volume"})
+        self.assertEqual((now.language, now.last_session["seconds"]), ("ko", 12))
+        self.assertEqual([s["name"] for s in now.servers], ["one", "three", "four"])
+        one = now.server("http://one.test")
+        self.assertEqual((one["account"], one["cookie"], one["linked"]), ("player", "c", "player"))
+        self.assertEqual(now.current, "http://four.test")
+        # The first one goes on with all of it, and writes nothing while there is nothing new.
+        self.assertEqual(first.values, now.values)
+        os.utime(st.LauncherState.path(), ns=(5, 5))
+        first.keep()
+        st.LauncherState.load().keep()
+        self.assertEqual(os.stat(st.LauncherState.path()).st_mtime_ns, 5)
+        # Started over: nothing of before comes back.
+        from opendmtq_client import actions
+        actions.reset(first)
+        first.keep()
+        self.assertEqual((st.LauncherState.load().servers, st.LauncherState.load().values["vsync"]), ([], "on"))
+
     def test_nothing_changed_keeps_nothing(self):
         # A first look (--status) on a PC without settings makes none; nor does one whose folder went meanwhile.
         st.LauncherState.load().keep()

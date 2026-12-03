@@ -188,8 +188,10 @@ In a terminal it prints in the launcher's look: a title with the version, each p
 columns, the ready check's marks and a download's bar in the launcher's colours; piped to a file or a script, the same
 lines in plain words. Started with no flag by a double click, it opens the launcher's window and closes the console
 Windows opened for it. While the launcher's window is open, the flags that change what it keeps are refused. `--set`
-takes the settings of the **Screen**, **Sound** and **Controls** pages; every `--set` of a line is checked before any is
-applied, so one the launcher does not take changes none of them:
+takes the settings of the **Screen**, **Sound** and **Controls** pages; every `--set`
+of a line is checked before any is applied, so one the launcher does not take changes none of them. Beside a game that
+`--play` started it changes what it names and leaves what was set in the game's panels; the picture's colour and the HD
+textures change in the game at once, the rest from the next start:
 
 | Setting | Values (the default first) | On the page |
 | :--- | :--- | :--- |

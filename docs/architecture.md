@@ -448,11 +448,13 @@ opens the launcher's own list under its box (over it near the screen's foot), it
 scrolling by the wheel, the keys or a finger.
 
 The two share two files beside the launcher's settings. `player-settings.txt` is the player's settings: the launcher
-writes it at every change, and the player reads it at its start. The player's sound panel writes the sound's keys
-back into it (only the keys it changed, in their places, as a new file renamed over the old), and the launcher takes them
-back when the game ends and when its window comes to the front. `last-game-sound.txt` is what the player measured of the
-game's sound (shared or exclusive, the device's period, the time to the device's output, any gaps), written every five
-seconds and at the end: the Sound page's Last game's sound card and `--status` read it.
+writes it at every change, and the player reads it at its start. The player's panels write their keys back into it (only
+the keys they changed, in their places, as a new file renamed over the old), and the launcher takes them back when the
+game ends, when its window comes to the front and as a command begins, before it shows or changes anything. A command
+that keeps the launcher's settings reads them again first and takes over what another one changed meanwhile, wherever it
+changed nothing itself: what `--set` changes during a game stays when `--play` ends with it. `last-game-sound.txt` is what
+the player measured of the game's sound (shared or exclusive, the device's period, the time to the device's output, any
+gaps), written every five seconds and at the end: the Sound page's Last game's sound card and `--status` read it.
 
 Each of these files is written beside itself and renamed into place. What a full disk does not take leaves the file as it
 was: a command says so and ends with 2, the window says so on its status line (from the guide in a dialog) and goes on,

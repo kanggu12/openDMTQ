@@ -658,6 +658,9 @@ def _play(state):
     _say("The game is running (process %d)." % session.process.pid)
     # The installer waits while a game runs (playing.py); held until it ends.
     playing.hold()
+    session.process.wait()
+    # An hour later, maybe: what --set and the others kept meanwhile comes first, then what the game's own panels wrote.
+    state.catch_up()
     record = actions.finish(state, session)
     playing.release()
     # The game's first start on this PC gave the id it signs in by: the account and that player linked now, said once
@@ -855,6 +858,9 @@ def main(argv=None):
         if not (_windowed() and not jobs and _cannot_start(e)):
             return 2
         state = st.LauncherState.load()
+    # What a game's own panels set since, in the file the player reads: the launcher's own before anything is shown, changed
+    # or written from here.
+    actions.take_back_newer(state)
     # A server an installer brought: the one to play on from now on (the guide's server step checks it). With the
     # window open, the window takes it (app._take_preset).
     brought = None if jobs and window_open() else preset.take()

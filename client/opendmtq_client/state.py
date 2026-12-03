@@ -63,6 +63,17 @@ def put(path, text):
         raise
 
 
+def _merged(base, mine, theirs):
+    """What two changed from `base`, together: each thing as the one that changed it has it, and as `mine` where both did;
+    things by their names, at every depth. A name one of them does not have is None there."""
+    if mine == base:
+        return theirs
+    if theirs == base or not all(isinstance(one, dict) for one in (base, mine, theirs)):
+        return mine
+    names = list(theirs) + [name for name in mine if name not in theirs]
+    return {name: _merged(base.get(name), mine.get(name), theirs.get(name)) for name in names}
+
+
 def system_language():
     """The language Windows is shown in, as the launcher's: "ko" when the user's first display language is Korean,
     "en" for any other, the way the player picks the game's own (arm32/desktop/java_lang.cpp, host_locale). "en" off
@@ -290,9 +301,33 @@ class LauncherState:
         self.kept = data
 
     def keep(self):
-        """save() for the command line: nothing is written when there is nothing new to keep."""
+        """save() for the command line, whose commands run beside one another: --play waits for its game, and what --set
+        changed meanwhile stays when it ends (catch_up). Nothing is written when there is nothing new to keep."""
+        self.catch_up()
         if self.kept != self._data():
             self.save()
+
+    def catch_up(self):
+        """What another command kept since this one last read or wrote the file, taken over wherever this one has changed
+        nothing itself."""
+        if self.kept is None or self.discarded or not os.path.isfile(self.path()):
+            # Started over here, or nothing kept there (any more).
+            return
+        try:
+            theirs = LauncherState.load().kept
+        except StateError:
+            # Not one to read: this one's own is written over it.
+            return
+        if theirs == self.kept:
+            return
+        # The servers by their addresses, so that each is taken with its own changes.
+        base, mine, now = ({**one, "servers": {s["url"]: s for s in one["servers"]}} for one in (self.kept, self._data(), theirs))
+        merged = _merged(base, mine, now)
+        merged["servers"] = [s for s in merged["servers"].values() if s is not None]
+        # A setting chosen in either is the player's choice.
+        merged["chosen"] = sorted(set(mine["chosen"]) | set(now["chosen"]))
+        self._from(copy.deepcopy(merged), self)
+        self.kept = theirs
 
     # ------------------------------------------------------------------------------------------- servers
 
