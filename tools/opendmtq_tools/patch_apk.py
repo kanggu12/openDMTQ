@@ -38,7 +38,7 @@ from . import axml, client_marks, filelock, goal_edits, il2cpp, pack_arm64, qr, 
 
 # Tool version stamped into the manifest: a server whose app was made by another one builds it again at its next start
 # (builder.py), so it rises with every change of what an app is given (.github/patcher_number.py holds a release to it).
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 # data/apk: base/ in, out/ and keystore/ written. The image mounts it at /apk; a host install names it.
 APK_DIR = os.environ.get("OPENDMTQ_APK", "/apk")
 # The command that imports on this install, for the messages that name it: the Windows bundle's program (the only one

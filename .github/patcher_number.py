@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # Where the number stands, and beside it the modules that write into the app.
 NUMBERED = "tools/opendmtq_tools/patch_apk.py"
-PATCHER = (NUMBERED, "tools/opendmtq_tools/unity_assets.py", "tools/opendmtq_tools/client_marks.py")
+PATCHER = (NUMBERED, "tools/opendmtq_tools/unity_assets.py", "tools/opendmtq_tools/client_marks.py", "tools/opendmtq_tools/goal_edits.py")
 
 
 def number(text):
