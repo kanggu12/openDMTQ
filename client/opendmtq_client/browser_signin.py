@@ -59,10 +59,11 @@ class OutOfTime(srv.ServerError):
 
 
 class _Answer:
-    """One answer a browser brought: its code or its error's name, and what came of it ((tone, a line)) for its page."""
+    """One answer a browser brought: its code, or its error's name and whose account it is about, and what came of it
+    ((tone, a line)) for its page."""
 
-    def __init__(self, code, error):
-        self.code, self.error, self.outcome = code, error, None
+    def __init__(self, code, error, who):
+        self.code, self.error, self.who, self.outcome = code, error, who, None
         # The launcher knows what came of it; then the browser has its page.
         self.told, self.shown = threading.Event(), threading.Event()
 
@@ -157,8 +158,8 @@ class _Back(http.server.BaseHTTPRequestHandler):
             # Every browser of today says what it asks for: a page of the web that tries this PC's ports in the background
             # (as a picture, a script, a frame) is no tab the server sent here, and must not use up the one answer.
             return self._refuse(404)
-        code, error = sso.returned(query, flow.mark)
-        answer = flow.take(code, error) if code or error else None
+        code, error, who = sso.returned(query, flow.mark)
+        answer = flow.take(code, error, who) if code or error else None
         if answer is None:
             # No answer at all, one of another sign-in, or one after this one's end.
             return self._page(400, "warn", flow.words("signin.page.other"))
@@ -190,10 +191,11 @@ class _Back(http.server.BaseHTTPRequestHandler):
 
 class Flow:
     """One sign-in in the browser at the server at `base`, with `provider` ({"id", "name"}, sso.providers). `words` (an
-    i18n.Words) says the page the browser ends on, in the launcher's language; `server`, the server's name there.
-    Listening from the moment it is made: OSError when this PC gives no port."""
+    i18n.Words) says the page the browser ends on, in the launcher's language; `server`, the server's name there; `other`:
+    with another account than the one the provider signs in without a question. Listening from the moment it is made:
+    OSError when this PC gives no port."""
 
-    def __init__(self, base, provider, words, server=""):
+    def __init__(self, base, provider, words, server="", other=False):
         self.base, self.provider, self.words, self.server = base, provider, words, server
         # What only this launcher knows; the server is given its challenge alone.
         self._verifier = sso.secret()
@@ -207,7 +209,7 @@ class Flow:
         self.cancelled = self._over = False
         self._listener = _Listener(self)
         self.port = self._listener.server_port
-        self.address = sso.start_address(base, provider["id"], self.port, self.mark)
+        self.address = sso.start_address(base, provider["id"], self.port, self.mark, other)
         self._thread = threading.Thread(target=self._listener.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True,
                                         name="sign-in-page")
         self._thread.start()
@@ -221,12 +223,12 @@ class Flow:
         """The page the browser ends on (done_page.py)."""
         return done_page.page(self.words, tone, line)
 
-    def take(self, code, error):
+    def take(self, code, error, who=""):
         """An answer of this sign-in's: it waits its turn (_Answer); None once the sign-in is over."""
         with self._lock:
             if self._over or self.cancelled:
                 return None
-            answer = _Answer(code, error)
+            answer = _Answer(code, error, who)
             self._answers.append(answer)
             self._moved.set()
             return answer
@@ -266,7 +268,7 @@ class Flow:
                 if coming is not None:
                     coming(True)
                 if came.error:
-                    raise srv.refusal(came.error, self.provider["name"])
+                    raise srv.refusal(came.error, self.provider["name"], came.who)
                 try:
                     answer = srv.sign_in_code(self.base, came.code, self._verifier, self.provider["name"])
                 except srv.CodeRefused as e:

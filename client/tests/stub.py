@@ -90,6 +90,7 @@ class Site:
         # codes given out: {code: the start's query}.
         self.providers = None
         self.provider_answer = "ok"
+        self.who = ""                  # whose account at the provider an error is about, as the server says it ("": not)
         self.exchange = None
         self.exchange_takes = 0
         self.signin = None             # what ?signin answers whatever is typed ((status, body)): a directory's refusals
@@ -157,7 +158,7 @@ class Site:
                     back["code"] = secrets.token_urlsafe(32)
                     site.codes[back["code"]] = query
                 else:
-                    back.update(error=site.provider_answer, provider=query["provider"])
+                    back.update(error=site.provider_answer, provider=query["provider"], **({"who": site.who} if site.who else {}))
                 # The mark of the sign-in it is the answer of.
                 back["state"] = query["challenge"]
                 self.send_response(302)

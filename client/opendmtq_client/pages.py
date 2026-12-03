@@ -2097,10 +2097,10 @@ def signin_rows(app, parent, rerender, named=True):
     ways = tk.Frame(parent, bg=bg)
     shown = {"now": None, "first": None}
 
-    def with_provider(provider):
+    def with_provider(provider, other=False):
         # The ID typed so far is there again if nothing comes of the browser.
         app.signin_typed = (server["url"], fields["online.id"].entry.get())
-        app.sign_in_with(provider)
+        app.sign_in_with(provider, other)
 
     def provider_buttons(parent, offered):
         lines = widgets.ButtonLines(parent, ui)
@@ -2155,6 +2155,10 @@ def signin_rows(app, parent, rerender, named=True):
         row.pack(fill="x", pady=(ui.px(FORM_BUTTON_GAP), 0))
         if offered and failed:
             _answer(row, ui, said)
+            again = next((p for p in offered if p["id"] == failed["provider"]["id"]), None)
+            if again and getattr(failed["error"], "another", False):
+                # The provider would sign the same account in again without a question: this asks it for another.
+                _answer(row, ui, lambda cell: widgets.Button(cell, ui, w("online.signin.another"), lambda: with_provider(again, True)), fill=False)
         if not ways.winfo_manager():
             ways.pack(fill="x")
 

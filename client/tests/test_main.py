@@ -187,6 +187,21 @@ class CommandLine(Folder):
         code, said = self.run_main(["--sign-in-with"])
         self.assertEqual(code, 2)
         self.assertIn("This server does not let this Club ID account sign in.", said)
+        # With the account's name there, when the server says it; and the window's second button, as what to type for it.
+        self.site.who = "yuna.s"
+        code, said = self.run_main(["--sign-in-with"])
+        self.assertIn("yuna.s of Club ID may not sign in to this server.", said)
+        self.assertIn("Sign in with another account: --sign-in-with club --another-account", said)
+        self.assertNotIn("other", self.site.starts[-1])
+        self.run_main(["--sign-in-with", "club", "--another-account"])
+        self.assertEqual(self.site.starts[-1]["other"], "1")
+        self.assertNotIn("yuna.s", self.log())
+        with self.assertRaises(SystemExit):
+            self.run_main(["--sign-in", "a", "--another-account"])
+        # One that another account changes nothing about.
+        self.site.provider_answer = "down"
+        code, said = self.run_main(["--sign-in-with"])
+        self.assertNotIn("another", said)
         # Nobody came back in time.
         self.site.provider_answer = "wait"
         with mock.patch.object(sso, "WAIT", 0.3):

@@ -189,17 +189,18 @@ def providers(state, change=at_once):
     return sso.in_browser(listed)
 
 
-def browser_sign_in(state, provider):
+def browser_sign_in(state, provider, other=False):
     """Begin a sign-in to the current server with `provider` (sso.in_browser's) in the PC's browser: a Flow
     (browser_signin.py) that listens for it, with the address to open; end_browser_sign_in waits for what comes of it.
-    The page the browser ends on speaks the launcher's language."""
+    `other`: with another account than the one the provider signs in without a question. The page the browser ends on speaks
+    the launcher's language."""
     from opendmtq_client import browser_signin, i18n
     server = state.server()
     if server is None:
         raise srv.ServerError("connect to a server first", "error.server.none")
     log.info("signing in to %s in the browser", server["url"])
     return browser_signin.Flow(server["url"], provider, i18n.Words(state.language), server=server["name"]
-                               if st.has_own_name(server) else "")
+                               if st.has_own_name(server) else "", other=other)
 
 
 def end_browser_sign_in(state, flow, coming=None, change=at_once):

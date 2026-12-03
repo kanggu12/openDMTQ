@@ -60,7 +60,8 @@ def page(words, tone, line):
     """The whole page: signed in (`tone` "ok") or not ("warn", "bad": sso.tone), the line that says more, with the lamp of
     its tone as the PC client shows it, and the way back, in the language of `words` (an i18n.Words)."""
     title = words("signin.page.title.ok" if tone == "ok" else "signin.page.title.no")
-    drawn, _baseline = art.page_title(title, SHARP, 34)
+    # Into the green where the player is signed in, else white to its foot.
+    drawn, _baseline = art.page_title(title, SHARP, 34, theme.OK if tone == "ok" else theme.TEXT)
     icon = io.BytesIO()
     art.mark(32).save(icon, "PNG")
     return ("""<!DOCTYPE html>

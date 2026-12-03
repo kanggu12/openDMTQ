@@ -11,7 +11,8 @@
                                         it at (Online's Use this address: its sign-in goes with it, its old app goes)
   OpenDMTQ.exe --sign-in ID             sign in to the server (the password from standard input, or asked for)
   OpenDMTQ.exe --sign-in-with [SERVICE] sign in with one of the server's sign-in services in this PC's browser, the
-                                        address printed (no SERVICE: the server's only one; Ctrl+C stops it)
+                                        address printed (no SERVICE: the server's only one; Ctrl+C stops it);
+                                        with --another-account, with another than the one the service signs in by itself
   OpenDMTQ.exe --sign-out               forget the sign-in
   OpenDMTQ.exe --app                    download the server's app, or a newer one
   OpenDMTQ.exe --records                PLAY's My records: the player's latest plays and best records on the server
@@ -452,10 +453,10 @@ def _uninstall(delete_data, yes):
     return code
 
 
-def _sign_in_with(state, wanted):
+def _sign_in_with(state, wanted, other=False):
     """--sign-in-with [SERVICE]: the window's button of that sign-in service (its name or its ID; none: the server's only
-    one), in the window's English words. The browser opens, and the address is printed for a PC where none did; the
-    browser comes back to this PC. 0 signed in, 1 stopped with Ctrl+C, 2 when not."""
+    one), in the window's English words. `other`: its Sign in with another account. The browser opens, and the address is
+    printed for a PC where none did; the browser comes back to this PC. 0 signed in, 1 stopped with Ctrl+C, 2 when not."""
     w = i18n.Words("en")
     offered = actions.providers(state)
     if not offered:
@@ -474,7 +475,7 @@ def _sign_in_with(state, wanted):
         for p in offered:
             _tell("  --sign-in-with %-12s  %s" % (p["id"], p["name"]), "  (one of them)", error=True)
         return 2
-    flow = actions.browser_sign_in(state, provider)
+    flow = actions.browser_sign_in(state, provider, other)
     try:
         try:
             actions.open_url(flow.address)
@@ -494,6 +495,10 @@ def _sign_in_with(state, wanted):
     except srv.ServerError as e:
         # The window's words, with the provider's name; the log's own sentence names nobody.
         _tell(w.error(e), str(e), error=True)
+        if getattr(e, "another", False):
+            # The window's second button, as what to type for it.
+            _tell("%s: --sign-in-with %s --another-account" % (w("online.signin.another"), provider["id"]),
+                  "(another account may do)", error=True)
         return 2
     finally:
         # However it ended, also before the wait began.
@@ -692,6 +697,8 @@ def parse(argv):
     online.add_argument("--sign-in-with", nargs="?", const="", metavar="SERVICE",
                         help="sign in with one of the server's sign-in services, by its name or ID, in this PC's browser; "
                              "the address is printed (no SERVICE: the server's only one; Ctrl+C stops it)")
+    online.add_argument("--another-account", action="store_true",
+                        help="with --sign-in-with: with another account than the one the service signs in by itself")
     online.add_argument("--sign-out", action="store_true", help="forget the sign-in")
     online.add_argument("--app", action="store_true", help="download the server's app, or a newer one")
     online.add_argument("--servers", action="store_true",
@@ -752,6 +759,8 @@ def parse(argv):
         p.error("--delete-data goes with --uninstall")
     if args.sign_in and args.sign_in_with is not None:
         p.error("--sign-in and --sign-in-with are two ways to one sign-in: give one of them")
+    if args.another_account and args.sign_in_with is None:
+        p.error("--another-account goes with --sign-in-with")
     alone = [args.repair, args.clear_game_data, args.uninstall]
     others = _jobs(args, maintenance=False)
     if sum(map(bool, alone)) > 1 or (any(alone) and others):
@@ -1144,7 +1153,7 @@ def _run(state, args, jobs):
         actions.sign_out(state)
         _say("Signed out.")
     if args.sign_in_with is not None:
-        code = _sign_in_with(state, args.sign_in_with)
+        code = _sign_in_with(state, args.sign_in_with, args.another_account)
         if code:
             return code
     if args.sign_in:

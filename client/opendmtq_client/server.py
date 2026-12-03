@@ -46,7 +46,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from opendmtq_client import __version__, sso
+from opendmtq_client import __version__, i18n, sso
 from opendmtq_client import state as st
 from opendmtq_client.errors import Worded
 
@@ -393,9 +393,10 @@ def sign_in(base, user, password, name=""):
     {"account", "expires", "cookie"}. `name`: the directory's, for the words of a refusal of its own."""
     data = urllib.parse.urlencode({"user": user, "password": password}).encode("ascii")
     status, answer, headers = _call(base, "/opendmtq/client.php?signin", data)
-    if status == 401:
+    if status == 401 and not sso.refused(answer):
+        # (With a reason of a directory's person it is said as their other ones are.)
         raise ServerError("the ID or the password is wrong", "error.signin.wrong")
-    return _signed_in(status, answer, headers, name)
+    return _signed_in(status, answer, headers, name, sso.shown(user))
 
 
 def sign_in_code(base, code, verifier, name):
@@ -409,22 +410,26 @@ def sign_in_code(base, code, verifier, name):
     return _signed_in(status, answer, headers, name)
 
 
-def refusal(refused, name):
+def refusal(refused, name, who=""):
     """The error for a sign-in through a provider that the server ended with `refused`, an error's name of the
-    protocol's (sso.REFUSALS), in the browser's address or in the exchange's answer. `name`: the provider's."""
+    protocol's (sso.REFUSALS), in the browser's address or in the exchange's answer. `name`: the provider's; `who`: the
+    account's there, where it is known."""
     key, sentence = sso.refusal(refused)
-    return ServerError(sentence, key, name=name)
+    error = ServerError(sentence, key + ".who" if who and key + ".who" in i18n.TEXT else key, name=name, who=who)
+    # Whether another account at the provider may do.
+    error.another = refused in sso.ANOTHER
+    return error
 
 
-def _signed_in(status, answer, headers, name=""):
+def _signed_in(status, answer, headers, name="", who=""):
     """The sign-in of an answer of ?signin's or ?sso's, or what the server said instead. `name`: the provider's the sign-in
-    goes through, unless the answer names it."""
+    goes through, unless the answer names it; `who`: the ID typed for it."""
     code = (answer or {}).get("error") if isinstance(answer, dict) else None
     said = sso.shown(answer["name"]) if isinstance(answer, dict) and isinstance(answer.get("name"), str) else ""
     refused = sso.refused(answer) if status >= 400 else None
     if refused and (said or name):
         # What a provider's account is refused for.
-        raise refusal(refused, said or name)
+        raise refusal(refused, said or name, who)
     if status == 429:
         minutes = answer.get("minutes") if isinstance(answer, dict) else None
         if isinstance(minutes, int) and not isinstance(minutes, bool) and 1 < minutes <= 24 * 60:

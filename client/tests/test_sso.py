@@ -74,28 +74,46 @@ class Protocol(Folder):
 
     def test_what_the_browser_brings_is_read_with_care(self):
         code, mark = "a" * 43, "m" * 43
-        self.assertEqual(sso.returned("code=%s&state=%s" % (code, mark), mark), (code, None))
-        self.assertEqual(sso.returned("error=not_allowed&provider=4f1c2a9b7d3e5f60&state=" + mark, mark), (None, "not_allowed"))
+        self.assertEqual(sso.returned("code=%s&state=%s" % (code, mark), mark), (code, None, ""))
+        self.assertEqual(sso.returned("error=not_allowed&provider=4f1c2a9b7d3e5f60&state=" + mark, mark), (None, "not_allowed", ""))
+        # Whose account an error is about: one line of a name's length, with an error alone and said once.
+        for who, shown in (("yuna.s", "yuna.s"), ("a%0Ab%00c", "a b c"), ("N" * 500, "N" * sso.NAME_CHARS), ("a&who=b", ""), ("", "")):
+            self.assertEqual(sso.returned("error=off&who=%s&state=%s" % (who, mark), mark), (None, "off", shown), who)
+        self.assertEqual(sso.returned("code=%s&who=yuna.s&state=%s" % (code, mark), mark), (code, None, ""))
         # Without the mark of this sign-in, with another, with it twice.
         for state in ("", "&state=", "&state=" + "n" * 43, "&state=%s&state=%s" % (mark, mark), "&state=%E3%85%8B"):
-            self.assertEqual(sso.returned("code=" + code + state, mark), (None, None), state)
-            self.assertEqual(sso.returned("error=cancelled" + state, mark), (None, None), state)
+            self.assertEqual(sso.returned("code=" + code + state, mark), (None, None, ""), state)
+            self.assertEqual(sso.returned("error=cancelled&who=a" + state, mark), (None, None, ""), state)
         # Twice the same, both at once, none, a code that is none, an error's name that is none.
         for query in ("code=%s&code=%s" % (code, code), "code=%s&error=off" % code, "", "provider=club", "code=short",
                       "code=" + "%3Cb%3E" * 20, "error=%3Cscript%3E", "error=off&error=down",
                       "&".join("a%d=1" % i for i in range(100))):
-            self.assertEqual(sso.returned(query + "&state=" + mark, mark), (None, None), query)
+            self.assertEqual(sso.returned(query + "&state=" + mark, mark), (None, None, ""), query)
 
     def test_every_end_has_its_words(self):
         for name, (key, sentence) in sso.REFUSALS.items():
             self.assertIn(key, i18n.TEXT, name)
             for language in ("en", "ko"):
-                said = i18n.Words(language).error(srv.refusal(name, "Club ID"))
-                self.assertNotIn("{", said, (name, language))
-                self.assertNotIn("_", said, "the error's raw name")
+                # Without the account's name there, and with it where its words have a place for it.
+                for who in ("", "yuna.s"):
+                    error = srv.refusal(name, "Club ID", who)
+                    said = i18n.Words(language).error(error)
+                    self.assertNotIn("{", said, (name, language))
+                    self.assertNotIn("_", said, "the error's raw name")
+                    self.assertEqual("yuna.s" in said, error.key.endswith(".who"), (name, language))
+                    self.assertNotIn("yuna.s", str(error), "the log's sentence")
             # The log's sentence names nobody.
             self.assertNotIn("Club ID", sentence)
         self.assertEqual(srv.refusal("a_newer_servers_word", "Club ID").key, "error.sso.refused")
+        # Another account of the service may do where this one is what was refused, and only there.
+        for name, another in (("not_allowed", True), ("no_account", True), ("account_off", True), ("off", True), ("person_off", False), ("down", False),
+                              ("cancelled", False), ("ran_out", False)):
+            self.assertIs(srv.refusal(name, "Club ID").another, another, name)
+        self.assertLessEqual(set(sso.ANOTHER), set(sso.REFUSALS))
+
+    def test_the_address_asks_for_another_account_where_it_is_wanted(self):
+        self.assertNotIn("other", sso.start_address("http://127.0.0.1", "club", 5, "c"))
+        self.assertTrue(sso.start_address("http://127.0.0.1", "club", 5, "c", True).endswith("&other=1"))
 
 
 class Flows(Folder):
@@ -227,13 +245,17 @@ class Flows(Folder):
         # What the server says of it, in the words a service's button has, with the directory's name: the answer's, else the
         # one that is listed. A wrong password, a ban and an account switched off here are said as ever.
         for answer, key, name in (((403, {"error": "off", "why": "person_locked", "name": "Harbour Office"}),
-                                   "error.sso.person_locked", "Harbour Office"),
+                                   "error.sso.person_locked.who", "Harbour Office"),
+                                  ((401, {"error": "wrong", "why": "person_stopped", "name": "Harbour Office"}),
+                                   "error.sso.person_stopped.who", "Harbour Office"),
+                                  ((403, {"error": "off", "why": "person_expired", "name": "Harbour Office"}),
+                                   "error.sso.person_expired.who", "Harbour Office"),
                                   ((403, {"error": "off", "why": "password_expired"}), "error.sso.person_password", "Office"),
                                   ((403, {"error": "off", "why": "account_off", "name": "Office"}), "error.signin.off", None),
-                                  ((403, {"error": "not_allowed", "why": "no_account"}), "error.sso.no_account", "Office"),
-                                  ((403, {"error": "not_allowed", "why": "rules_refuse"}), "error.sso.not_allowed", "Office"),
+                                  ((403, {"error": "not_allowed", "why": "no_account"}), "error.sso.no_account.who", "Office"),
+                                  ((403, {"error": "not_allowed", "why": "rules_refuse"}), "error.sso.not_allowed.who", "Office"),
                                   # A reason a newer server has: its one word.
-                                  ((403, {"error": "not_allowed", "why": "a_newer_one"}), "error.sso.not_allowed", "Office"),
+                                  ((403, {"error": "not_allowed", "why": "a_newer_one"}), "error.sso.not_allowed.who", "Office"),
                                   ((503, {"error": "provider_down", "name": "Harbour Office"}), "error.sso.down",
                                    "Harbour Office"),
                                   ((503, {"error": "down"}), "error.signin.down", None),
@@ -247,6 +269,8 @@ class Flows(Folder):
             for language in ("en", "ko"):
                 said = i18n.Words(language).error(caught.exception)
                 (self.assertIn if name else self.assertNotIn)(name or "Office", said, (language, answer))
+                # Whose account, as it was typed.
+                self.assertEqual("someone" in said, caught.exception.key.endswith(".who"), (language, answer))
         self.assertIsNone(self.state.server()["cookie"])
 
     def test_the_server_away_at_the_exchange(self):

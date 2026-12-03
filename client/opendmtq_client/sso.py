@@ -108,10 +108,11 @@ def challenge_of(verifier):
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
 
 
-def start_address(base, provider, port, challenge):
-    """The address the browser opens to sign in with `provider` (its ID) at the server at `base`."""
-    return base + START + "?" + urllib.parse.urlencode(
-        {"provider": provider, "door": DOOR, "port": port, "challenge": challenge})
+def start_address(base, provider, port, challenge, other=False):
+    """The address the browser opens to sign in with `provider` (its ID) at the server at `base`. `other`: the provider is
+    asked for another account than the one it signs in without a question."""
+    asked = {"provider": provider, "door": DOOR, "port": port, "challenge": challenge}
+    return base + START + "?" + urllib.parse.urlencode(dict(asked, other="1") if other else asked)
 
 
 # What a code is (it is sent on as it came), and an error's name.
@@ -120,12 +121,13 @@ ERROR = re.compile(r"[a-z][a-z0-9_]{0,39}\Z")
 
 
 def returned(query, mark):
-    """What the browser brought back in its address: (code, error), one of the two as written once and well formed, the
-    other None; neither for an answer that is none, or none of the sign-in with this `mark` (the challenge it began with)."""
+    """What the browser brought back in its address: (code, error, who), one of the first two as written once and well
+    formed, the other None; neither for an answer that is none, or none of the sign-in with this `mark` (the challenge it
+    began with). who: the provider's account an error is about, as the launcher shows a name, "" for none."""
     try:
         fields = urllib.parse.parse_qs(query, keep_blank_values=True, max_num_fields=16)
     except ValueError:
-        return None, None
+        return None, None, ""
 
     def one(name):
         values = fields.get(name) or []
@@ -137,7 +139,7 @@ def returned(query, mark):
     if (code and error) or not secrets.compare_digest((one("state") or "").encode("utf-8", "replace"), mark.encode("ascii")):
         # Both at once is no answer of the server's; another mark is another sign-in's, or any program's on this PC.
         code = error = None
-    return code, error
+    return code, error, shown(one("who") or "") if error else ""
 
 
 def exchange_form(code, verifier):
@@ -168,7 +170,10 @@ REFUSALS = {
     "off": OFF, "account_off": OFF,
     # The account is there and may not sign in at the provider itself.
     "person_off": ("error.sso.person_off", "this account is switched off at the provider"),
+    "person_expired": ("error.sso.person_expired", "this account has ended at the provider"),
     "person_locked": ("error.sso.person_locked", "this account is locked at the provider"),
+    # One more wrong password would lock it there, and the directory counts until it signs in somewhere.
+    "person_stopped": ("error.sso.person_stopped", "too many failed sign-ins of this account at the provider"),
     "password_expired": ("error.sso.person_password", "the provider wants a new password first"),
     # The provider did not answer the server: "down" in the browser's address, "provider_down" in an answer, where "down"
     # is the server's own trouble.
@@ -182,6 +187,10 @@ REFUSALS = {
     # What the provider sent did not hold (its token, its state): the owner sees why.
     "refused": ("error.sso.refused", "the server refused the provider's answer"),
 }
+
+
+# The refusals of one account, where the player may have another one at the provider.
+ANOTHER = ("not_allowed", "rules_refuse", "no_account", "no_free_id", "off", "account_off")
 
 
 def refusal(name):

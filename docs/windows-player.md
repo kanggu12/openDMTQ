@@ -174,7 +174,8 @@ or of ADDRESS, each step as it ends; exit 0 when every step passed, 1 when one f
 (Online's **Use this address**: the server moved to the address the last test found it at, its sign-in with it),
 `--sign-in ID` (the password from standard input), `--sign-in-with [SERVICE]` (that sign-in service's button, by its name
 or its ID as `--status` lists them; without one, the server's only service: the browser opens, the address is printed
-too, and Ctrl+C stops it; exit 0 signed in, 1 stopped, 2 refused), `--sign-out`, `--app`, `--records` (PLAY's **My
+too, and Ctrl+C stops it; exit 0 signed in, 1 stopped, 2 refused; `--another-account` with it: its **Sign in with another
+account**), `--sign-out`, `--app`, `--records` (PLAY's **My
 records**), `--my-page` (PLAY's **My page on the site**, in the browser), `--set NAME=VALUE`, `--reset-keys` (the
 Controls page's **Reset keys**), `--audio-devices`,
 `--language en|ko|system`, `--guide`, `--skip-guide` (the guide's **Skip**: the window opens on its pages), `--servers`

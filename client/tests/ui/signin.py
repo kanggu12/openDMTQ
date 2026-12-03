@@ -369,8 +369,23 @@ def main():
         text = w.error(actions.srv.refusal(answer, "Club ID"))
         expect(text in labels(app.root), name, "not said: %r" % text)
         expect(app.status_text != text, name, "said twice, in the form and on the status line")
+        another = [b for b in shots.widgets_of(app.root) if isinstance(b, widgets.Button) and b.winfo_ismapped()
+                   and b.words == w("online.signin.another")]
+        expect(len(another) == (answer in sso.ANOTHER), name, "the button for another account: %r" % another)
         snap(name)
         clean(name)
+    # The account refused, by its name; and the service asked for another one, which signs the player in.
+    form(THREE, None)
+    site.who = "yuna.s"
+    press(stub.CLUB, does="go", answer="rules_refuse")
+    expect(wait_for(lambda: app.browser_signin is None), "not-allowed-who", "the wait did not end")
+    expect(w("error.sso.not_allowed.who", name="Club ID", who="yuna.s") in labels(app.root), "not-allowed-who", "not said whose account")
+    snap("not-allowed-who")
+    clean("not-allowed-who")
+    site.who, site.provider_answer = "", "ok"
+    shots.button(app, w("online.signin.another")).press()
+    expect(wait_for(signed_in), "another", "another account does not sign in")
+    expect(site.starts[-1].get("other") == "1", "another", "the service was not asked for another account")
     # Banned: the exchange's own answer, with the owner's reason.
     form(THREE, None)
     site.exchange = (403, {"error": "banned", "reason": "Made-up scores", "until": 1999999999})

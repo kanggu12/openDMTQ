@@ -111,8 +111,8 @@ class LauncherApp:
         self.browser_signin = None      # the sign-in under way in the browser: {"flow", "url", "provider", "opened" (a
         #                                 browser took the address), "coming" (the server is asked for it), "at" (when
         #                                 the browser was last opened)}, or None
-        self.signin_failed = None       # how the last sign-in in the browser ended without one: {"url", "error", "tone"};
-        #                                 the form says it until the player tries again
+        self.signin_failed = None       # how the last sign-in in the browser ended without one: {"url", "provider",
+        #                                 "error", "tone"}; the form says it until the player tries again
         self.signin_typed = None        # (address, the ID typed there) when a sign-in in the browser took the form's
         #                                 place: the form has it again after (never the password)
         self.signin_ways = None         # the form on show follows the providers its server lists (pages.signin_rows)
@@ -657,21 +657,22 @@ class LauncherApp:
         log.info("opened %s on the site in the browser", "the player's page" if linked else "the site's address")
         self.set_status(i18n.Said("status.mypage.opened" if linked else "status.site.opened"), "ok", transient=True)
 
-    def sign_in_with(self, provider):
+    def sign_in_with(self, provider, other=False):
         """Sign in to the server PLAY plays on with one of its providers (sso.in_browser's), in the PC's browser: the
         browser opens, the form gives way to the wait (pages.waiting_rows), and what comes of it is said there, or on
-        the status line from another page. One at a time."""
+        the status line from another page. `other`: with another account than the one the provider signs in without a
+        question. One at a time."""
         server = self.state.server()
         if server is None or self.browser_signin is not None:
             return
         self.user_acted()
         self.signin_failed = None
         try:
-            flow = actions.browser_sign_in(self.state, provider)
+            flow = actions.browser_sign_in(self.state, provider, other)
         except OSError as e:
             # This PC gives no port for the browser to come back to.
             log.warning("the sign-in in the browser could not start: %s", e)
-            self._no_sign_in(server["url"], e)
+            self._no_sign_in(server["url"], provider, e)
             return
         going = self.browser_signin = {"flow": flow, "url": server["url"], "provider": provider, "opened": True,
                                        "coming": False, "at": 0.0}
@@ -766,13 +767,13 @@ class LauncherApp:
     def _not_signed_in_with(self, going, error):
         if self.browser_signin is going:
             self.browser_signin = None
-            self._no_sign_in(going["url"], error)
+            self._no_sign_in(going["url"], going["provider"], error)
 
-    def _no_sign_in(self, url, error):
+    def _no_sign_in(self, url, provider, error):
         """No sign-in came of the browser: the form is there again and says why; from another page, the status line does,
         kept until the player acts."""
         tone = sso.tone(error)
-        self.signin_failed = {"url": url, "error": error, "tone": tone}
+        self.signin_failed = {"url": url, "provider": provider, "error": error, "tone": tone}
         if not self.sign_in_on_show():
             self.set_status(i18n.Said("status.error", error=error), tone, sticky=True)
         self.follow_page("online")
