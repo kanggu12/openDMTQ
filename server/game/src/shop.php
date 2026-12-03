@@ -68,7 +68,7 @@ function odq_shop_buy(int $guid, int $product_id, $extra): bool
     $currency = $point > 0 ? 'max' : ($cash > 0 ? 'q' : 'free');
     $price = $point > 0 ? $point : $cash;
     // An item closed for this player is not for sale, whatever a game asks (locks.php).
-    if (!is_array($product) || $guid <= 0 || odq_account_known($guid) !== true || isset(odq_closed($guid)['item:' . (int)($product['item'] ?? 0)])) {
+    if (!is_array($product) || $guid <= 0 || odq_account_known($guid) !== true || odq_is_closed($guid, 'item:' . (int)($product['item'] ?? 0))) {
         // Monitoring counts every purchase asked, by its currency and what came of it.
         OdqMetrics::purchase($currency, 'refused');
         return false;
@@ -118,6 +118,8 @@ function odq_shop_buy(int $guid, int $product_id, $extra): bool
         odq_count_error($e);
         $outcome = 'failed';
     }
+    // What they can pay for shows in the rest of the request.
+    odq_forget_player($guid);
     OdqMetrics::purchase($currency, $outcome);
     return $outcome === 'bought' || $outcome === 'unlimited';
 }

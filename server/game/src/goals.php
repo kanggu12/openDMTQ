@@ -24,31 +24,6 @@ const OPENDMTQ_WORDS_SPLIT = "\x1e";
 // A locked song is sold as a product of its own: this and the song's number.
 const OPENDMTQ_SONG_PRODUCT = 1000000;
 
-/* What is read once a request, by name. A process that answers several requests begins each with forget(). */
-final class OdqOnce
-{
-    private static array $kept = [];
-
-    public static function get(string $what, callable $read): mixed
-    {
-        // array_key_exists: something read and found empty is not read again.
-        if (!array_key_exists($what, self::$kept)) {
-            self::$kept[$what] = $read();
-        }
-        return self::$kept[$what];
-    }
-
-    /* Read again at the next question: one thing after it changed, or everything. */
-    public static function forget(?string $what = null): void
-    {
-        if ($what === null) {
-            self::$kept = [];
-        } else {
-            unset(self::$kept[$what]);
-        }
-    }
-}
-
 /* Both languages of words as one text of a reply: the app's edits show the player's. */
 function odq_both(array $words): string
 {
@@ -104,9 +79,10 @@ function odq_goal_names(bool $quests = false): array
 
 /*
  * What is known of a player, for the rules (conditions.php's OdqFacts): each part read when a rule first asks for it, and a
- * player's bests once for all of them. Through $db inside its transaction, which then reads what it has written.
+ * player's bests once for all of them. Through $db inside its transaction, which then reads what it has written. $known: parts that
+ * are known already.
  */
-function odq_facts(int $guid, ?OdqDb $db = null): OdqFacts
+function odq_facts(int $guid, ?OdqDb $db = null, array $known = []): OdqFacts
 {
     $db ??= odq_db();
     $bests = null;
@@ -130,7 +106,7 @@ function odq_facts(int $guid, ?OdqDb $db = null): OdqFacts
                 return $out;
             case 'achievements':
                 // As MY PAGE shows them: the stored ones and those their records give now.
-                return array_fill_keys(odq_achievements_held($guid)[0], true);
+                return array_fill_keys(odq_achievement_ids($guid), true);
             case 'quests':
                 $done = odq_try_rows($db, 'SELECT DISTINCT quest_id FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL', [':g' => $guid]) ?? [];
                 return array_fill_keys(array_map('intval', array_column($done, 'quest_id')), true);
@@ -149,7 +125,13 @@ function odq_facts(int $guid, ?OdqDb $db = null): OdqFacts
         }
         return [];
     };
-    return new OdqFacts(['now' => time()], $read);
+    return new OdqFacts(['now' => time()] + $known, $read);
+}
+
+/* The same outside a transaction, once a request: what one rule asked for is there for the next one. */
+function odq_facts_now(int $guid): OdqFacts
+{
+    return OdqOnce::get("facts:$guid", static fn (): OdqFacts => odq_facts($guid));
 }
 
 /*
@@ -216,11 +198,11 @@ function odq_goal_words(int $guid): array
     $closed = odq_closed($guid);
     $names = $locks ? odq_lock_names() : [];
     $now = time();
-    // One lock is often on many songs: what is the same of them is put into words once.
+    // One lock is often on many songs: what is the same of them is put into words once. One the owner closed by hand says its own.
     $made = [];
     foreach ($locks as $target => $lock) {
         $judged = $closed[$target] ?? null;
-        $words = $judged === null ? null : $made[serialize($judged)] ??= odq_lock_words($judged, $names, $now);
+        $words = $judged === null ? null : $made[count($judged['left']) === 1 && $judged['left'][0][0]['type'] === 'nobody' ? 'nobody' : $lock['same']] ??= odq_lock_words($judged, $names, $now);
         $n = 10 * $lock['target'];
         if ($lock['kind'] === 'chart') {
             // The price's box: what is needed at its right, its left empty; then START's popup.

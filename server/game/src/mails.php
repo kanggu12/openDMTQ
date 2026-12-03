@@ -43,6 +43,19 @@ function odq_mails_for(int $guid, ?OdqDb $db = null): array
     return array_values(array_filter(array_map('odq_mail_row', $rows), static fn (array $mail): bool => odq_for_player($mail, $guid)));
 }
 
+/*
+ * The mails waiting for a player without their words, the newest first: id, show_at, until_at. For a count and for a long mailbox,
+ * which reads the words of its page alone.
+ */
+function odq_mails_waiting(int $guid): array
+{
+    $rows = odq_try_rows(odq_db(), 'SELECT id, who, since_guid, players, show_at, until_at FROM Mail
+        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)
+        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC',
+        [':now' => time(), ':g' => $guid]) ?? [];
+    return array_values(array_filter($rows, static fn (array $row): bool => odq_for_player(['players' => array_map('intval', odq_json_row($row['players']))] + $row, $guid)));
+}
+
 /* The words of one part of a mail (line, text), in both languages: one of them alone goes to both, and {server} is the server's name. */
 function odq_mail_words(array $mail, string $part): array
 {
@@ -139,7 +152,7 @@ function odq_mail_open(int $guid, int $id, string $how): ?bool
         $given = null;
     }
     // What its gift opened shows in the rest of the request.
-    OdqOnce::forget("closed:$guid");
+    odq_forget_player($guid);
     return $given;
 }
 

@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "48fdd2e8",
+ "commit": "9ea85207",
  "dialects": [
   "mysql",
   "mariadb",
@@ -980,7 +980,7 @@
    "mariadb": "SELECT until, note FROM Lease WHERE name = 'worker'",
    "pgsql": "SELECT until, note FROM \"Lease\" WHERE name = 'worker'",
    "where": [
-    "server/game/src/config.php:248"
+    "server/game/src/config.php:292"
    ]
   },
   {
@@ -989,7 +989,7 @@
    "mariadb": "SELECT value FROM ServerState WHERE name = :n",
    "pgsql": "SELECT value FROM \"ServerState\" WHERE name = :n",
    "where": [
-    "server/game/src/config.php:272",
+    "server/game/src/config.php:316",
     "server/portal/site_db.php:63"
    ]
   },
@@ -999,7 +999,7 @@
    "mariadb": "INSERT INTO ServerState (name, value, changed_at) VALUES (:n, :v, :t)\n              ON DUPLICATE KEY UPDATE value = VALUES(value), changed_at = VALUES(changed_at)",
    "pgsql": "INSERT INTO \"ServerState\" (name, value, changed_at) VALUES (:n, :v, :t)\n              ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at",
    "where": [
-    "server/game/src/config.php:284"
+    "server/game/src/config.php:328"
    ]
   },
   {
@@ -1099,7 +1099,7 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:641"
+    "server/game/src/game.php:643"
    ]
   },
   {
@@ -1108,7 +1108,7 @@
    "mariadb": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays FROM Play WHERE user_id = :g",
    "pgsql": "SELECT pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays FROM \"Play\" WHERE user_id = :g",
    "where": [
-    "server/game/src/goals.php:119"
+    "server/game/src/goals.php:95"
    ]
   },
   {
@@ -1117,7 +1117,7 @@
    "mariadb": "SELECT DISTINCT quest_id FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL",
    "pgsql": "SELECT DISTINCT quest_id FROM \"PlayerQuest\" WHERE guid = :g AND done_at IS NOT NULL",
    "where": [
-    "server/game/src/goals.php:135"
+    "server/game/src/goals.php:111"
    ]
   },
   {
@@ -1126,7 +1126,7 @@
    "mariadb": "SELECT item_id, how FROM PlayerItem WHERE guid = :g AND owned = 1",
    "pgsql": "SELECT item_id, how FROM \"PlayerItem\" WHERE guid = :g AND owned = 1",
    "where": [
-    "server/game/src/goals.php:140"
+    "server/game/src/goals.php:116"
    ]
   },
   {
@@ -1135,7 +1135,7 @@
    "mariadb": "SELECT kind, target, how, hand FROM PlayerOpen WHERE guid = :g AND (state = 'open' OR hand <> '')",
    "pgsql": "SELECT kind, target, how, hand FROM \"PlayerOpen\" WHERE guid = :g AND (state = 'open' OR hand <> '')",
    "where": [
-    "server/game/src/goals.php:145"
+    "server/game/src/goals.php:121"
    ]
   },
   {
@@ -1144,7 +1144,7 @@
    "mariadb": "UPDATE LiveSwitch SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "pgsql": "UPDATE \"LiveSwitch\" SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "where": [
-    "server/game/src/goals.php:184"
+    "server/game/src/goals.php:166"
    ]
   },
   {
@@ -1153,7 +1153,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) /* odq-ignore */",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/goals.php:186"
+    "server/game/src/goals.php:168"
    ]
   },
   {
@@ -1225,7 +1225,7 @@
    "mariadb": "SELECT kind, target, mode, rules, keep_played, from_at, until_at FROM PlayLock ORDER BY kind, target",
    "pgsql": "SELECT kind, target, mode, rules, keep_played, from_at, until_at FROM \"PlayLock\" ORDER BY kind NULLS FIRST, target NULLS FIRST",
    "where": [
-    "server/game/src/locks.php:19"
+    "server/game/src/locks.php:22"
    ]
   },
   {
@@ -1234,7 +1234,7 @@
    "mariadb": "SELECT pattern_id, point FROM ChartPrice",
    "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\"",
    "where": [
-    "server/game/src/locks.php:100",
+    "server/game/src/locks.php:127",
     "tools/opendmtq_tools/admin/locks.py:201"
    ]
   },
@@ -1244,7 +1244,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON DUPLICATE KEY UPDATE state = VALUES(state), how = VALUES(how), at = VALUES(at)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
    "where": [
-    "server/game/src/locks.php:115"
+    "server/game/src/locks.php:142"
    ]
   },
   {
@@ -1253,7 +1253,7 @@
    "mariadb": "INSERT INTO PlayerPurchase (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "pgsql": "INSERT INTO \"PlayerPurchase\" (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "where": [
-    "server/game/src/locks.php:148"
+    "server/game/src/locks.php:175"
    ]
   },
   {
@@ -1262,7 +1262,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/locks.php:181"
+    "server/game/src/locks.php:207"
    ]
   },
   {
@@ -1293,12 +1293,21 @@
    ]
   },
   {
+   "sqlite": "SELECT id, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
+   "mysql": "SELECT id, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
+   "mariadb": "SELECT id, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
+   "pgsql": "SELECT id, who, since_guid, players, show_at, until_at FROM \"Mail\"\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM \"PlayerMail\" WHERE \"PlayerMail\".mail_id = \"Mail\".id AND \"PlayerMail\".guid = :g) ORDER BY show_at DESC NULLS LAST, id DESC NULLS LAST",
+   "where": [
+    "server/game/src/mails.php:52"
+   ]
+  },
+  {
    "sqlite": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "mysql": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "mariadb": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "pgsql": "INSERT INTO \"PlayerMail\" (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "where": [
-    "server/game/src/mails.php:129"
+    "server/game/src/mails.php:142"
    ]
   },
   {
@@ -1522,7 +1531,7 @@
    "mariadb": "SELECT product_id FROM PlayerUnlock WHERE guid = :g ORDER BY product_id",
    "pgsql": "SELECT product_id FROM \"PlayerUnlock\" WHERE guid = :g ORDER BY product_id NULLS FIRST",
    "where": [
-    "server/game/src/shop.php:194"
+    "server/game/src/shop.php:196"
    ]
   },
   {

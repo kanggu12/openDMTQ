@@ -15,18 +15,17 @@
  *         "quests" => [quest => ["ko", "en"]], "achievements" => ["ko" => [id => name], "en" => [id => name]]]
  */
 
-/* server/schema/goals.json, read once a request that asks. */
+require_once __DIR__ . '/config.php';
+
+/* server/schema/goals.json, kept as the song list's index is (config.php's odq_made_of()). */
 function odq_goal_book(): array
 {
     static $book = null;
-    if ($book === null) {
-        $book = json_decode((string)file_get_contents(__DIR__ . '/../../schema/goals.json'), true);
+    return $book ??= odq_made_of('goals', __DIR__ . '/../../schema/goals.json', static function (string $text): array {
+        $book = json_decode($text, true);
         // A file that cannot be read would leave every sentence empty: said as a fault, not served as silence.
-        if (!is_array($book)) {
-            throw new RuntimeException('server/schema/goals.json cannot be read');
-        }
-    }
-    return $book;
+        return is_array($book) ? $book : throw new RuntimeException('server/schema/goals.json cannot be read');
+    });
 }
 
 /*
@@ -53,6 +52,12 @@ final class OdqFacts
             $this->known[$part] = $this->read === null ? [] : ($this->read)($part);
         }
         return $this->known[$part];
+    }
+
+    /* A part if it was read already, else null. */
+    public function known(string $part): mixed
+    {
+        return $this->known[$part] ?? null;
     }
 
     /* How far the player is with rules asked about before: the same rule on two hundred songs is worked out once. */
@@ -185,6 +190,20 @@ function odq_lock_judge(array $lock, string $kind, int $target, OdqFacts $facts,
     if (!empty($lock['keep_played']) && isset(odq_played($facts, $charts)["$kind:$target"])) {
         return null;
     }
+    // What the rules say is the same for all songs of one lock, and one lock is often on many.
+    if (!isset($lock['same'])) {
+        return odq_rules_judge($lock, $kind, $mode, $facts, $charts);
+    }
+    $same = 'lock ' . $lock['same'];
+    if (!array_key_exists($same, $facts->have)) {
+        $facts->have[$same] = odq_rules_judge($lock, $kind, $mode, $facts, $charts);
+    }
+    return $facts->have[$same];
+}
+
+/* That lock's rules alone, whoever it is settled for by name: null where they open it. */
+function odq_rules_judge(array $lock, string $kind, string $mode, OdqFacts $facts, array $charts): ?array
+{
     // A lock without a rule opens for nobody.
     $rules = is_array($lock['rules'] ?? null) && $lock['rules'] ? $lock['rules'] : [['type' => 'nobody']];
     $left = [];

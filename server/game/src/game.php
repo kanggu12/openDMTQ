@@ -568,6 +568,8 @@ function odq_game_save_play(array $p)
         return odq_error('SVC.05008', 'OpenDMTQ: this chart is closed for this player; the result is not stored');
     }
     [$first, $record, $earned, $took, $quests] = $kept;
+    // Their bests and figures are others now; what is settled for them by name only where a quest gave something.
+    odq_forget_player($guid, !array_filter($quests['complete']));
     // The achievements it earned, kept with their date; then what it opened, which an achievement can be the reason for.
     $achievements = odq_new_achievements($guid, $had);
     // The result screen's own messages come before its notice: the rank a new best rose to, a new level's, as long as two of the others,

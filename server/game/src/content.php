@@ -43,42 +43,24 @@ function odq_songs_from(string $raw): array
  * line ('songs': song id => line => [pattern ids]), each in the list's order, the highest song id ('max'), the song a phone downloads first ('first':
  * [song id, name], or null; odq_first_song(), asked in the batch after every sign-in), and for the locks and quests what each
  * chart is ('charts': pattern id => [song id, line, signature, stars]), the songs' titles ('titles') and how many songs there
- * are of each kind of chart ('fits': quest_rules.php). Worked out from the list once and kept as a PHP file in the run folder, named after the list file's identity (its inode, size
- * and time: the tools put a whole new file in its place, so a changed list is another file), which PHP's opcache keeps
- * compiled: a save or a ranking then reads it in microseconds where decoding the list took one to three milliseconds.
- * Without a run folder to write to, it is worked out from the list each time.
+ * are of each kind of chart ('fits': quest_rules.php). Worked out from the list once and kept (config.php's odq_made_of()): a save or a
+ * ranking then reads it in microseconds where decoding the list took one to three milliseconds.
  */
 function odq_song_index(): array
 {
     // Static: a save asks several times (its chart, the achievements before it and after it).
     static $index = null;
-    if ($index !== null) {
-        return $index;
-    }
-    // The list opened once: the name the index is kept under and the list it is made from both come from this one file.
-    // The tools put a new list in place under the old name, so the request's earlier read (odq_songs()) may be of the list
-    // before: an index made from that under the new list's name would stay in use until the list changed again.
-    $list = @fopen(odq_song_list_path(), 'rb');
-    $stat = $list ? @fstat($list) : false;
-    $file = $stat ? odq_run_dir() . '/songs/index-' . $stat['ino'] . '-' . $stat['size'] . '-' . $stat['mtime'] . '.php' : null;
-    if ($file !== null && is_file($file)) {
-        // The file this very code wrote (below): an array of whole numbers and the first song's name, nothing else. One
-        // kept before the first song was in it is made again, as is one from before the locks and quests.
-        $kept = @include $file;
-        if (is_array($kept) && isset($kept['kinds'], $kept['lines'], $kept['songs'], $kept['max'], $kept['charts'], $kept['titles'], $kept['fits'])
-            && array_key_exists('first', $kept)) {
-            fclose($list);
-            return $index = $kept;
-        }
-    }
-    // Made from the opened file's own text, decoded here: the list this index will be named after.
-    $songs = $list ? odq_songs_from((string)stream_get_contents($list)) : [];
-    if ($list) {
-        fclose($list);
-    }
+    return $index ??= odq_made_of('songs', odq_song_list_path(), 'odq_song_index_of',
+        // One kept before the first song was in it is made again, as is one from before the locks and quests.
+        static fn (array $kept): bool => isset($kept['kinds'], $kept['lines'], $kept['songs'], $kept['max'], $kept['charts'], $kept['titles'], $kept['fits']) && array_key_exists('first', $kept));
+}
+
+/* That index, worked out from the text of a song list. */
+function odq_song_index_of(string $list): array
+{
     $index = ['kinds' => [], 'lines' => [], 'songs' => [], 'max' => 0, 'first' => null, 'charts' => [], 'titles' => []];
     $hidden = [];
-    foreach ($songs as $song) {
+    foreach (odq_songs_from($list) as $song) {
         $id = (int)($song['song_id'] ?? 0);
         $index['max'] = max($index['max'], $id);
         // The song a phone downloads first: the lowest id on offer, the earliest in the list of two with one id. Hidden
@@ -104,21 +86,6 @@ function odq_song_index(): array
         }
     }
     $index['fits'] = odq_chart_fits($index['charts'], $hidden);
-    if ($file !== null) {
-        // Written whole under another name, then put in place: a request that includes it never reads half of it.
-        @mkdir(dirname($file), 0700, true);
-        $part = $file . '.' . getmypid();
-        if (@file_put_contents($part, '<?php return ' . var_export($index, true) . ';') !== false && @rename($part, $file)) {
-            // The indexes of earlier lists go: one list, one index.
-            foreach (glob(dirname($file) . '/index-*.php') ?: [] as $old) {
-                if ($old !== $file) {
-                    @unlink($old);
-                }
-            }
-        } else {
-            @unlink($part);
-        }
-    }
     return $index;
 }
 
@@ -129,7 +96,7 @@ function odq_max_song_id(): int
 }
 
 /*
- * Facts from the client's tables that replies need, decoded once per request:
+ * Facts from the client's tables that replies need, kept as the song list's index is:
  *   point_charts    [{pattern_id, song_id, point_type, point_value}, ...]  charts unlocked with MAX POINT
  *   items           [item id, ...]  everything a player owns from the start (partners, skins, notes, levels)
  *   unlock_product  {...}  the level unlock product the shop's unlock screen shows
@@ -138,13 +105,11 @@ function odq_max_song_id(): int
 function odq_catalog(): array
 {
     static $catalog = null;
-    if ($catalog === null) {
-        $data = json_decode((string)@file_get_contents(odq_custom_dir() . '/catalog.json'), true);
-        $catalog = is_array($data) ? $data : [];
+    return $catalog ??= odq_made_of('catalog', odq_custom_dir() . '/catalog.json', static function (string $text): array {
+        $data = json_decode($text, true);
         // Every part present, whatever the file had.
-        $catalog += ['point_charts' => [], 'items' => [], 'unlock_product' => null];
-    }
-    return $catalog;
+        return (is_array($data) ? $data : []) + ['point_charts' => [], 'items' => [], 'unlock_product' => null];
+    });
 }
 
 /*

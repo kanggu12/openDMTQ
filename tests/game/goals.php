@@ -386,6 +386,14 @@ check('GAME-321 a mail of seven days says seven, one of two hours less a little 
     [intdiv($left[$kept[0]], 86400), intdiv($left[$kept[1]], 3600), $left[$kept[2]]] === [7, 2, -1], $left);
 $db->run('DELETE FROM Mail WHERE id IN (' . implode(',', $kept) . ')');
 check('GAME-321 another player has only what is for everybody', array_column(call('memo.getMemoList', [9572, 0, 20]), 'memo_id') === [$plain]);
+check('GAME-321 the count without their words is of the same mails, in the same order', (function (): bool {
+    foreach ([9571, 9572, 9573] as $guid) {
+        if (array_map('intval', array_column(odq_mails_waiting($guid), 'id')) !== array_column(odq_mails_for($guid), 'id')) {
+            return false;
+        }
+    }
+    return count(odq_mails_waiting(9571)) > 1;
+})(), array_map('odq_mails_waiting', [9571, 9572, 9573]));
 check('GAME-321 nobody else reads them: a request that is not signed by that player gets none', call('memo.getMemoList', [9571, 0, 20], 1, 'made-up') === []
     && call('memo.getMemoList', [9571, 0, 20], 1, $KEYS[9572]) === []);
 check('GAME-321 an app of before gets none: they wait', call('memo.getMemoList', [9571, 0, 20], 0) === []);

@@ -10,15 +10,20 @@
 
 require_once __DIR__ . '/goals.php';
 
-/* The locks, "song:187" => ['kind', 'target', 'mode', 'rules', 'keep_played', 'from_at', 'until_at'], read once a request. */
+/*
+ * The locks, "song:187" => ['kind', 'target', 'mode', 'rules', 'keep_played', 'from_at', 'until_at', 'same' => what those have in common whose
+ * rules say the same to a player], read once a request.
+ */
 function odq_locks(): array
 {
     return OdqOnce::get('locks', static function (): array {
-        $locks = [];
+        $locks = $rules = [];
         // A database that cannot be read locks nothing.
         foreach (odq_try_rows(odq_db(), 'SELECT kind, target, mode, rules, keep_played, from_at, until_at FROM PlayLock ORDER BY kind, target') ?? [] as $row) {
             $locks[$row['kind'] . ':' . (int)$row['target']] = [
-                'kind' => (string)$row['kind'], 'target' => (int)$row['target'], 'mode' => (string)$row['mode'], 'rules' => odq_json_row($row['rules']),
+                'kind' => (string)$row['kind'], 'target' => (int)$row['target'], 'mode' => (string)$row['mode'], 'rules' => $rules[$row['rules']] ??= odq_json_row($row['rules']),
+                // A song can be bought for a price, so its lock's answer is not a chart's.
+                'same' => ($row['kind'] === 'song' ? 'song ' : '') . $row['mode'] . ' ' . $row['rules'],
                 'keep_played' => (int)$row['keep_played'], 'from_at' => $row['from_at'] === null ? null : (int)$row['from_at'],
                 'until_at' => $row['until_at'] === null ? null : (int)$row['until_at'],
             ];
@@ -45,7 +50,7 @@ function odq_closed(int $guid): array
         return [];
     }
     return OdqOnce::get("closed:$guid", static function () use ($guid): array {
-        $facts = odq_facts($guid);
+        $facts = odq_facts_now($guid);
         $charts = odq_song_index()['charts'];
         $closed = [];
         foreach (odq_locks() as $target => $lock) {
@@ -56,6 +61,29 @@ function odq_closed(int $guid): array
         }
         return $closed;
     });
+}
+
+/* Whether one thing ("song:187") is closed for a player now. Its lock is judged alone, unless all of them were for this request. */
+function odq_is_closed(int $guid, string $target): bool
+{
+    $lock = $guid > 0 ? odq_locks()[$target] ?? null : null;
+    if ($lock === null) {
+        return false;
+    }
+    return OdqOnce::has("closed:$guid") ? isset(odq_closed($guid)[$target])
+        : odq_lock_judge($lock, $lock['kind'], $lock['target'], odq_facts_now($guid), odq_song_index()['charts']) !== null;
+}
+
+/* What is known of a player and what is closed for them, read anew from here on: after a play ($play: it settled nothing by name), a purchase, a gift. */
+function odq_forget_player(int $guid, bool $play = false): void
+{
+    OdqOnce::forget("closed:$guid");
+    $open = $play && OdqOnce::has("facts:$guid") ? odq_facts_now($guid)->known('open') : null;
+    OdqOnce::forget("facts:$guid");
+    OdqOnce::forget("achievements:$guid");
+    if ($open !== null) {
+        OdqOnce::get("facts:$guid", static fn (): OdqFacts => odq_facts($guid, null, ['open' => $open]));
+    }
 }
 
 /* What is closed for a player of one kind, by number: [187 => its judgement, ...]. */
@@ -74,15 +102,14 @@ function odq_closed_of(int $guid, string $kind): array
 /* Whether a player cannot play a chart now: the chart or its song is closed for them. */
 function odq_chart_closed(int $guid, int $chart): bool
 {
-    $closed = odq_closed($guid);
-    return isset($closed["chart:$chart"]) || isset($closed['song:' . (odq_song_index()['charts'][$chart][0] ?? 0)]);
+    return odq_is_closed($guid, "chart:$chart") || odq_is_closed($guid, 'song:' . (odq_song_index()['charts'][$chart][0] ?? 0));
 }
 
 /* The item a player wears in slot $n of their row, as it was kept: null where it is one that is closed for them now. */
 function odq_worn(?array $member, int $n, int $guid)
 {
     $item = $member["slot_item$n"] ?? null;
-    return odq_intval($item) > 0 && isset(odq_closed($guid)['item:' . odq_intval($item)]) ? null : $item;
+    return odq_intval($item) > 0 && odq_is_closed($guid, 'item:' . odq_intval($item)) ? null : $item;
 }
 
 /*
@@ -154,12 +181,12 @@ function odq_buy_song(int $guid, int $product): ?array
         odq_count_error($e);
         $outcome = 'failed';
     }
-    OdqOnce::forget("closed:$guid");
+    odq_forget_player($guid);
     return [$outcome, $currency];
 }
 
 /*
- * After a play: what it opened, against what was closed before it ($before, odq_closed()'s). What a rule opened is noted for the
+ * After a play (and odq_forget_player()): what it opened, against what was closed before it ($before, odq_closed()'s). What a rule opened is noted for the
  * owner's webhooks (PlayerOpen, "told": it settles nothing), and the player's game gets a notice of all of it: the game shows
  * no name of its own accord. The result screen says a new rank, a new level, the quests and the achievements of the play first, one
  * after another ($bands of them, from five seconds after the save, two and a half each): the notice waits, as it would lie over them.
@@ -170,7 +197,6 @@ function odq_opened_now(int $guid, array $before, int $bands = 0): void
     if (!$before) {
         return;
     }
-    OdqOnce::forget("closed:$guid");
     $opened = array_keys(array_diff_key($before, odq_closed($guid)));
     if (!$opened) {
         return;

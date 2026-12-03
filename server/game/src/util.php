@@ -12,6 +12,43 @@ const OPENDMTQ_PAGE_MAX = 100;
 // The line codes the song list and the client use: 3, 4 and 5 are the 2, 3 and 4 LINE tabs.
 const OPENDMTQ_LINES = [3, 4, 5];
 
+/* What is read once a request, by name. A process that answers several requests begins each with forget(). */
+final class OdqOnce
+{
+    private static array $kept = [];
+
+    public static function get(string $what, callable $read): mixed
+    {
+        // array_key_exists: something read and found empty is not read again.
+        if (!array_key_exists($what, self::$kept)) {
+            self::$kept[$what] = $read();
+        }
+        return self::$kept[$what];
+    }
+
+    /* Whether it was read already. */
+    public static function has(string $what): bool
+    {
+        return array_key_exists($what, self::$kept);
+    }
+
+    /* What somebody read already. */
+    public static function put(string $what, mixed $value): void
+    {
+        self::$kept[$what] = $value;
+    }
+
+    /* Read again at the next question: one thing after it changed, or everything. */
+    public static function forget(?string $what = null): void
+    {
+        if ($what === null) {
+            self::$kept = [];
+        } else {
+            unset(self::$kept[$what]);
+        }
+    }
+}
+
 /* A parameter as an int, $default when it is missing or not a number. */
 function odq_int(array $params, $index, $default)
 {

@@ -326,13 +326,14 @@ function odq_own_achievements(array $params)
 /*
  * The ids of the achievements a player has now; before a save (game.savePlayResult), to tell what it earned. Empty
  * when they cannot be worked out: the save goes on, and the reply then names what the player has as new only
- * if it can be read afterwards, which is then the truth for them too.
+ * if it can be read afterwards, which is then the truth for them too. Once a request, until the player changed
+ * (odq_forget_player()): the locks ask for them as well.
  */
 function odq_achievement_ids($guid)
 {
     try {
         // The ids alone: no dates, which would read the whole play log on every save.
-        return odq_achievements_held((int)$guid)[0];
+        return OdqOnce::get('achievements:' . (int)$guid, static fn (): array => odq_achievements_held((int)$guid)[0]);
     } catch (Throwable $e) {
         return [];
     }
@@ -360,6 +361,7 @@ function odq_new_achievements($guid, array $had)
         }
         // What the player has now, and what of it is stored: the stored ones were read along with the rest.
         [$ids, $held] = odq_achievements_held((int)$guid);
+        OdqOnce::put('achievements:' . (int)$guid, $ids);
         // What this save earned (the player did not have it before), and what they had with no stored date yet.
         $earned = $missing = [];
         foreach ($ids as $id) {

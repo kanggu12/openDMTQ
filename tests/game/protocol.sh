@@ -425,6 +425,24 @@ else
   echo "FAIL the song list's index is not kept, or does not follow a new list: $index"
   failed=1
 fi
+# The catalog (what is owned from the start, what a chart costs) and the conditions' sentences are kept the same way, each in a
+# folder of its own: the second request has them with the file itself made blanks behind what was kept, and a new catalog in the
+# first one's place is the one the third goes by.
+# shellcheck disable=SC2016  # PHP code: its $variables are PHP's, not the shell's.
+made=$(docker exec "$NAME" sh -c '
+  d=$(mktemp -d) && mkdir -p "$d/custom" "$d/run" && export OPENDMTQ_CUSTOM="$d/custom" OPENDMTQ_RUN="$d/run"
+  ask="require \"/opt/opendmtq/game/src/rpc.php\"; echo json_encode([odq_catalog()[\"items\"], odq_catalog()[\"unlock_product\"], count(odq_goal_book()) > 5]), \" \";"
+  echo "{\"items\":[4,5]}" > "$d/custom/catalog.json"
+  php -r "$ask"
+  php -r "\$f = getenv(\"OPENDMTQ_CUSTOM\") . \"/catalog.json\"; \$t = filemtime(\$f); \$h = fopen(\$f, \"r+\"); fwrite(\$h, str_repeat(\" \", filesize(\$f))); fclose(\$h); touch(\$f, \$t);"
+  php -r "$ask"; echo "{\"items\":[6,7,8]}" > "$d/custom/new.json"; mv "$d/custom/new.json" "$d/custom/catalog.json"
+  php -r "$ask"; ls "$d/run/catalog" "$d/run/goals" | grep -c "^index-" | tr -d "\n"; rm -rf "$d"' 2>&1) || true
+if [ "$made" = '[[4,5],null,true] [[4,5],null,true] [[6,7,8],null,true] 2' ]; then
+  echo "PASS the catalog and the conditions' sentences are kept in one file each, read again by the next request, and follow a new file"
+else
+  echo "FAIL the catalog or the conditions' sentences are not kept, or do not follow a new file: $made"
+  failed=1
+fi
 # A request that read the list before the tools put a new one in its place makes the index from the list it then finds,
 # never from the one it read first: an index made from the old list under the new list's name would stay in use until the
 # list changed again. The first PHP process reads the list, sees it replaced, then asks; the second is the next request.

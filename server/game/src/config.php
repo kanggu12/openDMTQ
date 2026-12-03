@@ -104,6 +104,50 @@ function odq_run_dir(): string
     return rtrim(odq_env('OPENDMTQ_RUN', '/var/opendmtq/run'), '/');
 }
 
+/*
+ * What $make makes of a file's text, kept as a PHP file in the run folder, which PHP's opcache keeps compiled: what most requests
+ * need of it is then there in microseconds, where decoding the file took a tenth of a millisecond to three. Named after the file's
+ * identity (its inode, size and time: whoever changes one of these puts a whole new file in its place), in a folder of its own,
+ * $name: a changed file is another name, and the ones of earlier files go. $whole tells whether a kept one has all that this
+ * version of the code looks for. Without the file $make gets an empty text; without a run folder to write to, it is made each time.
+ */
+function odq_made_of(string $name, string $path, callable $make, ?callable $whole = null): array
+{
+    // The file opened once: the name it is kept under and what it is made from both come from this one file. A request that read it
+    // before may have had the file before: what is made from that under the new one's name would stay until the file changed again.
+    $from = @fopen($path, 'rb');
+    $stat = $from ? @fstat($from) : false;
+    $file = $stat ? odq_run_dir() . "/$name/index-" . $stat['ino'] . '-' . $stat['size'] . '-' . $stat['mtime'] . '.php' : null;
+    if ($file !== null && is_file($file)) {
+        // The file this very code wrote (below): an array, nothing else.
+        $kept = @include $file;
+        if (is_array($kept) && ($whole === null || $whole($kept))) {
+            fclose($from);
+            return $kept;
+        }
+    }
+    $made = $make($from ? (string)stream_get_contents($from) : '');
+    if ($from) {
+        fclose($from);
+    }
+    if ($file !== null && $made) {
+        // Written whole under another name, then put in place: a request that includes it never reads half of it.
+        @mkdir(dirname($file), 0700, true);
+        $part = $file . '.' . getmypid();
+        if (@file_put_contents($part, '<?php return ' . var_export($made, true) . ';') !== false && @rename($part, $file)) {
+            // Those of earlier files go: one file, one of it.
+            foreach (glob(dirname($file) . '/index-*.php') ?: [] as $old) {
+                if ($old !== $file) {
+                    @unlink($old);
+                }
+            }
+        } else {
+            @unlink($part);
+        }
+    }
+    return $made;
+}
+
 /* The server's own certificate authority for HTTPS (ca.crt is offered to phones; the key never leaves). */
 function odq_https_dir(): string
 {
