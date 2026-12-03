@@ -48,8 +48,10 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   `LOG_FORMAT=json`. Where nothing says why, the command says how the server ended and shows the end of its log. Before, the last line
   of the log was taken for the reason, whatever it was about.
 - Client 1.3.4 ended by itself after a tap on the pause button's place while a song was loading, then on RESTART's or SELECT
-  MUSIC's. The button does nothing until the song runs. An updated server builds the app again, and phones have the fix once they
-  have it.
+  MUSIC's. The button does nothing until the song runs.
+- When the server's answer to START was lost on its way, RETRY and CLOSE took no tap and the game had to be ended, in both
+  versions of the client. RETRY now begins the song. An updated server builds the app again, and both fixes work in phones
+  once they have it.
 - On Windows a setting changed in the PC client and one changed in the running game in the same moment could lose each other,
   and a game that started in that moment could have the settings of a new install.
 - `OpenDMTQ-cmd.exe --set` beside a running game put back the volumes and the equaliser that were set in the game's Sound

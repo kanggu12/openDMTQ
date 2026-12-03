@@ -812,6 +812,20 @@ class CodeEditTest(unittest.TestCase):
                 run = ArmRun(new, at, memory | {missing: 0, PLAYER + 0x88: 0}, r0=SCENE)
                 self.assertEqual((run.left, run.calls), (ArmRun.RETURN, []), version)
 
+    def test_a_message_closes_the_waiting_spinner_before_it_takes_the_taps(self):
+        # The message's opening calls the added code in place of the lock's lift; run word by word, that closes the spinner, then
+        # goes on to the lift with the arguments the opening gave it, and to nothing else.
+        for version, parts in dict(patch_apk.IL2CPP_EDITS)["a message's buttons can be tapped while the game waits for an answer"].items():
+            (at, lift, call), (room, _, new) = parts
+            opening = ArmRun(call, at, {})
+            self.assertEqual(opening.calls, [room], version)
+            run = ArmRun(new, room, {}, r0=0, r1=1, r2=0, r11=0x1234)
+            close, = run.calls
+            self.assertEqual(run.left, ArmRun(lift, at, {}).calls[0], version)
+            self.assertNotEqual(run.left, close)
+            # Static: no object (r0), "on" (r1), no description of the method (r2); the caller's frame and its own way back as they were.
+            self.assertEqual((run.r[:3], run.r[11], run.r[14]), ([0, 1, 0], 0x1234, ArmRun.RETURN), version)
+
     def test_a_partners_gauge_and_recovery_reach_the_song(self):
         # The song's start in both versions, run word by word with the game's own methods answered: what it leaves in the
         # coroutine for the gauge (longer by 0x20, faster by 0x24) and for the add-on's look-up, which goes on after it.

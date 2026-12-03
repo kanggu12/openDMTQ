@@ -357,6 +357,15 @@ def _menu_rate(room, back, slot):
     return _KEEP_MENU_RATE + arm_branch(room + 0x34, back) + ((slot - (room + 8 + 8)) & 0xFFFFFFFF).to_bytes(4, "little")
 
 
+def _close_spinner(at, close, lift):
+    """What a message's opening does with the input's lock (IL2CPP_EDITS), at the place in the other games' handler: the
+    waiting spinner is closed first. close and lift are the spinner's own Close, which does nothing when none is open, and
+    the lock's lift, which the opening called itself."""
+    return (bytes.fromhex("00482de9" "0000a0e3") + arm_branch(at + 8, close, link=True)  # push {fp, lr}; mov r0, #0; its call
+            # The lift's own arguments again (static: 0, then "on", then no method description), and on to it: it returns to the opening.
+            + bytes.fromhex("0000a0e3" "0110a0e3" "0020a0e3" "0048bde8") + arm_branch(at + 0x1C, lift))
+
+
 # The pause button's way to the pause page (IL2CPP_EDITS), in the room of the method that only handed the press on: the scene
 # in r0 stays for the next method, which starts right after this one. An object that is not there leaves the last comparison
 # as "equal", which counts as not running.
@@ -554,6 +563,18 @@ IL2CPP_EDITS = [
                    _PAUSE_A_RUNNING_SONG)],
         "1.3.5": [(0xC0C9B8, bytes.fromhex("00482de9 0db0a0e1 3c0090e5 000050e3 0100000a 0048bde8 020000ea fc5c12eb 0fe0a0e1 c39fffea"),
                    _PAUSE_A_RUNNING_SONG)],
+    }),
+    # A song's page and its START open a waiting spinner over the whole screen until the server has answered. When no answer
+    # came, the message that says so opened under it: RETRY and CLOSE took no tap, and the game had to be ended. A message's opening already lifts the
+    # input's lock for its buttons; it now closes the spinner too, in more of the other games' handler (the menus' rate has the
+    # part before it). Nobody opens the spinner over a message, and its own end finds it closed and does nothing.
+    ("a message's buttons can be tapped while the game waits for an answer", {
+        "1.3.4": [(0xA5F5D8, bytes.fromhex("b6fe09eb"), arm_branch(0xA5F5D8, 0x9D73A8, link=True)),
+                  (0x9D73A8, bytes.fromhex("0000a0e3 0110a0e3 0020a0e3 48b80deb 60039fe5 60139fe5 00008fe0 000091e7"),
+                   _close_spinner(0x9D73A8, 0xCF1840, 0xCDF0B8))],
+        "1.3.5": [(0xB06CA0, bytes.fromhex("d6e406eb"), arm_branch(0xB06CA0, 0xB4BFDC, link=True)),
+                  (0xB4BFDC, bytes.fromhex("0000a0e3 0110a0e3 0020a0e3 30f908eb 60039fe5 60139fe5 00008fe0 000091e7"),
+                   _close_spinner(0xB4BFDC, 0xCD253C, 0xCC0000))],
     }),
 ] + goal_edits.GOAL_EDITS
 
