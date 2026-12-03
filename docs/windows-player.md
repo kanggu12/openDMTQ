@@ -68,7 +68,7 @@ Not tried yet: a Linux desktop's own graphics driver and sound, touch screens, a
 | Page | What it has |
 | :--- | :--- |
 | **Play** | The server and the account with **My page on the site**, the checks before a start (the player, the server, the sign-in, the app), one that is not fine with a link to the page that sees to it (a server that does not answer, to its connection test), the last play, **My records** under them, and **PLAY** |
-| **Screen** | Full screen or a window, the window's size, VSync, the frame limit, the FPS counter and its position, the render scale and its upscaler, anti-aliasing ([the picture](#the-picture)) |
+| **Screen** | Full screen or a window, the window's size, VSync, the frame limit, the FPS counter and its position, the render scale and its upscaler, anti-aliasing, HD textures, and the picture's colour beside a still that shows it ([the picture](#the-picture)) |
 | **Sound** | The master, music and effects volumes, the equaliser (a preset or three bands), the device, **Shared** or **Exclusive**, the buffer, and how the last game's sound went ([the sound](#the-sound)) |
 | **Controls** | Keyboard play: on or off, and the keys of each lane of 2, 3 and 4 LINE ([keyboard play](#keyboard-play)); what the touch screen, the mouse and the keyboard do is under [in the game](#in-the-game) |
 | **Online** | The servers, the [connection test](#testing-the-connection), the sign-in, the app on this PC and a check for a newer one |
@@ -202,7 +202,7 @@ applied, so one the launcher does not take changes none of them:
 | `render_scale` | `100`, `85`, `75`, `67`, `50` | Render scale |
 | `upscaler` | `fsr1`, `nis`, `bilinear` | Upscaler, below 100 % |
 | `anti_aliasing` | `off`, `cmaa2`, `smaa` | Anti-aliasing |
-| `hd_textures` | `on`, `off` | HD textures |
+| `hd_textures` | `on`, `off` | HD textures. A game that is running follows it at once |
 | `brightness`, `contrast`, `saturation`, `gamma` | `0` (the game's own colours), or any number from -100 to 100 | Brightness, Contrast, Saturation, Gamma, in the **Colour** card; `--reset-colour` (its **Reset colour**) puts all four back to 0. A game that is running follows them at once |
 | `audio_device` | `default` (Windows' default output), or a device's id from `--audio-devices` | Device |
 | `audio_mode` | `shared`, `exclusive` | Mode |
@@ -230,10 +230,11 @@ applied, so one the launcher does not take changes none of them:
 | The lane keys, while a song is played | [Keyboard play](#keyboard-play): each lane of the song a key, F J in 2 LINE, D F J in 3 LINE and D F J K in 4 LINE from the top lane, each press where the game judges the lane's next note |
 | The keyboard | Text where the game asks for it, the text it opens with taken as selected: the first key types over it, Backspace clears it, an arrow keeps it (Enter ends it, Esc cancels it); Hangul too |
 | The touch keyboard | Comes up when a touch opens the game's text, and types into it |
-| The pointer resting at the game's top edge, or on the handle at its top centre | The bar: Sound, minimise, full screen, and the X that quits after asking |
+| The pointer resting at the game's top edge, or on the handle at its top centre | The bar: Picture, Sound, minimise, full screen, and the X that quits after asking |
 | A finger's or a pen's tap on the handle or long press on it or at the top edge; a press drawn down from there by a finger, a pen or the mouse | The bar, following the press as it is pulled and settling down or back up when let go |
+| F10 | The bar with the keys on it: Left, Right and Tab go along its buttons, Enter or Down opens a panel, the arrows move in it and change its sliders, Esc goes a step back, F10 again gives the keys back to the game |
 | Alt+F4 | Nothing: the bar's X quits |
-| Alt alone, F10 | Nothing (no menu mode that would hold the next key) |
+| Alt alone | Nothing (no menu mode that would hold the next key) |
 
 <p align="center">
   <img src="images/overlay-bar.webp" alt="The handle at the game's top centre lights under the pointer, and the bar of
@@ -249,15 +250,16 @@ A PC has no phone's buttons around the game, so a bar of frosted glass comes dow
   pen taps the handle, or holds still on it or at the top edge for half a second; or when a press of a finger, a pen or
   the mouse is drawn down from there, which pulls the bar out with it. The press that brings the bar never reaches the
   game.
+- **From the keyboard** F10 brings it, with the keys on its first button.
 - **In a song** none of this happens unless the game has had no click, touch or held note for a second and a half:
   every tap at the top of a song plays the song at once.
 - **By itself** it comes down for 3 seconds when the game's picture first shows and after each switch between a window
   and full screen, so that a player sees where it is.
 - **How it goes:** it stays while the pointer is on it and goes up soon after the pointer leaves, so it never sits on
   the game's own controls at the top while they are used.
-- **What is on it:** the OpenDMTQ wordmark on its left; on its right **Sound**, **minimise**, **full screen** (or back to
-  a window) and the **X** that quits, in the launcher's lime. A finger works every button as the mouse does. Minimise
-  holds the game still, and the taskbar brings it back with the bar up.
+- **What is on it:** the OpenDMTQ wordmark on its left; on its right **Picture**, **Sound**, **minimise**,
+  **full screen** (or back to a window) and the **X** that quits, in the launcher's lime. A finger works every button as
+  the mouse does. Minimise holds the game still, and the taskbar brings it back with the bar up.
 
 **The handle** is the game's green line along its top edge at the centre, with a small tab of glass hanging from it and
 a chevron pointing down in the tab: the bar comes down from here. With the pointer on it the line and the chevron turn
@@ -282,6 +284,15 @@ Custom from the preset's bands. The launcher's **Sound** page shows what it chan
 stays down while the panel is open; the Sound button again, a press on the game, minimising or the question close it.
 A notice shown meanwhile stands beside the panel, and an FPS counter it would cover hides until it closes.
 [The sound](#the-sound) says what each control changes.
+
+### The picture panel
+
+**Picture**, left of Sound on the bar, opens the same kind of card for what the launcher's **Screen** page sets of the
+picture: **HD textures** off or on, and the **Colour**'s four sliders, Brightness, Contrast, Saturation and Gamma, from
+-100 to 100, with a mark at 0 where a slider holds for a moment, and **Reset** while one of them is away from it. The
+game behind the card changes as they move. The card's own colours stay, and it closes as the sound panel does. The
+launcher and the panel follow each other: what one sets, the other shows. [The picture](#the-picture) says what each of
+them changes.
 
 ### Quitting, the window and the pointer
 
@@ -344,7 +355,7 @@ before.
 
 ## The picture
 
-![The Screen page on a 2560 by 1600 display that Windows runs at 60 Hz and can run at 180 Hz: VSync on, a 180 fps limit, the FPS counter at the bottom right, a 50 % render scale with AMD FSR 1, and SMAA](images/client-screen.png)
+![The whole Screen page on a 2560 by 1600 display that Windows runs at 60 Hz and can run at 180 Hz: full screen; VSync on, a 180 fps limit and the FPS counter at the bottom right; HD textures on, a 75 % render scale with AMD FSR 1, and SMAA; and the colour, with a still in the game's own colours beside the same still with the brightness, contrast and saturation up and the gamma down](images/client-screen.png)
 
 - **Full screen or a window.** Full screen is a borderless window over the whole display, at the display's own pixels
   whatever its scaling. A window opens at three quarters of the display's height at 16:9, or at the size chosen. The
@@ -382,17 +393,23 @@ before.
   Anti-Aliasing 2) keeps text and thin lines sharp; **SMAA** (SMAA 1x, Ultra preset) smooths a little more, the game's
   words 5 % softer. The game's pictures are soft at their own edges already, so either changes little. Off is the
   default: the game's picture as it drew it, at no cost.
-- **HD textures** (on by default): in a window of more than 800 lines the game's pictures (notes, jackets, backgrounds,
+- **HD textures** (on by default): in a window of 800 lines or more the game's pictures (notes, jackets, backgrounds,
   menus) are larger on the screen than they were made, up to five times in 4K. The player makes each twice as wide and
   high, its edges redrawn smooth, on the graphics card while the game runs, and keeps it in the game's data folder
   (`pictures`, 1.5 GB at the most): each is made once on a PC, between songs, and the next start only reads it. The game
-  shows its own picture until the larger one is there. A song's video behind the notes is redrawn four times as wide and
-  high while it plays. The words, which the game sets from a font, stay as they are.
+  shows its own picture until the larger one is there, which then fades in. A song's video behind the notes is redrawn
+  four times as wide and high while it plays. The words, which the game sets from a font, stay as they are.
+- **A PC with less room** gets what fits. The player looks at what Windows gives the game of the graphics card's memory
+  and at the PC's own, and lets the larger pictures go when the game or another program wants the memory; it times the
+  video's passes on the graphics card before the first song, and leaves the video as it is where they would take too
+  long; and where the PC draws without a graphics card it makes none. The game goes on with its own pictures. When
+  something was held back, the Screen page says under HD textures which and why after the game, `--status` prints it and
+  the game's log has it.
 - **Brightness, contrast, saturation and gamma**, each from -100 to 100 with the game's own colours at 0, are for this
   PC's display: the game's finished picture goes through them, and a broadcast and a replay keep the game's own colours.
-  Black stays black and white stays white, whatever they are set to, and a colour keeps its hue. The bar, the notices, the
-  FPS counter and the sound panel over the game keep theirs. The still beside the sliders shows the change as a slider
-  moves, and so does a game that is running.
+  Black stays black and white stays white, whatever they are set to, and a colour keeps its hue. The bar, the notices,
+  the FPS counter and the panels over the game keep theirs. The two stills over the sliders show the game's own colours
+  and the ones set side by side as a slider moves, and a game that is running follows.
 
 How the player paces the frames, how the counter, the upscalers and the anti-aliasing work, and what was measured:
 [the picture](architecture.md#the-picture).
@@ -457,7 +474,7 @@ again, CLOSE ends the game), and goes when the ban is over, the card then saying
   the videos are black and silent, and the game goes on.
 - **The language:** the launcher speaks Windows' display language, Korean or English, until one is chosen on the
   first-start guide's first step or the **Launcher** page, and the installer speaks the launcher's. The game and what
-  the player draws over it (the bar, the sound panel, the question before quitting, the broadcast notice, its messages)
+  the player draws over it (the bar and its panels, the question before quitting, the broadcast notice, its messages)
   speak the launcher's language once one is chosen, among the languages the game has, and Windows' display language
   until then; the country stays Windows'.
 - **What it keeps on the PC,** per Windows user:

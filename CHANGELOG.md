@@ -6,6 +6,22 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+### Added
+
+- The PC client's HD textures, on by default: the game's pictures (notes, jackets, backgrounds, menus) twice as wide and
+  high with their edges redrawn, and a song's video four times, in a window of 800 lines or more. Each is made once on
+  the PC's own graphics card, between songs, and kept. The player goes by the memory and the time the card has: where they
+  do not fit, the game shows its own, and the Screen page says so ([the picture](docs/windows-player.md#the-picture)).
+- Brightness, contrast, saturation and gamma for the game's picture, on the PC client's Screen page beside two stills, the
+  game's own colours and the ones set. A broadcast and a replay keep the game's own.
+- A **Picture** button on the bar over the game, beside Sound, with the HD textures and the four sliders. F10 gives the
+  bar and its panels the keyboard.
+
+### Changed
+
+- The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
+  then the colour.
+
 ## [0.13.0] - 2026-12-04
 
 OpenDMTQ 0.13.0 lets people sign in to the players' site, the PC client and the admin pages with an account they have

@@ -612,7 +612,7 @@ picture](windows-player.md#the-picture)):
 - **HD textures** make the game's pictures larger where they are stretched. The game's pictures were drawn for 720 lines,
   and reach the window of a 4K display stretched 2 times (menus, gear), 3 to 4 times (jackets), 5 times (notes) and 8
   times (a song's video), at 1440 lines two thirds and at 1080 half of that. Their compression for phones, in blocks of
-  four by four, shows as stairs at every slope. How it is done, in a window of more than 800 lines (a smaller one shows
+  four by four, shows as stairs at every slope. How it is done, in a window of 800 lines or more (a smaller one shows
   the pictures as they are):
   - **Pictures** (`src/sharper.cpp`, `sharper_win32.cpp`, `picture_enlarger.cpp`): as the game uploads one, a copy goes
     to a thread of the lowest priority, which puts it through a small neural network for drawn pictures (Real-ESRGAN's
@@ -623,38 +623,63 @@ picture](windows-player.md#the-picture)):
     with smaller levels, in BC7 (one line a block through its colours and alphas, or one for each where a note's rim
     needs two), and is kept in the game's data folder (`pictures`, 1.5 GB at the most, the least lately used first to
     go) under a name made from the picture's own bytes: a server's own jackets and an update's new pictures are made
-    when they are first seen, and nothing has to be downloaded. The game's thread then uploads it 768 KB a frame and
-    binds it wherever the game binds its own. A picture the game writes in parts or draws into (a font's letters) stays
-    its own.
+    when they are first seen, and nothing has to be downloaded. The game's thread then uploads it one level at a swap,
+    with a rest after each of nine times what it took, and binds it wherever the game binds its own. A level goes whole:
+    ANGLE fetches a level back from the graphics card before it writes a further part into it, so that the same picture in
+    parts takes ten times the thread's time. It starts at its level of the game's own size (`GL_TEXTURE_MIN_LOD`) and
+    comes to its finest within a quarter of a second: in a list that scrolls by, nothing jumps. A picture the game writes
+    in parts or draws into (a font's letters) stays its own. The network's weights in the repository are the authors' own
+    as 16-bit floats, made from the file they publish by `arm32/tools/pack_weights.py`.
   - **A song's video** (`film.cpp`), 512x256 at 30 frames a second, goes through three smaller networks (Anime4K's
     Restore VL, then its Upscale x2 VL and M) in OpenGL ES, on the game's own thread, frame by frame: its thirty passes
     are shared out over the swaps of the next 16 milliseconds, and its brightness comes out at 2048x1024: three fifths
     of it theirs, the rest the video's own, stretched. They were taught drawn lines, which stay crisp at that share;
     whole, they put a second edge into what a video shows blurred or moving fast. The programs are made once on a PC by
     a thread with a display of its own, and kept beside the pictures. Before the first video each pass is timed on the
-    graphics card; where a frame of the video would take more than 5 ms of it, the video stays as it is, and the log
-    says so.
-  - **What they cost**, measured in a song with no VSync and a limit of 240 (RTX 4090, the PC busy with other work, the
-    runs with and without by turns): in 4K 239 and 224 frames a second without them and 240 and 224 with, 99 of a
-    hundred frames within 5.2 and 7.5 ms without and within 4.8 and 7.3 with; at 1080p 218 without and 222 with; no
-    period of the sound late in any. A frame of a video takes about 1 ms of the game's own thread and 0.3 ms of the
-    graphics card, over about four frames of the game. A picture takes 0.14 s of the card, once on a PC: 31 of them for
-    the menus, about ten for a song. Putting them in the place of the game's takes 0.1 to 0.2 s of the game's own thread
-    for a song, in pieces, on its loading screen. In a song they hold 260 MB of graphics memory and 130 to 290 MB of
-    main memory, and the folder has 207 MB after the menus and one song.
+    graphics card; where a frame of the video would take more than 5 ms of it, the video stays as it is. A card that gets
+    busy in a song has the rest of that video play as it is, and the next one is tried again. The change from one video
+    frame to the next which the motion does not explain, measured over nine videos, is 1.03 to 1.2 times the video's own
+    while its detail is 1.1 to 1.3 times it: what is redrawn does not flicker by itself.
+  - **The room for them** (`card_room.h`) is measured, never guessed from a card's name. Once a second the player asks
+    DXGI what Windows gives the game of the graphics card's memory and what it takes, which Windows makes smaller when
+    another program wants memory, and how much of the PC's own is free. A larger picture comes only where it fits with
+    an eighth of that to spare (192 MB to 1 GB), for the game's next scene. When the game is over its share at two looks
+    in a row, or the PC has hardly any memory left, all of them go at once, and they come back after ten seconds of room
+    for them and as much again, not in a song and three times at the most. One that the card refuses though it fits by
+    these numbers leaves the game's own in its place and is tried again in the same way, three times at the most.
+    Windows' software renderer, in the place of a graphics card, gets none. A folder that cannot be written to, a full
+    disk (under 1 GB free) or a folder deleted while the game runs leave the pictures of that game in its memory alone,
+    and the next game makes them again; a file cut short, of another way of making them or of another player that writes
+    it at the same moment is made anew. The player writes what came of it beside the settings file
+    (`last-game-picture.txt`), for the launcher's Screen page and `--status`.
+  - **Off and on** while the game runs: the launcher and the picture panel write `hd_textures` into the settings file,
+    and the player follows it within a quarter of a second: the larger pictures go from the graphics card and the
+    video's networks with them, or they come back from the folder.
+  - **What they cost**, measured in a song in turns with and without them (RTX 4090, a 240 Hz display, the PC busy with
+    other work): without VSync, at a limit of 240, in 4K 225 to 240 frames a second in four runs with them (235 on
+    average) and 227 to 240 in four without (235), at 1080p 240 in all four, 99 of a hundred frames within 4.6 to 4.8 ms
+    with them; with VSync, 56 of 48,000 frames a refresh late with them and 65 without; no period of the sound late in
+    any. A frame of a video takes 0.5 to 1.2 ms of the game's own thread and 0.2 to 0.6 ms of the graphics card (2.2 ms
+    with VSync, where the card clocks itself down), over about four frames of the game. A picture takes 0.14 s of the
+    card, once on a PC: 31 of them for the menus, about ten for a song. Putting them in the place of the game's takes 20
+    to 55 ms of the game's own thread for a song, shared out over its loading screen. In a song they hold 260 MB of
+    graphics memory and 130 to 290 MB of main memory, and the folder has 207 MB after the menus and one song. A
+    broadcast and a replay have them too, at the same cost: a recording of the same song is 86 MB with them and 84
+    without at 1080p60, 26 and 26 at 720p30, the encoder takes 1.1 and 1.2 ms for a picture, 0.6 and 0.5, and no more
+    pictures are left out.
 - **Brightness, contrast, saturation and gamma** (`picture_colour.h`) are one pass over the finished frame, after the
   upscaler and the anti-aliasing, and no pass at all while the four are at 0. Brightness and saturation work on light
   (the encoded values to the power of 2.2), contrast and gamma on the encoded values, all but the saturation on the
-  strongest of a point's three channels with the other two in its share, so that a hue stays; each is a curve from 0 to 0
-  and from 1 to 1, so that black stays black and no bright note runs into the white. Half a level of a fixed pattern's
+  strongest of a point's three channels with the other two in its share, so that a hue stays; each is a curve from 0 to
+  0 and from 1 to 1, so that black stays black and no bright note runs into the white. Half a level of a fixed pattern's
   noise keeps the result's steps from showing as bands; the game's frame has 8 bits a channel, so that levels pulled
   apart in a dark gradient are softened by it and not filled. It comes after the broadcast's and the replay's picture,
   which keep the game's own colours (the four are for the display they are set on), and what the player draws over the
   game is in a window of its own above it. The launcher's still is the same arithmetic over a drawn scene
   (`client/opendmtq_client/picture.py`), and the player looks at the settings file four times a second: a running game
-  follows the sliders. On a display in HDR, Windows shows the game as it shows any other program of the standard range,
-  and the four stay within it; a display of a wide gamut without colour management shows every colour stronger, which a
-  saturation below 0 takes back.
+  follows the sliders, the launcher's and the ones of its own panel. On a display in HDR, Windows shows the game as it
+  shows any other program of the standard range, and the four stay within it; a display of a wide gamut without colour
+  management shows every colour stronger, which a saturation below 0 takes back.
 
 Measured on a 240 Hz display (4K, RTX 4090): 240 frames a second with VSync, none late in 480, in full screen at 100 %
 and at 50 %; a limit of 120, 120.0 frames a second, none late; VSync off, 240.6 frames a second, 95 % of the frames
@@ -738,21 +763,21 @@ song's own sample against its 1 to 4 kHz, where 0.10.0's was about 35 dB down.
   window of any size and shape, the counter never below the others' floor. The pointer keeps Windows' own size.
 - **Nothing of it is in the game's way**: the notice, the FPS counter and the handle let every click through to the
   game, and no piece takes the keyboard from the game's window (each is a window that never takes the focus; a click on
-  the bar, the sound panel or the question gives the keyboard back to the game).
-- **The glass**: the bar, the sound panel, the question, the broadcast notice and the FPS counter are frosted glass over
+  the bar, a panel or the question gives the keyboard back to the game).
+- **The glass**: the bar, its panels, the question, the broadcast notice and the FPS counter are frosted glass over
   the game, as Windows' own acrylic is made: the game's picture behind each, blurred and a little more saturated, under
   a charcoal tint, with a faint light at its top, a light edge and a soft shadow; in the game's own shapes, with its
   small corners, its bevel (a line of light along the top, of shade along the foot) and its green line along the bar's
   and the notice's foot. Their words keep 4.5:1 against the light behind them: where the game is light under the words,
   the tint deepens there. With none of them up, the glass costs the game nothing. The words are set in Pretendard
-  (titles and buttons bold; the notice's second line, the FPS counter's units and frame time and the sound panel's
-  levels and bands' frequencies semibold, the small grey ones never under 10 pixels) and the FPS counter's figure in the
+  (titles and buttons bold; the notice's second line, the FPS counter's units and frame time and the panels'
+  values and bands' frequencies semibold, the small grey ones never under 10 pixels) and the FPS counter's figure in the
   launcher's wide face, both of which the player carries in its
   `fonts` folder. The wordmark is a picture for each of the overlay's scales from 1 to 4, drawn by the launcher's own
   code (`arm32/desktop/assets/make_wordmark.py`) and carried in the player's `images` folder: at those scales it is
   drawn pixel for pixel, between them the next larger is drawn down, and below 1 the first one is.
 
-The bar, its handle, the sound panel, the question before quitting, the notice, the FPS counter and the pointer are
+The bar, its handle, its panels, the question before quitting, the notice, the FPS counter and the pointer are
 drawn by the player over the game's window, each a window of its own whose picture a thread of the overlay's makes on
 the CPU; the UI thread, which stamps the game's keys and clicks, only hands the finished pictures to Windows. For their
 glass, the render thread reads the rectangles of the frame behind them as it goes to the window (after the passes), at
@@ -783,13 +808,13 @@ A PC has no phone's buttons around the game, so a bar of frosted glass comes dow
   goes up turns it back from where it is. In a song, the broadcast notice and an FPS counter at the top left move down
   with the bar's foot and back up with it; under the header of the game's menus, where they stand there, the bar never
   reaches them. It is tall enough to cover the game's own X at the top right of its song and music screens whole.
-- **What is on it:** on its left the OpenDMTQ wordmark as the launcher's menu column draws it; on its right four buttons
-  in the launcher's own shape and depth (two corners cut, raised, sunk while held): **Sound** (a speaker and the word),
-  **minimise** and **full screen** (or back to a window) as secondary buttons, quiet metal with a lighter plate under
-  the pointer, and the **X** that quits as the main button, in the launcher's lime from the start so that it is seen at
-  once. A finger works every button as the mouse does. A button acts only when let go where it was pressed, as the bar
-  stood when it was pressed: one pressed while the bar is still sliding down acts too. Minimise holds the game still,
-  and the taskbar brings it back with the bar up.
+- **What is on it:** on its left the OpenDMTQ wordmark as the launcher's menu column draws it; on its right five buttons
+  in the launcher's own shape and depth (two corners cut, raised, sunk while held): **Picture** (a display and the
+  word), **Sound** (a speaker and the word), **minimise** and **full screen** (or back to a window) as secondary
+  buttons, quiet metal with a lighter plate under the pointer, and the **X** that quits as the main button, in the
+  launcher's lime from the start so that it is seen at once. A finger works every button as the mouse does. A button
+  acts only when let go where it was pressed, as the bar stood when it was pressed: one pressed while the bar is still
+  sliding down acts too. Minimise holds the game still, and the taskbar brings it back with the bar up.
 
 **The handle** is the game's green line along its top edge at the centre, with a small tab of glass hanging from it in
 the lean of the game's own tabs and a chevron pointing down in the tab: the bar comes down from here. With the pointer
@@ -811,6 +836,21 @@ keys changed, so the launcher's **Sound** page shows it, and the next game keeps
 is open; the Sound button again, a press on the game, minimising or the question close it. A broadcast notice shown
 meanwhile stands beside it, and an FPS counter it would cover hides until it closes. The panel keeps within the game at
 every window size and scale. [The sound](#the-sound) says what each control changes.
+
+**Picture** opens the other card, one at a time in the same place and of the same parts: **HD textures** off or on, and
+the picture's four colour sliders with their middle marked, which holds a slider that is moved over it, and **Reset**
+while one of them is away from 0. A slider's change is in the game's next frame and written to the settings when it is
+let go, only the keys changed. While the card is open the player looks at the settings file four times a second, so that
+it shows what the launcher sets beside it, and where HD textures are on and held back it says so in a line, where the
+card has room for one.
+
+**F10** gives the bar the keys, which the game has none of its own for: it brings the bar down where a finger could (in a
+song only while nothing is played), or goes into the panel that is open. Left, Right and Tab go along the bar, Enter or
+Down opens a panel, Up, Down and Tab go through its rows, Left and Right move a slider by one, Page Up and Page Down by
+ten, Home and End to its ends, Enter and Space press a button, Esc closes the panel and then gives the keys back, and F10
+gives them back at once. What has the keys wears the launcher's cyan ring. Every other key stays the game's, and the
+lane keys that are held let go as the bar takes the keys; the pointer on the bar, a press on the game or another window
+take them from it.
 
 - **Quitting**: the X asks first, in a glass card over the game dimmed and blurred behind it: **Keep playing** as the
   launcher's main button, or **Quit the game** as its secondary, red under the pointer; so a click by mistake does not
