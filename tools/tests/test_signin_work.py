@@ -652,7 +652,7 @@ class Directory(OnAServer):
             self.assertEqual(asked, [("minseo", "theirs", "admin")])
             for outcome, why, says in [("wrong", "password_wrong", "Wrong ID or password"),
                                        ("wrong", "person_tries", "Too many failed sign-ins for minseo. Try again in 17 minutes."), ("not_allowed", "not_admin", "minseo of Active Directory has no admin rights"),
-                                       ("off", "person_locked", "minseo is locked at Active Directory"), ("down", "timeout", "Active Directory is not answering")]:
+                                       ("off", "person_locked", "minseo is locked at Active Directory"), ("down", "timeout", "You cannot sign in with Active Directory right now")]:
                 came["now"] = handoff.Arrived(outcome, why, "admin", "x", "Active Directory", "minseo", values={"minutes": 17})
                 with self.subTest(why), admin.core.db() as con:
                     # (Each a first wrong one from here.)

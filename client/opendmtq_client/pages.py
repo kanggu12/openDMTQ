@@ -2158,7 +2158,10 @@ def signin_rows(app, parent, rerender, named=True):
             again = next((p for p in offered if p["id"] == failed["provider"]["id"]), None)
             if again and getattr(failed["error"], "another", False):
                 # The provider would sign the same account in again without a question: this asks it for another.
-                _answer(row, ui, lambda cell: widgets.Button(cell, ui, w("online.signin.another"), lambda: with_provider(again, True)), fill=False)
+                # By its name: the row's own words are "Other accounts", and there may be several.
+                words = widgets.fit_name(ui.fonts.body_bold, lambda name: w("online.signin.another", name=name), again["name"],
+                                         ui.px(PROVIDER_WIDTH - sum(widgets.Button.sides())))
+                _answer(row, ui, lambda cell: widgets.Button(cell, ui, words, lambda: with_provider(again, True)), fill=False)
         if not ways.winfo_manager():
             ways.pack(fill="x")
 

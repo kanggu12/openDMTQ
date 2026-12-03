@@ -370,7 +370,7 @@ def main():
         expect(text in labels(app.root), name, "not said: %r" % text)
         expect(app.status_text != text, name, "said twice, in the form and on the status line")
         another = [b for b in shots.widgets_of(app.root) if isinstance(b, widgets.Button) and b.winfo_ismapped()
-                   and b.words == w("online.signin.another")]
+                   and b.words == w("online.signin.another", name="Club ID")]
         expect(len(another) == (answer in sso.ANOTHER), name, "the button for another account: %r" % another)
         snap(name)
         clean(name)
@@ -383,7 +383,7 @@ def main():
     snap("not-allowed-who")
     clean("not-allowed-who")
     site.who, site.provider_answer = "", "ok"
-    shots.button(app, w("online.signin.another")).press()
+    shots.button(app, w("online.signin.another", name="Club ID")).press()
     expect(wait_for(signed_in), "another", "another account does not sign in")
     expect(site.starts[-1].get("other") == "1", "another", "the service was not asked for another account")
     # Banned: the exchange's own answer, with the owner's reason.

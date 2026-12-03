@@ -497,7 +497,7 @@ def _sign_in_with(state, wanted, other=False):
         _tell(w.error(e), str(e), error=True)
         if getattr(e, "another", False):
             # The window's second button, as what to type for it.
-            _tell("%s: --sign-in-with %s --another-account" % (w("online.signin.another"), provider["id"]),
+            _tell("%s: --sign-in-with %s --another-account" % (w("online.signin.another", name=provider["name"]), provider["id"]),
                   "(another account may do)", error=True)
         return 2
     finally:

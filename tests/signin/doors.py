@@ -293,14 +293,14 @@ def alone():
     began = time.monotonic()
     _, answer = sign_in("juno", PASSWORD)
     took = time.monotonic() - began
-    check.check(f"alone: a directory's person is told that it does not answer ({took:.1f} s), and it was no guess", said(answer).startswith("The sign-in service is not answering.")
+    check.check(f"alone: a directory's person is told that it does not answer ({took:.1f} s), and it was no guess", said(answer).startswith("The sign-in service cannot be used right now.")
                 and took < 6 and tries() == 0, f"{said(answer)!r} {took} {tries()}")
     got = ask("signin", {"user": "juno", "password": PASSWORD})[:2]
     check.check("alone: so is the PC client", got == (503, {"error": "provider_down", "name": ""}), got)
     with database() as con:
         links.link(con, library.id, "a-person-there", FRIEND, FRIEND)
     _, answer = sign_in(FRIEND, WRONG)
-    check.check("alone: a wrong password of an account that has one here stays counted", said(answer).startswith("The sign-in service is not answering.") and tries() == 1,
+    check.check("alone: a wrong password of an account that has one here stays counted", said(answer).startswith("The sign-in service cannot be used right now.") and tries() == 1,
                 f"{said(answer)!r} {tries()}")
     with database() as con:
         links.unlink(con, library.id, FRIEND)

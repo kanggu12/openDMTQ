@@ -191,7 +191,7 @@ class CommandLine(Folder):
         self.site.who = "yuna.s"
         code, said = self.run_main(["--sign-in-with"])
         self.assertIn("yuna.s of Club ID may not sign in to this server.", said)
-        self.assertIn("Sign in with another account: --sign-in-with club --another-account", said)
+        self.assertIn("Sign in with another Club ID account: --sign-in-with club --another-account", said)
         self.assertNotIn("other", self.site.starts[-1])
         self.run_main(["--sign-in-with", "club", "--another-account"])
         self.assertEqual(self.site.starts[-1]["other"], "1")
