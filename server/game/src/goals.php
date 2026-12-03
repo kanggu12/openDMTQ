@@ -178,7 +178,7 @@ function odq_goal_words(int $guid): array
     if ($guid <= 0 || odq_app() === 0) {
         return [];
     }
-    $locks = odq_locks();
+    $locks = odq_locks_for($guid);
     $quests = array_filter(odq_quests(), static fn (array $quest): bool => $quest['on']);
     $mails = odq_mails_any();
     if (!$locks && !$quests && !$mails) {

@@ -32,6 +32,29 @@ function odq_locks(): array
     });
 }
 
+/*
+ * The locks one player meets: the owner's, and for what an admin closed for them by hand where there is none, one that opens by nothing.
+ */
+function odq_locks_for(int $guid): array
+{
+    if ($guid <= 0) {
+        return odq_locks();
+    }
+    return OdqOnce::get("locks:$guid", static function () use ($guid): array {
+        $locks = odq_locks();
+        // With any lock the judge reads all that is settled for them anyway; without one, what was closed is all there is to know.
+        $shut = $locks ? array_keys(array_filter(odq_facts_now($guid)->get('open'), static fn (array $settled): bool => $settled[0] === 'closed'))
+            : array_map(static fn (array $row): string => $row['kind'] . ':' . (int)$row['target'],
+                odq_try_rows(odq_db(), "SELECT kind, target FROM PlayerOpen WHERE guid = :g AND hand = 'closed'", [':g' => $guid]) ?? []);
+        foreach ($shut as $name) {
+            [$kind, $target] = explode(':', $name, 2);
+            $locks += [$name => ['kind' => $kind, 'target' => (int)$target, 'mode' => 'any', 'rules' => [['type' => 'nobody']], 'same' => "$kind by hand", 'keep_played' => 0,
+                                 'from_at' => null, 'until_at' => null]];
+        }
+        return $locks;
+    });
+}
+
 /* The names the locks' sentences need: the quests' only when a lock asks for one. */
 function odq_lock_names(): array
 {
@@ -43,17 +66,17 @@ function odq_lock_names(): array
     return odq_goal_names();
 }
 
-/* What is closed for a player now, "song:187" => odq_lock_judge()'s answer: every lock judged once a request, the player read once for all. */
+/* What is closed for a player now, "song:187" => odq_lock_judge()'s answer: every lock of theirs judged once a request, the player read once for all. */
 function odq_closed(int $guid): array
 {
-    if ($guid <= 0 || !odq_locks()) {
+    if ($guid <= 0 || !odq_locks_for($guid)) {
         return [];
     }
     return OdqOnce::get("closed:$guid", static function () use ($guid): array {
         $facts = odq_facts_now($guid);
         $charts = odq_song_index()['charts'];
         $closed = [];
-        foreach (odq_locks() as $target => $lock) {
+        foreach (odq_locks_for($guid) as $target => $lock) {
             $judged = odq_lock_judge($lock, $lock['kind'], $lock['target'], $facts, $charts);
             if ($judged !== null) {
                 $closed[$target] = $judged;
@@ -66,7 +89,7 @@ function odq_closed(int $guid): array
 /* Whether one thing ("song:187") is closed for a player now. Its lock is judged alone, unless all of them were for this request. */
 function odq_is_closed(int $guid, string $target): bool
 {
-    $lock = $guid > 0 ? odq_locks()[$target] ?? null : null;
+    $lock = $guid > 0 ? odq_locks_for($guid)[$target] ?? null : null;
     if ($lock === null) {
         return false;
     }

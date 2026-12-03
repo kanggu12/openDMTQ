@@ -235,7 +235,7 @@ check('GAME-317 it stays theirs whatever the lock asks later', (function (): boo
     return in_array(1, songs(9571), true) && !in_array(1, songs(9572), true);
 })());
 $db->run("UPDATE PlayerOpen SET hand = 'closed' WHERE guid = 9571 AND kind = 'song' AND target = 1");
-check('GAME-317 closed for them by hand it is closed, with a lock or without one', !in_array(1, songs(9571), true));
+check('GAME-317 closed for them by hand it is closed, also one they paid for', !in_array(1, songs(9571), true));
 $db->run("DELETE FROM PlayerOpen WHERE guid = 9571");
 $db->run('DELETE FROM PlayLock');
 check('GAME-317 without its lock everything is as it was', songs(9571) === $all && words(9571) === []);
@@ -606,6 +606,31 @@ check('GAME-344 left to its lock again what was paid for and what was given is o
     && asset(9571)[0] === 4600, [songs(9571), asset(9571)]);
 foreach (['PlayLock', 'PlayerOpen', 'Mail', 'PlayerMail'] as $table) {
     $db->run("DELETE FROM $table");
+}
+
+// ------------------------------------------------------------------ GAME-346: closed for one player by hand, without a lock
+
+// Nothing is locked but another song, then nothing at all: what is closed by hand is closed either way.
+foreach ([[['type' => 'nobody']], []] as $other) {
+    $other ? lock('song', 3, $other) : $db->run('DELETE FROM PlayLock');
+    $with = $other ? 'beside another lock' : 'without any lock';
+    foreach ([['song', 1], ['chart', 13], ['item', 90001]] as [$kind, $target]) {
+        by_hand(9571, $kind, $target, 'closed');
+    }
+    $w = words(9571);
+    $n = 0x70000000 + 130;
+    check("GAME-346 $with a song closed by hand is not the player's and says what one that opens for nobody says", !in_array(1, songs(9571), true) && in_array(1, songs(9572), true)
+        && $w['11'] === '[sub]LOCKED[/sub]' && $w['13'] !== '' && $w['14'] === '1' && $w['15'] === '' && $w['16'] === '1', $w);
+    check("GAME-346 $with so does a chart, and it has the price that names its words; for another player neither", $w[(string)($n + 3)] === '[sub]LOCKED[/sub]' && $w[(string)($n + 5)] !== ''
+        && ($prices(1)[13] ?? 0) === $n && !isset(words(9572)[(string)($n + 3)]), [$w, $prices(1)]);
+    check("GAME-346 $with an item is not theirs, not for sale and not worn", !in_array(90001, array_column(call('shop.getOwnItemList', [9571]), 'item_id'), true) && $w['900014'] === '1'
+        && is_string(call('shop.buyFreeProduct', [9571, 90001])) && call('game.setSlotItem', [9571, 90001, 0, 0, 0])['slot_item1'] === null, $w);
+    $logged = (int)$db->value('SELECT COUNT(*) FROM PlayLog WHERE user_id = 9571');
+    check("GAME-346 $with no play on them is kept", save(9571, 2, start(9571, 2)) === 'SVC.05008' && save(9571, 13, start(9571, 13)) === 'SVC.05008' && (int)$db->value('SELECT COUNT(*) FROM PlayLog WHERE user_id = 9571') === $logged);
+    foreach ([['song', 1], ['chart', 13], ['item', 90001]] as [$kind, $target]) {
+        by_hand(9571, $kind, $target, 'rule');
+    }
+    check("GAME-346 $with everything is open once it is left to the locks again", in_array(1, songs(9571), true) && !isset($prices(1)[13]) && is_array(save(9571, 2, start(9571, 2))));
 }
 
 // ------------------------------------------------------------------ GAME-345: a mail without a text, and one before the first play

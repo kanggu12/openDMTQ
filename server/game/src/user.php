@@ -55,7 +55,7 @@ function odq_user_login(array $p)
     // Which of the server's words this player's app can show, for the owner's Game page. One that can show none hears of the new
     // app, at each start, while there is something it would show.
     odq_device_app($puid, odq_app());
-    if (odq_app() === 0 && (odq_locks() || odq_quest_lines() || odq_mails_any())) {
+    if (odq_app() === 0 && (odq_locks_for(odq_intval($guid)) || odq_quest_lines() || odq_mails_any())) {
         odq_notice(odq_intval($guid), 'app');
     }
     return [

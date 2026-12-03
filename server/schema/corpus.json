@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "9ea85207",
+ "commit": "16941d1f",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1229,12 +1229,21 @@
    ]
   },
   {
+   "sqlite": "SELECT kind, target FROM PlayerOpen WHERE guid = :g AND hand = 'closed'",
+   "mysql": "SELECT kind, target FROM PlayerOpen WHERE guid = :g AND hand = 'closed'",
+   "mariadb": "SELECT kind, target FROM PlayerOpen WHERE guid = :g AND hand = 'closed'",
+   "pgsql": "SELECT kind, target FROM \"PlayerOpen\" WHERE guid = :g AND hand = 'closed'",
+   "where": [
+    "server/game/src/locks.php:48"
+   ]
+  },
+  {
    "sqlite": "SELECT pattern_id, point FROM ChartPrice",
    "mysql": "SELECT pattern_id, point FROM ChartPrice",
    "mariadb": "SELECT pattern_id, point FROM ChartPrice",
    "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\"",
    "where": [
-    "server/game/src/locks.php:127",
+    "server/game/src/locks.php:150",
     "tools/opendmtq_tools/admin/locks.py:201"
    ]
   },
@@ -1244,7 +1253,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON DUPLICATE KEY UPDATE state = VALUES(state), how = VALUES(how), at = VALUES(at)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
    "where": [
-    "server/game/src/locks.php:142"
+    "server/game/src/locks.php:165"
    ]
   },
   {
@@ -1253,7 +1262,7 @@
    "mariadb": "INSERT INTO PlayerPurchase (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "pgsql": "INSERT INTO \"PlayerPurchase\" (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "where": [
-    "server/game/src/locks.php:175"
+    "server/game/src/locks.php:198"
    ]
   },
   {
@@ -1262,7 +1271,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/locks.php:207"
+    "server/game/src/locks.php:230"
    ]
   },
   {
