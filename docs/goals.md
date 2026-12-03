@@ -148,6 +148,10 @@ hear of a quest done and of a closed song that opened for a player.
 
 ## Backups, moves and deleting
 
+- **A season started over** is one step: **Players, scores and accounts** among the server's data on the **Server** page, or
+  `./opendmtq delete-data database`. The players go, with what they did, opened and were sent. Every lock, quest and price
+  stays, and so do the start values and the mails for new players, the welcome among them. A quest of a day or a week and a
+  lock's times go on by the calendar; a row of steps begins again with each player.
 - **A backup** has the locks, the quests, the mails, and who did, opened and has what.
 - **A move** to another database, or of the whole data folder, takes everything along.
 - **A reset of a player's game state** takes their quests, their mails and what they opened back to the beginning: a mail that

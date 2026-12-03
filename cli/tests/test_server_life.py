@@ -60,11 +60,12 @@ class DeleteDataTest(unittest.TestCase):
             self.assertIn("deleted: logs, apps", sb.output())
 
     def test_what_stays_is_said_before_the_database_goes(self):
-        # As the Server page says it: the services people sign in with are the server's setup, and its tokens its programs'.
+        # As the Server page says it: what goes is the players' and their accounts, and the server stays as its owner set it up.
         with Sandbox() as sb:
             sb.tools["server_data"] = self.sizes
             self.assertEqual(sb.call(app.cmd_delete_data, parts=["database"], yes=False, no_backup=True), 1)
-            self.assertIn("The API's tokens and the sign-in services stay.", sb.output())
+            self.assertIn("Players, their records, quests done and mails, and the site's accounts go.\n"
+                          "Locks, quests, prices, settings, mails for new players, webhooks, API tokens and sign-in services stay.\n", sb.output())
             self.assertEqual(sb.tool_calls, [])
         with Sandbox() as sb:
             sb.call(app.cmd_delete_data, parts=["logs"], yes=False, no_backup=True)

@@ -36,24 +36,33 @@ from .data.db import DbError
 # The parts, in the order the Server page lists them. The words for each are the pages' (data.<part> in strings.py).
 PARTS = ("database", "recordings", "songs", "apps", "backups", "logs", "game")
 
-# The database's tables a deletion keeps: the rankings' change number (the server's boards are worked out again past it, as
-# after a restore), the API's tokens (the owner's own keys to these pages; the Accounts page deletes them), the schema's
-# versions (the database stays prepared), and what lived in files beside the database before 0.12.0, which a deletion of
-# the database never touched: the server's state and secrets, the sign-ins to these pages and the site, the throttles, the
-# one-time links and values, the record of changes (the logs' part empties it), the jobs and leases of the running server.
-KEPT_TABLES = ("BoardStamp", "ApiToken", "OdqSchema", "ServerState", "ServerKey", "AdminSession", "SignInTry",
-               "OneTimeLink", "ShownOnce", "AuditLog", "Job", "Lease", "OdqLock",
-               # The sign-in providers are the server's setup, as its API's tokens are (an owner who signs in through one is
-               # not left outside by a deletion), and a sign-in under way is a throttle's kin. Whose person each account is
-               # goes with the accounts.
-               "IdentityProvider", "SignInFlow",
-               # The highest player number ever handed out: emptied, the next new phone would take a deleted player's
-               # number, and the recordings kept under that number would show under the newcomer's name.
-               "MemberNumber")
+# The database's tables a deletion keeps. "Players, scores and accounts" is a season started over: it takes the people and what
+# they did, and leaves the server as its owner set it up.
+KEPT_TABLES = (
+    # What the owner set up in the game: what is locked and what opens it, the lines of quests (a quest of a day or a week goes on
+    # by the calendar), what a play of a chart costs, the start values and each line's rule. How far anybody was goes
+    # with the players.
+    "PlayLock", "Quest", "ChartPrice", "GameSetting",
+    # And around it: the chats that are told (what waits to be sent to them and what their loop knew of the players goes), the
+    # broadcasts' settings with the recordings' limits, the API's tokens (the owner's own keys to these pages; the Accounts page
+    # deletes them), and the sign-in providers (an owner who signs in through one is not left outside by a deletion). Whose
+    # person each account is goes with the accounts.
+    "Webhook", "LiveSetting", "ApiToken", "IdentityProvider",
+    # What the running server works with, which lived in files beside the database before 0.12.0: its state and secrets, the
+    # sign-ins to these pages and the site, the throttles with the sign-ins under way, the one-time links and values, the record
+    # of changes (the logs' part empties it), the jobs and leases.
+    "ServerState", "ServerKey", "AdminSession", "SignInTry", "SignInFlow", "OneTimeLink", "ShownOnce", "AuditLog", "Job", "Lease",
+    "OdqLock",
+    # The schema's versions (the database stays prepared), and the rankings' change number (the server's boards are worked out
+    # again past it, as after a restore).
+    "OdqSchema", "BoardStamp",
+    # The highest player number ever handed out: emptied, the next new phone would take a deleted player's number, and the
+    # recordings kept under that number would show under the newcomer's name.
+    "MemberNumber")
 
-# The broadcasts' settings a deletion keeps: the recordings' limits (live-rec/limits.json before 0.12.0, which the
-# recordings' folder kept).
-KEPT_SETTINGS = ("rec_cap_gb", "rec_days")
+# The mails that stay: those for new players that wait for them (the ready-made welcome among them), as whoever comes now is one. A
+# mail to the players there were, or to some of them by name, goes with them, and so does what is over or taken back.
+KEPT_MAILS = "who = 'new' AND withdrawn_at IS NULL AND (until_at IS NULL OR until_at > ?)"
 
 
 def database_settings(environ=None):
@@ -275,9 +284,9 @@ def before_update(layout):
 
 
 def _empty_database(layout, say):
-    """Every row of the database goes but those of KEPT_TABLES (and the recordings' limits); its tables stay, so the game
-    server and the admin pages go on with it as with a new server. All of it in one transaction (under the restore guard:
-    every other writer waits for it); then, on SQLite, it is made small again."""
+    """Every row of the database goes but those of KEPT_TABLES and the mails that wait for new players (KEPT_MAILS); its tables stay,
+    so the game server and the admin pages go on with it as with a new server that is set up. All of it in one transaction (under
+    the restore guard: every other writer waits for it); then, on SQLite, it is made small again."""
     if not layout.network and not os.path.isfile(layout.db):
         say("database: none yet")
         return True
@@ -288,14 +297,16 @@ def _empty_database(layout, say):
         except (OSError, ValueError):
             # No schema file here: the tables the database has. odq:sqlite (a tool without the schema runs on SQLite's file).
             tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall()]
-        emptied = [t for t in tables if t not in KEPT_TABLES]
+        # Those that are there: an older release's file has the new ones from the server's next start.
+        emptied = [t for t in tables if t not in KEPT_TABLES and con.table_exists(t)]
 
         def work(tx):
             for table in emptied:
-                if table == "LiveSetting":
-                    # The recordings' limits stay, as their file in the recordings' folder did.
-                    tx.execute(f"DELETE FROM {tx.q(table)} WHERE name NOT IN ({', '.join('?' for _ in KEPT_SETTINGS)})",
-                               KEPT_SETTINGS)
+                if table == "Mail":
+                    tx.execute(f"DELETE FROM {tx.q(table)} WHERE NOT ({KEPT_MAILS})", (int(time.time()),))
+                elif table == "MailPicture":
+                    # A mail's picture stays with its mail (after Mail here: in the schema's order).
+                    tx.execute(f"DELETE FROM {tx.q(table)} WHERE mail_id NOT IN (SELECT id FROM Mail)")
                 else:
                     tx.execute(f"DELETE FROM {tx.q(table)}")
 
@@ -338,6 +349,9 @@ def _delete_recordings(layout, say):
     """Every recording but one still being made (its phone still writes to it); the limits the owner set stay."""
     root = os.path.join(layout.state, "live-rec")
     gone = kept = 0
+            # Before the players go: a server of before this count has it in them alone, and whoever comes next would have the
+            # number of somebody who was here, which no mail and no quest for new players is for.
+            highest = move.numbers_handed_out(tx)
     for player in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         folder = os.path.join(root, player)
         # One folder per player, named by a number; limits.json and anything else of the owner's are no player.
@@ -346,6 +360,9 @@ def _delete_recordings(layout, say):
         for rec in sorted(os.listdir(folder)):
             path = os.path.join(folder, rec)
             if os.path.exists(os.path.join(path, ".open")):
+            if con.table_exists("MemberNumber"):
+                tx.execute("DELETE FROM MemberNumber")
+                tx.execute("INSERT INTO MemberNumber (last) VALUES (?)", (highest,))
                 kept += 1
                 continue
             gone += _remove(path)

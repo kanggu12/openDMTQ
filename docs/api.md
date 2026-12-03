@@ -984,7 +984,7 @@ Answer: `200` with [DataParts](#dataparts).
 
 #### `POST /server/data/delete`
 
-Deletes parts of the server's data, as the Server page's Delete does. A backup comes first unless `backup` is false, and stays whatever else goes. The database keeps its tables, the API's tokens and the sign-in services, and a recording still being made stays. The job's log says what went.
+Deletes parts of the server's data, as the Server page's Delete does. A backup comes first unless `backup` is false, and stays whatever else goes. With the part database, the players, their records, quests and mails and the site's accounts go, and the server stays as its owner set it up: locks, quests, prices, the game's and the broadcasts' settings, mails for new players, webhooks, the API's tokens and the sign-in services. A recording still being made stays. The job's log says what went.
 
 Body (JSON):
 
@@ -3032,7 +3032,7 @@ Refusals:
 
 #### `POST /backups/{backup}/restore`
 
-Restores a backup while the server runs. The current state is backed up first. Who is broadcasting, the site's accounts, the API's tokens, the game's sign-ins and the webhooks stay as they are now: they are put into the restored database before it takes the current one's place, and nothing of the restored data goes to a chat. A server with no account yet, but for those of people who only signed in through a sign-in service, takes the backup's accounts; one with nothing of its own yet (no webhook, account, player or play: a new PC, or the new database of a move by a backup and its restore) takes the backup's webhooks, API tokens (beside any made on it since), game sign-ins and broadcast switches and settings too. The job's log says how many accounts and which sign-in services of the backup did not come, and which services need their secret entered again.
+Restores a backup while the server runs. The current state is backed up first. Who is broadcasting, the site's accounts, the API's tokens, the game's sign-ins and the webhooks stay as they are now: they are put into the restored database before it takes the current one's place, and nothing of the restored data goes to a chat. A server with no account yet, but for those of people who only signed in through a sign-in service, takes the backup's accounts; one with nothing of its own yet (no account, player or play: a new PC, or the new database of a move by a backup and its restore) takes the backup's API tokens (beside any made on it since), game sign-ins and broadcast switches and settings too, and its webhooks where it has none. The job's log says how many accounts and which sign-in services of the backup did not come, and which services need their secret entered again.
 
 Parameters:
 

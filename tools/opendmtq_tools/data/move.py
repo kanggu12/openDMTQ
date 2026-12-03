@@ -511,8 +511,8 @@ def read_kept(live):
     """What of the live server a restored database keeps, read from live (admin/backups.py's rules): the API's tokens, the
     sign-in providers, the accounts (None when there is none of the server's own: the backup's then stay) with whose person
     each is at a provider, the accounts that first sign-ins made where it has no other (only_signed_in()), the webhooks,
-    whether the server has nothing of its own yet (no webhook, account, player or play: it keeps the backup's webhooks, API
-    tokens, sign-in providers, game sign-ins and broadcast switches and settings then), the game's sign-ins in their order,
+    whether the server has nothing of its own yet (no account, player or play: it keeps the backup's webhooks where it has none,
+    its API tokens, sign-in providers, game sign-ins and broadcast switches and settings then), the game's sign-ins in their order,
     the broadcast switches and settings, ServerState's rows but the notice, the highest player number handed out, the change
     number, and every table a backup leaves out (the keys, the sessions: a restore signs nobody out)."""
     tokens = table_rows(live, "ApiToken")
@@ -528,7 +528,9 @@ def read_kept(live):
         "signed_in": [] if accounts else there,
         "links": table_rows(live, "IdentityLink"),
         "webhooks": hooks,
-        "empty": not hooks and accounts is None and not has_players(live) and not has_plays(live),
+        # Webhooks say nothing of that: they stay where the players and their records were deleted, and a new server's owner may
+        # add one before the restore.
+        "empty": accounts is None and not has_players(live) and not has_plays(live),
         "sign_ins": table_rows(live, "SignIn", order="rowid" if live.dialect == "sqlite" else live.q("rowid")),
         "switches": table_rows(live, "LiveSwitch"),
         "settings": table_rows(live, "LiveSetting"),
@@ -694,8 +696,8 @@ def unread_secrets(db):
 
 def put_webhooks(db, kept):
     """The webhooks today's (a webhook deleted since posts nothing more), or the backup's on a server with nothing of
-    its own yet; the loop's memory and queue gone either way, so that nothing restored is sent again."""
-    if not kept["empty"]:
+    its own yet, no webhook either; the loop's memory and queue gone either way, so that nothing restored is sent again."""
+    if kept["webhooks"] or not kept["empty"]:
         put_rows(db, "Webhook", kept["webhooks"])
     for name in ("WebhookMessage", "WebhookState", "WebhookTop"):
         db.execute(f"DELETE FROM {db.q(name)}")

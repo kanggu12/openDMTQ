@@ -1368,10 +1368,10 @@ one consistent view, every table a backup holds copied in its key's order (`tool
 restore brings the backup's file to the release's tables by the SQLite path every old database takes (`setup-db.php
 --snapshot`), then swaps it in on SQLite, or loads it into the database server in one transaction under the `restore`
 guard; either way today's tokens, accounts, webhooks, sign-in services, sign-ins, broadcast switches and settings and
-the tables a backup leaves out (the keys, the sessions) stay. A database with nothing of its own yet (no webhook,
-account, player or play: a new PC, the new database of a move by backup and restore) keeps the backup's tokens,
-accounts, webhooks, services, sign-ins, switches and settings instead, with any token or service made on it since beside
-them. A service's secret that came from a server with another key cannot be read: it is asked for again. A move is a
+the tables a backup leaves out (the keys, the sessions) stay. A database with nothing of its own yet (no account,
+player or play: a new PC, the new database of a move by backup and restore) keeps the backup's tokens, accounts,
+services, sign-ins, switches and settings instead, with any token or service made on it since beside them, and the
+backup's webhooks where it has none. A service's secret that came from a server with another key cannot be read: it is asked for again. A move is a
 snapshot of every table, a load into the new database, and the two databases' canonical dumps compared byte for byte
 (`move.dump`: every table in its key's order, each row as JSON of its schema's types).
 

@@ -1469,9 +1469,9 @@ class RouteWords(unittest.TestCase):
     def test_the_restore_says_what_a_server_with_nothing_of_its_own_takes(self):
         restore = self.table.by_name()["backup_restore"].doc
         for words in ("the API's tokens, the game's sign-ins and the webhooks stay as they are now",
-                      "no webhook, account, player or play",
-                      "takes the backup's webhooks, API tokens (beside any made on it since), game sign-ins and broadcast "
-                      "switches and settings too"):
+                      "no account, player or play",
+                      "takes the backup's API tokens (beside any made on it since), game sign-ins and broadcast switches and "
+                      "settings too, and its webhooks where it has none"):
             self.assertIn(words, restore)
 
 

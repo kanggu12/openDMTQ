@@ -4,8 +4,8 @@ out, the broadcast switches and settings, the server's own state (its address re
 backup leaves out (the keys, the admin pages' sessions, the throttles, the one-time links), and none of the backup's. An old
 backup must not bring back a token revoked since, an account deleted since, an old password or a webhook deleted since,
 nor end what was made since, nor the sign-in of a game playing now, nor hand a player number out again. A server with no
-account yet (a new machine) takes the backup's accounts, and one with nothing of its own yet (no webhook, account or
-player) the backup's webhooks too; what the webhooks' loop knew and had waiting in the backup goes either way.
+account yet (a new machine) takes the backup's accounts, and one with nothing of its own yet (no account, player or play)
+the backup's webhooks too, where it has none; what the webhooks' loop knew and had waiting in the backup goes either way.
 
 The rules themselves are the data layer's, the admin pages' restore's too (tools/opendmtq_tools/data/move.py read_kept()
 and put_kept()): they live there once. The restore runs this in the tools container, beside the database (backup.restore
@@ -55,7 +55,7 @@ def keep_all(live, restored):
     finally:
         target.close()
     accounts = len(kept["accounts"]) if kept["accounts"] else None
-    webhooks = None if kept["empty"] else len(kept["webhooks"])
+    webhooks = None if kept["empty"] and not kept["webhooks"] else len(kept["webhooks"])
     # A server with nothing of its own keeps the backup's tokens (with any made here): None says so.
     tokens = None if kept["empty"] else len(kept["tokens"])
     return tokens, accounts, webhooks, known

@@ -992,7 +992,8 @@ def read_first_line(path):
 
 
 # What deleting the database's part of the data leaves, said before the question as the Server page has it.
-DELETE_KEEPS = "The API's tokens and the sign-in services stay."
+DELETE_KEEPS = ("Players, their records, quests done and mails, and the site's accounts go.\n"
+                "Locks, quests, prices, settings, mails for new players, webhooks, API tokens and sign-in services stay.")
 
 
 def read_secret(path):

@@ -27,6 +27,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
+- **Players, scores and accounts** among the server's data on the Server page (`./opendmtq delete-data database`) deletes those
+  and nothing the owner set up. Before, the chats' webhooks, the broadcasts' settings and what new players start with went too.
 
 ### Fixed
 

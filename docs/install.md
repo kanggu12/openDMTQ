@@ -193,7 +193,8 @@ its shortcuts; on Linux and macOS its start with the computer and the `opendmtq`
 packages `host/install.sh` brought stay, as other programs may use them); with Docker its containers and their network
 and the images built for it. `delete-data` without parts lists them with their size: `database` (players, scores,
 accounts), `recordings`, `songs` (added ones), `apps`, `backups`, `logs`, `game` (the imported game files); a backup
-comes first.
+comes first. `database` starts a season over: what the owner set up stays (locks, quests, prices, settings, mails for new
+players, webhooks, API tokens, sign-in services).
 
 Installed again over what `--keep-data` left, the server goes on with that data and those settings. On Windows and on
 Linux or macOS, the install's own lines do it, as the first time. With Docker, the release goes into the folder that

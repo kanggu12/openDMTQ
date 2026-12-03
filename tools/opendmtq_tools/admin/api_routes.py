@@ -1637,8 +1637,10 @@ ROUTES = [
     Route("GET", "/server/data", "read", "server_data_get", "Server", "The server's data, part by part, with how much each holds.",
           answer="DataParts"),
     Route("POST", "/server/data/delete", "write", "server_data_delete", "Server", "Deletes parts of the server's data, as the Server page's Delete does.",
-          "A backup comes first unless `backup` is false, and stays whatever else goes. The database keeps its tables, the API's "
-          "tokens and the sign-in services, and a recording still being made stays. The job's log says what went.",
+          "A backup comes first unless `backup` is false, and stays whatever else goes. With the part database, the players, their "
+          "records, quests and mails and the site's accounts go, and the server stays as its owner set it up: locks, quests, prices, "
+          "the game's and the broadcasts' settings, mails for new players, webhooks, the API's tokens and the sign-in services. A "
+          "recording still being made stays. The job's log says what went.",
           body=[Field("parts", "[string]", "The parts to delete: any of database, recordings, songs, apps, backups, logs, game."),
                 Field("backup", "boolean", "Make a backup first (default true).", optional=True),
                 Field("confirm", "string", "The word that confirms it: delete.")],
@@ -2198,9 +2200,9 @@ ROUTES = [
           "The current state is backed up first. Who is broadcasting, the site's accounts, the API's tokens, the game's "
           "sign-ins and the webhooks stay as they are now: they are put into the restored database before it takes the current "
           "one's place, and nothing of the restored data goes to a chat. A server with no account yet, but for those of people who "
-          "only signed in through a sign-in service, takes the backup's accounts; one with nothing of its own yet (no webhook, account, player or play: a new PC, or the new database of a "
-          "move by a backup and its restore) takes the backup's webhooks, API tokens (beside any made on it since), game "
-          "sign-ins and broadcast switches and settings too. The job's log says how many accounts and which sign-in services of "
+          "only signed in through a sign-in service, takes the backup's accounts; one with nothing of its own yet (no account, player or play: a new PC, or the new database of a "
+          "move by a backup and its restore) takes the backup's API tokens (beside any made on it since), game sign-ins and "
+          "broadcast switches and settings too, and its webhooks where it has none. The job's log says how many accounts and which sign-in services of "
           "the backup did not come, and which services need their secret entered again.",
           answer="JobAnswer", status=202,
           errors=[(404, "backup_not_found", "No such backup."), (409, "busy", "Another restore runs.")]),

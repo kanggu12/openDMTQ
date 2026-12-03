@@ -23,10 +23,12 @@ import time
 import unittest
 
 from tests import admin_db
+from tests.test_data_common import FreshDatabases
 from tests.test_data_move import put_provider
 from unittest import mock
 
 from opendmtq_tools import manifest, owner, repair, server_data
+from opendmtq_tools.data import schema as db_schema
 
 HAVE_FLASK = importlib.util.find_spec("flask") is not None
 if HAVE_FLASK:
@@ -93,6 +95,64 @@ def kept_state(name, value):
     with admin.core.db() as con:
         shared.put_value(con, name, value)
 
+def season(con):
+    """What the owner of a server set up for its game, and what one player did with it, in con (any of the databases')."""
+    later = int(time.time()) + 86400
+    for text, rows in (
+        ("INSERT INTO PlayLock (kind, target, rules, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, 1, 'admin')",
+         [("song", 12, '[{"type": "level", "value": 5}]', None, None), ("item", 100001, "[]", 1, later)]),
+        ("INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (?, ?, 1, 'admin')", [(120, 500)]),
+        ("INSERT INTO GameSetting (name, value) VALUES (?, ?)", [("start_mpoint", "700"), ("quest_rule_weekly", '{"each": "week"}')]),
+        ("INSERT INTO Quest (place, pos, set_key, is_on, words, goals, gifts, players, made_at, changed_at) VALUES (?, ?, ?, ?, '{}', '[]', '[]', '[]', 1, 1)",
+         [("weekly", 1, "weekly", 1), ("game", 1, "", 0)]),
+        ("INSERT INTO Mail (set_key, words, gift, who, since_guid, players, show_at, until_at, made_at, made_by, withdrawn_at) "
+         "VALUES (?, ?, '', ?, ?, '[]', 1, ?, 1, 'admin', ?)",
+         [("welcome", "stays: the ready-made one", "new", 0, None, None), ("", "stays: for new players, with days left", "new", 2, later, None),
+          ("", "over", "new", 0, 5, None), ("", "taken back", "new", 0, None, 7), ("", "to everybody", "all", 0, None, None),
+          ("", "to some", "some", 0, later, None)]),
+        ("INSERT INTO Webhook (url, kind, lang, events, made_at) VALUES (?, 'discord', 'en', '[]', 1)", [("https://chat.example/hook",)]),
+        ("INSERT INTO WebhookTop (pattern_id, user_id, score, judgement) VALUES (?, 7, 1, 1)", [(120,)]),
+        ("INSERT INTO PlayerState (guid, mpoint, qpoint, exp, changed_at) VALUES (?, 5, 5, 5, 1)", [(7,)]),
+        ("INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (?, 'song', 12, 'open', 'quest', 1)", [(7,)]),
+        ("INSERT INTO PlayerQuest (guid, quest_id, round, counts, changed_at) VALUES (?, 1, 20261204, '[1]', 1)", [(7,)]),
+        ("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, 1, 1, 'game')", [(7,)]),
+        ("INSERT INTO PlayerBan (guid, reason, since) VALUES (?, '', 1)", [(7,)]),
+        # The highest player there is, on a server that has not counted yet: the mail above is for those who come after.
+        ("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (?, 'seven', '7', 'acc-7', 'phone-7')", [(7,)]),
+    ):
+        con.executemany(text, rows)
+
+
+def check_season(test, rows):
+    """season()'s server after its players were deleted. rows: a SELECT's rows as tuples."""
+    test.assertEqual(rows("SELECT kind, target FROM PlayLock ORDER BY kind"), [("item", 100001), ("song", 12)])
+    test.assertEqual(rows("SELECT pattern_id, point FROM ChartPrice"), [(120, 500)])
+    test.assertEqual(rows("SELECT name, value FROM GameSetting ORDER BY name"), [("quest_rule_weekly", '{"each": "week"}'), ("start_mpoint", "700")])
+    test.assertEqual(rows("SELECT place, set_key, is_on FROM Quest ORDER BY id"), [("weekly", "weekly", 1), ("game", "", 0)])
+    test.assertEqual(rows("SELECT words FROM Mail ORDER BY id"), [("stays: the ready-made one",), ("stays: for new players, with days left",)])
+    test.assertEqual(rows("SELECT url FROM Webhook"), [("https://chat.example/hook",)])
+    for table in ("Member", "Play", "PlayerState", "PlayerOpen", "PlayerQuest", "PlayerMail", "PlayerBan", "WebhookTop"):
+        test.assertEqual(rows(f"SELECT COUNT(*) FROM {table}"), [(0,)], table)
+    # Whoever comes next has a number after everybody's who was here, and is new to a mail for new players.
+    test.assertEqual(rows("SELECT last FROM MemberNumber"), [(7,)])
+
+
+class SeasonTest(FreshDatabases):
+    """The players, their records and the accounts deleted, on SQLite and on the network database a run names (ADM-660)."""
+
+    def test_what_the_owner_set_up_stays(self):
+        # The part's name says players, scores and accounts, and that is what goes: the locks, the quests with each line's rule, the
+        # prices, the start values, the chats and the mails that wait for new players stay (before, all of them went).
+        for d in self.dbs:
+            with self.subTest(dialect=d.dialect):
+                d.write("test", season)
+                where = {"OPENDMTQ_DB": d.settings.path} if d.dialect == "sqlite" else {
+                    "DATABASE_URL": d.settings.url, "DATABASE_PASSWORD": d.settings.password or ""}
+                said = []
+                self.assertEqual(server_data.delete(server_data.Layout(where), ["database"], say=said.append), {"database": True}, said)
+                check_season(self, lambda text, d=d: [tuple(r) for r in d.rows(text)])
+
+
 class DataTest(unittest.TestCase):
     """server_data.py: each part's size, and each part deleted as the Server page and the command lines delete it, while a
     server may run (ADM-110)."""
@@ -133,10 +193,21 @@ class DataTest(unittest.TestCase):
             con.close()
         self.assertEqual(counts, {"Member": 0, "Play": 0, "SiteUser": 0, "ApiToken": 1, "BoardStamp": 1})
         # What lived in files beside the database before 0.12.0 stays as it did (ADM-402): the notice, the record of
-        # changes, the recordings' limits; the broadcasts' own settings go with the rest.
+        # changes, the recordings' limits; and the broadcasts' own settings with them, as the rest the owner set.
         self.assertEqual(admin_db.state(self.layout.db, "notice")["text"], "Up.")
         self.assertEqual(len(admin_db.changes(self.layout.db)), 1)
-        self.assertEqual(admin_db.rows(self.layout.db, "SELECT name, value FROM LiveSetting"), [("rec_cap_gb", "20")])
+        self.assertEqual(admin_db.rows(self.layout.db, "SELECT name, value FROM LiveSetting ORDER BY name"), [("on", "1"), ("rec_cap_gb", "20")])
+
+    def test_every_table_is_one_that_goes_or_stays(self):
+        # A table that is new is put among what stays or what goes by whoever adds it.
+        go = {"Member", "Play", "PlayLog", "AchievementDate", "LiveSwitch", "PlayerState", "PlayerItem", "PlayerUnlock", "PlayerPurchase",
+              "PlayerBan", "PlayerOpen", "PlayerQuest", "PlayerMail", "SignIn", "PlayerDevice", "SiteUser", "IdentityLink", "SignInEvent",
+              "WebhookMessage", "WebhookState", "WebhookTop"}
+        # Their mails for new players stay, with the pictures in them.
+        partly = {"Mail", "MailPicture"}
+        there = {t.name for t in db_schema.Schema.load().tables}
+        self.assertEqual(there - go - partly, set(server_data.KEPT_TABLES))
+        self.assertEqual(go - there, set())
 
     def test_the_sign_in_providers_stay_and_whose_account_was_whose_goes(self):
         # DB-189: the providers are the server's setup, as the API's tokens are; who each deleted account was at a provider
