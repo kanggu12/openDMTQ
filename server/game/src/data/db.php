@@ -419,7 +419,8 @@ final class OdqDb
                 $ssl .= " $line";
             }
             if ($s->tls !== 'off' && $err->reason === 'other') {
-                if ($client !== null && str_contains($m, '[2006]') && $ssl !== '') {
+                if ($client !== null && ($ssl !== '' && $s->driver !== 'pgsql' ? str_contains($m, '[2006]')
+                    : $this->answersWithoutCertificate($s, $common))) {
                     $err->reason = 'client_cert_refused';
                 } elseif (str_contains($m, '[2006]') || stripos($m, 'does not support SSL') !== false) {
                     $err->reason = 'no_tls';
@@ -437,6 +438,27 @@ final class OdqDb
         }
         $this->connects++;
         self::observe('connect', ['ms' => (hrtime(true) - $t0) / 1e6, 'dialect' => $this->dialect]);
+    }
+
+    /*
+     * Whether the server answers over TLS the one that asks without the client certificate: it signs them in or refuses them in
+     * words. Asked where a connection with one was cut off and neither the driver nor OpenSSL says why: the server's alert is
+     * lost when the closed connection's reset overtakes it (a busy computer), and what is left reads like a server that has no
+     * TLS. One that does not answer this either is not refusing the certificate.
+     */
+    private function answersWithoutCertificate(OdqDbSettings $s, array $common): bool
+    {
+        // A connection of its own, never one that a later request is given.
+        $common = [PDO::ATTR_PERSISTENT => false] + $common;
+        try {
+            $s->driver === 'pgsql' ? $this->connectPgsql($s, $common) : $this->connectMysql($s, $common);
+            return true;
+        } catch (PDOException $e) {
+            $reason = OdqDbError::from($e, $s->driver, true)->reason;
+            return in_array($reason, ['login', 'client_cert_needed', 'no_database', 'privileges'], true);
+        } finally {
+            $this->pdo = null;
+        }
     }
 
     /*

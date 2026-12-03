@@ -91,6 +91,19 @@ check_same('DB-018 a client certificate of another authority: refused by the ser
     attempt(['tls' => 'on', 'cert' => "$dir/other-client.pem", 'key' => "$dir/other-client.key"]));
 check_same('DB-018 an ended client certificate: refused by the server', 'client_cert_refused',
     attempt(['tls' => 'on', 'cert' => "$dir/client-expired.pem", 'key' => "$dir/client-expired.key"]));
+// The same refusal when nothing of it arrives but the cut connection (the reset overtakes the alert on a busy computer): the
+// server behind a listener that cuts the first connection there, as no server does it every time.
+foreach ($my ? ['mysql' => 'client_cert_refused', 'mysql-plain' => 'no_tls'] : ['pgsql' => 'client_cert_refused'] as $server => $want) {
+    $port = 19410 + random_int(0, 80);
+    [$cuts, $pipes] = odq_test_spawn(__DIR__ . '/process.php', ['cuts', (string)$port, $server, '30']);
+    // Its word that it listens.
+    fgets($pipes[1]);
+    $there = preg_replace('#@[^/]+#', "@127.0.0.1:$port", $url, 1);
+    check_same('DB-018 ' . ($want === 'no_tls' ? 'a server without TLS, with a client certificate given: said so'
+        : 'a refused client certificate whose alert is lost: refused all the same'), $want, attempt(['tls' => 'on'] + $client, [], $there));
+    proc_terminate($cuts);
+    proc_close($cuts);
+}
 check_same('DB-018 a key that is not the certificate\'s: said before the server is asked', 'client_cert',
     attempt(['tls' => 'on', 'cert' => "$dir/client.pem", 'key' => "$dir/client-other.key"]));
 check_same('DB-018 a certificate file that holds no certificate', 'client_cert',

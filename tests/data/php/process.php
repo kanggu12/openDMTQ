@@ -17,6 +17,9 @@
  *                                   a row of its own (code that lets a statement fail inside a transaction)
  *   hold-guard NAME SECONDS         the guard NAME held that long
  *   silent PORT SECONDS             a listener on 127.0.0.1:PORT that takes connections and says nothing
+ *   cuts PORT SERVER SECONDS        a listener on 127.0.0.1:PORT that passes connections on to the TLS server of the run
+ *                                   (mysql, pgsql), but cuts the first one off once its client certificate has come, as
+ *                                   a refusal arrives whose alert is lost; mysql-plain: a server without TLS, passing none
  *   local-hours ZONE                in the zone ZONE from the start: local hours of a summer and a winter time, by the
  *                                   layer on the backend and by SQLite's own 'localtime'
  *
@@ -177,6 +180,65 @@ switch ($mode) {
             if ($c) {
                 $held[] = $c;
             }
+        }
+        break;
+    case 'cuts':
+        $server = stream_socket_server('tcp://127.0.0.1:' . (int)$argv[2]);
+        echo "listening\n";
+        // What a client sends before TLS begins: MySQL's question for it, PostgreSQL's.
+        $before = $argv[3] === 'pgsql' ? 8 : 36;
+        $there = parse_url((string)getenv('OPENDMTQ_TEST_TLS_URL'));
+        $taken = 0;
+        $until = microtime(true) + (float)$argv[4];
+        while (microtime(true) < $until) {
+            $c = @stream_socket_accept($server, 0.2);
+            if (!$c) {
+                continue;
+            }
+            // Nothing is read ahead: what is left unread makes the close a reset, with nothing said before it.
+            stream_set_read_buffer($c, 0);
+            if ($argv[3] === 'mysql-plain') {
+                // A MySQL server's greeting without TLS among what it can (0x800), and the end for who asks for it.
+                $says = "\x0a8.4.0\0" . pack('V', 1) . "abcdefgh\0" . pack('v', 0xa20f) . "\x2d" . pack('v', 2) . pack('v', 0x2a)
+                    . "\x15" . str_repeat("\0", 10) . "ijklmnopqrst\0mysql_native_password\0";
+                fwrite($c, substr(pack('V', strlen($says)), 0, 3) . "\0" . $says);
+                fread($c, $before);
+                fclose($c);
+                continue;
+            }
+            $first = $taken++ === 0;
+            $up = stream_socket_client("tcp://$there[host]:$there[port]", $no, $why, 5);
+            stream_set_read_buffer($up, 0);
+            $sent = 0;
+            $answered = false;
+            while (true) {
+                $r = [$c, $up];
+                $w = $e = null;
+                if (!stream_select($r, $w, $e, 5)) {
+                    break;
+                }
+                if (in_array($up, $r, true)) {
+                    $bytes = (string)fread($up, 65536);
+                    if ($bytes === '') {
+                        break;
+                    }
+                    fwrite($c, $bytes);
+                    // The server's side of the handshake, with its question for a certificate.
+                    $answered = $answered || $sent > $before;
+                } elseif ($first && $answered) {
+                    // The certificate has come: the first connection is cut here, its answer never sent.
+                    break;
+                } else {
+                    $bytes = (string)fread($c, 65536);
+                    if ($bytes === '') {
+                        break;
+                    }
+                    fwrite($up, $bytes);
+                    $sent += strlen($bytes);
+                }
+            }
+            fclose($c);
+            fclose($up);
         }
         break;
     case 'local-hours':
