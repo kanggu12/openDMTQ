@@ -579,7 +579,7 @@ class Words(unittest.TestCase):
         say = lambda key, **values: strings.text("en", key, **values)
         shown = [trial.words(say, s, name="Office") for s in got["steps"]]
         self.assertEqual(shown[0], {"key": "reach", "state": "ok", "label": "Reaches it", "note": "12 ms", "fix": ""})
-        self.assertEqual(shown[2]["note"], "it calls itself https://id.example.com/, not https://id.example.com")
+        self.assertEqual(shown[2]["note"], "it calls itself https://id.example.com/, and not https://id.example.com")
         self.assertIn("letter for letter", shown[2]["fix"])
         done = trial.answer("oidc", {k: {} for k, _ in trial.STEPS["oidc"][:-1]} | {"person": {"state": "ask", "fact": "try"}})
         self.assertEqual((done["ok"], done["steps"][-1]["state"]), (True, "ask"))

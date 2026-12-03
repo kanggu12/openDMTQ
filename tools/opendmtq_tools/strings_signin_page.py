@@ -339,7 +339,7 @@ STRINGS = {
         "sso.who_title": "누가 로그인할 수 있나요?",
         "sso.who_all": "서비스에 계정이 있는 모든 사람",
         "sso.who_all_fact": "첫 로그인 때 계정을 만듭니다.",
-        "sso.who_groups": "정한 그룹에 속한 사람",
+        "sso.who_groups": "지정한 그룹에 속한 사람",
         "sso.who_groups_fact": "첫 로그인 때 계정을 만듭니다.",
         "sso.who_domain": "회사 도메인의 사람",
         "sso.who_domain_fact": "Google Workspace 도메인입니다. 첫 로그인 때 계정을 만듭니다.",

@@ -70,8 +70,9 @@ class AdminStrings(unittest.TestCase):
         self.assertEqual(ko - en, set(), "missing in English")
 
     # 받다 where nothing is downloaded: what the server takes or turns down (a connection, a write, a value, a file it did
-    # not take because it is not signed, an account a restore gives), what a chat takes, an item taken in.
-    TAKEN = re.compile(r"(연결만|연결을|쓰기를|데이터베이스가|숫자를|계정을|이벤트를|주소를|메시지를|서버가) 받|받지 않")
+    # not take because it is not signed, an account a restore gives, the rights a group gets), what a chat takes, an item
+    # taken in.
+    TAKEN = re.compile(r"(연결만|연결을|쓰기를|데이터베이스가|숫자를|계정을|이벤트를|주소를|메시지를|서버가|권한을) 받|받지 않")
 
     def test_a_download_is_said_as_a_download(self):
         # ADM-580: an app, a song, a backup or an installer is downloaded (다운로드), as on the site and in the launcher,
