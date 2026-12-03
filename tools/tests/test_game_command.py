@@ -105,7 +105,8 @@ class GameCommandTest(unittest.TestCase):
         charts = [{"pattern_id": 1000 + n, "line": 3 + n // 8, "signature": n % 4, "difficulty": 10} for n in range(16)]
         self.inst.write("custom/songList.json", json.dumps([{"song_id": 5, "name": "long", "full_name": "가나다라" * 6, "artist_name": "Ann", "genre": "Pop", "song_patterns": charts}]))
         found = self.said("songs", "5").splitlines()
-        self.assertEqual((found[1], found[2][:22]), ("    2 LINE  chart:1000 EASY 10  chart:1001 NORMAL 10  chart:1002 HARD 10", "            chart:1003"))
+        # From EASY to EXPERT, also where a chart was added after the others.
+        self.assertEqual(found[1:3], ["    2 LINE  chart:1000 EASY 10  chart:1004 EASY 10  chart:1001 NORMAL 10", "            chart:1005 NORMAL 10  chart:1002 HARD 10  chart:1006 HARD 10"])
         self.assertLessEqual(max(map(look.columns, found)), 80)
 
     def test_locks(self):

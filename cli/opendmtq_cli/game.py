@@ -207,13 +207,15 @@ class Game:
         found = [s for s in self.choices()["songs"] if words.casefold() in s["title"].casefold() or number == str(s["id"])]
         if not found:
             self.place.die(f"no song is named like {words}" if words else "the server has no songs yet")
-        # The title last, so that a long one moves nothing.
-        named = columns([[f"song:{s['id']}", db.counted(len(s["charts"]), "chart", "charts"), s["title"] + (" (hidden)" if s["hidden"] else "")] for s in found])
-        for song, line in zip(found, named):
-            self.place.say("  " + line)
-            for at in dict.fromkeys(c["line"] for c in song["charts"]) if words else ():
+        # What stands before the titles, as wide for each; a title goes on under itself where the terminal is too narrow for it.
+        heads = ["  " + line[:-1] for line in columns([[f"song:{s['id']}", db.counted(len(s["charts"]), "chart", "charts"), "|"] for s in found])]
+        for song, head in zip(found, heads):
+            self.place.say(look.hang(song["title"] + (" (hidden)" if song["hidden"] else ""), head, len(head)))
+            # From EASY to EXPERT, wherever an added chart stands in the song.
+            charts = sorted(song["charts"], key=lambda c: (c["line"], c["signature"], c["stars"])) if words else []
+            for at in dict.fromkeys(c["line"] for c in charts):
                 head = f"    {LINE_WORDS.get(at, at)}  "
-                rows = wrapped([f"chart:{c['id']} {DIFFICULTY_WORDS.get(c['signature'], c['signature'])} {c['stars']}" for c in song["charts"] if c["line"] == at], " " * len(head))
+                rows = wrapped([f"chart:{c['id']} {DIFFICULTY_WORDS.get(c['signature'], c['signature'])} {c['stars']}" for c in charts if c["line"] == at], " " * len(head))
                 self.place.say("\n".join([head + rows[0].strip(), *rows[1:]]))
         return 0
 
