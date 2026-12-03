@@ -163,7 +163,7 @@ def check(form):
     found, login = {}, form.get("try_login", "").strip()
     if ldap and login and not bad:
         # One person looked up: found with their groups, or nobody.
-        if "nobody" in login:
+        if login == "yerin":
             bad = ("person", "nobody", {"login": login})
         else:
             found = {"person": {"login": login, "name": "도현" if core.lang() == "ko" else "Dohyun", "groups": ["dmtq-players", "Studio", "VPN"]}}
@@ -182,8 +182,9 @@ def check(form):
 def person(form):
     """A person looked up in a directory to link an account to: found, found and linked to another, or nobody."""
     login = form.get("login", "").strip()
-    found = None if "nobody" in login else {"login": login, "name": "도현" if core.lang() == "ko" else "Dohyun", "groups": []}
-    lines = signin_page.person_line(login, found, "nobody", "yuna" if "taken" in login else "")
+    name = {"yuna.s": ("유나", "Yuna")}.get(login, ("도현", "Dohyun"))[0 if core.lang() == "ko" else 1]
+    found = None if login == "yerin" else {"login": login, "name": name, "groups": []}
+    lines = signin_page.person_line(login, found, "nobody", "yuna" if login == "yuna.s" else "")
     lifecycle.keep_check("link-check", found is not None, lines)
 
 

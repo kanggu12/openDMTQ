@@ -1502,6 +1502,8 @@ a.way-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3p
 .land-rows > div:last-child { border-bottom: 1px solid var(--seam); }
 .land-rows dt { color: var(--ash); overflow-wrap: anywhere; }
 .land-rows dd { margin: 0; color: #fff; overflow-wrap: anywhere; }
+/* An address in a sentence: its scheme and host whole, on a line of their own where they do not fit on this one. */
+.origin { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 /* Who it is there, the name and the mail address: side by side where they fit, else each on a line. */
 .land-rows .part { display: inline-block; margin-right: 10px; }
 .land-rows .part + .part { color: var(--ash); }

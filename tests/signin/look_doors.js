@@ -95,7 +95,7 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
     await measure('link made');
     await shot('accounts-link-3-made');
     // In a directory: the person looked up, then linked.
-    for (const [login, word] of [['dohyun.lee', 'found'], ['taken', 'taken'], ['nobody', 'nobody']]) {
+    for (const [login, word] of [['dohyun.lee', 'found'], ['yuna.s', 'taken'], ['yerin', 'nobody']]) {
       await at('three', '/accounts');
       await link('taemin');
       await page.click('#sheet-link .pick-card:has(input[value="ad"]) b');

@@ -108,8 +108,14 @@ FIT_WORDS = {"https": "sso.fit_https", "domain": "sso.fit_domain", "both": "sso.
 
 
 def soft(value):
-    """A value of a line as text of the page; an address may go on at the next line after one of its slashes alone."""
-    return Markup("/<wbr>").join(escape(part) for part in value.split("/")) if isinstance(value, str) and "://" in value else escape(value)
+    """A value of a line as text of the page. An address is broken over two lines after a slash of its path alone: its
+    scheme and host stay whole, on the next line where they do not fit on this one."""
+    if not isinstance(value, str) or not value.startswith(("http://", "https://")):
+        return escape(value)
+    scheme, _, rest = value.partition("://")
+    host, *path = rest.split("/")
+    return (Markup('<span class="origin">{}://{}{}</span>').format(scheme, host, "/" if path else "")
+            + Markup("/<wbr>").join(escape(part) for part in path))
 
 
 def filled(key, values):
@@ -137,7 +143,7 @@ def known(row):
 def sentence(words, names=()):
     """A reason as a line of its own: with a capital, unless it begins with a name or an address, which stay as they are."""
     text = str(words)
-    as_is = text.startswith(("http:/", "https:/")) or any(n and text.startswith(str(soft(n))) for n in names)
+    as_is = text.startswith('<span class="origin">') or any(n and text.startswith(str(soft(n))) for n in names)
     return Markup(text if as_is else text[:1].upper() + text[1:])
 
 
