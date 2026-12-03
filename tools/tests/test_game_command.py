@@ -1,0 +1,176 @@
+"""The game's locks, quests and mails from a terminal (cli/opendmtq_cli/game.py, admin/command.py): every command of both command lines
+as it is typed, on a server's own database, with what it says and what it keeps.
+
+Flask is installed in the tools image only; outside it these tests are skipped (CI runs them there)."""
+
+import argparse
+import contextlib
+import io
+import os
+import sys
+import unittest
+from unittest import mock
+
+from tests import admin_db
+from tests.test_admin import HAVE_FLASK
+
+# The command line's modules, beside the tools in the repository (the tools container has them mounted so).
+CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cli")
+if CLI not in sys.path:
+    sys.path.append(CLI)
+from opendmtq_cli import db, game  # noqa: E402  (after the path above)
+
+if HAVE_FLASK:
+    from tests.test_goals import Server
+
+
+class Place(db.Place):
+    """A host install whose server does not run, on the test server's files."""
+
+    def __init__(self, inst):
+        self.inst, self.out = inst, []
+
+    def values(self):
+        return {}
+
+    def environ(self):
+        return {"OPENDMTQ_DB": self.inst.db}
+
+    def ok(self, msg):
+        self.out.append("ok " + msg)
+
+    def say(self, msg=""):
+        self.out.append(msg)
+
+    def rows(self, pairs):
+        self.out += [f"{label}: {value}" for label, value in pairs]
+
+    def die(self, msg):
+        self.out.append("error " + msg)
+        raise SystemExit(1)
+
+
+@unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
+class GameCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.inst = self.enterContext(Server())
+        # The command is a program of its own: no request around it.
+        self.inst.context.pop()
+        self.addCleanup(self.inst.context.push)
+        self.place = Place(self.inst)
+        self.enterContext(mock.patch.dict(os.environ))
+
+    def run_it(self, *argv):
+        """A command as it is typed after ./opendmtq: (its exit status, what it said)."""
+        parser = argparse.ArgumentParser()
+        sub = parser.add_subparsers()
+        game.add_commands(sub, lambda name, args: game.dispatch(game.Game(self.place, db.InProcess()), name, args))
+        self.place.out = []
+        with contextlib.redirect_stderr(io.StringIO()) as wrong:
+            try:
+                args = parser.parse_args(["game", *argv])
+                status = args.fn(args)
+            except SystemExit as e:
+                status = e.code
+        return status, "\n".join(self.place.out) + wrong.getvalue()
+
+    def said(self, *argv):
+        status, out = self.run_it(*argv)
+        self.assertEqual(status, 0, out)
+        return out
+
+    def test_a_server_with_nothing_of_it(self):
+        self.assertEqual(self.said(), "Locked: nothing\nWeekly quest: none\nGame quest: none\nLevel quest: none\nMails: none")
+        self.assertEqual(self.said("locks"), "Nothing is locked.")
+        self.assertIn("No mail yet.", self.said("mails"))
+
+    def test_what_there_is_by_number(self):
+        found = self.said("songs", "made", "12")
+        self.assertIn("song:12", found)
+        self.assertIn("2 LINE EASY 3 chart:120", found)
+        self.assertEqual(len(found.splitlines()), 1)
+        self.assertIn("(hidden)", self.said("songs", "Made 30"))
+        self.assertIn("item:90001  Note", self.said("items"))
+        self.assertIn("Ten", self.said("achievements"))
+        self.assertEqual(self.run_it("songs", "nothing like it"), (1, "error no song is named like nothing like it"))
+
+    def test_locks(self):
+        self.assertEqual(self.said("lock", "Made 1", "song:2,3", "--level", "20", "--look"), "Opens at level 20.\nOpen for 5 of 5 players now.")
+        self.assertEqual(self.said("locks"), "Nothing is locked.")
+        self.assertIn("ok 3 locks kept", self.said("lock", "Made 1", "song:2,3", "--level", "20"))
+        self.assertIn("ok 2 locks kept", self.said("lock", "chart:120", "item:90001", "--record", "grade=S,line=4,difficulty=hard,count=2", "--date", "2036-12-24 18:00", "--every", "--played-too", "--until", "2037-01-01"))
+        listed = self.said("locks")
+        self.assertRegex(listed, r"chart:120 +Made 12 2 LINE EASY +open for 0 of 5 +Opens once all of these are so\..*\(until 2037-01-01 00:00\)")
+        self.assertIn("Locked: 3 songs, 1 chart, 1 item", self.said())
+        # A title that several songs have words of, a price on an item, nothing that opens it: said, nothing kept.
+        status, out = self.run_it("lock", "Made", "--level", "3")
+        self.assertEqual((status, out.startswith("error 30 songs are named like Made: ")), (1, True))
+        self.assertEqual(self.run_it("lock", "item:90001", "--max", "5"), (1, "error This condition is for songs alone."))
+        self.assertIn("say what opens it", self.run_it("lock", "song:1")[1])
+        self.assertIn("a record is a best play", self.run_it("lock", "song:1", "--record", "combo=5")[1])
+        self.assertIn("ok 1 lock taken off", self.said("unlock", "song:2"))
+        self.assertIn("ok 4 locks taken off", self.said("unlock", "--all"))
+        self.assertIn("nothing of that was locked", self.said("unlock", "song:2"))
+        # The log of changes says who: the command.
+        self.assertEqual({(line["what"], line["who"]) for line in admin_db.changes(self.inst.db)}, {("locks:save", "./opendmtq"), ("locks:remove", "./opendmtq"), ("locks:remove-all", "./opendmtq")})
+
+    def test_one_player(self):
+        self.said("lock", "song:1,2", "--nobody")
+        self.assertEqual(self.said("open", "3", "song:1"), "ok P3: 1 thing opened")
+        self.said("close", "3", "Made 7")
+        found = self.said("player", "3")
+        self.assertRegex(found, r"song:1 +Made 1 +open, by hand")
+        self.assertRegex(found, r"song:7 +Made 7 +closed, by hand")
+        self.said("rule", "3", "song:1", "song:7")
+        self.assertNotIn("by hand", self.said("player", "3"))
+        self.assertEqual(self.run_it("player", "77")[0], 1)
+
+    def test_prices(self):
+        self.assertIn("300 MAX POINT", self.said("prices"))
+        self.assertEqual(self.said("price", "120", "chart:121", "1,500"), "ok a play of 2 charts costs 1,500 MAX POINT")
+        self.assertEqual(self.said("price", "chart:11", "0"), "ok a play of 1 chart costs nothing")
+        self.assertRegex(self.said("prices"), r"chart:120 +Made 12 2 LINE EASY +1,500 MAX POINT +set here")
+        self.assertEqual(self.said("price", "chart:11,120,121", "own"), "ok a play of 3 charts costs what the game's own table says")
+
+    def test_quests(self):
+        self.assertIn("Today", self.said("quest", "on", "daily") + " Today")
+        self.assertRegex(self.said("quests"), r"daily +game +.* on")
+        made = self.said("quest", "add", "--place", "weekly", "--goal", "grade=A,count=3,different", "--goal", "all-combo", "--gift", "max=2,000", "--gift", "song=4", "--name", "Two things", "--name-ko", "두 가지")
+        self.assertIn("Gives: 2,000 MAX POINT + Made 4", made)
+        number = admin_db.rows(self.inst.db, "SELECT id FROM Quest WHERE place = 'weekly'")[0][0]
+        self.assertRegex(self.said("quests"), rf"{number} +now +Two things")
+        self.said("quest", "change", str(number), "--no-gift", "--new")
+        self.assertEqual(admin_db.rows(self.inst.db, f"SELECT gifts, who, since_guid FROM Quest WHERE id = {number}"), [("[]", "new", 5)])
+        self.assertEqual(self.said("quest", "off", str(number)), "ok Two things is off")
+        self.assertEqual(self.said("quest", "place", "weekly", "--each", "week", "--day", "friday", "--hour", "20"), "ok weekly: a new quest each Friday at 20:00")
+        self.said("quest", "order", "weekly", str(number))
+        self.assertEqual(self.said("quest", "done", str(number)), "Nobody has done it yet.")
+        self.assertEqual(self.said("quest", "remove", str(number)), f"ok quest {number} is gone")
+        self.assertEqual(self.run_it("quest", "on", "licences"), (1, "error New players start at level 99: no licence is above it."))
+        self.assertEqual(self.run_it("quest", "on", "hourly"), (1, "error There is no such ready-made line."))
+        self.assertIn("grade needs a value", self.run_it("quest", "add", "--goal", "grade")[1])
+        self.assertIn("say what is to be done", self.run_it("quest", "add")[1])
+
+    def test_mails(self):
+        sent = self.said("mail", "send", "Thanks", "--text", "For playing.\\nSee you", "--gift", "q=50", "--player", "2", "--player", "4")
+        self.assertIn("To: 2 players", sent)
+        self.assertEqual(admin_db.rows(self.inst.db, "SELECT words, until_at - show_at FROM Mail"), [('{"line": {"en": "Thanks"}, "text": {"en": "For playing.\\nSee you"}}', 7 * 86400)])
+        self.assertIn("To: everybody who comes from now on", self.said("mail", "send", "Hi", "--new", "--stays"))
+        self.assertRegex(self.said("mails"), r"1 +there +Thanks +50 Q POINT +opened by 0 of 2 +P2, P4 +until ")
+        self.inst.put("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, 1, 5, 'game')", [(2,)])
+        self.assertIn("in the game", self.said("mail", "opened", "1"))
+        self.assertEqual(self.said("mail", "back", "1"), "ok Thanks is taken back; 1 player keeps what they opened")
+        self.assertEqual(self.said("mail", "on", "welcome"), "ok welcome is on")
+        self.assertIn("Welcome", self.said("mails"))
+        self.said("mail", "off", "welcome")
+
+    def test_a_database_that_is_not_ready(self):
+        os.remove(self.inst.db)
+        self.assertEqual(self.run_it("locks"), (1, "error the server has no database yet: start it once first"))
+        admin_db.make(self.inst.db)
+        self.inst.put("UPDATE OdqSchema SET version = ?", [(2,)])
+        self.assertEqual(self.run_it("locks"), (1, "error the database is not prepared for this release yet: ./opendmtq db migrate does it"))
+
+
+if __name__ == "__main__":
+    unittest.main()

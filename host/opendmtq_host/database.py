@@ -17,7 +17,7 @@ import urllib.request
 
 from .paths import APP, CLI, DATA, ENV_FILE, ROOT, WINDOWS
 # After .paths, which puts the command line's modules on the path.
-from opendmtq_cli import db, env, look, signin
+from opendmtq_cli import db, env, game, look, signin
 from .output import die, ok, say, warn
 from .settings import listen_port, settings
 
@@ -197,6 +197,18 @@ class HostPlace(db.Place):
 
     def die(self, msg):
         die(msg)
+
+
+class GamePlace(HostPlace):
+    """This install for the game's commands: their steps run the admin pages' own code, which reads the songs too."""
+
+    def environ(self):
+        return {**super().environ(), "OPENDMTQ_CONTENT": os.path.join(DATA, "content"), "OPENDMTQ_CUSTOM": os.path.join(DATA, "custom")}
+
+
+def run_game(name, args):
+    """One of the game's commands (cli/opendmtq_cli/game.py add_commands' names), here."""
+    return here(lambda: game.dispatch(game.Game(GamePlace(), db.InProcess()), name, args))
 
 
 def run_signin(name, args):

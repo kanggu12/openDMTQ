@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from . import backup, checks, db, discover, env, https, look, signin, system
+from . import backup, checks, db, discover, env, game, https, look, signin, system
 from .system import DATA, ENV_FILE, ROOT, count, die, ok, step, warn
 
 
@@ -1785,6 +1785,11 @@ def run_https(name, args):
     return https.dispatch(https_commands(), name, args)
 
 
+def run_game(name, args):
+    """One of the game's commands (game.add_commands' names), for this copy."""
+    return game.dispatch(game.Game(ComposePlace(), db.Container(system.db_step)), name, args)
+
+
 def signin_commands():
     """The sign-in services' commands on this copy."""
     # The edge's own files say whether it answers HTTPS, while the server does not run to say it.
@@ -2058,6 +2063,8 @@ def main(argv=None):
     https.add_commands(sub, run_https)
     # The sign-in services, as the admin pages' Sign-in page has them.
     signin.add_commands(sub, run_signin)
+    # What is locked in the game, its quests and its mails, likewise.
+    game.add_commands(sub, run_game)
 
     args = ap.parse_args(argv)
     if not getattr(args, "fn", None):

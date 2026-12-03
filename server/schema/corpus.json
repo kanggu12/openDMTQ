@@ -650,7 +650,7 @@
    "mariadb": "SELECT COUNT(*) FROM SiteUser",
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\"",
    "where": [
-    "host/opendmtq_host/database.py:339",
+    "host/opendmtq_host/database.py:351",
     "server/portal/auth.php:463"
    ]
   },

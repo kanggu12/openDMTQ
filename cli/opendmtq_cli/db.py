@@ -718,12 +718,41 @@ def step_signin(env, what, at, args):
         d.close()
 
 
+def step_game(env, who, calls):
+    """The admin pages' routes for the game's commands (game.py): calls [[a route's name, its path's parts, its body]], each in turn until
+    one is refused. {"ok", "answers"}, or what stopped it: the route's own code and words ("code", "says"), or the database's why."""
+    _, _, data_schema, _ = _layer()
+    s, refused = parsed(env)
+    if refused:
+        return refused
+    if s.dialect == "sqlite" and not os.path.isfile(s.path):
+        return {"ok": False, "why": "none"}
+    d, refused = connected(s)
+    if refused:
+        return dict(described(s), **refused)
+    try:
+        if (d.schema_version() or 0) < data_schema.Schema.load().version:
+            return {"ok": False, "why": "old_schema"}
+    finally:
+        d.close()
+    # The pages' own modules read where everything is from the environment as they are loaded.
+    os.environ.update(env)
+    from opendmtq_tools.admin import command
+    answers = []
+    for name, parts, body in calls:
+        answer = command.call(name, who, parts, body)
+        if not answer["ok"]:
+            return dict(answer, answers=answers)
+        answers.append(answer["answer"])
+    return {"ok": True, "answers": answers}
+
+
 # Every step by its name, for the tools container's main() and the runner in this process.
 STEPS = {"look": step_look, "test": step_test, "check": step_check, "copy": step_copy, "dump": step_dump,
          "snapshot": step_snapshot, "restore-into": step_restore_into, "forget-place": step_forget_place,
          "registry": step_registry, "kept-settings": step_kept_settings, "keep-setting": step_keep_setting,
          "cache-look": step_cache_look, "cache-test": step_cache_test, "cache-empty": step_cache_empty,
-         "sign-in": step_signin}
+         "sign-in": step_signin, "game": step_game}
 
 
 class InProcess:
