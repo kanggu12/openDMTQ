@@ -243,7 +243,8 @@ def answers_always(view):
 @answers_always
 def sso_start():
     """A browser leaves for a service: ?provider=, door= and next= (the admin pages, the site) or port= and challenge= (the PC
-    client, which listens there and keeps the challenge's verifier)."""
+    client, which listens there and keeps the challenge's verifier). other=1: for someone whom the service would sign in with an
+    account that may not come in here, so that it asks who they are."""
     door, provider_id = request.args.get("door", ""), request.args.get("provider", "")[:64]
     if is_picture():
         # Before anything is counted: another site's page with a few hundred pictures would keep a whole office out.
@@ -261,7 +262,7 @@ def sso_start():
     if not same_server(here, home) and not request.args.get("moved"):
         # The service sends the browser back to the server's own address, where the cookie must be: the sign-in begins there.
         # Once (moved): behind a proxy that hides the address the visitor came to, it goes on from wherever it is.
-        query = {k: v for k, v in request.args.items() if k in ("provider", "door", "next", "port", "challenge")}
+        query = {k: v for k, v in request.args.items() if k in ("provider", "door", "next", "port", "challenge", "other")}
         answer = redirect("")
         if door == "admin" and on_this_pc(here):
             # Begun on the server PC's localhost, where alone the admin pages may open: it goes back there (callback), to this
@@ -278,14 +279,14 @@ def sso_start():
     if door == "admin" and not core.PASSWORD:
         # These pages are off (no owner's password is set): their sign-in page says so.
         return redirect(url_for("login"))
-    return leave(provider_id, door, carry)
+    return leave(provider_id, door, carry, request.args.get("other") == "1")
 
 
-def leave(provider_id, door, carry):
+def leave(provider_id, door, carry, other=False):
     """The browser sent to a service, its mark in its cookie; or the way on from one that could not begin."""
     try:
         with db() as con:
-            to, mark = handoff.start(con, provider_id, door, this_pc.site_url(), carry, mark_here(), auth.client_ip())
+            to, mark = handoff.start(con, provider_id, door, this_pc.site_url(), carry, mark_here(), auth.client_ip(), other)
     except SignInError as e:
         if door in DOORS:
             metrics.signin(door, e.outcome)

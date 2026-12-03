@@ -3872,10 +3872,10 @@ A sign-in service. Never one of its secrets.
 - `settings` (object): What it is set to, by the names POST /sign-in/providers takes.
 - `secrets` (object of string): Each of its secrets: set, none, or unreadable (saved on another server).
 - `return_url` (string, or null): Its return address at this server's address now; null for a directory.
-- `registered_url` (string, or null): The one it last sent someone back to; null before that.
+- `registered_url` (string, or null): The one registered there, as far as this server knows: its own when the service was turned on, the one a test found there, or the one someone last came back to; null before that.
 - `linked` (integer): How many accounts sign in with it.
 - `ok_at` (integer, or null): When someone last signed in with it (Unix time).
-- `fail_at` (integer, or null): When it last could not be asked (Unix time); null once it answers again.
+- `fail_at` (integer, or null): Since when it cannot be asked (Unix time); null once it answers again.
 - `fail_why` (string, or null): Why, as a short word.
 - `fail_says` (string, or null): Why, in words.
 - `signins` (list of [SignInEvent](#signinevent)): Its last five sign-ins, newest first.

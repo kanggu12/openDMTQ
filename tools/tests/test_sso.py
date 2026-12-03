@@ -229,6 +229,11 @@ class Doors(unittest.TestCase):
         self.assertEqual(query(moved.location), {"provider": self.p.id, "door": "site", "next": "/opendmtq/songs.php", "moved": "1"})
         self.assertNotIn("Set-Cookie", moved.headers)
         self.there_and_back(self.get(moved.location))
+        # Asked for another account than the one the service knows the browser by, here and over there.
+        asked = self.get(self.start(at="http://192.168.0.10:8791", other=1).location)
+        self.assertEqual((query(asked.location).get("prompt"), "prompt" in query(self.start().location)), ("login", False))
+        self.assertEqual(query(self.start("admin", other=1).location)["prompt"], "login")
+        self.assertEqual(query(self.start("launcher", port=49152, challenge=flows.challenge_of("v" * 43), other=1).location)["prompt"], "login")
         # Behind a proxy that hides the address: not sent round and round.
         self.assertTrue(self.get(moved.location.replace(HOST, "proxy.internal")).location.startswith(self.there.issuer))
 

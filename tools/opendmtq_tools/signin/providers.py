@@ -745,8 +745,8 @@ def remove(db, provider_id):
 # ------------------------------------------------------------------------------------------------ the return address
 
 def note_return(db, provider_id, url):
-    """The return address an OpenID Connect provider knows this server by: noted when a sign-in came back through it, and when
-    the owner says the new one is registered."""
+    """The return address an OpenID Connect provider knows this server by: noted when it is put to use, when a sign-in came back
+    through it, and when a test found that it knows it."""
     here = one(db, provider_id)
     if here is None or here.kind != "oidc" or here.settings["return_url"] == url:
         # Nothing to write: every sign-in asks, and the address changes once in a long while.
@@ -764,13 +764,14 @@ def note_return(db, provider_id, url):
 
 def return_state(provider, now):
     """What is known of a provider's return address, now being this server's for it (handoff.return_url() of the address it is
-    reached at now and the provider's key): {"now", "registered", "moved": the server's address changed since it was registered, "fits":
-    False where the provider takes no such address}. A provider added on this server has registered "" until its first
-    sign-in: moved is False then."""
+    reached at now and the provider's key): {"now", "registered": the one it knows, as far as this server can tell, "moved": this
+    server's is another one, or the provider's last test found that it does not know it, "fits": False where the provider takes no
+    such address}. One that never was on has registered "", and moved is False."""
     settings = provider.settings if isinstance(provider, Provider) else provider
     chosen = presets.preset(settings.get("preset")) or {}
     at = urllib.parse.urlsplit(now)
     # https, or this computer's own name where the provider asks for https elsewhere.
     fits = not chosen.get("https_return") or at.scheme == "https" or at.hostname == "localhost"
     registered = settings.get("return_url") or ""
-    return {"now": now, "registered": registered, "moved": bool(registered) and registered != now, "fits": fits}
+    refused = isinstance(provider, Provider) and provider.fail_why == "return_refused" and provider.fail_values.get("return_url") == now
+    return {"now": now, "registered": registered, "moved": refused or (bool(registered) and registered != now), "fits": fits}

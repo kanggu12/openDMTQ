@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from opendmtq_tools.signin import handoff, ldap, mapping, providers, reach, trial
+from opendmtq_tools.signin import events, handoff, ldap, mapping, providers, reach, trial
 from opendmtq_tools.signin.errors import BadFields, SignInError
 
 from .made_directory import READER, Directory
@@ -86,6 +86,9 @@ class Directories(SignedIn):
             self.assertEqual((len(there.shown), there.wrong[sena]), (4, 4))
             # The person too, with the right one: told so; the others here are not.
             self.assertEqual((self.sign_in(db, "sena").why, self.sign_in(db, "hara").account), ("person_tries", "hara"))
+            # In the record it is no wrong password: nobody looked at it, and the minutes are there.
+            lines = [(e["outcome"], e["why"], e["who"], *sorted(e["values"])) for e in events.listed(db, providers.listed(db)[0].id, 30) if e["who"] == "sena"]
+            self.assertEqual((lines[0], lines.count(("wrong", "password_wrong", "sena"))), (("refused", "person_tries", "sena", "minutes"), 4))
             # Nor does the test on the Sign-in page guess on.
             answer = trial.run(db, "ldap", {}, providers.listed(db)[0], login="sena", password="guess")
             self.assertEqual([s["why"] for s in answer["steps"] if s["state"] == "bad"], ["person_tries"])

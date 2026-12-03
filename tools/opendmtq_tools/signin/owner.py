@@ -24,7 +24,6 @@ The names, every one of them optional in a change:
 
 import ipaddress
 import re
-import time
 import urllib.parse
 
 from . import events, handoff, ldap, links, mapping, presets, providers, trial
@@ -307,7 +306,8 @@ def state_of(one):
         return "secret" if one["problem"] in ("secret_unreadable", "secret_missing") else "cannot"
     if (one.get("returns") or {}).get("moved"):
         return "address"
-    return "down" if one.get("fail_at") and one["fail_at"] > (one.get("ok_at") or 0) else "on"
+    # (An address it refused, which is not this server's any more, is no failure now.)
+    return "down" if one.get("fail_at") and one.get("fail_why") != "return_refused" else "on"
 
 
 def shown(one):
@@ -329,20 +329,34 @@ def free_name(name, taken):
     return next(n for n in (name, *(f"{name} {i}" for i in range(2, 100))) if n.casefold() not in taken)
 
 
-def add(db, given):
-    """A service added as given says it, last in the order, switched off unless it says on: the Provider. Raises BadFields
-    (its names those of providers.py: named() gives the owner's) and what providers.add() raises."""
+def add(db, given, base=""):
+    """A service added as given says it, last in the order, switched off unless it says on: the Provider. base: this server's
+    address. Raises BadFields (its names those of providers.py: named() gives the owner's) and what providers.add() raises."""
     made = fields(given)
     if not given.get("name"):
         # The service's own name, where no other has it.
         made["name"] = free_name(made["name"], {p.name.casefold() for p in providers.listed(db)})
     try:
-        return providers.add(db, made)
+        return _registered(db, providers.add(db, made), base)
     except BadFields as e:
         raise by_list(e, made["rules"]) from e
 
 
-def change(db, provider_id, given):
+def _registered(db, provider, base):
+    """A service put to use: this server's return address of the moment is the one registered there, which its owner was shown for
+    that, so that another address of the server's is known to be another. The Provider."""
+    if provider.kind != "oidc" or not provider.on or not base or provider.settings["return_url"]:
+        return provider
+    providers.note_return(db, provider.id, handoff.return_url(base, provider.key))
+    return providers.one(db, provider.id) or provider
+
+
+def turn(db, provider_id, on, base=""):
+    """A service turned on or off: the Provider. base: this server's address. Raises provider_gone."""
+    return _registered(db, providers.turn(db, provider_id, on), base)
+
+
+def change(db, provider_id, given, base=""):
     """A service changed, what given leaves out as it was: the Provider. Raises as add() does, and provider_gone."""
     old = providers.one(db, provider_id)
     if old is None:
@@ -352,7 +366,7 @@ def change(db, provider_id, given):
         raise BadFields({"preset": "unknown"})
     made = fields(given, old)
     try:
-        return providers.change(db, provider_id, made)
+        return _registered(db, providers.change(db, provider_id, made), base)
     except BadFields as e:
         raise by_list(e, made.get("rules") or old.rules) from e
 
@@ -378,14 +392,17 @@ def test(db, given, provider_id="", base="", login="", password=""):
 
 
 def _noted(db, provider, answer):
-    """What a test of a kept provider came to, as its tile's state: its last failure gone, or this one in its place."""
+    """What a test of a kept provider came to, as its tile's state: its failure gone, or this one in its place; and its return
+    address, where it was found to know it or not."""
     stopped = next((s for s in answer["steps"] if s["state"] == "bad"), None)
-    if stopped is None:
-        db.execute("UPDATE IdentityProvider SET fail_at = NULL, fail_why = NULL, fail_values = NULL WHERE id = ?", (provider.id,))
-    elif WHYS.get(stopped["why"], ("", ()))[0] == "down":
-        # A person who was not found is no failure of the provider's.
-        db.execute("UPDATE IdentityProvider SET fail_at = ?, fail_why = ?, fail_values = ? WHERE id = ?",
-                   (int(time.time()), stopped["why"], events.kept(stopped["values"]), provider.id))
+    returned = next((s["values"] for s in answer["steps"] if s["values"].get("fact") == "return"), None)
+    if returned is not None:
+        providers.note_return(db, provider.id, returned["return_url"])
+    if stopped is not None and (stopped["why"] == "return_refused" or WHYS.get(stopped["why"], ("", ()))[0] == "down"):
+        events.fails(db, provider.id, stopped["why"], events.kept(stopped["values"]))
+    else:
+        # (A person who was not found is no failure of the provider's.)
+        events.answers(db, provider.id, but=() if stopped is None else events.AFTER_THEM)
 
 
 def move(db, provider_id, by):

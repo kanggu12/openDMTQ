@@ -32,6 +32,7 @@ from opendmtq_tools import metrics, owner, shared
 from opendmtq_tools.data import db as data_db
 from opendmtq_tools.data import settings as data_settings
 from opendmtq_tools.signin import errors, events, flows, handoff, links, presets, providers, trial
+from opendmtq_tools.signin import owner as services
 
 # The server as its players reach it (a host install has no HTTPS of its own), and as a browser on the server PC may.
 HOST = os.environ["PUBLIC_HOST"]
@@ -261,6 +262,14 @@ def tried(provider, **more):
     return {s["key"]: (s["state"], s["why"]) for s in got["steps"]}
 
 
+def tile(provider, base=HOME, test=False):
+    """What the Sign-in page says of a service at an address of this server's (owner.STATES), after its button "test" with test."""
+    with database() as con:
+        if test:
+            services.test(con, {}, provider.id, base)
+        return services.state_of(services.row(con, providers.one(con, provider.id), base))
+
+
 def ask(login, password, door="site"):
     """An ID and a password that no account here has, asked as the site's sign-in page asks: the admin service's answer."""
     body = json.dumps({"login": login, "password": password, "door": door, "address": "203.0.113.9"}).encode()
@@ -465,6 +474,15 @@ def keycloak_refusals(office):
     browser, back = through(office, "site", "mina")
     check("Keycloak: a person in no allowed group is told so and gets no account", told(browser, back) == "mina of Office may not sign in to this server."
           and "mina" not in accounts() and last(office) == ("site", "not_allowed", "rules_refuse", "mina"), f"{back!r}, {last(office)}")
+    # Signed in there as mina, the browser comes straight back with her; asked for another account, Keycloak shows its form, from
+    # which a person gets to one by its own button.
+    _, again = through(office, "site", "nobody", browser)
+    page = browser.go(leave(office, "site", browser, other=1).to)
+    anew = re.search(r"'(/realms/[^']*/restart[^']*)'", page.text)
+    back = at_keycloak(browser, browser.go(KEYCLOAK + html.unescape(anew.group(1))).to, "sena") if anew else page
+    who = at_site(browser, browser.go(back.to)) if back.to.startswith(HOME) else repr(back)
+    check("Keycloak: asked for another account it asks who signs in, and another person does", "mina" in told(browser, again)
+          and "kc-form-login" in page.text and who == "sena", f"{again!r}, {page!r}, {who}")
     _, stays = there(office, "site", "dain")
     check("Keycloak: a person switched off there stays there", stays.status == 200 and not stays.to and "disabled" in stays.text.lower(), repr(stays))
     _, stays = there(office, "site", "sena", password=WRONG)
@@ -537,6 +555,15 @@ def keycloak_refusals(office):
     admin.call("PUT", "/clients/" + client["id"], {**client, "redirectUris": ["https://another.example.test/opendmtq/sso/callback/keycloak-2"]})
     got = tried(strange)
     check("Keycloak: its test finds a return address that is not registered there", got.get("return") == ("bad", "return_refused"), got)
+    # Put to use at an address that is registered, and the server has another since; then that one is registered too.
+    old = "http://old.example.test:8791"
+    with database() as con:
+        services.turn(con, strange.id, True, old)
+    seen = [tile(strange, old), tile(strange), tile(strange, test=True)]
+    admin.call("PUT", "/clients/" + client["id"], {**client, "redirectUris": [handoff.return_url(HOME, strange.key)]})
+    seen += [tile(strange, test=True), tile(strange)]
+    check("Keycloak: its tile says that this server's address is another than the one there, until a test finds it registered",
+          seen == ["on", "address", "address", "on", "on"], seen)
     admin.call("PUT", "/clients/" + client["id"], client)
     with database() as con:
         providers.remove(con, strange.id)
@@ -877,7 +904,16 @@ def brief(took):
 
 
 def away():
-    """SSO-048: while the directories are stopped, an account that has a password here too is guessed at: each try counts."""
+    """SSO-048, SSO-076: while the services are stopped, an account that has a password here too is guessed at: each try counts;
+    and a browser on its way to Keycloak is told here, not by its own error page."""
+    with database() as con:
+        office = next(p for p in providers.listed(con) if p.name == "Office")
+    browser = Browser()
+    began = time.perf_counter()
+    answer = leave(office, "site", browser)
+    took = time.perf_counter() - began
+    check("stopped: nobody is sent to Keycloak, and its tile says so", (answer.status, told(browser, answer)) == (503, NOT_ANSWERING) and took < 4
+          and tile(office) == "down", f"{answer!r}, {took:.1f} s, {tile(office)}")
     with database() as con:
         library = next(p for p in providers.listed(con) if p.name == "Library")
         links.link(con, library.id, "a-person-there", FRIEND, FRIEND)

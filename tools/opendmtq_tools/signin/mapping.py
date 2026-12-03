@@ -300,8 +300,9 @@ def _made(tx, provider, person, name, role):
         return None
     now = int(time.time())
     admin = role == "admin"
+    # (The note is the owner's to write: the Accounts page has the service's name by the link.)
     tx.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-               (name, external_pass(), provider.name, int(admin), now, now, provider.id if admin else "", now + RIGHTS_LAST if admin else None))
+               (name, external_pass(), "", int(admin), now, now, provider.id if admin else "", now + RIGHTS_LAST if admin else None))
     links.put(tx, provider.id, person.subject, name, person.who)
     links.seen(tx, provider.id, person.subject, person.who)
     return Settled(name, admin, made=True)

@@ -21,7 +21,7 @@ import unittest
 import urllib.parse
 from unittest import mock
 
-from opendmtq_tools.signin import errors, events, flows, handoff, ldap, links, mapping, oidc, providers, reach, trial
+from opendmtq_tools.signin import errors, events, flows, handoff, ldap, links, mapping, oidc, owner, providers, reach, trial
 from opendmtq_tools.signin.errors import SignInError
 from opendmtq_tools.signin.mapping import Person
 
@@ -62,6 +62,8 @@ class Lying(http.server.ThreadingHTTPServer):
         self.keys = {"first": KEYS["rsa"], "second": KEYS["other"]}
         self.published = ["first"]
         self.document, self.claims, self.info, self.answers, self.token = {}, {}, {}, {}, None
+        # The return addresses registered there; None for one that shows its sign-in page for any.
+        self.registered = None
         self.asked, self.forms = [], []
         self.nonce = ""
 
@@ -116,6 +118,9 @@ class Answers(http.server.BaseHTTPRequestHandler):
             return self.say(200, s.jwks())
         if path.endswith("/userinfo"):
             return self.say(200, {"sub": "person-1", **s.info})
+        to = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)).get("redirect_uri")
+        if s.registered is not None and to not in s.registered:
+            return self.say(400, b"<html>Invalid parameter: redirect_uri</html>")
         return self.say(200, b"<html>the sign-in page</html>")
 
     def do_POST(self):
@@ -260,7 +265,8 @@ class OpenIdConnect(SignedIn):
                 self.assertEqual(flows.challenge_of(form["code_verifier"]), sent["code_challenge"])
                 kept = db.row("SELECT pass, note, admin FROM SiteUser WHERE name = 'sena'")
                 self.assertTrue(mapping.is_external(kept[0]))
-                self.assertEqual((kept[1], kept[2]), ("Office", 0))
+                # Its note is the owner's to write.
+                self.assertEqual((kept[1], kept[2]), ("", 0))
                 self.assertEqual(providers.one(db, p.id).settings["return_url"], RETURN)
                 again = self.go(db, p)
                 self.assertEqual((again.account, again.made), ("sena", False))
@@ -521,13 +527,18 @@ class OpenIdConnect(SignedIn):
         for _ in range(5):
             self.assertEqual(self.go().why, "")
         self.assertEqual([p.rsplit("/", 1)[1] for p in self.there.asked if not p.endswith("token")], ["openid-configuration", "certs"])
+        # A few seconds later the document again, to know that people can be sent there; its keys are the hour's.
+        oidc._kept[self.p.id]["answered"] -= oidc.THERE
+        for _ in range(5):
+            self.assertEqual(self.go().why, "")
+        self.assertEqual([p.rsplit("/", 1)[1] for p in self.there.asked if not p.endswith("token")], ["openid-configuration", "certs", "openid-configuration"])
         providers.change(self.db, self.p.id, {"settings": {"issuer": self.there.issuer + "x"}, "secrets": {"client_secret": "s3cret"}, "links": "keep"})
         self.assertEqual(self.why_of(handoff.start, self.db, self.p.id, "site", BASE), "issuer_differs")
 
     def test_the_test_of_a_provider(self):
         # SSO-077: each step's answer, kept or not, with a typed secret or the kept one; nothing is made, nobody signed in.
         fields = {"settings": {"preset": "keycloak", "issuer": self.there.issuer, "client_id": "opendmtq"}, "secrets": {"client_secret": "x"}}
-        self.there.answers["/token"] = (400, {"error": "invalid_grant", "error_description": "Code not valid"})
+        self.there.answers["/token"], self.there.registered = (400, {"error": "invalid_grant", "error_description": "Code not valid"}), [RETURN]
         answer = trial.run(self.db, "oidc", fields, return_url=RETURN)
         self.assertTrue(answer["ok"])
         self.assertEqual([(s["key"], s["state"], s["values"].get("fact")) for s in answer["steps"]],
@@ -549,6 +560,42 @@ class OpenIdConnect(SignedIn):
         self.assertEqual([s["why"] for s in trial.run(self.db, "oidc", {}, p, RETURN)["steps"] if s["state"] == "bad"], ["return_refused"])
         with self.assertRaises(errors.BadFields):
             trial.run(self.db, "oidc", {"settings": {"issuer": "", "client_id": ""}})
+
+    def test_where_people_come_back_to(self):
+        # SSO-026: a service that was never signed in with and whose server has another address since; one that does not know the
+        # address; one that shows its page for any. What its tile says after each, and after a test that found it registered.
+        given = {"preset": "oidc", "issuer": self.there.issuer, "client_id": "opendmtq", "client_secret": "s3cret", "on": True}
+        here, moved = BASE, "http://dmtq.example.test:8999"
+        there = lambda base, p: handoff.return_url(base, p.key)
+        self.there.answers["/token"] = (400, {"error": "invalid_grant"})
+        for db in self.dbs:
+            with self.subTest(db.dialect):
+                state = lambda base: owner.state_of(owner.row(db, providers.one(db, p.id), base))
+                fact = lambda base: next(s["values"].get("fact") or s["why"] for s in owner.test(db, {}, p.id, base)["steps"] if s["key"] == "return")
+                p = owner.add(db, given, here)
+                self.there.registered = [there(here, p)]
+                self.assertEqual((state(here), state(moved)), ("on", "address"))
+                # A test at the new address says why, and its tile says so too, until one at which it is registered.
+                self.assertEqual((fact(moved), state(moved), state(here)), ("return_refused", "address", "on"))
+                self.there.registered.append(there(moved, p))
+                self.assertEqual((fact(moved), state(moved), state(here)), ("return", "on", "address"))
+                self.assertEqual(owner.shown(owner.row(db, providers.one(db, p.id), moved))["registered_url"], there(moved, p))
+                # One that was never registered at the address it was added at.
+                providers.remove(db, p.id)
+                p = owner.add(db, given, here)
+                self.assertEqual((fact(moved), state(moved), state(here)), ("return", "on", "address"))
+                self.there.registered = []
+                self.assertEqual((fact(moved), state(moved)), ("return_refused", "address"))
+                # One that takes any until somebody has signed in: its test knows nothing of the address, and changes nothing.
+                self.there.registered = None
+                self.assertEqual((fact(here), state(here)), ("return_unsure", "address"))
+                # One that the steps kept on their way has none before it is turned on.
+                providers.remove(db, p.id)
+                p = owner.add(db, {**given, "on": False}, here)
+                self.assertEqual(p.settings["return_url"], "")
+                p = owner.turn(db, p.id, True, here)
+                self.assertEqual((p.settings["return_url"], p.public(db)["changed_at"] > 0), (there(here, p), True))
+                providers.remove(db, p.id)
 
     def test_a_trial_sign_in_and_a_link(self):
         # SSO-078: a trial through a provider that is off shows who it was and makes nothing; a link's address links an account.
@@ -581,8 +628,138 @@ class OpenIdConnect(SignedIn):
                 came = self.go(db, p, "link", carry=handoff.opened(db, link["url"].split("#")[1], look=True))
                 self.assertEqual((came.outcome, came.account), ("ok", "MINA"))
                 self.assertEqual(links.account_of(db, p.id, "person-1"), "mina")
+                # Neither is a sign-in: nobody has signed in with it yet.
+                self.assertIsNone(providers.one(db, p.id).ok_at)
                 providers.turn(db, p.id, True)
                 self.assertEqual(self.go(db, p).account, "mina")
+                self.assertTrue(providers.one(db, p.id).ok_at)
+                self.assertEqual([(e["door"], e["outcome"], e["why"], e["who"], e["account"]) for e in events.listed(db, p.id)], [
+                    ("site", "ok", "", "sena", "mina"), ("link", "ok", "", "sena", "MINA"), ("test", "refused", "token_audience", "", ""),
+                    ("test", "ok", "", "sena", "")])
+
+    def test_what_a_trial_is_in_the_record(self):
+        # SSO-078: what a sign-in of that person would have come to, and no sign-in; a service that answers it answers again.
+        p = self.provider(rules={"rules": [{"group": "staff", "role": "player"}], "default": "refuse"})
+        events.note(self.db, p.id, "site", "down", "no_answer", values={"address": "id.example.com:443"})
+        self.db.execute("UPDATE IdentityProvider SET fail_at = fail_at - 60")
+        self.assertEqual(owner.state_of(owner.row(self.db, providers.one(self.db, p.id), BASE)), "down")
+
+        def trial_of(why):
+            """One trial, and the record's line of it."""
+            made = handoff.open_once(self.db, BASE, "trial", p.id)
+            came = self.go(p=p, door="test", carry=handoff.opened(self.db, made["url"].split("#")[1]))
+            self.assertEqual((came.outcome, handoff.trial_result(self.db, made["result"])["why"]), ("ok", why))
+            line = events.listed(self.db, p.id)[0]
+            return line["door"], line["outcome"], line["why"], line["who"], line["account"]
+
+        self.assertEqual(trial_of("rules_refuse"), ("test", "not_allowed", "rules_refuse", "sena", ""))
+        kept = providers.one(self.db, p.id)
+        self.assertEqual((kept.ok_at, kept.fail_at, kept.fail_why), (None, None, None))
+        self.assertEqual(owner.state_of(owner.row(self.db, kept, BASE)), "on")
+        providers.change(self.db, p.id, {"rules": {"rules": [], "default": "player"}, "make_accounts": False})
+        self.assertEqual(trial_of("no_account"), ("test", "not_allowed", "no_account", "sena", ""))
+        # An account's link that another has already.
+        for name in ("mina", "juno"):
+            self.db.execute("INSERT INTO SiteUser (name, pass, note, created_at) VALUES (?, 'pbkdf2_sha256$x', '', 1)", (name,))
+        for name, came in (("mina", ("link", "ok", "")), ("juno", ("link", "not_allowed", "person_linked"))):
+            link = handoff.open_once(self.db, BASE, "link", p.id, name)
+            self.go(p=p, door="link", carry=handoff.opened(self.db, link["url"].split("#")[1], look=True))
+            line = events.listed(self.db, p.id)[0]
+            self.assertEqual((line["door"], line["outcome"], line["why"]), came)
+        self.assertIsNone(providers.one(self.db, p.id).ok_at)
+
+    def test_one_that_is_away_is_said_here(self):
+        # SSO-076: a service whose document is at hand and which answers no more: nobody is sent to it, its tile says so, and people
+        # go there again the moment it is back. It is asked once in a few seconds, whoever comes.
+        self.p = self.provider()
+        self.assertEqual(self.go().why, "")
+        path = urllib.parse.urlsplit(oidc.document_url(self.there.issuer)).path
+        start = lambda: self.why_of(handoff.start, self.db, self.p.id, "site", BASE)
+        later = lambda: oidc._kept[self.p.id].update(answered=None)
+        asked = lambda: len([one for one in self.there.asked if one == path])
+        for said, why in (((503, b"nothing behind the proxy"), "not_oidc"), ((200, {"issuer": "https://other.example"}), "issuer_differs")):
+            later()
+            self.there.answers[path] = said
+            self.assertEqual((start(), start()), (why, why))
+            line = events.listed(self.db, self.p.id)[0]
+            self.assertEqual((line["door"], line["outcome"], line["why"]), ("site", "down", why))
+        # It has had enough questions: it is there.
+        self.there.answers[path] = (429, b"later")
+        self.assertEqual(start(), "")
+        self.there.answers.clear()
+        later()
+        before = asked()
+        self.assertEqual([self.go().why for _ in range(4)], [""] * 4)
+        self.assertEqual(asked(), before + 1)
+        # Off altogether: told at once.
+        later()
+        self.there.shutdown()
+        self.there.server_close()
+        began = time.monotonic()
+        self.assertEqual(start(), "no_answer")
+        self.assertLess(time.monotonic() - began, 1)
+        self.db.execute("UPDATE IdentityProvider SET ok_at = ok_at - 5")
+        self.assertEqual(owner.state_of(owner.row(self.db, providers.one(self.db, self.p.id), BASE)), "down")
+
+    def test_one_that_hangs_is_waited_for_a_moment(self):
+        # SSO-016: its document at hand, and no answer: a visitor waits a few seconds and not ten, the next ones not at all.
+        with silent() as port:
+            p = providers.add(self.db, {"kind": "oidc", "name": "Hanging", "on": True, "settings": {"issuer": f"http://127.0.0.1:{port}/x", "client_id": "c"}})
+            oidc._entry(p).update(document={"authorization_endpoint": f"http://127.0.0.1:{port}/auth"}, at=time.monotonic())
+            with mock.patch.object(oidc, "LEAVING", 1.5):
+                for least, most in ((1.4, 2.5), (0, 0.3)):
+                    began = time.monotonic()
+                    self.assertEqual(self.why_of(handoff.start, self.db, p.id, "site", BASE), "timeout")
+                    self.assertTrue(least <= time.monotonic() - began < most, time.monotonic() - began)
+
+    def test_a_sign_in_page_elsewhere(self):
+        # SSO-076: a sign-in page on another server than the service's document: looked at too, as it is the one people see. Where this
+        # server has no way to it the browser may have one: it is sent there.
+        there = Lying()
+        threading.Thread(target=there.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(there.server_close)
+        self.there.document["authorization_endpoint"] = there.issuer + "/login"
+        self.p = self.provider()
+        later = lambda: oidc._kept[self.p.id].update(answered=None)
+        start = lambda: self.why_of(handoff.start, self.db, self.p.id, "site", BASE)
+        page = urllib.parse.urlsplit(there.issuer).path + "/login"
+        there.answers[page] = (400, b"Missing parameters")
+        self.assertEqual([self.go().why for _ in range(3)], [""] * 3)
+        self.assertEqual(there.asked, [page])
+        later()
+        there.answers[page] = (503, b"")
+        self.assertEqual(start(), "no_answer")
+        there.answers.clear()
+        self.assertEqual(start(), "")
+        later()
+        there.shutdown()
+        there.server_close()
+        self.assertEqual(start(), "no_answer")
+        line = events.listed(self.db, self.p.id)[0]
+        self.assertEqual((line["why"], line["values"]), ("no_answer", {"address": f"127.0.0.1:{there.server_address[1]}"}))
+        # One this server never reached is the browser's alone.
+        oidc.forget(self.p.id)
+        for _ in range(2):
+            self.assertEqual(start(), "")
+            later()
+
+    def test_another_account(self):
+        # SSO-078: someone whom the service knows by an account that may not come in: it is asked to ask them, with the word it has for
+        # that; one whose document names no list of accounts, for the password.
+        self.p = self.provider()
+        prompt = lambda p, **how: dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(handoff.start(self.db, p.id, "site", BASE, **how)[0]).query)).get("prompt")
+        self.assertEqual((prompt(self.p), prompt(self.p, other=True)), (None, "login"))
+        for said, word in ((["none", "login", "consent"], "login"), (["none", "login", "select_account"], "select_account"), ("select_account", "login")):
+            self.there.document["prompt_values_supported"] = said
+            oidc.forget(self.p.id)
+            self.assertEqual((prompt(self.p), prompt(self.p, other=True)), (None, word), said)
+        self.there.document.clear()
+        for preset in ("google", "entra"):
+            oidc.forget(self.p.id)
+            asked = types.SimpleNamespace(settings={**self.p.settings, "preset": preset}, id=self.p.id)
+            self.assertEqual(oidc._asking(asked, {}), "select_account")
+        asked.settings.update(preset="oidc", issuer="https://accounts.google.com")
+        self.assertEqual(oidc._asking(asked, {}), "select_account")
 
     def test_at_each_door(self):
         # SSO-079: a provider that does not serve a door, is off, or is gone between the start and the return; the admin

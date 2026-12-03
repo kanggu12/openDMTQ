@@ -57,7 +57,7 @@ STEPS = {
 
 
 # The facts a good step may name (values["fact"]): its note is sso.fact_<fact>, with the step's other values filled in.
-FACTS = ("ms", "tls", "plain", "issuer", "keys", "client", "client_unsure", "return", "try", "signed_in", "bind", "bind_none",
+FACTS = ("ms", "tls", "plain", "issuer", "keys", "client", "client_unsure", "return", "return_unsure", "try", "signed_in", "bind", "bind_none",
          "people", "people_more", "found", "admin", "player")
 
 
@@ -130,6 +130,8 @@ class Tried(providers.Provider):
         self.id = "trial-" + randoms.token_hex(8)
         self.kind, self.name, self.doors = kind, whole["name"], whole["doors"]
         self.settings, self.rules, self.make_accounts = whole["settings"], whole["rules"], whole["make_accounts"]
+        # What the kept one came to last is its own.
+        self.fail_why, self.fail_values = "", {}
         self.typed, self.old = fields.get("secrets") or {}, old
 
     def secret(self, db, name):
@@ -197,8 +199,7 @@ def _try_oidc(db, tried, passed, found, return_url, login, password):
         raise SignInError("no_keys", address=reach.at_of(*oidc.host_port(document["jwks_uri"])))
     passed["keys"] = {"fact": "keys", "n": len(keys)}
     passed["client"] = _try_client(db, tried, document, return_url)
-    _try_return(db, tried, document, return_url)
-    passed["return"] = {"fact": "return", "return_url": return_url}
+    passed["return"] = {"fact": _try_return(db, tried, document, return_url), "return_url": return_url}
     passed["person"] = {"state": "ask", "fact": "try"}
 
 
@@ -217,11 +218,27 @@ def _try_client(db, tried, document, return_url):
     return {"fact": "client_unsure"}
 
 
+# A return address that no provider can know: the name is one that nobody can have.
+NOBODYS = "https://opendmtq.invalid/opendmtq/sso/callback"
+
+
 def _try_return(db, tried, document, return_url):
-    """The return address, asked as a browser would begin a sign-in, without a person: a provider that does not know it says so
-    on a page of its own, and sends nobody back there."""
+    """The return address, asked as a browser would begin a sign-in, without a person: "return" where the provider knows it. Some
+    (Entra ID) show their sign-in page for any address, and the error after it: "return_unsure" where it answers one that cannot be
+    registered just as this one."""
     if not providers.return_state(tried, return_url)["fits"]:
         raise SignInError("return_https", return_url=return_url)
+    answer = _ask_return(db, tried, document, return_url)
+    try:
+        return "return_unsure" if _ask_return(db, tried, document, NOBODYS) == answer else "return"
+    except SignInError as e:
+        # (One that sends an error to any address there is, or breaks, tells none from another.)
+        return "return" if e.why == "return_refused" else "return_unsure"
+
+
+def _ask_return(db, tried, document, return_url):
+    """What a provider answers a sign-in that comes back to an address: its status, and the page it goes on to. One that does not know
+    the address says so on a page of its own, and sends nobody back there."""
     flow = flows.Flow("", "test", randoms.token_urlsafe(32), randoms.token_urlsafe(48), return_url, {}, randoms.token_urlsafe(32))
     status, headers, _ = oidc.ask(tried, db, oidc.address_for(tried, document, flow), headers={"Accept": "text/html"})
     to = urllib.parse.urlsplit(headers.get("Location") or "")
@@ -234,6 +251,7 @@ def _try_return(db, tried, document, return_url):
         raise SignInError("return_refused", return_url=return_url)
     elif status >= 500:
         raise SignInError("provider_error", error=f"HTTP {status}")
+    return status, to.netloc, to.path
 
 
 def _try_ldap(db, tried, passed, found, return_url, login, password):

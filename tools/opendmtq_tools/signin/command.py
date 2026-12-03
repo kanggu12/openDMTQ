@@ -132,7 +132,7 @@ def try_new(db, base, args):
 
 def add(db, base, args):
     """A service added, and turned on unless given says otherwise."""
-    made = owner.add(db, {"on": True, **args["given"]})
+    made = owner.add(db, {"on": True, **args["given"]}, base)
     note(db, args, "signin_page:add", made.name)
     return {"service": view(db, made, base), "says": say("sso.done_on", name=made.name) if made.on else f"{made.name} is added, and off."}
 
@@ -140,7 +140,7 @@ def add(db, base, args):
 def change(db, base, args):
     """A service changed; what given leaves out stays as it is."""
     old, given = named(db, args["service"]), args["given"]
-    new = owner.change(db, old.id, given)
+    new = owner.change(db, old.id, given, base)
     # Which of the page's two changes it is, for the record.
     people = given and set(given) <= {*owner.PEOPLE, "doors", "name"}
     note(db, args, "signin_page:who" if people else "signin_page:connect", new.name)
@@ -152,7 +152,7 @@ def turn(db, base, args):
     old, on = named(db, args["service"]), args["on"]
     if old.on == on:
         raise Stopped("already_so", f"{old.name} is {'on' if on else 'off'} already.")
-    new = providers.turn(db, old.id, on)
+    new = owner.turn(db, old.id, on, base)
     note(db, args, "signin_page:on" if on else "signin_page:off", new.name)
     return {"says": say("sso.done_on" if on else "sso.done_off", name=new.name)}
 

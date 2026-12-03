@@ -22,7 +22,7 @@ import unicodedata
 from .. import shared
 from ..data.db import DbError
 from . import events, flows, ldap, limits, links, mapping, oidc, providers, reach
-from .errors import SignInError
+from .errors import WHYS, SignInError
 
 # The path every provider is told to come back to, after the server's address.
 CALLBACK = "/opendmtq/sso/callback"
@@ -113,12 +113,13 @@ def is_login(text):
     return bool(text) and len(text) <= LOGIN_MOST and not any(unicodedata.category(c)[0] in "CZ" for c in text)
 
 
-def start(db, provider_id, door, base, carry=None, mark="", address=""):
+def start(db, provider_id, door, base, carry=None, mark="", address="", other=False):
     """A browser about to leave for an OpenID Connect provider: (the address to send it to, the mark to keep in its cookie
     flows.COOKIE). mark: the one it has already ("" or one that is none: a new one). carry: the admin pages' and the site's
     {"next": a path}, the launcher's {"port", "challenge"}, opened()'s own for a trial ("test") and a link. address: the
-    visitor's, for the count of what one address begins ("": not counted). Raises SignInError provider_gone, provider_off (a
-    trial and a link pass it), door_closed, too_many, secret_*, and what oidc.authorize_url() raises."""
+    visitor's, for the count of what one address begins ("": not counted). other: the provider is to ask who signs in, for someone
+    it knows by an account that may not. Raises SignInError provider_gone, provider_off (a trial and a link pass it), door_closed,
+    too_many, secret_*, and what oidc.ready() raises: a provider that does not answer now is said before anyone is sent there."""
     provider = _for_browser(db, provider_id, door)
     if address:
         if shared.tries(db, STARTS_DOOR, address, STARTS_WITHIN) >= STARTS:
@@ -130,9 +131,9 @@ def start(db, provider_id, door, base, carry=None, mark="", address=""):
         raise SignInError(problem, library="PyJWT", secret="client_secret")
     if not flows.MARK.match(mark or ""):
         mark = flows.new_mark()
-    # The provider's document first: where it does not answer, nothing was begun.
+    # The provider itself first: where it does not answer, nothing was begun.
     try:
-        oidc.discover_for_sign_in(provider, db)
+        oidc.ready(provider, db)
     except SignInError as error:
         e = error
         if not getattr(e, "again", False):
@@ -140,7 +141,7 @@ def start(db, provider_id, door, base, carry=None, mark="", address=""):
             _quietly(lambda: events.note(db, provider.id, door, e.outcome, e.why, address=address, values=e.values))
         raise
     flow = flows.begin(db, provider.id, door, return_url(base, provider.key), carry or {}, mark)
-    return oidc.authorize_url(db, provider, flow), mark
+    return oidc.authorize_url(db, provider, flow, other), mark
 
 
 def _for_browser(db, provider_id, door):
@@ -204,8 +205,11 @@ def back(db, query, mark, owner="", address="", key=""):
         arrived.tried = tried
         _quietly(lambda: _keep_result(db, flow.carry, tried))
     if provider is not None and not again:
-        _quietly(lambda: events.note(db, provider.id, flow.door, arrived.outcome, arrived.why, arrived.who, arrived.account, address,
-                                     arrived.values))
+        came, why, values = arrived.outcome, arrived.why, arrived.values
+        if came == "ok" and tried is not None and not tried["ok"]:
+            # A trial that came to its end: what a sign-in of that person would have come to.
+            came, why, values = WHYS[tried["why"]][0], tried["why"], tried["values"]
+        _quietly(lambda: events.note(db, provider.id, flow.door, came, why, arrived.who, arrived.account, address, values))
     return arrived
 
 

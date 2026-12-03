@@ -3027,7 +3027,7 @@ GET_ARGS = {
     "login?next": "the page a browser goes back to after signing in: the API has no sign-in",
     "login?sso": "what a sign-in through a service came to, said once: the API has no sign-in",
     **{key: "a browser's way to a sign-in service and back: the API has no sign-in" for key in (
-        *(f"sso_start?{name}" for name in ("provider", "door", "next", "port", "challenge", "moved", "from")),
+        *(f"sso_start?{name}" for name in ("provider", "door", "next", "port", "challenge", "other", "moved", "from")),
         "sso_callback?state", "sso_out?door")},
     "look?for": "the page whose frame it is, for which of its sentences shows: the API's status has the server's state itself",
     "set_lang?to": "the pages' language: the API answers in English",

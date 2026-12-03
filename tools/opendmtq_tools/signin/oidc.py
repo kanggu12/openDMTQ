@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import mapping, reach
+from . import mapping, presets, reach
 from .errors import SignInError
 from .providers import private_host
 
@@ -25,6 +25,10 @@ from .providers import private_host
 # among them has the keys read again at once, at most once a minute a provider.
 KEEP = 3600
 KEYS_AGAIN = 60
+
+# How long a provider that answered is taken to be there, in seconds: a crowd at a door is sent on by one question. And how long
+# it may take to answer one whose document is at hand, or its sign-in page the first time, where that is another server.
+THERE, LEAVING, PAGE_SECONDS = 5, 4, 1
 
 # The signatures a provider's ID token may have, whatever its discovery document lists: never one made with the client's
 # secret (HS256...), never none.
@@ -52,7 +56,9 @@ LONGEST = 4096
 # A provider's own short code for an error (RFC 6749): anything else of its answer stays out of the record and the pages.
 CODE = re.compile(r"[A-Za-z0-9_.-]{1,60}\Z")
 
-# What was read of each provider, by its id: {"of": the settings it was read with, "document", "at", "keys", "keys_at"}.
+# What was read of each provider, by its id: {"of": the settings it was read with, "document", "at", "keys", "keys_at", "answered":
+# when it last did, "page": whether its sign-in page answers this server where that is another one than the document's (None for
+# the same one, or not known yet)}.
 _kept = {}
 _kept_lock = threading.Lock()
 
@@ -273,7 +279,7 @@ def _entry(provider):
     with _kept_lock:
         here = _kept.get(provider.id)
         if here is None or here["of"] != of:
-            here = _kept[provider.id] = {"of": of, "document": None, "at": 0.0, "keys": None, "keys_at": 0.0}
+            here = _kept[provider.id] = {"of": of, "document": None, "at": 0.0, "keys": None, "keys_at": 0.0, "answered": None, "page": None}
         return here
 
 
@@ -372,10 +378,70 @@ def discover_for_sign_in(provider, db):
     return _through(provider, None, lambda until: discover(provider, db, until=until))
 
 
-def authorize_url(db, provider, flow):
+def _there(kept):
+    """Whether the provider answered just now."""
+    return kept["document"] is not None and kept["answered"] is not None and time.monotonic() - kept["answered"] < THERE
+
+
+def ready(provider, db):
+    """The document for a browser that is about to be sent to the provider, which answered just now or does to this question: the
+    document asked for again, and its sign-in page where that is another server. One that is away is said on this server's own
+    page then, and not by the browser's. Raises what discover() raises."""
+    kept = _entry(provider)
+
+    def look(until):
+        """Asked, unless another visitor's question was answered while this one waited for the gate."""
+        if _there(kept):
+            return
+        at_hand = _known(provider)
+        try:
+            discover(provider, db, fresh=True, until=until)
+        except SignInError as e:
+            # Too many questions (a whole event behind one address) is an answer too.
+            if not at_hand or e.values.get("detail") != "HTTP 429":
+                raise
+        _page(provider, db, kept, until)
+        kept["answered"] = time.monotonic()
+
+    if not _there(kept):
+        _through(provider, reach.within(LEAVING) if _known(provider) else None, look)
+    return kept["document"]
+
+
+def _page(provider, db, kept, until):
+    """The sign-in page asked where it is another server than the document's. It is the browser that goes there, and this server may
+    have no way to it: one that did not answer it the first time is not asked again."""
+    url, issuer = kept["document"]["authorization_endpoint"], provider.settings["issuer"]
+    if host_port(url) == host_port(issuer) or kept["page"] is False or not _may_name(issuer, url):
+        return
+    known, error = kept["page"], None
+    try:
+        status, _, _ = ask(provider, db, url, until=until if known else min(until, reach.within(PAGE_SECONDS)))
+        if status in (502, 503, 504):
+            # A proxy with nothing behind it.
+            error = SignInError("no_answer", address=reach.at_of(*host_port(url)))
+    except SignInError as e:
+        error = e
+    if known is None:
+        kept["page"] = error is None
+    elif error is not None and error.why in ("no_answer", "timeout", "name_unknown"):
+        raise error
+
+
+def authorize_url(db, provider, flow, other=False):
     """Where a browser goes to sign in: the provider's authorization address with the client's ID, the scopes, the flow's
-    return address, state, nonce and S256 challenge. Raises what discover() raises."""
-    return address_for(provider, discover_for_sign_in(provider, db), flow)
+    return address, state, nonce and S256 challenge. other: for someone who wants another account than the one the provider
+    knows their browser by. Raises what discover() raises."""
+    said = discover_for_sign_in(provider, db)
+    return _with(address_for(provider, said, flow), {"prompt": _asking(provider, said)}) if other else address_for(provider, said, flow)
+
+
+def _asking(provider, document):
+    """The word that has a provider ask who signs in: its list of accounts where it says that it has one (Google and Entra ID do not
+    say it), else its form for the password, from which a person gets to another account. A word that it does not know would be
+    passed over, and the same account come back."""
+    has = provider.settings["preset"] in ("google", "entra") or provider.settings["issuer"] == presets.GOOGLE
+    return "select_account" if has or "select_account" in _listed(document, "prompt_values_supported", []) else "login"
 
 
 def address_for(provider, document, flow):
@@ -393,10 +459,19 @@ def _through(provider, until, work):
 
     def looked():
         """The work, and an answer whose parts are something else than they can be told as one: it has its line in the record."""
+        kept = _entry(provider)
         try:
-            return work(until)
+            done = work(until)
         except ODD as e:
             raise SignInError("not_oidc", address=at, detail=type(e).__name__) from e
+        except SignInError as e:
+            if e.outcome == "down":
+                kept["answered"] = None
+            raise
+        if not kept["page"]:
+            # (A sign-in page that is another server was not asked by it.)
+            kept["answered"] = time.monotonic()
+        return done
 
     return reach.pass_through(provider, at, until, looked)
 
@@ -572,7 +647,7 @@ def sign_out_url(db, provider, back, state=""):
     never an ID token: none is kept after a sign-in."""
     if not provider.settings["sign_out_there"]:
         return ""
-    said = discover_for_sign_in(provider, db)
+    said = ready(provider, db)
     url = said.get("end_session_endpoint")
     if not _may_name(provider.settings["issuer"], url, asked=False):
         return ""

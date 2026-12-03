@@ -587,13 +587,15 @@ class Records(FreshDatabases):
                 # A wrong password is no failure of the provider's.
                 self.assertEqual((p.ok_at, p.fail_at, p.fail_why), (None, None, None))
                 events.note(d, "p1", "admin", "down", "timeout", values={"address": "id.example.com:443", "seconds": 5, "login": "typed"})
-                events.note(d, "p1", "launcher", "ok", who="sena", account="sena")
                 p = providers.one(d, "p1")
-                self.assertTrue(p.ok_at and p.fail_at)
+                self.assertTrue(p.fail_at and not p.ok_at)
                 # What the reason's words take, without what anyone typed.
                 self.assertEqual((p.fail_why, p.fail_values), ("timeout", {"address": "id.example.com:443", "seconds": 5}))
                 self.assertEqual(p.public(d)["fail_values"], p.fail_values)
+                events.note(d, "p1", "launcher", "ok", who="sena", account="sena")
                 self.assertEqual([e["values"] for e in events.listed(d, "p1")], [{}, p.fail_values, {}])
+                p = providers.one(d, "p1")
+                self.assertEqual((bool(p.ok_at), p.fail_at), (True, None))
                 events.note(d, "p1", "site", "down", "tls_name", values={"host": "h", "names": "x" * 5000})
                 self.assertEqual(len(providers.one(d, "p1").fail_values["names"]), events.VALUE_MOST)
                 d.execute("DELETE FROM SignInEvent WHERE why = 'tls_name'")
@@ -603,6 +605,28 @@ class Records(FreshDatabases):
                 self.assertEqual(len(events.listed(d, "p1", most=2)), 2)
                 with self.assertRaises(ValueError):
                     events.note(d, "p1", "site", "maybe")
+                # A trouble has the time it began, whatever it is called later.
+                d.execute("UPDATE IdentityProvider SET fail_at = fail_at - 600")
+                began = providers.one(d, "p1").fail_at
+                events.note(d, "p1", "site", "down", "no_answer", values={"address": "dc:636"})
+                p = providers.one(d, "p1")
+                self.assertEqual((p.fail_at, p.fail_why, p.fail_values), (began, "no_answer", {"address": "dc:636"}))
+                # It ends with any answer, also one that says no; a login that nobody asked it for is none.
+                events.note(d, "p1", "site", "wrong", "person_stopped", who="sena")
+                self.assertEqual(providers.one(d, "p1").fail_at, began)
+                for outcome, why in (("wrong", "password_wrong"), ("wrong", "nobody"), ("off", "person_off"), ("not_allowed", "rules_refuse"), ("ok", "")):
+                    events.note(d, "p1", "site", "down", "timeout")
+                    self.assertEqual(providers.one(d, "p1").fail_why, "timeout")
+                    events.note(d, "p1", "site", outcome, why, who="sena")
+                    p = providers.one(d, "p1")
+                    self.assertEqual((p.fail_at, p.fail_why, p.fail_values), (None, None, {}), why)
+                # A rule's group that is gone stops everyone whose password is right: a wrong one says nothing of it.
+                events.note(d, "p1", "site", "down", "group_unknown", values={"group": "players"})
+                events.note(d, "p1", "site", "wrong", "password_wrong", who="sena")
+                self.assertEqual(providers.one(d, "p1").fail_why, "group_unknown")
+                events.note(d, "p1", "site", "not_allowed", "rules_refuse", who="sena")
+                self.assertEqual(providers.one(d, "p1").fail_why, None)
+                self.assertIn(("refused", "person_stopped", "sena"), [(e["outcome"], e["why"], e["who"]) for e in events.listed(d, "p1")])
 
     def test_whose_each_account_is(self):
         # SSO-033: an account has one person at a provider and a person one account; another provider's is another; the

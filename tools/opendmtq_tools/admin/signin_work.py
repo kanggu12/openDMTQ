@@ -81,7 +81,7 @@ def row_of(provider):
 
 def add(given):
     """A service added: the Provider. Noted as added only once it is kept for use: what the steps save on their way is not."""
-    made = done(lambda con: owner.add(con, given), given.get("preset", ""))
+    made = done(lambda con: owner.add(con, given, this_pc.site_url()), given.get("preset", ""))
     if made.on or not given.get("draft"):
         changed("signin_page:add", made.name)
     return made
@@ -90,7 +90,7 @@ def add(given):
 def change(provider_id, given, what="connect"):
     """A service changed: the Provider. what: which of the page's changes it is, for the record."""
     old = found(provider_id)
-    new = done(lambda con: owner.change(con, provider_id, given), old.preset, old.name)
+    new = done(lambda con: owner.change(con, provider_id, given, this_pc.site_url()), old.preset, old.name)
     # The last step of the ones that add it: turned on for the first time.
     if old.never_on and new.on:
         changed("signin_page:add", new.name)
@@ -104,7 +104,7 @@ def turn(provider_id, on):
     old = found(provider_id)
     if old.on == bool(on):
         raise Refused(409, "already_so", message=f"{old.name} is {'on' if on else 'off'} already.")
-    new = done(lambda con: providers.turn(con, provider_id, on), name=old.name)
+    new = done(lambda con: owner.turn(con, provider_id, on, this_pc.site_url()), name=old.name)
     changed("signin_page:on" if on else "signin_page:off", new.name)
     return new
 
