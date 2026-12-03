@@ -1044,7 +1044,7 @@
    "mariadb": "SELECT pattern_id, score, grade, isAllCombo, isPerfectPlay, judgement FROM Play WHERE user_id = :g ORDER BY pattern_id",
    "pgsql": "SELECT pattern_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement FROM \"Play\" WHERE user_id = :g ORDER BY pattern_id NULLS FIRST",
    "where": [
-    "server/game/src/game.php:211"
+    "server/game/src/game.php:210"
    ]
   },
   {
@@ -1053,7 +1053,7 @@
    "mariadb": "SELECT 1 FROM Member WHERE guid = :guid LIMIT 1",
    "pgsql": "SELECT 1 FROM \"Member\" WHERE guid = :guid LIMIT 1",
    "where": [
-    "server/game/src/game.php:416"
+    "server/game/src/game.php:410"
    ]
   },
   {
@@ -1062,7 +1062,7 @@
    "mariadb": "SELECT score FROM Play WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "SELECT score FROM \"Play\" WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:532"
+    "server/game/src/game.php:526"
    ]
   },
   {
@@ -1071,7 +1071,7 @@
    "mariadb": "INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, `keys`, plays)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)",
    "pgsql": "INSERT INTO \"Play\" (pattern_id, user_id, score, grade, \"isAllCombo\", \"isPerfectPlay\", judgement, keys, plays)\n                          VALUES (:p, :g, :score, :grade, :combo, :perfect, :ratio, :keys, 1)",
    "where": [
-    "server/game/src/game.php:541"
+    "server/game/src/game.php:535"
    ]
   },
   {
@@ -1080,7 +1080,7 @@
    "mariadb": "UPDATE Play SET `keys` = CASE WHEN :score > score THEN :keys ELSE `keys` END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          isAllCombo = CASE WHEN isAllCombo = 'N' THEN :combo ELSE isAllCombo END,\n                          isPerfectPlay = CASE WHEN isPerfectPlay = 'N' THEN :perfect ELSE isPerfectPlay END,\n                          score = GREATEST(score, :score), judgement = GREATEST(judgement, :ratio), plays = plays + 1\n                          WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "UPDATE \"Play\" SET keys = CASE WHEN :score > score THEN :keys ELSE keys END,\n                          grade = CASE WHEN :ratio > judgement THEN :grade ELSE grade END,\n                          \"isAllCombo\" = CASE WHEN \"isAllCombo\" = 'N' THEN :combo ELSE \"isAllCombo\" END,\n                          \"isPerfectPlay\" = CASE WHEN \"isPerfectPlay\" = 'N' THEN :perfect ELSE \"isPerfectPlay\" END,\n                          score = odq_greatest(score, :score), judgement = odq_greatest(judgement, :ratio), plays = plays + 1\n                          WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:550"
+    "server/game/src/game.php:544"
    ]
   },
   {
@@ -1089,7 +1089,7 @@
    "mariadb": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "pgsql": "INSERT INTO \"PlayLog\" (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
    "where": [
-    "server/game/src/game.php:561"
+    "server/game/src/game.php:555"
    ]
   },
   {
@@ -1098,7 +1098,7 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:657"
+    "server/game/src/game.php:651"
    ]
   },
   {
@@ -1228,12 +1228,21 @@
    ]
   },
   {
+   "sqlite": "SELECT pattern_id, point FROM ChartPrice",
+   "mysql": "SELECT pattern_id, point FROM ChartPrice",
+   "mariadb": "SELECT pattern_id, point FROM ChartPrice",
+   "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\"",
+   "where": [
+    "server/game/src/locks.php:100"
+   ]
+  },
+  {
    "sqlite": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
    "mysql": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now) AS odq_new\n              ON DUPLICATE KEY UPDATE state = odq_new.state, how = odq_new.how, at = odq_new.at",
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON DUPLICATE KEY UPDATE state = VALUES(state), how = VALUES(how), at = VALUES(at)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'open', :h, :now)\n              ON CONFLICT (guid, kind, target) DO UPDATE SET state = excluded.state, how = excluded.how, at = excluded.at",
    "where": [
-    "server/game/src/locks.php:91"
+    "server/game/src/locks.php:115"
    ]
   },
   {
@@ -1242,7 +1251,7 @@
    "mariadb": "INSERT INTO PlayerPurchase (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "pgsql": "INSERT INTO \"PlayerPurchase\" (guid, product_id, item_id, currency, price, paid, at) VALUES (:g, :p, 0, :c, :price, :paid, :now)",
    "where": [
-    "server/game/src/locks.php:124"
+    "server/game/src/locks.php:148"
    ]
   },
   {
@@ -1251,7 +1260,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/locks.php:155"
+    "server/game/src/locks.php:179"
    ]
   },
   {

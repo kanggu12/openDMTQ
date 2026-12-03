@@ -273,6 +273,20 @@
       "indexes": []
     },
     {
+      "name": "ChartPrice",
+      "about": "What a play of a chart costs in MAX POINT where the owner set it: 0 is nothing, whatever the client's own table asks for it. No row: what that table asks.",
+      "backup": true,
+      "since": 3,
+      "columns": [
+        {"name": "pattern_id", "type": "int", "null": false},
+        {"name": "point", "type": "int", "null": false},
+        {"name": "changed_at", "type": "int", "null": false},
+        {"name": "changed_by", "type": "text", "null": false}
+      ],
+      "primary": ["pattern_id"],
+      "indexes": []
+    },
+    {
       "name": "PlayerOpen",
       "about": "What is settled for one player beside a lock's rules: open or closed (state), and how: paid, quest, mail or hand. told: its rules opened it, and the player was told; the rules alone decide about it.",
       "backup": true,
@@ -296,7 +310,7 @@
       "backup": true,
       "since": 3,
       "columns": [
-        {"name": "id", "type": "auto", "null": false},
+        {"name": "id", "type": "auto"},
         {"name": "place", "type": "key:16", "null": false},
         {"name": "pos", "type": "int", "null": false},
         {"name": "set_key", "type": "key:64", "null": false, "default": "''"},
@@ -342,7 +356,7 @@
       "backup": true,
       "since": 3,
       "columns": [
-        {"name": "id", "type": "auto", "null": false},
+        {"name": "id", "type": "auto"},
         {"name": "set_key", "type": "key:64", "null": false, "default": "''"},
         {"name": "words", "type": "text", "null": false},
         {"name": "gift", "type": "text", "null": false},

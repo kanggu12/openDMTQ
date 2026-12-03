@@ -85,6 +85,30 @@ function odq_worn(?array $member, int $n, int $guid)
     return odq_intval($item) > 0 && isset(odq_closed($guid)['item:' . odq_intval($item)]) ? null : $item;
 }
 
+/*
+ * What a play of a chart costs, chart => ['song_id', 'point_type' (1 MAX POINT, 2 Q POINT), 'point_value']: the client's own table
+ * (the catalog's point_charts), with what the owner set instead (ChartPrice, in MAX POINT; 0 is nothing). Read once a request.
+ */
+function odq_chart_prices(): array
+{
+    return OdqOnce::get('chart prices', static function (): array {
+        $prices = [];
+        foreach (odq_catalog()['point_charts'] as $chart) {
+            $prices[(int)($chart['pattern_id'] ?? 0)] = ['song_id' => (int)($chart['song_id'] ?? 0), 'point_type' => (int)($chart['point_type'] ?? 0),
+                                                         'point_value' => max(0, (int)($chart['point_value'] ?? 0))];
+        }
+        foreach (odq_try_rows(odq_db(), 'SELECT pattern_id, point FROM ChartPrice') ?? [] as $row) {
+            $song = odq_song_index()['charts'][(int)$row['pattern_id']][0] ?? 0;
+            unset($prices[(int)$row['pattern_id']]);
+            // A chart whose song is gone is in no list to have a price.
+            if ($song > 0 && (int)$row['point'] > 0) {
+                $prices[(int)$row['pattern_id']] = ['song_id' => $song, 'point_type' => 1, 'point_value' => (int)$row['point']];
+            }
+        }
+        return $prices;
+    });
+}
+
 /* Settles in the caller's transaction that something is open to a player from now on: $how is paid, quest, mail or hand. */
 function odq_open_for(OdqDb $db, int $guid, string $kind, int $target, string $how): void
 {

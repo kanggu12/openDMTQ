@@ -276,7 +276,7 @@
  },
  "rewards": {
   "song": {"ko": "곡", "en": "SONG"},
-  "chart": {"ko": "채보", "en": "CHART"}
+  "chart": {"ko": "차트", "en": "CHART"}
  },
  "notices": {
   "open": {"ko": "새로 열렸어요\n{names}", "en": "Unlocked\n{names}"},

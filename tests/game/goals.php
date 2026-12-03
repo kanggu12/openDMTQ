@@ -30,7 +30,7 @@ $players = [9571 => 'Kim', 9572 => 'Lee', 9573 => 'Moon'];
 foreach (['Member WHERE id', 'Play WHERE user_id', 'PlayLog WHERE user_id', 'PlayerState WHERE guid', 'PlayerItem WHERE guid', 'PlayerPurchase WHERE guid', 'LiveSwitch WHERE guid'] as $of) {
     $db->run("DELETE FROM $of IN (9571, 9572, 9573)");
 }
-foreach (['PlayLock', 'PlayerOpen', 'Quest', 'PlayerQuest', 'Mail', 'PlayerMail'] as $table) {
+foreach (['PlayLock', 'ChartPrice', 'PlayerOpen', 'Quest', 'PlayerQuest', 'Mail', 'PlayerMail'] as $table) {
     $db->run("DELETE FROM $table");
 }
 foreach ($players as $id => $name) {
@@ -245,6 +245,17 @@ check('GAME-318 an app of before shows a price nobody has', array_unique(array_v
 $w = words(9571);
 check('GAME-318 its words: the price\'s place, then the popup\'s', ($w[(string)(0x70000000 + 40)] ?? 'x') === '' && ($w[(string)(0x70000000 + 42)] ?? '') !== ''
     && ($w[(string)(0x70000000 + 44)] ?? '') !== '' && ($w[(string)(0x70000000 + 45)] ?? '') !== '', $w);
+$db->run("INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (7, 120, 1, 'test'), (61, 0, 1, 'test')");
+$db->run("DELETE FROM PlayLock WHERE target = 61");
+[$before] = asset(9571);
+start(9571, 7);
+check('GAME-323 a chart costs what the owner set, and nothing where they set 0', $prices(1)[7] === 120 && !isset($prices(1)[61]) && asset(9571)[0] === $before - 120
+    && (function () use ($before): bool {
+        start(9571, 61);
+        return asset(9571)[0] === $before - 120;
+    })(), [$prices(1), asset(9571), $before]);
+$db->run('DELETE FROM ChartPrice');
+lock('chart', 61, [['type' => 'record', 'what' => 'clear', 'song' => 7]]);
 $before = asset(9571)[0];
 check('GAME-318 START on it takes no price and its save is refused', save(9571, 61, start(9571, 61)) === 'SVC.05008' && asset(9571)[0] === $before);
 $db->run('DELETE FROM PlayLock');

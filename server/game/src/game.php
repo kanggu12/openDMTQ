@@ -175,21 +175,20 @@ function odq_game_old_rank_range(array $p)
  */
 function odq_game_point_charts(array $p)
 {
-    $charts = odq_catalog()['point_charts'];
-    $closed = odq_closed_of(odq_batch_player(), 'chart');
-    if ($closed) {
-        // A closed chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own.
-        $charts = array_filter($charts, static fn (array $chart): bool => !isset($closed[(int)($chart['pattern_id'] ?? 0)]));
-        $known = odq_song_index()['charts'];
-        foreach ($closed as $pattern => $_) {
-            // A chart whose song is gone is in no list to have a price. An app that cannot say the words shows the price itself.
-            if (isset($known[$pattern])) {
-                $charts[] = ['pattern_id' => $pattern, 'song_id' => $known[$pattern][0], 'point_type' => 1,
-                             'point_value' => odq_app() > 0 ? OPENDMTQ_CHART_WORDS + 10 * $pattern : 99999999];
-            }
+    $prices = odq_chart_prices();
+    foreach (odq_closed_of(odq_batch_player(), 'chart') as $pattern => $_) {
+        // A closed chart has a price nobody can pay, which is the number of its words too (goals.php), in place of its own. One whose
+        // song is gone is in no list to have a price; an app that cannot say the words shows the price itself.
+        $song = odq_song_index()['charts'][$pattern][0] ?? 0;
+        if ($song > 0) {
+            $prices[$pattern] = ['song_id' => $song, 'point_type' => 1, 'point_value' => odq_app() > 0 ? OPENDMTQ_CHART_WORDS + 10 * $pattern : 99999999];
         }
     }
-    return ['getPatternUsePointData' => array_values($charts)];
+    $charts = [];
+    foreach ($prices as $pattern => $price) {
+        $charts[] = ['pattern_id' => $pattern] + $price;
+    }
+    return ['getPatternUsePointData' => $charts];
 }
 
 /* game.getOwnItemList [guid]: an older item call the client no longer makes; shop.getOwnItemList is the real one. */
@@ -301,24 +300,19 @@ function odq_game_preview_play(array $p)
 
 /*
  * Takes what a chart costs from a player as its play starts (game.getPreviewPlayInfo): MAX POINT for a chart of point
- * type 1, Q for type 2, the catalog's point_charts, which the song's page shows. Nothing for any other chart, for a player
+ * type 1, Q for type 2 (locks.php's odq_chart_prices(), which the song's page shows). Nothing for any other chart, for a player
  * whose currency is unlimited, or for an id without an account. Never below 0: the song's page lets a play start only
  * with enough, and a balance lowered on the admin pages meanwhile goes to 0 rather than refuse the play. Never in the
  * way of the reply: a database that does not take it leaves the play free.
  */
 function odq_pay_for_chart(int $guid, int $pattern): void
 {
-    $cost = null;
-    foreach (odq_catalog()['point_charts'] as $chart) {
-        if ((int)($chart['pattern_id'] ?? 0) === $pattern) {
-            $cost = $chart;
-        }
-    }
+    $cost = odq_chart_prices()[$pattern] ?? null;
     if ($cost === null || $guid <= 0 || odq_account_known($guid) !== true) {
         return;
     }
-    $value = max(0, (int)($cost['point_value'] ?? 0));
-    $type = (int)($cost['point_type'] ?? 0);
+    $value = $cost['point_value'];
+    $type = $cost['point_type'];
     if ($value === 0 || !in_array($type, [1, 2], true)) {
         return;
     }

@@ -1189,6 +1189,12 @@ erDiagram
     INTEGER changed_at
     TEXT changed_by
   }
+  ChartPrice {
+    INTEGER pattern_id PK
+    INTEGER point "MAX POINT a play costs, 0: nothing"
+    INTEGER changed_at
+    TEXT changed_by
+  }
   PlayerOpen {
     INTEGER guid PK
     TEXT kind PK
@@ -1304,7 +1310,7 @@ erDiagram
 | `SiteUser` | The site's accounts, made on the admin pages; when an account last signed out everywhere else |
 | `ApiToken` | The API's tokens, made on the admin pages: a hash of each, and the admin it belongs to |
 | `PlayerState`, `PlayerItem`, `PlayerUnlock`, `PlayerPurchase`, `PlayerBan` | Each player's game state beyond their scores: the currencies, the experience, their own unlimited switch, the items given, taken and bought, what a level unlock opened, a year of purchases, a ban |
-| `PlayLock`, `PlayerOpen` | What is closed until a condition holds (a song, a chart, an item) with its rules, and what is settled for one player beside them: opened by a payment, a quest, a mail or by hand, or closed by hand ([Locks, quests and mails](#locks-quests-and-mails)) |
+| `PlayLock`, `ChartPrice`, `PlayerOpen` | What is closed until a condition holds (a song, a chart, an item) with its rules, what a play of a chart costs where the owner set it, and what is settled for one player beside the rules: opened by a payment, a quest, a mail or by hand, or closed by hand ([Locks, quests and mails](#locks-quests-and-mails)) |
 | `Quest`, `PlayerQuest` | The quests of the game's QUEST screen, in each place's order, and how far each player is with each, a row a round |
 | `Mail`, `PlayerMail` | The mails of the game's MESSAGE, and who opened which, with the gift given in the same moment |
 | `GameSetting` | The server's game settings: unlimited currency for everyone, what a new player starts with, and for each place of the QUEST screen how its line turns and where it stands |
