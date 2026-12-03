@@ -1926,8 +1926,25 @@ void card_room_checks() {
     check(fits(card, 260 * kMB), "a song's larger pictures fit a card of 2 GB");
     card.budget = 600 * kMB;
     check(fits(card, 60 * kMB) && !fits(card, 100 * kMB), "a small card keeps its spare for the game");
+    // By what Windows says: its number, also while it is small, and without one (0) the card's size.
+    const auto by = [](std::uint64_t budget, std::uint64_t used, std::uint64_t own, std::uint64_t shared, std::uint64_t ours) {
+        Look l;
+        l.free = 8000 * kMB;
+        told(l, budget * kMB, used * kMB, own * kMB, shared * kMB, ours * kMB);
+        return l;
+    };
+    check(by(600, 320, 8192, 16000, 0).budget == 600 * kMB && !fits(by(600, 320, 8192, 16000, 0), 100 * kMB), "Windows' number counts, whatever the card's size");
+    check(fits(by(0, 0, 24000, 32000, 0), 260 * kMB), "no number for a large card: there is room");
+    check(fits(by(0, 0, 2048, 8000, 0), 260 * kMB) && !fits(by(0, 0, 2048, 8000, 600), 260 * kMB), "nor for one of 2 GB: until it is as full as it may be");
+    check(fits(by(0, 0, 1024, 8000, 0), 60 * kMB) && !fits(by(0, 0, 1024, 8000, 60), 60 * kMB), "one of 1 GB takes a few and no more");
+    check(!fits(by(0, 0, 512, 8000, 0), 8 * kMB), "and one of 512 MB none");
+    check(fits(by(0, 0, 128, 8000, 0), 260 * kMB) && !fits(by(0, 0, 128, 1000, 0), 60 * kMB), "a processor's graphics by the share of the PC's memory it may take");
+    check(!by(0, 0, 0, 0, 0).known && fits(by(0, 0, 0, 0, 0), 260 * kMB), "no size either: as if there were room, while the PC has memory");
+    check(by(0, 700, 2048, 8000, 0).used == 700 * kMB, "what Windows says the game has counts without its other number too");
+    Room unknown;
+    check(!unknown.look(by(0, 0, 2048, 8000, 300), 300 * kMB, false) && !unknown.look(by(0, 0, 2048, 8000, 300), 300 * kMB, false) && !unknown.held(),
+          "and without one, the larger ones there are stay");
     card.known = false;
-    check(fits(card, 260 * kMB), "a Windows that does not say: as if there were room");
     card.free = 800 * kMB;
     check(!fits(card, 260 * kMB), "a PC short of memory takes no more");
     // Another program takes the card: gone at the second look over it, back after ten seconds of room, never in a song, and

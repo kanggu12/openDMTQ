@@ -326,6 +326,8 @@ public:
             if (SUCCEEDED(factory->EnumAdapters1(0, &first))) {
                 DXGI_ADAPTER_DESC1 d{};
                 first->GetDesc1(&d);
+                own_ = d.DedicatedVideoMemory;
+                shared_ = d.SharedSystemMemory;
                 // Windows' software renderer, in the place of a graphics card: its time is the processor's, which the game needs.
                 software = (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) || (d.VendorId == 0x1414 && d.DeviceId == 0x8c);
                 first->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter_));
@@ -333,25 +335,23 @@ public:
             }
             factory->Release();
         }
-        // For a check: no more of the graphics card's memory than this, in MB (PLAYER_VIDEO_MEMORY), or what a file says
-        // from one look to the next (PLAYER_VIDEO_MEMORY=@<file>).
+        // For a check: no more of the graphics card's memory than this, in MB (PLAYER_VIDEO_MEMORY; 0: not known), or what a
+        // file says from one look to the next (PLAYER_VIDEO_MEMORY=@<file>).
         if (const char* most = std::getenv("PLAYER_VIDEO_MEMORY")) most_ = most;
     }
-    room::Look look() const {
+    // `ours`: what the larger pictures and the finer film take of it now.
+    room::Look look(std::uint64_t ours) const {
         room::Look l;
         DXGI_QUERY_VIDEO_MEMORY_INFO info{};
-        if (adapter_ && SUCCEEDED(adapter_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
-            l.known = true;
-            l.budget = info.Budget;
-            l.used = info.CurrentUsage;
-            std::string most = most_;
-            if (!most.empty() && most[0] == '@') {
-                std::ifstream f(most.substr(1));
-                most.clear();
-                f >> most;
-            }
-            if (!most.empty()) l.budget = std::min<std::uint64_t>(l.budget, std::strtoull(most.c_str(), nullptr, 10) * room::kMB);
+        if (!adapter_ || FAILED(adapter_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) info = {};
+        std::string most = most_;
+        if (!most.empty() && most[0] == '@') {
+            std::ifstream f(most.substr(1));
+            most.clear();
+            f >> most;
         }
+        if (!most.empty()) info.Budget = std::min<std::uint64_t>(info.Budget, std::strtoull(most.c_str(), nullptr, 10) * room::kMB);
+        room::told(l, info.Budget, info.CurrentUsage, own_, shared_, ours);
         MEMORYSTATUSEX m{};
         m.dwLength = sizeof m;
         if (GlobalMemoryStatusEx(&m)) l.free = m.ullAvailPhys;
@@ -361,6 +361,7 @@ public:
 
 private:
     IDXGIAdapter3* adapter_ = nullptr;
+    std::uint64_t own_ = 0, shared_ = 0;
     std::string most_;
 };
 
@@ -427,16 +428,18 @@ private:
         return true;
     }
 
+    void look_at_card() { card_look_ = card_.look(arm32::g_sharper_bytes.load() + (film_there_ ? kFilmBytes : 0)); }
+
     // Once a second: the room there is, the window, the settings; and what they come to.
     void look() {
         const ULONGLONG now = GetTickCount64();
         looked_ = now;
-        card_look_ = card_.look();
+        look_at_card();
         g_software = card_.software;
         const bool song = in_song();
         if (g_on && room_.look(card_look_, arm32::g_sharper_bytes.load() + kFilmBytes, song)) {
             g_held = room_.held();
-            arm32::log("player: sharper pictures: %s (the graphics card's memory: %llu MB of the %llu Windows gives the game; %llu MB of the PC's free)",
+            arm32::log("player: sharper pictures: %s (the graphics card's memory: %llu MB of the %llu there are for the game; %llu MB of the PC's free)",
                        room_.held() ? "the game's own again, the memory is wanted" : "there is room for them again", static_cast<unsigned long long>(card_look_.used / room::kMB),
                        static_cast<unsigned long long>(card_look_.budget / room::kMB), static_cast<unsigned long long>(card_look_.free / room::kMB));
         }
@@ -528,10 +531,10 @@ private:
         // Switched off, held, or the window made small, since it was uploaded: later, by its digest.
         if (!g_active) return;
         const std::uint64_t need = larger_bytes(k.w, k.h);
-        card_look_ = card_.look();
+        look_at_card();
         if (!room::fits(card_look_, need)) {
             if (!g_short.exchange(true))
-                arm32::log("player: sharper pictures: no room for more on the graphics card now (%llu MB of the %llu Windows gives the game, %llu MB of the PC's free): the game's own",
+                arm32::log("player: sharper pictures: no room for more on the graphics card now (%llu MB of the %llu there are for the game, %llu MB of the PC's free): the game's own",
                            static_cast<unsigned long long>(card_look_.used / room::kMB), static_cast<unsigned long long>(card_look_.budget / room::kMB),
                            static_cast<unsigned long long>(card_look_.free / room::kMB));
             short_ = std::max(short_, need);

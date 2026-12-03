@@ -11,7 +11,7 @@ namespace player::room {
 constexpr std::uint64_t kMB = 1ull << 20;
 
 // What a look finds: the graphics card's memory this game may take and takes (a processor's own graphics: the share of the
-// PC's memory it may take), not known on a Windows that does not say; and the PC's memory that is free.
+// PC's memory it may take), not known where Windows does not say (told, below); and the PC's memory that is free.
 struct Look {
     bool known = false;
     std::uint64_t budget = 0, used = 0;
@@ -22,6 +22,20 @@ struct Look {
 inline std::uint64_t spare(std::uint64_t budget) { return std::clamp<std::uint64_t>(budget / 8, 192 * kMB, 1024 * kMB); }
 // And of the PC's: under kFreeLeast nothing more comes, under half of it what there is goes.
 constexpr std::uint64_t kFreeLeast = 700 * kMB;
+
+// What the game itself takes of the card, with a 4K window and a song's film: measured 476 MB, 230 at 1080 lines.
+constexpr std::uint64_t kGameTakes = 500 * kMB;
+
+// The look's card by what Windows told of it: what it gives this game and what the game has. Where it gives no number (0, as
+// some drivers answer, or no answer), by the card's size: three quarters of a card's own memory, or half of what a
+// processor's graphics may take with it, less the game's own and the larger ones there are (`ours`). So a small card is not
+// filled for want of a number, and a large one is not taken for a full one. With no size either, the PC's memory decides.
+inline void told(Look& l, std::uint64_t budget, std::uint64_t used, std::uint64_t own, std::uint64_t shared, std::uint64_t ours) {
+    const std::uint64_t size = own >= 512 * kMB ? own / 4 * 3 : (own + shared) / 2;
+    l.known = budget || size;
+    l.budget = budget ? budget : size;
+    l.used = budget || used ? used : kGameTakes + ours;
+}
 
 // Whether `need` more bytes fit.
 inline bool fits(const Look& l, std::uint64_t need) {

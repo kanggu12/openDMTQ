@@ -681,6 +681,8 @@ picture](windows-player.md#the-picture)):
     in a row, or the PC has hardly any memory left, all of them go at once, and they come back after ten seconds of room
     for them and as much again, not in a song and three times at the most. One that the card refuses though it fits by
     these numbers leaves the game's own in its place and is tried again in the same way, three times at the most.
+    Where Windows gives no number (0, or no answer), the card's size stands in: three quarters of its own memory, or half
+    of what a processor's graphics may take, less 500 MB for the game and what the larger pictures have.
     Windows' software renderer, in the place of a graphics card, gets none. A folder that cannot be written to, a full
     disk (under 1 GB free) or a folder deleted while the game runs leave the pictures of that game in its memory alone,
     and the next game makes them again; a file cut short, of another way of making them or of another player that writes
