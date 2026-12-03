@@ -296,7 +296,7 @@ and **Back** and the step's one button at its foot. Every change tests before it
 starts again, and the page comes back with the new state.
 
 <p align="center">
-  <img src="images/admin-settings.jpg" alt="The Server page with the sheet of Change the database at the window's right edge, on its Check step for a MySQL server at db.example.com: it reaches the server in 16 ms, encrypts when the server offers it without checking its certificate, signs in as opendmtq, finds MySQL 8.4.13, and finds its database empty, ready for this server's data; Check again and Give certificates under the list, Back and Next at the sheet's foot. Behind it, dimmed, the Settings card's Database tile, a file on this PC (SQLite) of 1.6 MB with 1,321 plays and 16 players, and its Monitoring tile" width="100%">
+  <img src="images/admin-settings.jpg" alt="The Server page with the sheet of Change the database at the window's right edge, on its Check step for a MySQL server at db.example.com: it reaches the server, encrypts when the server offers it without checking its certificate, signs in as opendmtq, finds MySQL 8.4.13, and finds its database empty, ready for this server's data; Check again under the list, Back and Next at the sheet's foot. Behind it, dimmed, the Settings card's Database tile, a file on this PC (SQLite) with 1,321 plays and 16 players, and its Monitoring tile" width="100%">
 </p>
 
 - **Change the database.** On a database server it asks first what changes: **Move to another database**, which copies

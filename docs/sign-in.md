@@ -18,6 +18,10 @@ answer.
 
 Each service signs people in where its owner chooses: the players' site, the PC client, the admin pages.
 
+<p align="center">
+  <img src="images/signin-doors.webp" alt="The same server's two doors for players: the site's sign-in form, whose ID and password are also those of Active Directory, with Sign in with Keycloak and Sign in with Google under it; and the PC client's Online page, whose form takes Active Directory's too, with Sign in with Keycloak" width="100%">
+</p>
+
 ## Adding one
 
 **Sign-in** in the menu of the [admin pages](admin.md), then **Add a sign-in service**. A step asks one thing:
