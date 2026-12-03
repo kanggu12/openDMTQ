@@ -138,7 +138,7 @@ def accounts_page():
             # When each last signed in, as long ago as that was; the moment itself under the pointer.
             # The setup's note in the reader's language.
             rows = [dict(r, last=ago(r["signed_in_at"]) if r["signed_in_at"] else "", note=note_words(r["note"]))
-                    for r in con.execute("SELECT name, note, admin, created_at, signed_in_at, off, guid FROM SiteUser ORDER BY name COLLATE NOCASE")]
+                    for r in listing(con)]
         # The API's tokens, with when each was last used, as long ago as that was.
         listed_tokens = [dict(r, last=ago(r["used_at"]) if r["used_at"] else "") for r in tokens.listing()]
     except DB_ERRORS:
@@ -152,6 +152,15 @@ def accounts_page():
                            # of a person looked up in a directory, in the sheet that asked for it.
                            services=signin_page.linkable(), links=signin_page.account_links(), check=session.pop("settings_check", None),
                            link_to=request.args.get("link", "")[:40])
+
+
+def listing(con):
+    """Every account, by ID, for the page and the API. admin: whether it has the rights now; admin_service and admin_until: the
+    sign-in service that gave them ("" for one that was removed) and when they end, or ended, unless the person signs in through
+    it again; admin_until is None for rights given here and for an account without any."""
+    return con.execute("SELECT u.name, u.note, " + auth.ADMIN_NOW + ", u.created_at, u.signed_in_at, u.off, u.guid, u.admin_until, "
+                       "COALESCE((SELECT p.name FROM IdentityProvider p WHERE p.id = u.admin_by), '') AS admin_service "
+                       "FROM SiteUser u ORDER BY u.name COLLATE NOCASE", (int(time.time()),)).fetchall()
 
 
 def accounts_action():
@@ -254,7 +263,8 @@ def change(name, action, acting):
     # Enabling what is enabled, giving rights it has: nothing happens, and nothing goes into the log of changes.
     already = {"off": (row["off"], f"The account “{name}” is disabled already."),
                "on": (not row["off"], f"The account “{name}” is enabled already."),
-               "admin": (row["admin"], f"The account “{name}” has admin rights already."),
+               # (Rights that a sign-in service gave have an end: given here they have none.)
+               "admin": (row["admin"] and row["admin_until"] is None, f"The account “{name}” has admin rights already."),
                "player": (not row["admin"], f"The account “{name}” has no admin rights.")}
     if action in already and already[action][0]:
         raise Refused(409, "already_so", message=already[action][1])
@@ -271,7 +281,7 @@ def change(name, action, acting):
             # And who it was at the sign-in providers, for the same reason.
             tx.execute("DELETE FROM IdentityLink WHERE account = ?", (name,))
         elif action in ("admin", "player"):
-            tx.execute("UPDATE SiteUser SET admin = ? WHERE name = ?", (1 if action == "admin" else 0, name))
+            tx.execute("UPDATE SiteUser SET admin = ?, admin_by = '', admin_until = NULL WHERE name = ?", (1 if action == "admin" else 0, name))
         else:
             tx.execute("UPDATE SiteUser SET off = ? WHERE name = ?", (1 if action == "off" else 0, name))
 

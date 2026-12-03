@@ -3421,6 +3421,8 @@ An account of the site.
 - `name` (string): Its ID.
 - `note` (string): Whom it is for (admins only see this).
 - `admin` (boolean): True when it also opens the admin pages.
+- `admin_until` (integer, or null): When the admin rights that a sign-in service gave end, or ended, unless the person signs in through it again (Unix time). Null for rights given here, which have no end, and for an account without any.
+- `admin_service` (string, or null): The name of that service.
 - `enabled` (boolean): True when it can sign in.
 - `created_at` (integer): When it was made (Unix time).
 - `signed_in_at` (integer, or null): When it last signed in (Unix time).

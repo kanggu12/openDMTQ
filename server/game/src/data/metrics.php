@@ -1010,8 +1010,10 @@ final class OdqMetrics
                 $owner = json_decode((string)$db->value("SELECT secret FROM ServerKey WHERE name = 'owner'"), true);
                 return is_array($owner) && is_string($owner['pass'] ?? null) && $owner['pass'] !== '';
             }
-            $account = $db->row('SELECT admin, off, created_at FROM SiteUser WHERE name = :n', [':n' => (string)$row['admin']]);
+            $account = $db->row('SELECT admin, admin_until, off, created_at FROM SiteUser WHERE name = :n', [':n' => (string)$row['admin']]);
+            // (Rights that a sign-in service's rules gave have an end.)
             return $account !== null && (int)$account['admin'] === 1 && (int)$account['off'] === 0
+                && ($account['admin_until'] === null || (int)$account['admin_until'] > time())
                 && $row['admin_since'] !== null && (int)$account['created_at'] === (int)$row['admin_since'];
         } catch (Throwable $e) {
             // A database that cannot say: no token works now.

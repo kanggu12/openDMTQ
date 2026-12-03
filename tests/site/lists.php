@@ -81,7 +81,7 @@ if (is_file($tree . '/server/portal/client_lib.php')) {
     }
 }
 // Accounts by their ID in any letter case, and the owner's absence (no owner set in these tests).
-foreach (['Ann', 'ann', 'ANN', 'bob', 'carol', 'dave', 'nobody', 'eve'] as $name) {
+foreach (['Ann', 'ann', 'ANN', 'bob', 'carol', 'dave', 'nobody', 'eve', 'gina', 'hugo'] as $name) {
     $out["site_account $name"] = site_account($name);
 }
 // The live view: the player of a phone's device ids (a second phone's, the check account's, nobody's), the settings,

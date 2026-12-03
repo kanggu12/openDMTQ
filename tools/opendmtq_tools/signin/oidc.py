@@ -38,6 +38,12 @@ RSA_BYTES = 256
 # How far the two clocks may be apart, in seconds.
 LEEWAY = 90
 
+# The latest moment a token may name: the year 33658, and no infinity.
+TIME_MOST = 10 ** 12
+
+# What an answer that is not what it should be raises where its parts are used.
+ODD = (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError)
+
 CONNECT_SECONDS = 5
 ANSWER_SECONDS = 10
 # The most of an answer that is read, and the longest a code, a state and an issuer that come with a browser may be.
@@ -164,6 +170,16 @@ def _may_ask(url):
     return bool(host) and not at.username and (at.scheme == "https" or (at.scheme == "http" and private_host(host)))
 
 
+def _may_name(issuer, url, asked=True):
+    """Whether a provider's document may name an address: https; http only from an issuer that is on the server's own network
+    without https itself, and for what this server asks there (asked) on that very host, so that no document makes it ask another
+    one, or sends it the client's secret in clear."""
+    if not isinstance(url, str) or not url.isascii() or not url.isprintable() or not _may_ask(url):
+        return False
+    here, there = urllib.parse.urlsplit(issuer), urllib.parse.urlsplit(url)
+    return there.scheme == "https" or (here.scheme == "http" and (not asked or here.hostname == there.hostname))
+
+
 def ask(provider, db, url, form=None, headers=None, follow=False, until=None, seen=None):
     """One question to the provider: (the status, its headers, the body as bytes). form: what a POST sends. follow: a redirect
     followed (a GET without a secret). seen: a dict that is told how long the connection took and what its encryption is.
@@ -237,9 +253,16 @@ def _json(body):
     """An answer's JSON object, or None for anything else."""
     try:
         value = json.loads(body.decode("utf-8"))
-    except ValueError:
+    except (ValueError, RecursionError):
+        # (The second for lists in lists without end.)
         return None
     return value if isinstance(value, dict) else None
+
+
+def _listed(document, name, otherwise):
+    """A list of the document's, otherwise where it has none of that name or something else there."""
+    said = document.get(name)
+    return said if isinstance(said, list) else otherwise
 
 
 # ------------------------------------------------------------------------------------------------ what it says of itself
@@ -294,12 +317,13 @@ def discover(provider, db=None, fresh=False, until=None, seen=None):
         raise SignInError("issuer_shared", issuer=issuer)
     if named != issuer:
         raise SignInError("issuer_differs", given=issuer, named=named[:300])
-    for name in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
-        # Where people, the client's secret and the keys go: encrypted, or on the server's own network.
-        if not isinstance(said.get(name), str) or not _may_ask(said[name]):
+    for name in ("authorization_endpoint", "token_endpoint", "jwks_uri", "userinfo_endpoint"):
+        # Where people, the client's secret, the keys and what stands for a person go. (Not every provider has the last one.)
+        if not (said.get(name) is None and name == "userinfo_endpoint") \
+                and not _may_name(issuer, said.get(name), asked=name != "authorization_endpoint"):
             raise SignInError("not_oidc", address=at, detail=name)
-    if "code" not in said.get("response_types_supported", ["code"]) \
-            or "authorization_code" not in said.get("grant_types_supported", ["authorization_code"]):
+    if "code" not in _listed(said, "response_types_supported", ["code"]) \
+            or "authorization_code" not in _listed(said, "grant_types_supported", ["authorization_code"]):
         raise SignInError("no_code_flow")
     kept["document"], kept["at"] = said, time.monotonic()
     return said
@@ -366,7 +390,15 @@ def _through(provider, until, work):
     """work(until) through the provider's gate (reach.pass_through)."""
     until = until or reach.within(ANSWER_SECONDS)
     at = reach.at_of(*host_port(provider.settings["issuer"]))
-    return reach.pass_through(provider, at, until, lambda: work(until))
+
+    def looked():
+        """The work, and an answer whose parts are something else than they can be told as one: it has its line in the record."""
+        try:
+            return work(until)
+        except ODD as e:
+            raise SignInError("not_oidc", address=at, detail=type(e).__name__) from e
+
+    return reach.pass_through(provider, at, until, looked)
 
 
 def _with(url, values):
@@ -382,7 +414,7 @@ def exchange(provider, db, document, code, return_url, verifier, until=None):
     client, secret = provider.settings["client_id"], provider.secret_or_empty(db, "client_secret")
     form = {"grant_type": "authorization_code", "code": code, "redirect_uri": return_url, "code_verifier": verifier}
     headers = {}
-    ways = document.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
+    ways = _listed(document, "token_endpoint_auth_methods_supported", None) or ["client_secret_basic"]
     if not secret:
         # A client without a secret: the verifier alone says that the code is ours.
         form["client_id"] = client
@@ -429,7 +461,7 @@ def check_token(provider, db, token, nonce, until=None):
         raise SignInError("token_bad", detail="no ID token")
     try:
         header = jwt.get_unverified_header(token)
-    except jwt.PyJWTError as e:
+    except (jwt.PyJWTError, *ODD) as e:
         raise SignInError("token_bad", detail=type(e).__name__) from e
     algorithm = header.get("alg")
     if "crit" in header:
@@ -449,15 +481,17 @@ def check_token(provider, db, token, nonce, until=None):
         # For another client, or for several with nothing that says it was made for this one.
         raise SignInError("token_audience", client=client)
     times = {name: claims.get(name) for name in ("iat", "exp", "nbf")}
-    if not all(isinstance(times[n], (int, float)) and not isinstance(times[n], bool) for n in ("iat", "exp")):
+    # (Not NaN, not infinity, and no number of a thousand digits, which JSON has room for too.)
+    is_time = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < TIME_MOST
+    if not (is_time(times["iat"]) and is_time(times["exp"])):
         raise SignInError("token_bad", detail="exp, iat")
-    begins = max(times["iat"], times["nbf"] if isinstance(times["nbf"], (int, float)) else times["iat"])
+    begins = max(times["iat"], times["nbf"] if is_time(times["nbf"]) else times["iat"])
     if now > times["exp"] + LEEWAY or now < begins - LEEWAY:
         raise SignInError("token_time", seconds=round(abs(now - times["iat"])))
     if not hmac.compare_digest(str(claims.get("nonce") or "").encode("utf-8", "replace"), nonce.encode("ascii")):
         raise SignInError("token_nonce")
     subject = claims.get("sub")
-    if not isinstance(subject, str) or not 0 < len(subject) <= 255:
+    if not mapping.is_subject(subject):
         raise SignInError("token_bad", detail="sub")
     return claims
 
@@ -483,7 +517,7 @@ def _signed_by(provider, db, jwt, token, kid, algorithm, until):
                     "verify_aud": False, "verify_iss": False})
             except jwt.InvalidSignatureError:
                 continue
-            except (jwt.PyJWTError, ValueError, TypeError) as e:
+            except (jwt.PyJWTError, *ODD) as e:
                 raise SignInError("token_bad", detail=type(e).__name__) from e
     raise SignInError("token_signature")
 
@@ -540,6 +574,6 @@ def sign_out_url(db, provider, back, state=""):
         return ""
     said = discover_for_sign_in(provider, db)
     url = said.get("end_session_endpoint")
-    if not isinstance(url, str) or not _may_ask(url):
+    if not _may_name(provider.settings["issuer"], url, asked=False):
         return ""
     return _with(url, {"client_id": provider.settings["client_id"], "post_logout_redirect_uri": back, **({"state": state} if state else {})})

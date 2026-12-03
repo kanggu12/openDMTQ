@@ -988,6 +988,8 @@ erDiagram
     INTEGER off
     INTEGER guid
     INTEGER signed_out_at "sign-ins made before it no longer count"
+    TEXT admin_by "the sign-in service that gave the admin rights"
+    INTEGER admin_until "when those end"
   }
   ApiToken {
     TEXT id PK "the token's first part"

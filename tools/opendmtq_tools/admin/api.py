@@ -998,7 +998,7 @@ def account_rows():
     """Every account, and the game's players to link one to, as the Accounts page reads them."""
     with db() as con:
         choices = auth.game_players(con)
-        rows = con.execute("SELECT name, note, admin, created_at, signed_in_at, off, guid FROM SiteUser ORDER BY name COLLATE NOCASE").fetchall()
+        rows = accounts.listing(con)
     return rows, choices
 
 
@@ -1006,7 +1006,8 @@ def account_view(row, choices):
     """An account."""
     names = dict(choices)
     # The setup's note in English, whichever language it was made in.
-    return {"name": row["name"], "note": accounts.note_words(row["note"]), "admin": bool(row["admin"]), "enabled": not row["off"], "created_at": row["created_at"],
+    return {"name": row["name"], "note": accounts.note_words(row["note"]), "admin": bool(row["admin"]),
+            "admin_until": row["admin_until"], "admin_service": row["admin_service"] or None, "enabled": not row["off"], "created_at": row["created_at"],
             "signed_in_at": row["signed_in_at"], "player": row["guid"], "player_name": names.get(row["guid"]) if row["guid"] is not None else None}
 
 

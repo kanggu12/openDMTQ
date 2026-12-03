@@ -13,6 +13,7 @@ import contextlib
 import os
 import re
 import ssl
+import stat
 import tempfile
 
 from .errors import SignInError
@@ -41,11 +42,14 @@ def text_of(value, why="ca_unreadable"):
     if is_text(value):
         return value
     try:
-        # A path to something else (a device, a disk image) is never read whole.
-        if os.path.getsize(value) > MAX:
+        # A file alone, and no more of it than a certificate can be: a device has no size and no end, a pipe waits for someone.
+        if not stat.S_ISREG(os.stat(value).st_mode):
+            raise OSError("not a file")
+        with open(value, "rb") as f:
+            read = f.read(MAX + 1)
+        if len(read) > MAX:
             raise OSError("too large")
-        with open(value, encoding="ascii", errors="replace") as f:
-            return f.read()
+        return read.decode("ascii", "replace")
     except (OSError, ValueError) as e:
         raise SignInError(why, path=value) from e
 
@@ -117,7 +121,11 @@ def context(settings, secrets=None):
     secrets = secrets or {}
     ca = settings.get("ca")
     try:
-        made = ssl.create_default_context(cadata="\n".join(CERT.findall(text_of(ca)))) if ca else ssl.create_default_context()
+        found = CERT.findall(text_of(ca)) if ca else []
+        if ca and not found:
+            # An emptied file, or another one in its place: the ssl module would take the system's authorities for none.
+            raise ValueError("no certificate in it")
+        made = ssl.create_default_context(cadata="\n".join(found)) if ca else ssl.create_default_context()
     except (ssl.SSLError, ValueError) as e:
         raise SignInError("ca_unreadable", path=_named(ca)) from e
     # One answer for a certificate on every Python: from 3.13 the default refuses an office's own authority that was made

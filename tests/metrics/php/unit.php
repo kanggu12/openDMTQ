@@ -235,6 +235,12 @@ $put('000000000005', 'metrics', 'cid', 0, 1000);
 $put('000000000006', 'metrics', 'ann', 0, 999);
 $put('000000000007', 'other', 'ann', 0, 1000);
 $put('000000000008', 'metrics', 'owner', 1, null);
+$db->run("INSERT INTO SiteUser (name, pass, admin, created_at, off, admin_by, admin_until) VALUES ('dan', 'x', 1, 1000, 0, 'a-service', :t)", [':t' => time() - 1]);
+$db->run("INSERT INTO SiteUser (name, pass, admin, created_at, off, admin_by, admin_until) VALUES ('eli', 'x', 1, 1000, 0, 'a-service', :t)", [':t' => time() + 3600]);
+$put('000000000009', 'metrics', 'dan', 0, 1000);
+$put('00000000000a', 'metrics', 'eli', 0, 1000);
+check_same('MON-008 admin rights that a sign-in service gave: over, and not yet',
+    [false, true], [OdqMetrics::tokenWorks($tok('000000000009'), $db), OdqMetrics::tokenWorks($tok('00000000000a'), $db)]);
 check_same('MON-008 an account\'s token of the metrics, read and write scopes works',
     [true, true, true], [OdqMetrics::tokenWorks($tok('000000000001'), $db), OdqMetrics::tokenWorks($tok('000000000002'), $db),
         OdqMetrics::tokenWorks($tok('000000000003'), $db)]);

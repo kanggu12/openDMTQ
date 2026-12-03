@@ -128,10 +128,17 @@ def from_another_site():
     return (urllib.parse.urlsplit(origin).hostname or "") != (urllib.parse.urlsplit(visited()).hostname or "").lower()
 
 
+def is_picture():
+    """Whether the browser says that a page asked for this as a part of itself (a picture, a script, a frame): nobody is leaving
+    for anywhere. A browser too old to say anything is taken for a visitor."""
+    return request.headers.get("Sec-Fetch-Dest", "document") != "document"
+
+
 def page_of(door, page):
     """page where it is one this door may go on to, else the door's first one: a path of this server, never an address."""
     page = str(page or "")
-    fits = len(page) <= PAGE_MOST and (page.startswith(core.BASE + "/") if door == "admin" else bool(SITE_PAGE.match(page)))
+    # (A line end or the like in it is no address' and would be refused where the browser is sent on.)
+    fits = len(page) <= PAGE_MOST and page.isprintable() and (page.startswith(core.BASE + "/") if door == "admin" else bool(SITE_PAGE.match(page)))
     return page if fits else HOME.get(door, "/opendmtq/")
 
 
@@ -212,6 +219,9 @@ def sso_start():
     """A browser leaves for a service: ?provider=, door= and next= (the admin pages, the site) or port= and challenge= (the PC
     client, which listens there and keeps the challenge's verifier)."""
     door, provider_id = request.args.get("door", ""), request.args.get("provider", "")[:64]
+    if is_picture():
+        # Before anything is counted: another site's page with a few hundred pictures would keep a whole office out.
+        return "", 403
     if door not in DOORS:
         return stopped("", "refused", "bad_request", provider_id, {})
     if door == "launcher":

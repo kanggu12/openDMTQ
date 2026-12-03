@@ -9,6 +9,7 @@ what its own screens call them, and which return addresses it takes."""
 import datetime
 import ipaddress
 import string
+import time
 import urllib.parse
 
 from flask import render_template, session
@@ -343,7 +344,8 @@ def local_accounts():
     """How many accounts this server has, and how many of them have admin rights (None for a database that is away)."""
     try:
         with db() as con:
-            row = con.execute("SELECT COUNT(*), COALESCE(SUM(admin), 0) FROM SiteUser").fetchone()
+            row = con.execute("SELECT COUNT(*), COALESCE(SUM(CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END), 0) "
+                              "FROM SiteUser", (int(time.time()),)).fetchone()
             return {"accounts": int(row[0]), "admins": int(row[1])}
     except DB_ERRORS:
         return None

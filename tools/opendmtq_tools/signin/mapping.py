@@ -10,13 +10,17 @@ The rules are read in their order and the first that fits decides; the default s
 
 A rule's group is the whole of what a provider calls one: its name (opendmtq-admins), its path (/staff/opendmtq-admins) or its
 place in a directory (cn=opendmtq-admins,ou=groups,dc=example,dc=com). A name alone is a path with nothing before it, or the
-one group of that name in a directory: whoever may make groups somewhere else there makes no admin with one called alike. A
-provider whose rules name no admin leaves an account's admin
-rights as the Accounts page gives them: the owner makes someone an admin there, and their next sign-in does not undo it."""
+one group of that name in a directory: whoever may make groups somewhere else there makes no admin with one called alike.
+
+Where the rules name admins, every sign-in gives or takes the rights, and what is given ends RIGHTS_LAST seconds after the
+person's last sign-in through the provider: someone who is switched off there never comes back to have them taken. A provider
+whose rules name no admin leaves an account's admin rights as the Accounts page gives them: the owner makes someone an admin
+there, and their next sign-in does not undo it."""
 
 import re
 import secrets
 import time
+import unicodedata
 
 from . import links
 from .errors import SignInError
@@ -28,14 +32,32 @@ ID_LEAST, ID_MOST = 3, 20
 # the site's cookie and the admin session are made with, so that a new one ends every session of the account.
 EXTERNAL = "external:"
 
+# How long the admin rights last that the rules gave: thirty days from the person's last sign-in through the provider.
+RIGHTS_LAST = 30 * 86400
+
 # How often a sign-in begins again when another one changed what it had just read (a crowd of new people of one name).
 AGAIN = 20
+
+# The longest lasting id a person may have: what the links' column takes.
+SUBJECT_MOST = 255
 
 # A place in a directory: an attribute and its value, then the rest.
 PLACE = re.compile(r"[A-Za-z][A-Za-z0-9.-]*\s*=\s*((?:[^,\\]|\\.)+)")
 
 # The claims a person's login is looked for in, where the owner named none (AD FS and Entra ID give upn, others the first).
 LOGIN_CLAIMS = ("preferred_username", "upn", "unique_name", "nickname")
+
+
+def plain_text(said):
+    """What a provider calls someone, as every page and every database can have it: without control characters and halves of a
+    letter."""
+    return "".join(c for c in said if unicodedata.category(c) not in ("Cc", "Cs"))
+
+
+def is_subject(said):
+    """Whether a provider's lasting id of a person is one that every database keeps as it is: cut or changed, two people could
+    become one."""
+    return isinstance(said, str) and 0 < len(said) <= SUBJECT_MOST and plain_text(said) == said
 
 
 class Person:
@@ -46,10 +68,10 @@ class Person:
 
     def __init__(self, subject, login="", name="", email="", groups=(), claims=None, cut=False, named=()):
         self.subject = subject
-        self.login = login
-        self.name = name
-        self.email = email
-        self.groups = list(groups)
+        self.login = plain_text(login)
+        self.name = plain_text(name)
+        self.email = plain_text(email)
+        self.groups = [plain_text(g) for g in groups]
         self.claims = dict(claims or {})
         self.cut = cut
         self.named = set(named)
@@ -231,20 +253,25 @@ def _linked(tx, provider, person, account, role, door, owner):
         return "provider_gone"
     if links.account_of(tx, provider.id, person.subject) != account:
         return None
-    row = tx.row("SELECT name, pass, admin, off FROM SiteUser WHERE name = ?", (account,))
+    row = tx.row("SELECT name, pass, admin, off, admin_until FROM SiteUser WHERE name = ?", (account,))
     if row is None:
         # The account is gone and its link stayed: the person is a new one.
         links.unlink(tx, provider.id, account)
         return None
-    name, kept, admin, off = row[0], row[1], bool(row[2]), bool(row[3])
+    name, kept, admin, off, until = row[0], row[1], bool(row[2]), bool(row[3]), row[4]
     if name.casefold() == owner.casefold():
         # Made or linked before the owner took that ID: whoever signs in by it on the site is the owner.
         return "owners_id"
-    if rules_give_admin(provider.rules) and admin != (role == "admin"):
+    if rules_give_admin(provider.rules) and not (role == "admin" and admin and until is None):
         # Given or taken away before anything else is decided: rights that are gone at the provider are gone here too, with the
-        # account's sessions on the admin pages and its API tokens, which go by them.
+        # account's sessions on the admin pages and its API tokens, which go by them. Rights that the Accounts page gave stay as
+        # they are, without an end, while the rules say the same.
         admin = role == "admin"
-        tx.execute("UPDATE SiteUser SET admin = ? WHERE name = ?", (int(admin), name))
+        tx.execute("UPDATE SiteUser SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?",
+                   (int(admin), provider.id if admin else "", int(time.time()) + RIGHTS_LAST if admin else None, name))
+    elif admin and until is not None and until <= time.time():
+        # Given by rules that name no admins any more, or by another provider, and over.
+        admin = False
     if role == "refuse":
         # They may not come in any more: what they are signed in with elsewhere ends too. An account with a password of its
         # own keeps it, as that way in is not the provider's.
@@ -268,8 +295,9 @@ def _made(tx, provider, person, name, role):
     if links.account_of(tx, provider.id, person.subject) is not None or is_taken(tx, name):
         return None
     now = int(time.time())
-    tx.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at) VALUES (?, ?, ?, ?, ?, ?)",
-               (name, external_pass(), provider.name, int(role == "admin"), now, now))
+    admin = role == "admin"
+    tx.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+               (name, external_pass(), provider.name, int(admin), now, now, provider.id if admin else "", now + RIGHTS_LAST if admin else None))
     links.put(tx, provider.id, person.subject, name, person.who)
     links.seen(tx, provider.id, person.subject, person.who)
-    return Settled(name, role == "admin", made=True)
+    return Settled(name, admin, made=True)

@@ -402,6 +402,12 @@ def account_stamp(stored):
     return hashlib.sha256(stored.encode("utf-8")).hexdigest()[:20]
 
 
+# An account's admin rights as they are at the moment given as its parameter, which every page and token goes by: those that a
+# sign-in service's rules gave end a while after the person's last sign-in through it (admin_until), as whoever is switched off
+# there never comes back to be told so.
+ADMIN_NOW = "CASE WHEN admin = 1 AND (admin_until IS NULL OR admin_until > ?) THEN 1 ELSE 0 END AS admin"
+
+
 def account_find(name):
     """An account by its ID, whatever the letter case, as a row; None when there is none or no database to ask."""
     if not ACCOUNT_NAME.fullmatch(name or ""):
@@ -409,13 +415,10 @@ def account_find(name):
     try:
         with db() as con:
             # Its columns named (a network database's own row number is no part of an account).
-            return con.execute(f"SELECT {', '.join(ACCOUNT_COLUMNS)} FROM SiteUser WHERE name = ?", (name,)).fetchone()
+            return con.execute("SELECT name, pass, note, " + ADMIN_NOW + ", created_at, signed_in_at, off, guid, signed_out_at, admin_until "
+                               "FROM SiteUser WHERE name = ?", (int(time.time()), name)).fetchone()
     except DB_ERRORS:
         return None
-
-
-# The accounts' columns: what an account's row is read with, guid and the sign-out moment with them.
-ACCOUNT_COLUMNS = ("name", "pass", "note", "admin", "created_at", "signed_in_at", "off", "guid", "signed_out_at")
 
 
 def game_players(con):

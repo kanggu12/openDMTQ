@@ -29,8 +29,6 @@ GROUPS_MOST = 500
 
 # The longest answer to one question, in bytes: a person in thousands of groups has a tenth of it.
 ANSWER_MOST = 4 << 20
-# The longest lasting id a person may have: what the links' column takes.
-SUBJECT_MOST = 255
 
 # What a group is in any directory: by its kind, or by having members.
 GROUP = ("(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=posixGroup)"
@@ -376,7 +374,7 @@ class Directory:
         raw = (has.get(s["attr_id"].lower()) or [b""])[0]
         # Active Directory's objectGUID is 16 bytes, shown everywhere as the text its tools make of them.
         subject = str(uuid.UUID(bytes_le=bytes(raw))) if s["attr_id"].lower() == "objectguid" and len(raw) == 16 else text_of(raw)
-        if not subject or len(subject) > SUBJECT_MOST or re.search(r"[\x00-\x1f\x7f]", subject):
+        if not mapping.is_subject(subject):
             # None, or one that no database keeps as it is: cut or changed it could be another person's.
             raise SignInError("no_subject", attribute=s["attr_id"])
         attributes = {name: [text_of(v) for v in values] for name, values in has.items()}

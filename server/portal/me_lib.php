@@ -56,7 +56,7 @@ function me_account(): ?array
     }
     // The setup's own note in the reader's language; any other as the owner typed it.
     $note = (string)($row['note'] ?? '');
-    return ['id' => (string)$row['name'], 'owner' => false, 'admin' => !empty($row['admin']),
+    return ['id' => (string)$row['name'], 'owner' => false, 'admin' => account_rights($row),
             'note' => in_array($note, ME_SETUP_NOTES, true) ? tp('me.setup_note') : $note,
             'made' => isset($row['created_at']) ? (int)$row['created_at'] : null,
             'last_in' => isset($row['signed_in_at']) ? (int)$row['signed_in_at'] : null,

@@ -112,6 +112,8 @@ check_same('PAGE-303 a forged score counts as the most the game shows', 21474836
 check_same('PAGE-303 a best without a grade is counted as no S, as SQLite counts it', 1, $players[4]['s_count'] ?? null);
 check_same('PAGE-303 the banned player is never on air', [1 => true, 2 => true], $sqlite['live_on_air'] ?? null);
 check_same('PAGE-303 an account in other letters is the same account', $sqlite['site_account Ann'] ?? 'none', $sqlite['site_account ANN'] ?? null);
+check_same('PAGE-303 admin rights that a sign-in service gave: over, and not yet', [0, 1],
+    [(int)($sqlite['site_account gina']['admin'] ?? -1), (int)($sqlite['site_account hugo']['admin'] ?? -1)]);
 check('PAGE-303 a second phone\'s device id finds its player', ($sqlite['live_player dev-8']['guid'] ?? null) === 1);
 
 // The site's changes, on this database (its rows seeded again by them): SQLite's own file, else the server under test.

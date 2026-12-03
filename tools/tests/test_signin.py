@@ -226,6 +226,14 @@ class Certificates(unittest.TestCase):
         self.assertEqual(made.cert_store_stats()["x509"], 1)
         self.assertEqual({n for n in set(os.listdir(tempfile.gettempdir())) - before if n.startswith("odq-signin-")}, set())
         self.assertEqual(why_of(certs.context, {"ca": "/no/such/file.pem"}), "ca_unreadable")
+        # Emptied, or another file in its place: never the system's own authorities for it. No device is read, and no pipe waited for.
+        empty, pipe = os.path.join(self.folder, "empty.pem"), os.path.join(self.folder, "pipe.pem")
+        open(empty, "w").close()
+        os.mkfifo(pipe)
+        with open(os.path.join(self.folder, "huge.pem"), "wb") as f:
+            f.write(b" " * (certs.MAX + 1))
+        for other in (empty, pipe, "/dev/zero", self.folder, self.files["key"], f.name, "-----BEGIN CERTIFICATE-----"):
+            self.assertEqual(why_of(certs.context, {"ca": other}), "ca_unreadable", other)
         self.assertEqual(why_of(certs.context, {"client_cert": self.files["cert"]}, {"client_key": self.files["other"]}), "client_cert_unreadable")
 
 

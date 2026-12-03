@@ -20,6 +20,7 @@ from tests import test_signin_providers as made
 HAVE = made.HAVE and importlib.util.find_spec("flask") is not None
 if HAVE:
     from opendmtq_tools import admin, metrics
+    from opendmtq_tools.admin import sso
     from opendmtq_tools.signin import events, flows, handoff, ldap, links, oidc, providers, reach
     from opendmtq_tools.signin.errors import SignInError
     from opendmtq_tools.signin.mapping import Person
@@ -348,6 +349,24 @@ class Doors(unittest.TestCase):
                     self.assertIsNone(links.account_of(con, self.p.id, "person-1"))
                     con.execute("DELETE FROM SiteUser")
 
+    def test_a_page_full_of_pictures(self):
+        # SSO-066: another site's page with a few hundred pictures that are this server's way to a service: none begins a sign-in or
+        # is counted, and the people of that address sign in as before. A browser that says nothing of itself is a visitor.
+        left = f"{HOME}/opendmtq/sso/start?" + urllib.parse.urlencode({"provider": self.p.id, "door": "site"})
+        ask = lambda dest, **more: self.get(left, admin.app.test_client(), headers={**({"Sec-Fetch-Dest": dest} if dest else {}), **more}).status_code
+        with mock.patch.object(handoff, "STARTS", 3):
+            for dest in ("image", "script", "iframe", "empty", "style"):
+                self.assertEqual([ask(dest, **{"Sec-Fetch-Site": "cross-site"}) for _ in range(4)], [403] * 4, dest)
+            self.assertEqual(self.one("SELECT COUNT(*) FROM SignInFlow"), 0)
+            self.assertEqual([ask("document"), ask(""), ask("document", **{"Sec-Fetch-Site": "cross-site"})], [302] * 3)
+
+    def test_a_page_to_go_on_to_that_is_none(self):
+        # SSO-066: a line end in the page a sign-in goes on to: the door's own first page.
+        for door, first in (("admin", "/opendmtq/admin/"), ("site", "/opendmtq/")):
+            for page in ("accounts\r\nSet-Cookie: a=b", "accounts\0", "accounts\u2028x"):
+                with admin.app.test_request_context():
+                    self.assertEqual(sso.page_of(door, ("/opendmtq/admin/" if door == "admin" else "/opendmtq/") + page), first)
+
     def test_rights_that_are_gone(self):
         # SSO-067: an admin taken out of the group of a server that lets no one else in: at their next sign-in, which is refused,
         # the rights are gone too, with the admin pages they have open, their API tokens and what their own password opens.
@@ -372,6 +391,50 @@ class Doors(unittest.TestCase):
         self.assertEqual((ask(), self.get("/opendmtq/admin/accounts").status_code), (401, 302))
         self.post("/opendmtq/admin/login", {"name": "sena", "password": "her own one"}, other)
         self.assertEqual(self.get("/opendmtq/admin/accounts", other).status_code, 302)
+
+    def test_rights_that_end(self):
+        # SSO-067: an admin by the service's group who is switched off there never signs in again to lose the rights: thirty days
+        # after the last time they are over, with the open admin pages and the API tokens.
+        accounts = lambda: {a["name"]: (a["admin"], a["admin_until"], a["admin_service"]) for a in self.get(
+            "/opendmtq/api/v1/accounts", admin.app.test_client(), headers={"Authorization": "Bearer " + owners}).get_json()["items"]}
+
+        def passes(seconds):
+            """That much time, for the account's rights."""
+            with admin.core.db() as con:
+                con.execute("UPDATE SiteUser SET admin_until = admin_until - ? WHERE name = 'sena'", (seconds,))
+
+        with admin.app.test_request_context():
+            owners = admin.tokens.make("owner's", "write", (admin.core.ADMIN_USER, True, None))[1]
+        self.there.claims = {"groups": ["/boss"]}
+        began = int(time.time())
+        self.there_and_back(self.start("admin"))
+        rights, until, service = accounts()["sena"]
+        self.assertEqual((rights, service, 0 <= until - began - 30 * 86400 <= 60), (True, "Office", True))
+        with admin.app.test_request_context():
+            token = admin.tokens.make("deploy", "write", ("sena", False, self.one("SELECT created_at FROM SiteUser WHERE name = 'sena'")))[1]
+        ask = lambda: self.get("/opendmtq/api/v1/accounts", admin.app.test_client(), headers={"Authorization": "Bearer " + token}).status_code
+        works = lambda: (ask(), self.get("/opendmtq/admin/accounts").status_code)
+        passes(30 * 86400 - 300)
+        self.assertEqual(works(), (200, 200))
+        # At the site too the sign-in moves the end on.
+        other = admin.app.test_client()
+        self.there_and_back(self.start("site", other), other)
+        passes(30 * 86400 - 300)
+        self.assertEqual(works(), (200, 200))
+        passes(300)
+        self.assertEqual(works(), (401, 302))
+        self.assertEqual(accounts()["sena"], (False, self.one("SELECT admin_until FROM SiteUser WHERE name = 'sena'"), "Office"))
+        self.assertEqual(self.get("/opendmtq/admin/accounts", admin.app.test_client()).status_code, 302)
+        # They were on leave: the next sign-in gives the rights again, and the token works as before.
+        self.there_and_back(self.start("admin"))
+        self.assertEqual(works(), (200, 200))
+        # Given on the Accounts page, by the API here: no end, and a sign-in that says the same gives them none.
+        change = lambda to: admin.app.test_client().post(f"/opendmtq/api/v1/accounts/sena/make-{to}", base_url=HOME,
+                                                         headers={"Authorization": "Bearer " + owners}).status_code
+        self.assertEqual((change("admin"), accounts()["sena"]), (200, (True, None, None)))
+        self.there_and_back(self.start("admin"))
+        self.assertEqual(accounts()["sena"], (True, None, None))
+        self.assertEqual((change("player"), accounts()["sena"], ask()), (200, (False, None, None), 401))
 
     def test_the_owners_id(self):
         # SSO-067: an account of someone else that the owner's new ID is the same as: its person is told so at every door, and

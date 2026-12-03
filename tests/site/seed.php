@@ -88,13 +88,17 @@ foreach ($plays as [$guid, $chart, $score, $grade, $judgement, $record, $at, $ke
 // player 3, one switched off linked to player 2, one linked to the banned player 5, one more linked to none. Their
 // passwords are made-up hashes
 // of the site's own form (pbkdf2_sha256$rounds$salt$hash) of "pass-<name>", 1,000 rounds to keep the tests quick.
-$accounts = [['Ann', 1, 0, 0], ['bob', null, 0, 0], ['Carol', 3, 1, 0], ['dave', 2, 0, 1], ['eve', 5, 0, 0], ['fred', null, 0, 0]];
+$accounts = [['Ann', 1, 0, 0], ['bob', null, 0, 0], ['Carol', 3, 1, 0], ['dave', 2, 0, 1], ['eve', 5, 0, 0], ['fred', null, 0, 0],
+    ['gina', null, 1, 0], ['hugo', null, 1, 0]];
 foreach ($accounts as [$name, $guid, $admin, $off]) {
     $salt = substr(hash('sha256', "salt-$name"), 0, 32);
     $pass = 'pbkdf2_sha256$1000$' . $salt . '$' . hash_pbkdf2('sha256', "pass-$name", hex2bin($salt), 1000, 64);
     $db->run('INSERT INTO SiteUser (name, pass, note, admin, created_at, off, guid) VALUES (:n, :p, :note, :a, :t, :o, :g)',
         [':n' => $name, ':p' => $pass, ':note' => '', ':a' => $admin, ':t' => $month, ':o' => $off, ':g' => $guid]);
 }
+// The last two's admin rights came from a sign-in service: gina's are over, hugo's last a while.
+$db->run("UPDATE SiteUser SET admin_by = 'a-service', admin_until = :t WHERE name = 'gina'", [':t' => $now - 1]);
+$db->run("UPDATE SiteUser SET admin_by = 'a-service', admin_until = :t WHERE name = 'hugo'", [':t' => $now + 86400]);
 // Carol's API token, kept under her ID (it moves with a new ID); the owner's, which never does.
 $db->run("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t1', 'nightly', 'read', 'h1', 'Carol', 0, :t)", [':t' => $month]);
 $db->run("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t2', 'owner', 'write', 'h2', 'Carol', 1, :t)", [':t' => $month]);

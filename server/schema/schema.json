@@ -300,7 +300,7 @@
     },
     {
       "name": "SiteUser",
-      "about": "The site's accounts, made on the Accounts page: the ID (case-free), the password's PBKDF2-SHA256, admin rights, the sign-ins' times, and the game player the account is (guid).",
+      "about": "The site's accounts, made on the Accounts page or at a person's first sign-in through a sign-in service: the ID (case-free), the password's PBKDF2-SHA256, admin rights, the sign-ins' times, and the game player the account is (guid). admin_by and admin_until: the service whose rules gave the admin rights and the moment they end, which every sign-in through it moves on; empty and NULL for rights given on the Accounts page, which have no end.",
       "backup": true,
       "columns": [
         {"name": "name", "type": "nocase:255", "null": false, "sqlite": "TEXT PRIMARY KEY COLLATE NOCASE"},
@@ -311,7 +311,9 @@
         {"name": "signed_in_at", "type": "int", "sqlite": "INTEGER"},
         {"name": "off", "type": "int", "null": false, "default": "0", "sqlite": "INTEGER NOT NULL DEFAULT 0"},
         {"name": "signed_out_at", "type": "int", "sqlite": "INTEGER"},
-        {"name": "guid", "type": "int", "sqlite": "INTEGER"}
+        {"name": "guid", "type": "int", "sqlite": "INTEGER"},
+        {"name": "admin_by", "type": "key:64", "null": false, "default": "''", "since": 2},
+        {"name": "admin_until", "type": "int", "since": 2}
       ],
       "primary": ["name"],
       "sqlite_constraints": [],
@@ -694,7 +696,7 @@
       "version": 2,
       "name": "0.13.0: the sign-in providers, whose accounts are whose, and the sign-ins through them",
       "steps": [
-        {"do": "create", "about": "IdentityProvider, IdentityLink, SignInFlow and SignInEvent with their indexes"},
+        {"do": "create", "about": "IdentityProvider, IdentityLink, SignInFlow and SignInEvent with their indexes, and SiteUser's admin_by and admin_until"},
         {"do": "php", "name": "signin_key", "about": "the key the providers' secrets are encrypted with (ServerKey secrets), made with the database as the others are"}
       ]
     }

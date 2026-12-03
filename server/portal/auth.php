@@ -59,12 +59,20 @@ function site_account(string $name): ?array
     // start's migrations give a table from before the link or before Sign out everywhere else the columns it lacked
     // (server/schema/schema.json).
     try {
-        return $db->row('SELECT name, pass, off, admin, guid, signed_out_at FROM SiteUser WHERE name = :name', [':name' => $name]);
+        $row = $db->row('SELECT name, pass, off, admin, admin_until, guid, signed_out_at FROM SiteUser WHERE name = :name', [':name' => $name]);
+        return $row === null ? null : ['admin' => account_rights($row) ? 1 : 0] + $row;
     } catch (OdqDbError $e) {
         // No table to read (a database the start has not prepared): no accounts, and why in the log.
         site_db_error('the site cannot read its accounts', $e);
         return null;
     }
+}
+
+/* Whether an account's row has admin rights now: those that a sign-in service's rules gave end a while after the person's last
+   sign-in through it (admin_until; null for rights that the Accounts page gave), as the admin pages take them. */
+function account_rights(array $row): bool
+{
+    return !empty($row['admin']) && (!isset($row['admin_until']) || (int)$row['admin_until'] > time());
 }
 
 /* The owner's account as the admin pages wrote it into the database (the server's owner key: {"name", "pass"}, the ID and

@@ -657,6 +657,9 @@ SHAPES = {
         Field("name", "string", "Its ID."),
         Field("note", "string", "Whom it is for (admins only see this)."),
         Field("admin", "boolean", "True when it also opens the admin pages."),
+        Field("admin_until", "integer", "When the admin rights that a sign-in service gave end, or ended, unless the person signs in through it "
+                                        "again (Unix time). Null for rights given here, which have no end, and for an account without any.", nullable=True),
+        Field("admin_service", "string", "The name of that service.", nullable=True),
         Field("enabled", "boolean", "True when it can sign in."),
         Field("created_at", "integer", "When it was made (Unix time)."),
         Field("signed_in_at", "integer", "When it last signed in (Unix time).", nullable=True),

@@ -104,7 +104,7 @@ def listing():
         rows = [dict(r) for r in con.execute("SELECT id, name, scope, admin, owner, admin_since, created_at, used_at FROM ApiToken "
                                              "ORDER BY created_at DESC, id")]
         # Each admin's account once, for every token of theirs.
-        accounts = {r["name"].lower(): r for r in con.execute("SELECT name, admin, off, created_at FROM SiteUser")}
+        accounts = {r["name"].lower(): r for r in con.execute("SELECT name, " + auth.ADMIN_NOW + ", off, created_at FROM SiteUser", (int(time.time()),))}
     for row in rows:
         row["owner"] = bool(row["owner"])
         row["works"] = works(row, accounts.get(row["admin"].lower()))

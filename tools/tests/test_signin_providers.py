@@ -30,7 +30,7 @@ from .test_data_common import FreshDatabases
 try:
     import jwt
     from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+    from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
     HAVE = True
 except ImportError:
     HAVE = False
@@ -415,6 +415,10 @@ class OpenIdConnect(SignedIn):
                 ("no codes", {"response_types_supported": ["id_token"]}, "no_code_flow"),
                 ("keys without encryption on the internet", {"jwks_uri": "http://keys.example.com/certs"}, "not_oidc"),
                 ("a token address that is none", {"token_endpoint": "file:///etc/passwd"}, "not_oidc"),
+                ("a token address of another computer", {"token_endpoint": "http://169.254.169.254/token"}, "not_oidc"),
+                ("keys of another computer", {"jwks_uri": "http://192.168.1.1/certs"}, "not_oidc"),
+                ("a person's claims on another one", {"userinfo_endpoint": "http://192.168.1.1/me"}, "not_oidc"),
+                ("a number for an address", {"userinfo_endpoint": 5}, "not_oidc"),
                 ("no token address", {"token_endpoint": None}, "not_oidc")):
             with self.subTest(what):
                 self.there.document = {**kept, **document}
@@ -443,6 +447,73 @@ class OpenIdConnect(SignedIn):
         self.there.forms.clear()
         self.assertEqual(self.why_of(oidc.exchange, p, self.db, oidc.discover(p, self.db), "c", RETURN, "v"), "not_oidc")
         self.assertEqual(len(self.there.forms), 1)
+
+    def test_an_encrypted_service_stays_encrypted(self):
+        # SSO-075: a service at https names no address without it, on the server's own network neither.
+        issuer = "https://id.example.com/main"
+        right = {"issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/certs",
+                 "end_session_endpoint": "http://192.168.1.1/out"}
+        p = trial.Tried("oidc", {"settings": {"issuer": issuer, "client_id": "c"}}, None)
+        for name in ("authorization_endpoint", "token_endpoint", "jwks_uri", "userinfo_endpoint", ""):
+            oidc._kept.clear()
+            said = {**right, **({name: "http://192.168.1.1/x"} if name else {})}
+            with mock.patch.object(oidc, "ask", return_value=(200, {}, json.dumps(said).encode())):
+                self.assertEqual(self.why_of(oidc.discover, p), "not_oidc" if name else "", name)
+                if not name:
+                    self.assertEqual(oidc.sign_out_url(None, p, "https://dmtq.example.com/"), "")
+
+    def test_answers_that_are_odd(self):
+        # SSO-074: whatever a service sends, the visitor reads what became of it and the record has a line for each: nothing goes
+        # through as an error of this server's own, and no name is kept that a page or a database cannot have.
+        far = json.dumps({"a": 1})[:-1].encode() + b', "b": ' + b"[" * 200000 + b"]" * 200000 + b"}"
+        path = urllib.parse.urlsplit(self.there.issuer).path
+
+        def raw(payload, header=None):
+            """A token with that very payload, rightly signed."""
+            parts = b64(json.dumps({"alg": "RS256", "kid": "first"}).encode() if header is None else header) + "." + b64(payload)
+            return parts + "." + b64(KEYS["rsa"].sign(parts.encode(), padding.PKCS1v15(), hashes.SHA256()))
+
+        text = lambda **claims: json.dumps({k: v for k, v in self.there.whole(**claims).items()})
+        huge = "1" + "0" * 400
+        for db in self.dbs:
+            self.db = db
+            for what, why, change in (
+                    ("a time without end", "token_bad", {"token": lambda: raw(text(iat=7).replace('"iat": 7', '"iat": Infinity').encode())}),
+                    ("no number", "token_bad", {"token": lambda: raw(text(exp=7).replace('"exp": 7', '"exp": NaN').encode())}),
+                    ("a time of 400 digits", "token_bad", {"token": lambda: raw(text(iat=7).replace('"iat": 7', '"iat": ' + huge).encode())}),
+                    ("a beginning of 400 digits", "", {"token": lambda: raw(text(nbf=7).replace('"nbf": 7', '"nbf": ' + huge).encode())}),
+                    ("lists in lists in the token", "token_bad", {"token": lambda: raw(far)}),
+                    ("lists in lists in its header", "token_bad", {"token": lambda: raw(b"{}", far)}),
+                    ("half a letter in the id", "token_bad", {"claims": {"sub": "a\ud800"}}),
+                    ("a zero in the id", "token_bad", {"claims": {"sub": "a\0b"}}),
+                    ("a line end in the id", "token_bad", {"claims": {"sub": "a\nb"}}),
+                    ("a number as the id", "token_bad", {"claims": {"sub": 7}}),
+                    ("half a letter and a zero in the names", "", {"claims": {"name": "Se\ud800\0na", "preferred_username": "se\0na\udfff",
+                                                                           "email": "\ud800@example.com", "groups": ["\ud800", None, 5, ["x"]]}}),
+                    ("a number for where claims are", "", {"claims": {"_claim_names": 5}}),
+                    ("nothing for the kinds of answers", "", {"document": {"response_types_supported": None, "grant_types_supported": 7,
+                                                                         "token_endpoint_auth_methods_supported": 5}}),
+                    ("lists in lists in the document", "not_oidc", {"answers": {path + "/.well-known/openid-configuration": (200, far)}}),
+                    ("lists in lists in the keys", "no_keys", {"answers": {path + "/certs": (200, far)}}),
+                    ("lists in lists in the tokens", "not_oidc", {"answers": {"/token": (200, far)}}),
+                    ("a key that is none", "token_bad", {"answers": {path + "/certs": (200, {"keys": [
+                        {**public_jwk(KEYS["rsa"], "first"), "e": 5}]})}})):
+                with self.subTest(what, dialect=db.dialect):
+                    self.there.claims, self.there.document, self.there.answers, self.there.token = {}, {}, {}, None
+                    oidc._kept.clear()
+                    self.p = self.provider(db, name=what, settings={"claim_groups": "groups"})
+                    for name, value in change.items():
+                        setattr(self.there, name, value)
+                    try:
+                        arrived = self.go(db, self.p)
+                        self.assertEqual((arrived.why, arrived.outcome == "ok"), (why, not why))
+                        # (One that could not begin has no line: the sign-in page said why.)
+                        self.assertEqual(db.value("SELECT COUNT(*) FROM SignInEvent WHERE provider = ?", (self.p.id,)), 1)
+                        json.dumps(arrived.public(), ensure_ascii=False).encode("utf-8")
+                    except SignInError as e:
+                        self.assertEqual(e.why, why)
+                    providers.remove(db, self.p.id)
+                    db.execute("DELETE FROM SiteUser")
 
     def test_read_once_an_hour(self):
         # SSO-076: a crowd's sign-ins read the document and the keys once; changed settings read them again.
