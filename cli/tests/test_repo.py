@@ -4,6 +4,7 @@ import argparse
 import io
 import ast
 import glob
+import hashlib
 import json
 import os
 import re
@@ -538,6 +539,21 @@ class OneWordingTest(unittest.TestCase):
             self.assertIn("the arrow beside the code opens the transfer code's input, which takes it with **Select**", text, page)
             for gone in ("CONNECT ACCOUNT", "RESTORE DATA"):
                 self.assertNotIn(gone, text, page)
+
+
+class WeightsTest(unittest.TestCase):
+    """The one file of numbers in the repository: the picture enlarger's network, which its script makes out of the file its
+    authors publish. The file here is what the script says comes out, so that nobody changed the one without the other."""
+
+    def test_the_file_is_what_its_script_makes(self):
+        with open(os.path.join(ROOT, "arm32", "tools", "pack_weights.py"), encoding="utf-8") as f:
+            script = f.read()
+        made = re.search(r'^PACKED_SHA256 = "([0-9a-f]{64})"$', script, re.M).group(1)
+        with open(os.path.join(ROOT, "arm32", "desktop", "third_party", "realesrgan", "animevideov3.half"), "rb") as f:
+            packed = f.read()
+        # 621,424 weights of two bytes.
+        self.assertEqual(len(packed), 2 * 621424)
+        self.assertEqual(hashlib.sha256(packed).hexdigest(), made)
 
 
 class NamedDocumentsTest(unittest.TestCase):
