@@ -81,6 +81,13 @@ The pages are in a column down the window's left, under the wordmark and the lau
 ID and the password over their fields, shows the password on **Show** (by the keyboard too), says what is wrong under
 the field it is about, keeps the ID for the next time, and signs in on Enter.
 
+On a server with sign-in services (Google, Microsoft, Keycloak and others) the form has a button for each under it,
+**Sign in with** its name: the service's own page opens in the PC's browser, and once the player has signed in there the
+launcher is signed in. Until then it offers the browser again, the page's address to copy, and **Cancel**; ten minutes
+after the button was pressed the sign-in runs out. The next time, that service's button is the one lit. The ID and
+password of a directory (LDAP, Active Directory) that the server asks go into the form itself, and the line under **Sign
+in** names it.
+
 ### PLAY and your records
 
 **PLAY** asks the server for a newer app first and downloads it when there is one; when the server cannot be asked, the
@@ -165,9 +172,11 @@ when PLAY can go; under **Sound** the last game's sound as the Sound page says i
 version, and a newer one when there is), `--test-server [ADDRESS]` (the connection test of the server PLAY plays on
 or of ADDRESS, each step as it ends; exit 0 when every step passed, 1 when one failed), `--server URL`, `--use-found`
 (Online's **Use this address**: the server moved to the address the last test found it at, its sign-in with it),
-`--sign-in ID` (the password from standard input), `--sign-out`, `--app`, `--records` (PLAY's **My records**),
-`--my-page` (PLAY's **My page on the site**, in the browser), `--set NAME=VALUE`, `--reset-keys` (the Controls page's
-**Reset keys**), `--audio-devices`,
+`--sign-in ID` (the password from standard input), `--sign-in-with [SERVICE]` (that sign-in service's button, by its name
+or its ID as `--status` lists them; without one, the server's only service: the browser opens, the address is printed
+too, and Ctrl+C stops it; exit 0 signed in, 1 stopped, 2 refused), `--sign-out`, `--app`, `--records` (PLAY's **My
+records**), `--my-page` (PLAY's **My page on the site**, in the browser), `--set NAME=VALUE`, `--reset-keys` (the
+Controls page's **Reset keys**), `--audio-devices`,
 `--language en|ko|system`, `--guide`, `--skip-guide` (the guide's **Skip**: the window opens on its pages), `--servers`
 (the servers it knows, as **Online** lists them), `--open-log player|launcher`, `--report FILE` (Help's report, into
 FILE, or into a folder under its own name), `--play`, `--update`, `--forget URL`, `--reset`, `--repair`,
@@ -443,7 +452,8 @@ again, CLOSE ends the game), and goes when the ban is over, the card then saying
     (`lib`), the game's settings and the songs it downloaded (`data`), and the player's log, `player.log`, which starts
     over past 8 MB and keeps the part before as `player.log.1`.
 
-  Scores are kept on the server. The launcher keeps the server's sign-in cookie, never the password.
+  Scores are kept on the server. The launcher keeps the server's sign-in cookie, never the password, and of a sign-in
+  service its name and kind.
 - **Repairing, clearing and removing,** on the launcher's **Help** page, each with the same flag of `OpenDMTQ-cmd.exe`:
   - **Repair** compares the program's files with the package it was installed from and puts back what is missing or
     changed (`--repair`). Running the installer again and choosing **Repair** installs every file again.
@@ -479,6 +489,10 @@ again, CLOSE ends the game), and goes when the ban is over, the card then saying
 - **The sign-in is refused:** the ID and password are the site's. Too many wrong passwords make the server wait a while
   before the next try. A banned player's account is refused with the reason and the ban's end, as the server's owner
   set them, and an account the owner disabled on the Accounts page is told so, as the site's sign-in says it.
+- **A sign-in in the browser does not come back to the launcher:** the browser has to be on the same PC. It comes back to
+  the launcher at `127.0.0.1`, on a port free at that moment, which no other PC can reach. When no browser opened, **Copy
+  the address** and open it in one on this PC. An account of the service that this server does not let in, or that no
+  account of the server is linked to, is for the server's owner, who sets which may.
 - **An update is refused:** the launcher installs only a release the OpenDMTQ project signed, and says so when one is
   not; the program stays as it was. The installer from the server's site installs the server's own version.
 - **The player is missing or a file of the program is damaged:** **Help**, **Repair** puts the program's files back

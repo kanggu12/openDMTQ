@@ -25,7 +25,7 @@ game's files, or a run by hand ([testing](testing.md)).
 | Import | Takes the game's data files from the owner's folder or archive | `tools/opendmtq_tools/importer.py` | `tools/tests/test_importer.py` (CI), `tests/host/run.sh` |
 | Song list | The song list and the client's tables, from what was imported and added | `tools/opendmtq_tools/songs.py` | `tools/tests/test_songs.py`, `test_song_files.py` (CI) |
 | arm32 runtime | Runs the 32-bit game on phones without 32-bit support | `arm32/` ([its guide](../arm32/README.md)); handed out by `tools/opendmtq_tools/runtime.py` | built in CI; `arm32/test.sh` on a device (by hand) |
-| PC client | The installer, the launcher and their updates, for Windows PCs | `client/` ([its guide](../client/README.md)): start at `client/opendmtq_client/main.py`; the window in `app.py` and its pages in `pages.py`, the server's calls in `server.py`, the updates in `updates.py`, the connection test in `connection.py`, the report in `report.py` | `client/tests` and its screens (CI), the installer on Windows (CI), `client/tests/windows/e2e.sh` and `setup_e2e.sh`, `tests/release/update.sh` and `update_signed.sh` under Wine (by hand) |
+| PC client | The installer, the launcher and their updates, for Windows PCs | `client/` ([its guide](../client/README.md)): start at `client/opendmtq_client/main.py`; the window in `app.py` and its pages in `pages.py`, the server's calls in `server.py`, the updates in `updates.py`, the sign-in in the browser in `browser_signin.py`, the connection test in `connection.py`, the report in `report.py` | `client/tests` and its screens (CI), the installer on Windows (CI), `client/tests/windows/e2e.sh` and `setup_e2e.sh`, `tests/release/update.sh` and `update_signed.sh` under Wine (by hand) |
 | Player for Windows | Runs the server's app on Windows: the arm32 runtime on a layer for Windows, a Java VM of its own, ANGLE, WASAPI, Media Foundation, the game's sound mixed as on a phone, the overlay with its sound panel | `arm32/desktop`, `arm32/jvm`, `arm32/src/win`; the installer handed out by `tools/opendmtq_tools/windows_client.py` | `arm32/test_windows.sh` under Wine and `arm32/test_windows.ps1` on Windows, `arm32/tests/host` (CI) |
 | Command line | Setup, import, start and stop, the port, the owner's password, repair, the data, uninstall, deploy, checks, backups, the database, the cache, the settings, the figures and HTTPS | `./opendmtq` with `cli/`: start at `cli/opendmtq_cli/app.py` (`main`), the database's, the cache's and the settings' commands in `db.py`, HTTPS's in `https.py`; `cli/install.sh` puts it on the PATH and, with `--service`, starts the server at boot; `cli/firewall.ps1` lets phones reach a server in WSL | `cli/tests` (CI); `tests/upgrade/compose.sh` and `tests/lifecycle/compose.sh` (by hand) |
 | Host install | The same server without containers, and the Windows bundle | `host/`: `get.sh` and `install.sh` for Linux and macOS, `windows/` for the Windows bundle, and the program itself, a package in layers (`paths`, `settings`, `apache`, `server`, `commands`, `setup`): start at `opendmtq_host/server.py` (`Server`) | `tests/host/run.sh`, `tests/windows/wine.sh`, `tests/windows/run.ps1` (CI); `tests/host/update.sh`, `tests/windows/update.sh`, `tests/windows/play_here.sh` (by hand) |
@@ -419,7 +419,7 @@ back when the game ends and when its window comes to the front. `last-game-sound
 game's sound (shared or exclusive, the device's period, the time to the device's output, any gaps), written every five
 seconds and at the end: the Sound page's Last game's sound card and `--status` read it.
 
-Three of the launcher's parts reach past its own pages:
+Four of the launcher's parts reach past its own pages:
 
 - **The connection test** (`connection.py`; the Online page's Test connection, and `OpenDMTQ-cmd.exe --test-server`)
   follows the way to the server a step at a time: the address, the name's lookup, the port, the answer as an OpenDMTQ
@@ -430,8 +430,14 @@ Three of the launcher's parts reach past its own pages:
 - **The report** (`report.py`; Help's Save a report, and `--report FILE`) puts the launcher's and the end of the
   player's logs, the settings, the displays, the sound devices, Windows, the graphics cards and the last connection
   test in one zip, with the Windows user's name, every site ID, every server's address and name (by their forms and
-  where the launcher writes them, whether the settings know them or not), sign-ins, tokens, this PC's player id and
+  where the launcher writes them, whether the settings know them or not), its sign-in services' names, sign-ins, tokens, this PC's player id and
   the name a sound device is named after replaced by a word, and says what it left out.
+- **The sign-in in the browser** (`browser_signin.py`, the page it ends on in `done_page.py`, the names it shares with the
+  server in `sso.py`; a sign-in service's button, and `--sign-in-with`) listens on a free port of `127.0.0.1` alone, opens
+  the server's `/opendmtq/sso/start` in the PC's browser with the S256 challenge of a verifier it keeps to itself, and takes
+  one answer there: a code that works once, for that verifier alone. The code and the verifier go to `client.php?sso`, which
+  answers as `client.php?signin` does. Neither is logged or kept, no token of the service's ever
+  comes to the PC, and nothing listens once the sign-in ended, was cancelled or ran out.
 - **My records and My page on the site** (`server.py`): the PLAY page's card asks `client.php?records` with the
   launcher's sign-in, and its button opens MY PAGE in the browser through a one-time link (`client.php?link`).
 
