@@ -141,7 +141,7 @@ def clear_lost(folder):
 
 def database(layout):
     """SQLite's own full check of the database file; a network database's look: it answers and takes writes (its server
-    keeps it whole). A damaged one cannot be put back here: a backup can (the Backups page). A file that is gone while the
+    keeps it whole). A damaged one cannot be put back here: a backup can (its restore). A file that is gone while the
     server had one (missing()) is "missing", with the newest backup's name: a start would make a new, empty one in its
     place."""
     if layout.network:
@@ -252,18 +252,15 @@ def files(root, version=""):
 MARKS = {"ok": "ok", "fixed": "ok", "skip": "note", "bad": "error", "missing": "error"}
 
 
-def restore_way(backup):
-    """Where the backup that holds the server's data is put back, by the install that runs this: the Docker command line's
-    restore, else the admin pages' Backups page (a host install and the Windows zip have no command for it)."""
-    if os.environ.get("OPENDMTQ_HOST_INSTALL") == "yes":
-        return "the admin pages' Backups page restores it"
-    return f"./opendmtq restore {backup} puts it back"
+def cli():
+    """The command line's name on this install (in the tools container, Docker Compose's)."""
+    return "OpenDMTQ.exe" if os.name == "nt" else "./opendmtq"
 
 
 def words(step, state, detail):
     """A step's outcome in the command lines' words (each a sentence of its own, not the step's state as a word)."""
     if step == "database" and state == "missing":
-        return ("the database is missing; " + (f"the newest backup, {detail}, holds the server's data: {restore_way(detail)}"
+        return ("the database is missing; " + (f"the newest backup, {detail}, holds the server's data: {cli()} restore {detail} puts it back"
                                                if detail else "no backup of this server's is here to restore it from"))
     said = {
         ("folders", "ok"): "the server's folders are in place",
@@ -271,7 +268,7 @@ def words(step, state, detail):
         ("folders", "bad"): f"a folder of the server's cannot be made: {detail}",
         ("database", "ok"): "the database is whole",
         ("database", "skip"): "no database yet: the server's start makes it",
-        ("database", "bad"): f"the database is damaged ({detail}): a backup puts it back",
+        ("database", "bad"): f"the database is damaged ({detail}): {cli()} restore <name> puts a backup back ({cli()} backups lists them)",
         ("owner", "ok"): "the owner's sign-in for the players' site is in place",
         ("owner", "fixed"): "the owner's sign-in for the players' site, written again",
         ("owner", "skip"): "the owner's sign-in for the players' site comes with the admin pages' start",

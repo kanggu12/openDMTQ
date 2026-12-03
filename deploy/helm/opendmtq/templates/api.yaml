@@ -81,6 +81,24 @@ spec:
             - {name: state, mountPath: /data}
             - {name: litestream, mountPath: /etc/litestream.yml, subPath: litestream.yml}
       {{- end }}
+        # An older release's database, kept as a backup before this release's server changes its tables. Without it (a full
+        # volume) the server starts all the same.
+        - name: before-update
+          image: {{ include "opendmtq.image" (dict "img" .Values.image.tools "ctx" $) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "python3 -I -m opendmtq_tools.server_data before-update || true"]
+          env:
+            - {name: HOME, value: /tmp}
+            {{- with .Values.timeZone }}
+            - {name: TZ, value: {{ . | quote }}}
+            {{- end }}
+          {{- include "opendmtq.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: state, mountPath: /data}
+            - {name: data, mountPath: /backups, subPath: backups}
+            - {name: data, mountPath: /apk, subPath: apk, readOnly: true}
+            - {name: data, mountPath: /custom, subPath: custom, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
       containers:
         - name: server
           image: {{ include "opendmtq.image" (dict "img" .Values.image.server "ctx" $) }}

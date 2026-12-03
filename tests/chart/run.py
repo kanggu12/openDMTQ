@@ -127,6 +127,12 @@ def sqlite_case(reader):
     check("SQLite: the server names no database server", "DATABASE_URL" not in env(server), env(server))
     check("SQLite: ready by the database's readiness, alive by health", server["readinessProbe"]["httpGet"]["path"]
           == "/opendmtq/ready" and server["livenessProbe"]["httpGet"]["path"] == "/opendmtq/health")
+    # The file that Litestream brought back, as it was before this release's server changes it: kept where the Backups page lists it.
+    first = [c["name"] for c in api["spec"]["template"]["spec"]["initContainers"]]
+    kept = container(api, "before-update") or {}
+    check("SQLite: an older release's database kept as a backup before the server starts, once it is restored",
+          first[-1:] == ["before-update"] and "restore" in first[:-1] and "server_data before-update" in " ".join(kept.get("command", []))
+          and mounts(kept).get("/data", {}).get("name") == "state" and mounts(kept).get("/backups", {}).get("subPath") == "backups", first)
     admin = container(api, "admin")
     check("SQLite: the admin pages beside the server on 127.0.0.1", admin and "127.0.0.1:8000" in " ".join(admin["command"]))
     check("SQLite: a sign-in service's way back to the api pod, out of the router's log",

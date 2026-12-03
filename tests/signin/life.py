@@ -17,7 +17,7 @@ Usage: life.py new WHEN                 no service is set and no account is made
        life.py anew WHEN                both services set up again on a server that had them, where people then sign in
        life.py back WHEN                a backup restored there: everyone to the accounts of the backup, one of each service
        life.py backup WHEN              a backup made on the Backups page, its name the last line
-       life.py restore WHEN NAME        that backup restored there
+       life.py restore WHEN NAME [SERVICE ...]   that backup restored there, which names these services' secrets as left to enter
        life.py move WHEN KIND [HOST PASSWORD]   the data moved on the Server page: to a MariaDB server (mysql) or back to the file (sqlite)
        life.py stop WHEN                the server stopped on the Maintenance page"""
 
@@ -145,8 +145,9 @@ def set_up(when):
     everyone(when)
 
 
-def of_another_server(when):
-    """The services came with another server's data: their secrets cannot be read here."""
+def of_another_server(when, moved=True):
+    """The services came with another server's data, or without the key their secrets are kept by: the secrets cannot be read here.
+    moved: this server's address is another than the one that data knows as registered."""
     those_of_the_server(when)
     with database() as con:
         check(f"{when}: each tile says that its secret has to be typed", {p.name: p.problem(con) for p in providers.listed(con)}
@@ -159,7 +160,7 @@ def of_another_server(when):
           said(JUNO))
     change(office, secrets={"client_secret": "opendmtq-client-secret"})
     change(library, secrets={"bind_password": ways.PASSWORD})
-    tiles(f"{when}, the two secrets typed", "", moved=True)
+    tiles(f"{when}, the two secrets typed", "", moved=moved)
     # (The first sign-in that comes back is what tells the tile that this server's address is registered there.)
     through(office, "site", SENA)
     everyone(f"{when}, the two secrets typed")
@@ -233,6 +234,8 @@ class Pages:
 
     def __init__(self):
         self.browser = Browser()
+        # What the last page said that has to be done, None where a longer job's own log says it.
+        self.bad = None
         self.browser.go("/opendmtq/admin/login", {"name": ways.OWNER, "password": ways.OWNER_PASSWORD})
 
     def send(self, page, to, **form):
@@ -245,9 +248,10 @@ class Pages:
         hand = self.send(page, to, **form)
         job = hand.query.get("job")
         if not job:
-            # A short one is over when the page comes back, which says what went wrong.
-            wrong = re.search(r'class="flash bad"[^>]*>([^<]*)', self.browser.go(hand.to).text)
-            return wrong.group(1).strip() if wrong else "done"
+            # A short one is over when the page comes back, which says what went wrong, or that it is done and what is left to do.
+            text = self.browser.go(hand.to).text
+            self.bad = [words.strip() for words in re.findall(r'class="flash bad"[^>]*>([^<]*)', text)]
+            return "done" if not self.bad or 'class="flash ok"' in text else self.bad[0]
         state = "running"
         # Ten minutes: under Wine every program starts slowly.
         for _ in range(600):
@@ -276,10 +280,14 @@ def back_up(when):
     print(made[0] if made else "")
 
 
-def restore(when, name):
-    """A backup of the Backups page restored there."""
-    got = Pages().press("backups", "backups/" + name, action="restore")
+def restore(when, name, *unreadable):
+    """A backup of the Backups page restored there; unreadable: the services whose secret the page asks for again."""
+    pages = Pages()
+    got = pages.press("backups", "backups/" + name, action="restore")
     check(f"{when}: restored on the Backups page", got == "done", got)
+    if pages.bad is not None:
+        check(f"{when}: {'the page names each secret to be entered again' if unreadable else 'nothing is left to do'}",
+              len(pages.bad) == len(unreadable) and all(any(one in words for words in pages.bad) for one in unreadable), pages.bad)
 
 
 def started():
@@ -314,6 +322,6 @@ if __name__ == "__main__":
     stage, name, *more = sys.argv[1:]
     print(f"-- {name}", flush=True)
     check(f"{name}: the server answers", answers())
-    {"new": new, "first": first, "set": set_up, "all": everyone, "secrets": of_another_server, "moved": at_another_address, "deleted": emptied,
+    {"new": new, "first": first, "set": set_up, "all": everyone, "secrets": of_another_server, "keyless": lambda when: of_another_server(when, moved=False), "moved": at_another_address, "deleted": emptied,
      "visited": visited, "anew": anew, "back": back, "backup": back_up, "restore": restore, "move": move, "stop": stop}[stage](name, *more)
     sys.exit(1 if ways.failures else 0)

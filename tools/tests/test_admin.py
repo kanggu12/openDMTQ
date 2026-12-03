@@ -19,6 +19,8 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -2829,6 +2831,71 @@ class RestoreRefusesAndRescuesTest(unittest.TestCase):
             said = inst.client.get("/opendmtq/admin/backups").get_data(as_text=True)
             self.assertIn("is in place.", said)
             self.assertNotIn("The key in use before is kept", said)
+
+    def test_a_restore_by_a_host_installs_command_line(self):
+        # `opendmtq restore` runs the pages' own restore in a process of its own (opendmtq_tools/restore.py), whether the server runs or
+        # not: onto the database there is, a damaged one and none, with the key or the key alone; what came of it is its last line.
+        with Install() as inst:
+            member_rows(admin.core.DB, [(7, "Sena", "a")])
+            os.makedirs(inst.path("apk/keystore"))
+            inst.write("apk/keystore/opendmtq.jks", "the backup's key")
+            name = admin.backups.make_backup("manual")
+            inst.write("apk/keystore/opendmtq.jks", "another key")
+
+            def restore(*words, archive=inst.path(f"backups/{name}")):
+                """The command as the host program runs it: (its status, what its last line says)."""
+                e = dict(os.environ, OPENDMTQ_DB=inst.db, OPENDMTQ_STATE=inst.path("state"), OPENDMTQ_APK=inst.path("apk"), OPENDMTQ_BACKUPS=inst.path("backups"),
+                         OPENDMTQ_CUSTOM=inst.path("custom"), OPENDMTQ_HOST_INSTALL="yes", PUBLIC_HOST=HOST, ADMIN_USER="admin", ADMIN_PASSWORD="pw")
+                e.pop("DATABASE_URL", None)
+                r = subprocess.run([sys.executable, "-m", "opendmtq_tools.restore", archive, *words], env=e, capture_output=True, text=True, timeout=120)
+                return r.returncode, json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else r.stderr
+
+            def rows(sql):
+                con = sqlite3.connect(inst.db)
+                try:
+                    return con.execute(sql).fetchall()
+                finally:
+                    con.close()
+            with sqlite3.connect(inst.db) as con:
+                con.execute("UPDATE Member SET nickname = 'Riku'")
+            code, came = restore()
+            self.assertEqual((code, came["done"], came["missing"], came["kept"], came["key"]), (0, True, False, None, "other"), came)
+            self.assertIn("-before-restore", came["saved"])
+            self.assertEqual(came["known"]["secrets"], [])
+            self.assertEqual(rows("SELECT nickname FROM Member"), [("Sena",)])
+            # In the record of changes, by the command.
+            self.assertIn(("backup_action:restore", name, "./opendmtq restore"), rows("SELECT what, target, who FROM AuditLog"))
+            # The owner signs in to the site as before, with a damaged file too, which is kept, and with none.
+            with open(inst.db, "r+b") as f:
+                f.write(b"\0" * 4096)
+            code, came = restore("--with-key")
+            self.assertEqual((code, came["saved"], came["key"]), (0, None, "restored"), came)
+            self.assertTrue(os.path.isfile(inst.path("state/" + came["kept"])), came)
+            self.assertTrue(os.path.isdir(came["key_kept"]), came)
+            with open(inst.path("apk/keystore/opendmtq.jks"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "the backup's key")
+            os.remove(inst.db)
+            code, came = restore()
+            self.assertEqual((code, came["missing"], came["key"], rows("SELECT nickname FROM Member")), (0, True, "same", [("Sena",)]), came)
+            # A server with no key takes the backup's, as with Docker Compose.
+            os.remove(inst.path("apk/keystore/opendmtq.jks"))
+            code, came = restore()
+            self.assertEqual((code, came["key"], came["key_kept"]), (0, "restored", None), came)
+            self.assertEqual(rows("SELECT COUNT(*) FROM ServerKey WHERE name = 'owner'"), [(1,)])
+            # What cannot be put back, in the page's words, and nothing changed.
+            self.assertEqual(restore("--key-only")[0], 1)
+            self.assertIn("is the one in use already: nothing changed", restore("--key-only")[1]["why"])
+            inst.write("backups/broken.tar.gz", "no archive")
+            code, came = restore(archive=inst.path("backups/broken.tar.gz"))
+            self.assertEqual((code, came["done"], came["why"][:13]), (1, False, "Not restored:"), came)
+            self.assertEqual(rows("SELECT nickname FROM Member"), [("Sena",)])
+            # One at a time, with the Backups page's of the running server too.
+            before = len(os.listdir(inst.path("backups")))
+            with admin.backups.restoring():
+                code, came = restore()
+            self.assertEqual((code, came), (1, {"done": False, "why": "A restore, a repair or a deletion of the server's data is running. "
+                                                                         "Try again when it has finished."}))
+            self.assertEqual(len(os.listdir(inst.path("backups"))), before)
 
     def test_a_backup_and_its_restore_work_beside_the_backups_not_in_tmp(self):
         # This service's /tmp is a tmpfs in memory with Docker Compose (1.5 GB): a server whose database and added songs

@@ -238,9 +238,9 @@ A host install and the Windows bundle have no HTTPS.
 
 - `./opendmtq setup` names what is missing (Apache, PHP's module, Java, 7-Zip, the pinned tools): run `host/install.sh`
   again. On Windows, unpack the whole zip again. The commands other than `setup`, `start`, `stop`, `restart`, `status`,
-  `run`, `import`, `apk`, `runtime`, `host`, `port`, `password`, `name`, `check`, `repair`, `delete-data`, `uninstall`,
-  `service`, `db`, `cache`, `settings`, `metrics`, `signin` and `https` (`expose`, `firewall`, `deploy`, `doctor` and the
-  rest) are for Docker Compose only. `https` there says the install answers on plain HTTP alone.
+  `run`, `import`, `apk`, `runtime`, `host`, `port`, `password`, `name`, `backup`, `backups`, `restore`, `check`, `repair`,
+  `delete-data`, `uninstall`, `service`, `db`, `cache`, `settings`, `metrics`, `signin` and `https` (`expose`, `firewall`,
+  `deploy`, `doctor` and the rest) are for Docker Compose only. `https` there says the install answers on plain HTTP alone.
 - The logs are in `data/state/logs` (on Windows in the OpenDMTQ folder): `host.log` (the host program's own, in the
   background), `server.log` (Apache and PHP), `programs.log` (the database setup, the admin pages, the app builder).
 - "the server already runs": a server of this folder is running; `./opendmtq stop` stops it. On Windows, it runs in
@@ -249,6 +249,8 @@ A host install and the Windows bundle have no HTTPS.
   own), and leaves one that was there before alone, on its own port.
 - "apache keeps stopping": usually another program holds the server's port, or an antivirus blocks Apache;
   `server.log` says which. Close that program, or move the server to another port: `./opendmtq port <port>`.
+- "The database's file is damaged": the line names the command that puts the newest backup back
+  (`./opendmtq restore <file>`, on Windows `OpenDMTQ.exe restore <file>`), and the server starts with it.
 - "no answer from the server, still waiting": the first start can take a few minutes while an antivirus checks the new
   programs. Leave the window open: the setup opens in the browser once the server answers.
 
@@ -303,12 +305,13 @@ server's own accounts sign in all the while.
 ### Restoring
 
 `./opendmtq restore <file>` (a name from `./opendmtq backups`, or the path of an archive copied to this machine)
-checks the archive and that its database can be read and is a game database, saves the current state, stops the
-server, puts the database and added songs back and starts it again. The signing key is restored only when this
-install has none, or with `--with-key` (use that on a new machine so phones keep their app); the app is then rebuilt
-with it, so phones install it over theirs. The `.env` in a backup is for reference and is not restored. On a host
-install and on Windows, restore on the Backups page of the admin pages. It keeps this install's signing key; a
-backup's own key is put in place by itself under the backup's **More**: **Restore the signing key**.
+checks the archive and that its database can be read and is a game database, saves the current state, puts the database
+and added songs back, and starts a running server again with them. With Docker Compose, on a host install and on Windows
+(`OpenDMTQ.exe restore <file>`) it works while the server is stopped or does not start; a damaged database is kept beside
+the one that takes its place. The signing key stays this server's, unless it has none or `--with-key` is given (use that on
+a new machine so phones keep their app); the app is then rebuilt with it, so phones install it over theirs. The `.env` in a
+backup is for reference and is not restored. The admin pages' **Backups** page restores the same while the server runs, and
+puts a backup's own key in place under its **More**: **Restore the signing key**.
 
 The server's accounts and sign-in services stay as they are now, and the restore says how many accounts and which services
 of the backup did not come. To have the backup's instead, delete the accounts first (**Players, scores and accounts** on
@@ -317,15 +320,15 @@ the backup's.
 
 If `./opendmtq doctor` (or a failed app build) says the signing key is missing, put the key alone back from a backup:
 **Restore the signing key** under the backup's **More** on the Backups page (a backup that holds a key offers it), or
-`./opendmtq restore <file> --key-only` with Docker Compose. The database, the added songs and the settings stay as they are, the key in place before is kept
-beside it in `data/apk/keystore-before-<time>`, and the app is built again with the restored key. Builds stop until
-then: an app signed with a new key is a different app to a phone. It would install next to the old one instead of
+`./opendmtq restore <file> --key-only`. The database, the added songs and the settings stay as they are, the key in place
+before is kept beside it in `data/apk/keystore-before-<time>`, and the app is built again with the restored key. Builds stop
+until then: an app signed with a new key is a different app to a phone. It would install next to the old one instead of
 updating it, and the old one would stop getting updates.
 
 If `./opendmtq repair` or the Server page's **Check and repair** says the database is missing (the file gone while the
-server's backups, its app or its signing key are beside it), restore the backup it names: on the Backups page, or
-`./opendmtq restore <file>` with Docker Compose, then `./opendmtq up`. The repair does not start the server on a new,
-empty database in its place.
+server's backups, its app or its signing key are beside it), restore the backup it names: `./opendmtq restore <file>`
+(with Docker Compose then `./opendmtq up`), or the Backups page. The repair does not start the server on a new, empty
+database in its place.
 
 On a host install and the Windows bundle, a start that finds the file gone goes on with a new, empty database and says
 so: in the server's window or `opendmtq start` and `opendmtq status`, and on the Status page, until the data is back.

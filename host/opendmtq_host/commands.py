@@ -138,7 +138,7 @@ def cmd_status(args):
         # Where the data is: SQLite's file, or the database DATABASE_URL names (./opendmtq db says more).
         database = database_described(values)
     elif gone:
-        database = f"missing: the newest backup, {gone}, holds its data (the admin pages' Backups page restores it)"
+        database = f"missing: the newest backup, {gone}, holds its data ({CLI} restore {gone} puts it back)"
     else:
         database = "missing, and no backup of this server's is here to restore it from"
     lines = [("Address", site_url(values)),
@@ -550,6 +550,79 @@ def cmd_repair(args):
     return status
 
 
+def cmd_backup(args):
+    """A backup now, as the Backups page makes one."""
+    values, found = require_settings(), programs()
+    r = tool_lines("server_data", "backup", values=values, found=found)
+    if r.returncode != 0:
+        die(f"the backup could not be made: {last_line(r.stderr)}")
+    if not last_line(r.stdout):
+        die("no database yet: the server's first start makes it")
+    ok(f"backup {os.path.relpath(os.path.join(DATA, 'backups', last_line(r.stdout)), ROOT)}")
+    return 0
+
+
+def cmd_backups(args):
+    """The backups' names, newest first."""
+    say("\n".join(backup.listing()) or "no backups yet")
+    return 0
+
+
+def cmd_restore(args):
+    """Puts a backup's data back, as the Backups page does, also where the server does not run or cannot start. What was there
+    before is kept; a server that runs starts again with it."""
+    if args.key_only and args.with_key:
+        die("--key-only and --with-key are two different restores: --key-only puts back the signing key alone, "
+            "--with-key the database with the key")
+    values, found = require_settings(), programs()
+    # A name from the list, or the path of an archive copied here.
+    path = os.path.join(DATA, "backups", args.name)
+    if os.path.basename(args.name) != args.name or not os.path.isfile(path):
+        path = os.path.abspath(os.path.expanduser(args.name))
+    if not os.path.isfile(path):
+        die(f"no such backup: {args.name} ({CLI} backups lists them)")
+    make_folders()
+    r = tool_lines("restore", path, *(["--with-key"] if args.with_key else ["--key-only"] if args.key_only else []), values=values, found=found)
+    try:
+        came = json.loads(last_line(r.stdout))
+    except ValueError:
+        die(f"the backup could not be restored: {last_line(r.stderr)}")
+    if not came.get("done"):
+        die(came["why"])
+    key = came["key"] == "restored"
+    if not args.key_only:
+        if came["saved"]:
+            ok(f"the state before it is kept as the backup {came['saved']}")
+        elif came["kept"]:
+            ok(f"the damaged database before it is kept as {came['kept']}, beside the one in use")
+        ok(f"restored {os.path.basename(path)}" + (" and its signing key" if key else ""))
+        for line in backup.kept_words(came["known"], CLI):
+            warn(line)
+        if came["key"] == "other":
+            warn("this server keeps its own signing key. Phones with the app of the backup's server update only with that server's: "
+                 f"{CLI} restore {args.name} --key-only puts it in place")
+    else:
+        ok(f"the signing key of {os.path.basename(path)} is in place; the database and the rest stay as they were")
+    if came.get("key_kept"):
+        ok(f"the key in place before it is kept in {os.path.relpath(came['key_kept'], ROOT)}")
+    if running_pid():
+        # Its programs read what was put back at their start, and the builder signs the app with the key.
+        restart_running(values)
+    elif key:
+        ok("the server's next start builds the app with that key")
+    return 0
+
+
+def tool_lines(module, *args, values, found):
+    """One of the tools, its output read (folders.tool shows it)."""
+    return subprocess.run([sys.executable, "-I", "-X", "utf8", "-m", f"opendmtq_tools.{module}", *args], env=tools_env(values, found),
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def last_line(text):
+    return ((text or "").strip().splitlines() or [""])[-1].strip()
+
+
 def admin_instance(values):
     """Which run of the admin pages answers (their setup's ping), or None while none does."""
     from .settings import admin_port
@@ -582,10 +655,7 @@ def restart_running(values):
 
 def data_sizes(values, found):
     """The server's data by part, as opendmtq_tools.server_data counts it: {part: {"bytes", "can_delete"}}."""
-    from .folders import tools_env
-    e = tools_env(values, found)
-    r = subprocess.run([sys.executable, "-I", "-X", "utf8", "-m", "opendmtq_tools.server_data", "sizes"], env=e,
-                       capture_output=True, text=True, encoding="utf-8")
+    r = tool_lines("server_data", "sizes", values=values, found=found)
     try:
         return json.loads(r.stdout)
     except ValueError:

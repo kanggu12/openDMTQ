@@ -64,8 +64,8 @@ body[data-section="admin"] { --gap: 14px; }
 .flash code { background: rgba(255, 255, 255, 0.12); }
 .flash.ok { background: color-mix(in srgb, var(--ok) 13%, var(--deck)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 42%, transparent); color: #d4fbb0; }
 .flash.bad { background: color-mix(in srgb, var(--bad) 15%, var(--deck)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 46%, transparent); color: #ffc4cb; }
-/* What to do next, where nothing went wrong (a server without songs yet). */
-.flash.note { background: var(--deck); box-shadow: inset 0 0 0 1px var(--seam); color: var(--chalk); }
+/* What to do next, where nothing went wrong (a server without songs yet): as wide as the bands beside it, not the site's note. */
+.flash.note { max-width: none; background: var(--deck); box-shadow: inset 0 0 0 1px var(--seam); color: var(--chalk); }
 /* What a form's own check found (admin.js), just above the form: the room under it that a lead leaves above it. On the
    sign-in it is the site's .error, with that box's own room. */
 .flash.form-says { margin: 0 0 12px; }

@@ -613,6 +613,14 @@ def container_state(service="server"):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def last_words(service="server"):
+    """Why a container of this copy ended, where its last line says so ("opendmtq: ...": a damaged database, or one a newer release
+    prepared), else ""."""
+    r = subprocess.run(["docker", "logs", "--tail", "5", container(service)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    last = (r.stdout.strip().splitlines() or [""])[-1]
+    return last.removeprefix("opendmtq: ").strip() if r.returncode == 0 and last.startswith("opendmtq: ") else ""
+
+
 def port_busy(port):
     """True when something on this machine already answers on the port."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:

@@ -177,8 +177,8 @@ tables, and loads it into whichever database the server uses now, keeping what a
 tokens, accounts, webhooks, sign-in services, the game's sign-ins, broadcast switches and settings
 ([backups](install.md#backups-and-a-new-computer)). A database with nothing of its own yet (no webhook, account, player
 or play: a new PC, the new database of a move by backup and restore) keeps the backup's, with any API token or sign-in
-service made on it since. With Docker Compose `./opendmtq backup` and `./opendmtq restore` do it in the tools container,
-on any database.
+service made on it since. `./opendmtq backup` and `./opendmtq restore` do it on the server PC, on any database, with Docker
+Compose in the tools container.
 
 ## The tables and their version
 
@@ -186,7 +186,8 @@ Every start brings the database to the release's tables (`setup-db.php`, in whic
 the whole database shares: two parts starting together prepare it once). `./opendmtq db migrate` does it at any time;
 the Helm chart runs it as a Job before each install and upgrade. A database a newer release prepared is left as it is,
 and the server does not start on it: "This database was prepared by a newer OpenDMTQ (version `<n>`). Start OpenDMTQ
-`<release>` or newer."
+`<release>` or newer." The SQLite file is kept as a backup before a newer release changes it, and a database server's is not:
+[going back](install.md#going-back-to-the-release-before) says what each takes.
 
 ## What stays SQLite's
 

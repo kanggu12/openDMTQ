@@ -10,6 +10,9 @@ OPENDMTQ_DB names), on any backend.
 
     python -m opendmtq_tools.server_data sizes                  the parts as JSON: their bytes, and whether they can go here
     python -m opendmtq_tools.server_data delete PART... [--backup] [--keep NAME]
+    python -m opendmtq_tools.server_data backup                 a backup now: its name, nothing where there is no database
+    python -m opendmtq_tools.server_data before-update          a backup of an older release's SQLite file, before it is brought to
+                                                                this one's tables: its name, nothing where there is none to make
 """
 
 import argparse
@@ -71,6 +74,10 @@ BACKED_UP = ("songs", "hidden.json", "ids.json")
 # What a backup's name starts with, as the admin pages' and the command line's backups are named (admin/backups.py
 # BACKUP_PREFIX): what it is, then when it was made and why, all in lower case.
 BACKUP_PREFIX = "opendmtq-server-backup-"
+
+# What a backup's work folder beside the backups starts with, as the admin pages' own (admin/backups.py WORK_PREFIXES), which
+# clear one that a stopped program left.
+WORK_PREFIX = ".backing-up-"
 
 # The part of a backup's name that says it holds another server's data: what a move to a database that held another
 # OpenDMTQ server's data kept of it before this server's replaced it (admin/database_card.py backup_target, the command
@@ -198,7 +205,8 @@ def backup(layout, reason="before-delete"):
         n += 1
         path = os.path.join(layout.backups, f"{BACKUP_PREFIX}{stamp}-{reason}-{n}.tar.gz")
     partial = path + ".part"
-    with tempfile.TemporaryDirectory() as tmp:
+    # Beside the backups, on their disk: a container's /tmp may be smaller than the database.
+    with tempfile.TemporaryDirectory(dir=layout.backups, prefix=WORK_PREFIX) as tmp:
         snap = os.path.join(tmp, "dmtq.db3")
         # The data layer's snapshot: SQLite's online backup, consistent while the server writes; a network database's one
         # consistent read.
@@ -227,6 +235,43 @@ def backup(layout, reason="before-delete"):
     # Under its own name only when whole: half an archive must never be listed as a backup.
     os.replace(partial, path)
     return os.path.basename(path)
+
+
+def older_release(layout):
+    """The release whose tables the server's SQLite file has where that is an older one than this ("0.12.0"; "" for one from before
+    0.12.0, whose file does not say), None where a start changes no table: at this release's version or a newer one, no file,
+    an empty or a damaged one, or a database server's."""
+    if layout.network or not os.path.isfile(layout.db):
+        return None
+    try:
+        with database(layout.environ) as con:
+            version = con.schema_version()
+            if version is None:
+                return "" if con.table_exists("Member") else None
+            if version >= db_schema.Schema.load().version:
+                return None
+            # "0.12.0: the whole schema ..." (schema.json's migrations).
+            return str(con.value("SELECT name FROM OdqSchema WHERE version = ?", (version,)) or "").partition(":")[0].strip()
+    except (DbError, sqlite3.Error, OSError, ValueError):
+        return None
+
+
+def before_update(layout):
+    """Before a start brings the owner's one file to this release's tables: a backup of it as it is, named after the release it comes
+    from, which that release restores. Its name, None where there is none to make, or made already (a start that failed and is
+    tried again). On a database server an update only adds, and its own backups are its owner's."""
+    release = older_release(layout)
+    if release is None:
+        return None
+    reason = f"update-from-{release}" if release else "update"
+    changed = max(os.path.getmtime(path) for path in layout.folders("database") if os.path.isfile(path))
+    try:
+        made = [one.path for one in os.scandir(layout.backups) if one.name.endswith(".tar.gz") and f"-{reason}" in one.name]
+    except OSError:
+        made = []
+    if any(os.path.getmtime(path) >= changed for path in made):
+        return None
+    return backup(layout, reason)
 
 
 def _empty_database(layout, say):
@@ -443,8 +488,20 @@ def main(argv=None):
     d.add_argument("parts", nargs="+", choices=PARTS)
     d.add_argument("--backup", action="store_true", help="make a backup first, and keep it")
     d.add_argument("--keep", action="append", default=[], help="a backup's file name that stays")
+    sub.add_parser("backup", help="a backup now")
+    sub.add_parser("before-update", help="a backup of an older release's SQLite file")
     args = p.parse_args(argv)
     layout = Layout()
+    if args.cmd in ("backup", "before-update"):
+        try:
+            made = backup(layout, "manual") if args.cmd == "backup" else before_update(layout)
+        except (DbError, sqlite3.Error, move.MoveError, OSError, tarfile.TarError) as e:
+            # Why, for whoever asked (a start goes on without it).
+            print(str(e) or type(e).__name__, file=sys.stderr)
+            return 1
+        if made:
+            print(made)
+        return 0
     if args.cmd == "sizes":
         print(json.dumps(sizes(layout)))
         return 0

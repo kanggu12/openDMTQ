@@ -169,6 +169,15 @@ database's lease.
 
 Each Secret reaches the pods as a file, never as a variable.
 
+### Going back to the release before
+
+With SQLite, a release that changes the tables keeps the database as it was as a backup in the data volume's `backups` folder
+before its first start (`opendmtq-server-backup-<time>-update-from-<version>.tar.gz`). With a database server it makes none, and
+the one to go back to is the day's, or one made on the **Backups** page before the upgrade. The release before does not start
+on the newer tables. It takes an empty database: another `database.name` on a database server, or, with SQLite, another
+`litestream.s3.path` in the object store. `helm upgrade` to the older chart with that value, then restore the backup on its
+**Backups** page.
+
 ### Moving to a database server and back
 
 On Kubernetes the release's values name the database, and a `helm upgrade` to another one starts the server on it with

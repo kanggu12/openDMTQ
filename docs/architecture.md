@@ -1152,6 +1152,12 @@ them. A service's secret that came from a server with another key cannot be read
 snapshot of every table, a load into the new database, and the two databases' canonical dumps compared byte for byte
 (`move.dump`: every table in its key's order, each row as JSON of its schema's types).
 
+A SQLite file whose tables are an older version's is kept as a backup before this release's first start changes it
+(`server_data.py before-update`): by `./opendmtq up` and `db migrate` with Docker Compose, by the host program before it
+prepares the database, and by the api pod's last init container on Kubernetes. One that cannot be made stops no start.
+A host install's `restore` runs the Backups page's own restore outside the admin pages (`tools/opendmtq_tools/restore.py`),
+so that it works while they do not.
+
 ## The cache
 
 None unless `CACHE_URL` names a Valkey or Redis store ([the cache](cache.md)). PHP has a client of its own
@@ -1316,9 +1322,9 @@ A host install (`host/install.sh`, then `./opendmtq setup`) and the Windows bund
 
 - `host/install.sh` leaves a marker, `.host/installed`; from then on the repository's `./opendmtq` passes every command
   to `host/opendmtq_host`. Its commands are `setup`, `run`, `start`, `stop`, `restart`, `status`, `import`, `apk`,
-  `runtime`, `password`, `name`, `port`, `host`, `check`, `repair`, `delete-data`, `uninstall`, `service`, `db`, `cache`,
-  `settings`, `metrics`, `signin` and `https` (which says the install answers on plain HTTP alone); the others (`up`,
-  `down`, `deploy`, `backup`, `restore`, `expose`, `firewall` and the rest) are for Docker Compose only. On
+  `runtime`, `password`, `name`, `port`, `host`, `backup`, `backups`, `restore`, `check`, `repair`, `delete-data`,
+  `uninstall`, `service`, `db`, `cache`, `settings`, `metrics`, `signin` and `https` (which says the install answers on plain
+  HTTP alone); the others (`up`, `down`, `deploy`, `expose`, `firewall` and the rest) are for Docker Compose only. On
   Windows the same commands are `OpenDMTQ.exe <command>` in a terminal, and a double click on `OpenDMTQ.exe` runs
   `setup`, then the server.
 - `host/opendmtq_host` writes Apache's configuration at every start (`.host/run/httpd.conf`): the modules, the

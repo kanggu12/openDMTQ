@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "876af6ac",
+ "commit": "9ab6fa0c",
  "dialects": [
   "mysql",
   "mariadb",
@@ -496,7 +496,7 @@
    "mariadb": "SELECT COUNT(*) FROM LiveSwitch WHERE playing = 1 AND play_at > :since",
    "pgsql": "SELECT COUNT(*) FROM \"LiveSwitch\" WHERE playing = 1 AND play_at > :since",
    "where": [
-    "cli/opendmtq_cli/app.py:1321"
+    "cli/opendmtq_cli/app.py:1327"
    ]
   },
   {
@@ -650,7 +650,7 @@
    "mariadb": "SELECT COUNT(*) FROM SiteUser",
    "pgsql": "SELECT COUNT(*) FROM \"SiteUser\"",
    "where": [
-    "host/opendmtq_host/database.py:307",
+    "host/opendmtq_host/database.py:339",
     "server/portal/auth.php:463"
    ]
   },
@@ -2423,7 +2423,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:838"
+    "tools/opendmtq_tools/admin/backups.py:842"
    ],
    "hand": [
     "PRAGMA"
@@ -2442,7 +2442,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:843"
+    "tools/opendmtq_tools/admin/backups.py:847"
    ],
    "hand": [
     "PRAGMA"
@@ -2461,7 +2461,7 @@
     "refused": "pragma"
    },
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:859"
+    "tools/opendmtq_tools/admin/backups.py:863"
    ],
    "hand": [
     "PRAGMA"
@@ -2474,7 +2474,7 @@
    "mariadb": "SELECT id, at, what, target, named, who, extra FROM AuditLog ORDER BY id",
    "pgsql": "SELECT id, at, what, target, named, who, extra FROM \"AuditLog\" ORDER BY id NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:905"
+    "tools/opendmtq_tools/admin/backups.py:909"
    ]
   },
   {
@@ -2483,8 +2483,8 @@
    "mariadb": "DELETE FROM AuditLog",
    "pgsql": "DELETE FROM \"AuditLog\"",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:912",
-    "tools/opendmtq_tools/server_data.py:384"
+    "tools/opendmtq_tools/admin/backups.py:916",
+    "tools/opendmtq_tools/server_data.py:429"
    ]
   },
   {
@@ -2493,7 +2493,7 @@
    "mariadb": "INSERT INTO AuditLog (id, at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"AuditLog\" (id, at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/backups.py:913"
+    "tools/opendmtq_tools/admin/backups.py:917"
    ]
   },
   {
@@ -4063,6 +4063,15 @@
    "sqlite_only": true
   },
   {
+   "sqlite": "SELECT name FROM OdqSchema WHERE version = ?",
+   "mysql": "SELECT name FROM OdqSchema WHERE version = ?",
+   "mariadb": "SELECT name FROM OdqSchema WHERE version = ?",
+   "pgsql": "SELECT name FROM \"OdqSchema\" WHERE version = ?",
+   "where": [
+    "tools/opendmtq_tools/server_data.py:254"
+   ]
+  },
+  {
    "sqlite": "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
    "mysql": {
     "refused": "sqlite_master"
@@ -4074,7 +4083,7 @@
     "refused": "sqlite_master"
    },
    "where": [
-    "tools/opendmtq_tools/server_data.py:245"
+    "tools/opendmtq_tools/server_data.py:290"
    ],
    "hand": [
     "LIKE",
@@ -4088,7 +4097,7 @@
    "mariadb": "DELETE FROM {tx.q(table)} WHERE name NOT IN ({', '.join(('?' for _ in KEPT_SETTINGS))})",
    "pgsql": "DELETE FROM {tx.q(table)} WHERE name NOT IN ({', '.join(('?' for _ in KEPT_SETTINGS))})",
    "where": [
-    "tools/opendmtq_tools/server_data.py:252"
+    "tools/opendmtq_tools/server_data.py:297"
    ]
   },
   {
@@ -4097,7 +4106,7 @@
    "mariadb": "DELETE FROM {tx.q(table)}",
    "pgsql": "DELETE FROM {tx.q(table)}",
    "where": [
-    "tools/opendmtq_tools/server_data.py:255"
+    "tools/opendmtq_tools/server_data.py:300"
    ]
   },
   {
@@ -4112,7 +4121,7 @@
     "refused": "vacuum"
    },
    "where": [
-    "tools/opendmtq_tools/server_data.py:262"
+    "tools/opendmtq_tools/server_data.py:307"
    ],
    "hand": [
     "VACUUM_ANALYZE"

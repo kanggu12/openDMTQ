@@ -10,7 +10,8 @@
 #
 # Usage: tests/signin/life.sh [--from RELEASE]
 #   --from RELEASE  the start alone, from that release (v0.12.0, v0.11.4): set up and run, this tree put over it, the services
-#                   set then, the backup the release made when it stopped restored (needs git with that tag)
+#                   set then, the backup the release made when it stopped restored, and back to that release with the backup this
+#                   tree made before it changed the database (needs git with that tag)
 #   PORT            the servers' ports: this one and the two after it (default 18751)
 #   NAME_PREFIX, TAG, SIGNIN_SUBNET   as tests/signin/run.sh takes them; KEEP=1 leaves everything up
 #   NO_BUILD=1      this tree's images are those already tagged opendmtq-server:$TAG and opendmtq-tools:$TAG
@@ -57,6 +58,15 @@ starts() {
   cli up --no-firewall > "$WORK/up.log" 2>&1 || true
   if grep -q 'ok    server up' "$WORK/up.log"; then pass "./opendmtq up"; else
     fail "./opendmtq up"
+    sed 's/^/    /' "$WORK/up.log"
+  fi
+}
+
+# An older release on a newer one's database: it does not serve, and the file is as it was.
+starts_not() {
+  cli up --no-firewall > "$WORK/up.log" 2>&1 || true
+  if ! grep -q 'ok    server up' "$WORK/up.log"; then pass "$1"; else
+    fail "$1"
     sed 's/^/    /' "$WORK/up.log"
   fi
 }
@@ -129,6 +139,23 @@ says() {
   fi
 }
 
+# The release in the server's folder, as git checkout puts its files there.
+put_the_release() {
+  mkdir -p "$SRV"
+  find "$SRV" -mindepth 1 -maxdepth 1 ! -name data ! -name .env -exec rm -rf {} +
+  git -C "$ROOT" archive "$FROM" | tar -x -C "$SRV"
+}
+# The server's own account signs in to the players' site, by its form and nothing of this tree's, where the site sends a browser
+# for it (HTTPS, with the certificate the server made for itself).
+friend_signs_in() {
+  local jar="$WORK/jar" form
+  local browser=(curl -skL -m 20 --resolve "$NAME:$AT:127.0.0.1" -c "$jar" -b "$jar")
+  rm -f "$jar"
+  form=$("${browser[@]}" -o /dev/null -w '%{url_effective}' "http://$NAME:$AT/opendmtq/login.php" || true)
+  "${browser[@]}" -o /dev/null -H "Origin: ${form%%/opendmtq/*}" -d user=friend -d password=friends-own-pass -d next=/opendmtq/ "$form" || true
+  if "${browser[@]}" "${form%login.php*}me.php" | tr -d '\n' | grep -qE '>[[:space:]]*friend[[:space:]]*<'; then pass "$1"; else fail "$1 ($form)"; fi
+}
+
 newest_backup() { find "$SRV/data/backups" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-; }
 
 "$ROOT/tests/signin/run.sh" --up
@@ -136,8 +163,7 @@ server a "$PORT"
 
 if [ -n "$FROM" ]; then
   # The release as it was, set up and run, with an account of its own; then this tree over it.
-  mkdir -p "$SRV"
-  git -C "$ROOT" archive "$FROM" | tar -x -C "$SRV"
+  put_the_release
   set_up
   starts
   for _ in $(seq 1 120); do [ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://127.0.0.1:$PORT/opendmtq/health.php")" = 200 ] && break; sleep 1; done
@@ -152,10 +178,21 @@ EOF
   old=$(newest_backup)
   put_this_tree
   starts
+  # What that start kept before it changed the tables, named after the release that made them (from 0.12.0 on they say it).
+  before=$(basename "$(find "$SRV/data/backups" -name '*-update*.tar.gz')")
+  if grep -q "kept as the backup $before" "$WORK/up.log" && [[ $before =~ -update(-from-${FROM#v})?\.tar\.gz$ ]]; then pass "the start kept the database of $FROM as it was: $before"
+  else fail "the start kept the database of $FROM as it was: ${before:-no backup}"; fi
   look first "updated from $FROM"
   look set "updated from $FROM, two services set"
   runs restore "$(basename "$old")"
   look all "the backup of $FROM restored"
+  # And back, as the guide says it.
+  runs down
+  put_the_release
+  starts_not "$FROM does not start on the newer tables"
+  runs restore "$before"
+  starts
+  friend_signs_in "back to $FROM with the backup made before the update: its account signs in"
 else
   put_this_tree
   set_up

@@ -481,7 +481,7 @@ left
 expect "and nothing of it is left running" test -z "$(left)"
 
 # CLI-265 on the Windows zip: the database's file gone while the window was closed. OpenDMTQ.exe repair names the newest
-# backup and the Backups page in the install's words, and ends with its own status; the start below notes the lost
+# backup and the restore in the install's words, and ends with its own status; the start below notes the lost
 # database for the admin pages and says it in its window (before, it started on a new, empty database without a word).
 rm -f data/state/dmtq.db3 data/state/dmtq.db3-wal data/state/dmtq.db3-shm
 # (Through a pipe, as above: Python under Wine cannot start with its output going straight to a file.)
@@ -489,8 +489,8 @@ repaired=0
 timeout 600 wine OpenDMTQ.exe repair 2>&1 | cat > /tmp/repair-lost.log || repaired=${PIPESTATUS[0]}
 tr -d '\r' < /tmp/repair-lost.log | tail -n 8
 expect "CLI-265 OpenDMTQ.exe repair with the database gone ends with its own status ($repaired)" test "$repaired" = 3
-expect "CLI-265 and names the newest backup and the Backups page" \
-  sh -c "tr -d '\r' < /tmp/repair-lost.log | grep -q \"^  error the database is missing; the newest backup, .*, holds the server's data: the admin pages' Backups page restores it\""
+expect "CLI-265 and names the newest backup and its restore" \
+  sh -c "tr -d '\r' < /tmp/repair-lost.log | grep -q \"^  error the database is missing; the newest backup, .*, holds the server's data: OpenDMTQ.exe restore .* puts it back\""
 # Started again as the owner did (a double-click on OpenDMTQ.exe), with the .env the first run used, Windows line ends
 # and all: the same ID and password open both doors (the owner's report: they did not).
 # As long as the first run's window may live: the steps after it take their time on a busy machine, where Wine starts each

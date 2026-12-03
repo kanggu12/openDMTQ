@@ -113,6 +113,10 @@ class HostPlace(db.Place):
         from .server import running_pid
         return running_pid() is not None
 
+    def keep_before_update(self):
+        from .programs import find_programs
+        return kept_before_update(self.values(), find_programs())
+
     def stop(self):
         if WINDOWS:
             # The server runs in its window, which ends when it stops: the window is closed first, by its owner.
@@ -237,8 +241,8 @@ def lost_at_start(values, found):
     """A start's look at the database before its runner makes or upgrades it: a SQLite file that is gone while the server
     had one (opendmtq_tools.repair.missing: its backups, its signing key or its app beside it) is noted beside it for the
     admin pages (database-lost.json, which their Status page says), and its newest backup's name returned ("" for none);
-    None otherwise. The start goes on: the runner makes a new, empty database, and the Backups page, which needs the
-    server running (this install has no restore command), puts the data back."""
+    None otherwise. The start goes on: the runner makes a new, empty database, and the Backups page or the restore command
+    puts the data back."""
     from opendmtq_tools import repair, server_data
     from .folders import tools_env
     layout = server_data.Layout(tools_env(values, found))
@@ -247,6 +251,34 @@ def lost_at_start(values, found):
         return None
     repair.note_lost(layout, backup)
     return backup
+
+
+def kept_before_update(values, found):
+    """An older release's SQLite file kept as a backup before this release changes its tables (opendmtq_tools.server_data
+    before_update): (its name, "") where one was made, ("", why) where it could not be, ("", "") where there is none to make."""
+    import sqlite3
+    import tarfile
+
+    from opendmtq_tools import server_data
+    from opendmtq_tools.data import db as data_db, move
+    from .folders import tools_env
+    try:
+        return server_data.before_update(server_data.Layout(tools_env(values, found))) or "", ""
+    except (data_db.DbError, sqlite3.Error, move.MoveError, OSError, tarfile.TarError) as e:
+        return "", str(e) or type(e).__name__
+
+
+def damaged_words(values, found):
+    """What puts the data back where SQLite's file is damaged (opendmtq_tools.repair's check): the newest backup's restore; "" where
+    the file is whole."""
+    from opendmtq_tools import repair, server_data
+    from .folders import tools_env
+    layout = server_data.Layout(tools_env(values, found))
+    if layout.network or repair.database(layout)[0] != "bad":
+        return ""
+    newest = repair.newest_backup(layout.backups)
+    return "The database's file is damaged. " + (f"{CLI} restore {newest} puts the newest backup back" if newest else
+                                                 "No backup of this server's is here to put back")
 
 
 def lost_now(values):
@@ -279,7 +311,7 @@ def lost_words(note):
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(int(note.get("at") or 0)))
     backup = os.path.basename(str(note.get("backup") or ""))
     if backup and os.path.isfile(os.path.join(DATA, "backups", backup)):
-        back = f"the newest backup then, {backup}, holds the data from before: the admin pages' Backups page restores it"
+        back = f"the newest backup then, {backup}, holds the data from before: {CLI} restore {backup} puts it back"
     else:
         back = ("no backup of this server's is here to bring the data back: Go on with the new database, on the admin "
                 "pages' Status page, ends this note")

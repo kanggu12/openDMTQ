@@ -242,6 +242,88 @@ class DataTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.path("backups")), made)
 
 
+class BeforeUpdateTest(unittest.TestCase):
+    """The owner's one file, kept as a backup before a new release changes its tables (server_data before-update)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        os.makedirs(os.path.join(self.root, "state"))
+        os.makedirs(os.path.join(self.root, "backups"))
+        self.db = os.path.join(self.root, "state", "dmtq.db3")
+        self.environ = {"OPENDMTQ_DB": self.db, **{f"OPENDMTQ_{n.upper()}": os.path.join(self.root, n) for n in ("backups", "apk", "custom", "logs", "content")}}
+
+    def command(self):
+        """The command a start runs: (its status, the backup it names, what it says of a failure)."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self.environ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            os.environ.pop("DATABASE_URL", None)
+            return server_data.main(["before-update"]), out.getvalue().strip(), err.getvalue().strip()
+
+    def at(self, version, name):
+        """A server's file at that version of the schema, None for one from before there were versions; with a player."""
+        if os.path.exists(self.db):
+            os.remove(self.db)
+        admin_db.make(self.db)
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO Member (guid, udid, nickname) VALUES (7, 'a', 'Sena')")
+        con.execute("DELETE FROM OdqSchema")
+        if version is None:
+            con.execute("DROP TABLE OdqSchema")
+        else:
+            con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) VALUES (?, ?, 1, 'x')", (version, name))
+        con.commit()
+        con.close()
+
+    def test_an_older_releases_file_is_kept_by_its_release(self):
+        # Before: the update changed the file in place, and the release before does not start on it.
+        now = server_data.db_schema.Schema.load().version
+        for version, name, reason in ((now - 1, "0.12.0: the whole schema", "update-from-0.12.0"), (None, "", "update")):
+            self.at(version, name)
+            status, kept, _ = self.command()
+            self.assertEqual(status, 0)
+            self.assertRegex(kept, rf"^opendmtq-server-backup-\d{{8}}-\d{{6}}-{reason}\.tar\.gz$")
+            with tarfile.open(os.path.join(self.root, "backups", kept)) as tar:
+                tar.extract("dmtq.db3", self.root, filter="data")
+            con = sqlite3.connect(os.path.join(self.root, "dmtq.db3"))
+            self.assertEqual(con.execute("SELECT nickname FROM Member").fetchall(), [("Sena",)])
+            if version:
+                self.assertEqual(con.execute("SELECT MAX(version) FROM OdqSchema").fetchone()[0], version)
+            con.close()
+            # The start that failed is tried again: made already, until the file changes.
+            self.assertEqual(self.command(), (0, "", ""))
+            later = time.time() + 60
+            os.utime(self.db, (later, later))
+            self.assertNotEqual(self.command()[1], "")
+        # Nothing but backups beside them.
+        self.assertEqual([n for n in os.listdir(os.path.join(self.root, "backups")) if not n.endswith(".tar.gz")], [])
+
+    def test_where_there_is_nothing_to_keep(self):
+        now = server_data.db_schema.Schema.load().version
+        # A new server, this release's own tables, a newer release's, an empty file and a damaged one (the start says what it is).
+        self.assertEqual(self.command(), (0, "", ""))
+        for version in (now, now + 1):
+            self.at(version, "x: y")
+            self.assertEqual(self.command(), (0, "", ""), version)
+        for data in (b"", b"no database at all" * 400):
+            write(self.db, data)
+            self.assertEqual(self.command(), (0, "", ""))
+        self.assertEqual(os.listdir(os.path.join(self.root, "backups")), [])
+
+    def test_one_that_cannot_be_kept_says_why(self):
+        self.at(server_data.db_schema.Schema.load().version - 1, "0.12.0: x")
+        with mock.patch.object(server_data.tarfile, "open", side_effect=OSError(28, "No space left on device")):
+            status, kept, why = self.command()
+        self.assertEqual((status, kept), (1, ""))
+        self.assertIn("No space left on device", why)
+        self.assertEqual(os.listdir(os.path.join(self.root, "backups")), [])
+
+    @unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
+    def test_the_backups_page_calls_it_before_an_update(self):
+        self.assertEqual(admin.backups.backup_kind("opendmtq-server-backup-20261203-120000-update-from-0.12.0.tar.gz"), "bak.kind_deploy")
+
+
 class ManifestTest(unittest.TestCase):
     """manifest.py: the list of the program's files, what differs from it, and each one put back from the release's own
     code (SRV-45)."""
@@ -398,18 +480,15 @@ class RepairStepsTest(unittest.TestCase):
         return status, out.getvalue().splitlines()
 
     def test_the_command_says_the_missing_database_and_ends_with_its_own_status(self):
-        # Both command lines start no server on it (the status is theirs to read), and the line names the restore: the
-        # admin pages' Backups page on a host install and the Windows zip, which have no restore command (SRV-330; before,
-        # it named Docker Compose's restore there too).
+        # Both command lines start no server on it (the status is theirs to read), and the line names the restore, by the
+        # command's name on this system (SRV-330).
         os.remove(self.layout.db)
-        status, lines = self.run_main(host_install=True)
-        self.assertEqual(status, repair.DATABASE_MISSING)
-        self.assertIn("  error the database is missing; the newest backup, opendmtq-20260102-000000-daily.tar.gz, holds "
-                      "the server's data: the admin pages' Backups page restores it", lines)
-        self.assertNotIn("./opendmtq restore", "\n".join(lines))
-        _, lines = self.run_main(host_install=False)
-        self.assertIn("  error the database is missing; the newest backup, opendmtq-20260102-000000-daily.tar.gz, holds "
-                      "the server's data: ./opendmtq restore opendmtq-20260102-000000-daily.tar.gz puts it back", lines)
+        for host_install, system, cli in ((True, "posix", "./opendmtq"), (False, "posix", "./opendmtq"), (True, "nt", "OpenDMTQ.exe")):
+            with mock.patch.object(repair, "cli", lambda: cli) if system == "nt" else contextlib.nullcontext():
+                status, lines = self.run_main(host_install=host_install)
+            self.assertEqual(status, repair.DATABASE_MISSING)
+            self.assertIn("  error the database is missing; the newest backup, opendmtq-20260102-000000-daily.tar.gz, holds "
+                          f"the server's data: {cli} restore opendmtq-20260102-000000-daily.tar.gz puts it back", lines)
         # Nothing of the repair made an empty database in its place.
         self.assertFalse(os.path.exists(self.layout.db))
 

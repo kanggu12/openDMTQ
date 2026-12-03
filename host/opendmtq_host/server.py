@@ -26,7 +26,7 @@ from .settings import (admin_port, admin_url, choose_admin_port, forget_old_admi
 from .folders import php_command, server_env, tool, tools_env
 from . import apache
 from .apache import check_code_page, log_settings, write_configs
-from .database import database_problem, keeper_file, lost_at_start
+from .database import damaged_words, database_problem, keeper_file, kept_before_update, lost_at_start
 
 # How often the running server looks at LOG_FORMAT and LOG_LEVEL again (seconds): a change on the admin pages holds
 # within it, as the image's watcher (server/game/src/data/logs.php --watch) has it.
@@ -447,14 +447,20 @@ class Server:
         if problem:
             die(f"the database cannot be used: {problem}. The server keeps its data there (DATABASE_URL in .env); "
                 f"{CLI} db says more")
-        # A SQLite file gone while the server had one: the start goes on with a new, empty one (the admin pages' Backups
-        # page, which needs the server running, puts the data back), and says so here and on the Status page.
+        # A SQLite file gone while the server had one: the start goes on with a new, empty one, and says so here, with the
+        # command that puts the data back, and on the Status page.
         lost = lost_at_start(self.values, self.found)
         if lost is not None:
             logging.warning("the database %s was gone: the server starts with a new, empty one. %s",
                             os.path.join(DATA, "state", "dmtq.db3"),
-                            f"The newest backup, {lost}, holds the data from before: the admin pages' Backups page restores "
-                            "it." if lost else "No backup of this server's is here to restore it from.")
+                            f"The newest backup, {lost}, holds the data from before: {CLI} restore {lost} puts it back."
+                            if lost else "No backup of this server's is here to restore it from.")
+        # An older release's file, kept as it is before its tables change: what going back to that release takes.
+        kept, why = kept_before_update(self.values, self.found)
+        if kept:
+            logging.info("the database as it was before this release is kept as the backup %s", kept)
+        elif why:
+            logging.warning("the database before this release could not be kept as a backup (%s); the start goes on", why)
         # The database, by the migrations' runner: the one the programs' environment names (DATABASE_URL, else the
         # SQLite file OPENDMTQ_DB names: created on a first start, its journal mode picked for this disk, repairs and
         # additions), brought to this release's schema under the lock every part shares.
@@ -467,8 +473,10 @@ class Server:
             # on this database, say), else where the rest of what it said is.
             said = [line[len("opendmtq: "):] for line in r.stderr.decode("utf-8", "replace").splitlines()
                     if line.startswith("opendmtq: ")]
-            die(f"the database could not be prepared: {said[-1]}" if said else
-                f"the database could not be prepared (see {os.path.join(LOGS, 'programs.log')})")
+            # A damaged file: the command that puts a backup back, as nothing here answers until then.
+            way = damaged_words(self.values, self.found)
+            die((f"the database could not be prepared: {said[-1]}" if said else
+                 f"the database could not be prepared (see {os.path.join(LOGS, 'programs.log')})") + (f". {way}" if way else ""))
         # The song list and the client's tables, from what was imported and added.
         tool("songs", values=self.values, found=self.found, to_log=True)
         # The live view's window starts empty; the recordings stay.

@@ -265,7 +265,7 @@ class SetupTest(HostCase):
     def test_a_start_notes_a_database_gone_and_status_says_it(self):
         # CLI-265: the host program's start (the host install, the Windows zip) with data/state/dmtq.db3 gone while the
         # server's backups are beside it: noted beside it for the admin pages (database-lost.json) before the runner makes
-        # a new, empty one, and the window says it with the backup and the Backups page; status says the database is
+        # a new, empty one, and the window says it with the backup and the command that puts it back; status says the database is
         # missing in place of the file's description, and no "Players None" while the server answers without it (before,
         # it started on an empty database without a word, and status said "Players None").
         backups = os.path.join(self.data, "backups")
@@ -288,7 +288,7 @@ class SetupTest(HostCase):
                 self.commands.cmd_status(None)
             joined = " ".join(" ".join(said).split())
             self.assertIn("Database missing: the newest backup, opendmtq-server-backup-20261126-191900-stop.tar.gz, holds "
-                          "its data (the admin pages' Backups page restores it)", joined)
+                          "its data (./opendmtq restore opendmtq-server-backup-20261126-191900-stop.tar.gz puts it back)", joined)
             self.assertIn("Players not known: no database answers", joined)
             self.assertNotIn("None", joined)
             # With the file there again (a restore), nothing is lost.
@@ -398,6 +398,99 @@ class SetupTest(HostCase):
             with mock.patch.object(server, "running_pid", lambda: None):
                 self.assertIsNone(server.running_port())
 
+    def test_a_backup_put_back_at_the_command_line(self):
+        # With what there was before, what did not come with it and the signing key said, and a running server started again (before: a
+        # host install had no restore, and with its database damaged the pages that have one were down).
+        os.makedirs(os.path.join(self.data, "backups"))
+        name = "opendmtq-server-backup-20261126-191900-stop.tar.gz"
+        path = os.path.join(self.data, "backups", name)
+        with open(path, "wb") as f:
+            f.write(b"x")
+        came = {"done": True, "saved": "opendmtq-server-backup-20261203-120000-before-restore.tar.gz", "kept": None, "missing": False, "key": "same",
+                "known": {"accounts_left": 2, "providers_left": [], "providers_named": [], "secrets": [{"name": "Keycloak", "kind": "oidc"}]}}
+
+        def restored(answer, running=None, raw=None, **args):
+            """The command with the tool's answer: (exit status, what it said, the tool's arguments, whether it restarted)."""
+            said, asked, restarts = [], [], []
+            say = lambda msg="", *rest: said.append(msg)
+
+            def die(msg, code=1):
+                said.append(msg)
+                raise SystemExit(code)
+
+            def lines(module, *words, values, found):
+                asked.append((module, *words))
+                return subprocess.CompletedProcess(words, 0, "a line of the tool's\n" + (json.dumps(answer) if raw is None else raw) + "\n", "its last words\n")
+            with mock.patch.multiple(self.commands, require_settings=lambda: {}, programs=lambda: {}, make_folders=lambda: None, tool_lines=lines, DATA=self.data, ROOT=self.root,
+                                     running_pid=lambda: running, restart_running=lambda values: restarts.append(True), say=say, ok=say, warn=say, die=die):
+                try:
+                    code = self.commands.cmd_restore(argparse.Namespace(**{"name": name, "with_key": False, "key_only": False, **args}))
+                except SystemExit as e:
+                    code = e.code
+            return code, said, asked, bool(restarts)
+
+        code, said, asked, restarted = restored(came)
+        self.assertEqual((code, asked, restarted), (0, [("restore", path)], False))
+        self.assertEqual(said[:2], ["the state before it is kept as the backup opendmtq-server-backup-20261203-120000-before-restore.tar.gz", f"restored {name}"])
+        self.assertIn("2 accounts", said[2])
+        self.assertIn("./opendmtq delete-data database, then the restore again", said[2])
+        self.assertIn('./opendmtq signin change "Keycloak" --client-secret-file -', said[3])
+        # A running server takes it at once.
+        self.assertEqual(restored(came, running=4242)[3], True)
+        # A damaged database before it, and another server's key.
+        nothing = {"accounts_left": 0, "providers_left": [], "providers_named": [], "secrets": []}
+        code, said, _, _ = restored(dict(came, saved=None, kept="dmtq.db3.damaged-20261203-120000", key="other", known=nothing))
+        self.assertEqual(said[0], "the damaged database before it is kept as dmtq.db3.damaged-20261203-120000, beside the one in use")
+        self.assertIn(f"./opendmtq restore {name} --key-only puts it in place", said[-1])
+        code, said, asked, _ = restored(dict(came, key="restored", key_kept=os.path.join(self.data, "apk", "keystore-before-1"), known=nothing), with_key=True)
+        self.assertEqual((asked, said[1:]), ([("restore", path, "--with-key")], [f"restored {name} and its signing key", "the key in place before it is kept in "
+                         + os.path.join("data", "apk", "keystore-before-1"), "the server's next start builds the app with that key"]))
+        code, said, asked, _ = restored({"done": True, "key": "restored", "key_kept": None}, key_only=True)
+        self.assertEqual((asked, said[0]), ([("restore", path, "--key-only")], f"the signing key of {name} is in place; the database and the rest stay as they were"))
+        # Not put back: why, and nothing started again.
+        for answer, raw, words in (({"done": False, "why": "Not restored: that archive changed."}, None, "Not restored: that archive changed."),
+                                   ({}, "Traceback", "the backup could not be restored: its last words")):
+            self.assertEqual(restored(answer, running=4242, raw=raw)[::3] + (restored(answer, raw=raw)[1],), (1, False, [words]))
+        # A path, and a name that is none.
+        self.assertEqual(restored(came, name=path)[2], [("restore", path)])
+        code, said, asked, _ = restored(came, name="none.tar.gz")
+        self.assertEqual((code, said, asked), (1, ["no such backup: none.tar.gz (./opendmtq backups lists them)"], []))
+
+    def test_an_older_releases_file_is_kept_and_a_damaged_one_names_its_way_back(self):
+        # What a start says of its SQLite file before and after the migrations' run.
+        from opendmtq_tools.data import schema as data_schema
+        values, found, backups = {"PUBLIC_HOST": "192.168.1.10:8791"}, {"php": "php"}, os.path.join(self.data, "backups")
+        with mock.patch.multiple(self.folders, DATA=self.data):
+            # No file yet, and one at this release's tables: nothing to keep.
+            self.assertEqual(self.database.kept_before_update(values, found), ("", ""))
+            schema = data_schema.Schema.load()
+            con = sqlite3.connect(self.sqlite)
+            for statement in schema.create("sqlite"):
+                con.execute(statement)
+            con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) VALUES (?, '0.13.0: x', 1, 'x')", (schema.version,))
+            con.commit()
+            self.assertEqual(self.database.kept_before_update(values, found), ("", ""))
+            con.execute("UPDATE OdqSchema SET version = version - 1, name = '0.12.0: x'")
+            con.commit()
+            con.close()
+            kept, why = self.database.kept_before_update(values, found)
+            self.assertEqual(why, "")
+            self.assertRegex(kept, r"^opendmtq-server-backup-\d{8}-\d{6}-update-from-0\.12\.0\.tar\.gz$")
+            self.assertEqual(os.listdir(backups), [kept])
+            # It cannot be written: said, and the start goes on.
+            os.remove(os.path.join(backups, kept))
+            with mock.patch("opendmtq_tools.server_data.backup", side_effect=OSError(28, "No space left on device")):
+                self.assertIn("No space left on device", self.database.kept_before_update(values, found)[1])
+            self.assertEqual(self.database.damaged_words(values, found), "")
+            with open(self.sqlite, "r+b") as f:
+                f.write(b"\0" * 4096)
+            self.assertEqual(self.database.kept_before_update(values, found), ("", ""))
+            self.assertEqual(self.database.damaged_words(values, found), "The database's file is damaged. No backup of this server's is here to put back")
+            with open(os.path.join(backups, "opendmtq-server-backup-20261126-191900-stop.tar.gz"), "wb") as f:
+                f.write(b"x")
+            self.assertEqual(self.database.damaged_words(values, found), "The database's file is damaged. ./opendmtq restore "
+                             "opendmtq-server-backup-20261126-191900-stop.tar.gz puts the newest backup back")
+
     def test_a_lost_database_is_said_at_the_terminals_start_and_status(self):
         # CLI-271: after a start found data/state/dmtq.db3 gone and went on with a new, empty one (its note beside it),
         # `opendmtq start` and `opendmtq status` say so in the terminal, with the backup that holds the data from before
@@ -436,8 +529,8 @@ class SetupTest(HostCase):
         said = []
         self.assertEqual(start(said), 0)
         self.assertNotIn("gone", " ".join(said))
-        for named, back in ((backup, f"the newest backup then, {backup}, holds the data from before: the admin pages' "
-                                     "Backups page restores it"),
+        for named, back in ((backup, f"the newest backup then, {backup}, holds the data from before: ./opendmtq restore "
+                                     f"{backup} puts it back"),
                             ("", "no backup of this server's is here to bring the data back: Go on with the new "
                                  "database, on the admin pages' Status page, ends this note")):
             with open(os.path.join(self.data, "state", "database-lost.json"), "w", encoding="utf-8") as f:

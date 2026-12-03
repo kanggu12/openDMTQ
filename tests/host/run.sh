@@ -552,19 +552,19 @@ expect "without the word typed nothing is deleted ($went)" test "$went" = 302
 expect "opendmtq delete-data lists the parts with their size" inside "opendmtq delete-data | grep -q '^recordings'"
 expect "opendmtq delete-data recordings --yes deletes them, a backup first" inside "opendmtq delete-data recordings --yes | grep -q 'deleted: recordings'"
 # CLI-266: the database's file gone under the running server, then with the server stopped. The repair says it in the
-# install's marks and words (no "owner: skip", no JSON line, the Backups page as the way back, never Docker Compose's
-# command) and ends with its own status; status says no "Players None" and, stopped, that the database is missing; the
-# start after it notes the lost database for the admin pages and says it (before, it started on a new, empty one in silence).
+# install's marks and words (no "owner: skip", no JSON line, the restore as the way back) and ends with its own status; status
+# says no "Players None" and, stopped, that the database is missing; the start after it notes the lost database for the admin
+# pages and says it (before, it started on a new, empty one in silence).
 builder_done
 inside "rm -f OpenDMTQ/data/state/dmtq.db3 OpenDMTQ/data/state/dmtq.db3-wal OpenDMTQ/data/state/dmtq.db3-shm"
 inside "OPENDMTQ_TARBALL=file:///tmp/release.tar.gz opendmtq repair > /tmp/repair-lost.log 2>&1; echo \$? > /tmp/repair-lost.status" || true
 inside "cat /tmp/repair-lost.log" | tail -n 9 || true
 expect "CLI-266 repair with the database gone under the running server ends with its own status ($(inside "cat /tmp/repair-lost.status" | tr -d '\r'))" \
   test "$(inside "cat /tmp/repair-lost.status" | tr -d '\r')" = 3
-expect "CLI-266 and says it in the install's marks and words, with the Backups page" \
-  inside "grep -q \"^  error the database is missing; the newest backup, .*, holds the server's data: the admin pages' Backups page restores it\" /tmp/repair-lost.log"
-expect "CLI-266 no raw line: no 'owner: skip', no JSON, no Docker Compose command" \
-  inside "! grep -qE '^[a-z]+: (ok|skip|fixed|bad|missing)|^result |\\{\"|opendmtq restore' /tmp/repair-lost.log"
+expect "CLI-266 and says it in the install's marks and words, with the restore" \
+  inside "grep -q \"^  error the database is missing; the newest backup, .*, holds the server's data: ./opendmtq restore .* puts it back\" /tmp/repair-lost.log"
+expect "CLI-266 no raw line: no 'owner: skip', no JSON" \
+  inside "! grep -qE '^[a-z]+: (ok|skip|fixed|bad|missing)|^result |\\{\"' /tmp/repair-lost.log"
 expect "CLI-266 status says no 'Players None' while the server answers without its database" \
   inside "opendmtq status > /tmp/status-lost.log 2>&1; ! grep -q None /tmp/status-lost.log"
 inside "opendmtq stop" >/dev/null 2>&1 || true
@@ -575,7 +575,7 @@ expect "CLI-266 the start notes the lost database for the admin pages" inside "t
 expect "CLI-266 and says it in its log" inside "grep -q 'was gone: the server starts with a new, empty one' OpenDMTQ/data/state/logs/host.log"
 for _ in $(seq 60); do is 200 "http://127.0.0.1:$PORT/opendmtq/health.php" && break; sleep 1; done
 signed_in
-# The way back the words name: the newest backup restored on the Backups page, the players' accounts in it again.
+# The same on the Backups page, which answers while the server runs: the newest backup restored there, the players' accounts in it again.
 newest=$(inside "ls -t OpenDMTQ/data/backups | grep -v uploaded | head -n 1" | tr -d '\r')
 went=$(web "$admin" -o /dev/null -w '%{redirect_url}' --data-urlencode "csrf=$(web "$admin" "$A/backups" | token)" \
   -d action=restore "$A/backups/$newest")

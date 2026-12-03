@@ -1185,7 +1185,10 @@ def prepare_database():
 
 def start_prepare():
     """prepare_database() in a thread of its own, so that this service answers at once (its readiness says it is being
-    prepared meanwhile); OPENDMTQ_MIGRATE=no leaves the migrations to another part."""
+    prepared meanwhile); OPENDMTQ_MIGRATE=no leaves the migrations to another part. OPENDMTQ_PREPARE=no: a command that uses
+    these pages' code beside the server (opendmtq_tools/restore.py) does no start's work of the server's."""
+    if os.environ.get("OPENDMTQ_PREPARE") == "no":
+        return
     threading.Thread(target=prepare_database, name="prepare-database", daemon=True).start()
 
 

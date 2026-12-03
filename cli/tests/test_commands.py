@@ -974,6 +974,59 @@ class UpTest(unittest.TestCase):
                 self.assertEqual(sb.call(app.cmd_restore, name="x.tar.gz", with_key=False, key_only=False), 0, sb.output())
             self.assertFalse(os.path.exists(note))
 
+    def test_an_older_releases_database_is_kept_before_the_start_changes_it(self):
+        with Sandbox() as sb:
+            game_data(sb)
+            order = []
+
+            def data(args, env):
+                order.append((args[0], len([c for c in sb.compose_calls if c[0] == "up"])))
+                self.assertEqual(env, {})
+                return done(0, "opendmtq-server-backup-20261203-101500-update-from-0.12.0.tar.gz\n")
+
+            sb.tools["server_data"] = data
+            self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
+            # Before any container of the server starts.
+            self.assertEqual(order, [("before-update", 0)])
+            self.assertIn("the database as it was before this release is kept as the backup "
+                          "opendmtq-server-backup-20261203-101500-update-from-0.12.0.tar.gz", sb.output())
+        with Sandbox() as sb:
+            # Nothing to keep: no word of it.
+            game_data(sb)
+            self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
+            self.assertNotIn("before this release", sb.output())
+        with Sandbox() as sb:
+            # One that cannot be made is said with why, and the server starts all the same.
+            game_data(sb)
+            sb.tools["server_data"] = lambda args, env: done(1, "", "no room for the backup\n")
+            self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
+            self.assertIn("could not be kept as a backup (no room for the backup); this goes on", sb.output())
+
+    def test_a_server_that_ends_at_its_start_says_why_at_once(self):
+        with Sandbox() as sb:
+            game_data(sb)
+            sb.healthy = False
+            why = "the database was prepared by a newer release (0.13.0): start that release, or a newer one"
+            sb.programs[("docker", "logs")] = done(0, f"a line before it\nopendmtq: {why}\n")
+            real = sb._compose
+
+            def ends(*args, **kwargs):
+                r = real(*args, **kwargs)
+                if args[0] == "up" and "server" in args:
+                    sb.state = "exited"
+                return r
+
+            with mock.patch.object(system, "compose", ends), mock.patch.object(app.time, "sleep") as waited:
+                self.assertEqual(sb.call(app.cmd_up), 1)
+            # Its own words, and no minute waited for a server that is not coming.
+            self.assertIn(f"the server does not start: {why}", sb.output())
+            self.assertEqual(waited.call_count, 0)
+            # One with no word of its own: where its log is.
+            sb.programs[("docker", "logs")] = done(0, "Segmentation fault\n")
+            with mock.patch.object(system, "compose", ends), mock.patch.object(app.time, "sleep"):
+                self.assertEqual(sb.call(app.cmd_up), 1)
+            self.assertIn("see ./opendmtq logs", sb.output())
+
     def test_a_stopped_edge_is_named(self):
         # The health check goes through the edge proxy; when that one stopped (a certificate it
         # could not use, say), the server's own log shows nothing wrong.

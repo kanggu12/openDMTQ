@@ -174,6 +174,7 @@ Android phone or tablet, or the PC client on a Windows PC: [playing on a server]
 | Import songs | admin pages, **Songs**, or a folder dropped on `OpenDMTQ.exe` (the game's files in it too) | admin pages, **Songs** | `./opendmtq import --songs <folder>` |
 | Name the app (`TECHNIKA Q (<name>)`) | admin pages, **Server**, **Change the name** (or `OpenDMTQ.exe name <name>`) | `./opendmtq name <name>`, or the same page | `./opendmtq name <name>` |
 | Repair it | admin pages, **Server**, **Check and repair** | `./opendmtq repair`, or the same page | `./opendmtq repair` |
+| Put a backup back | admin pages, **Backups** (or `OpenDMTQ.exe restore <name>`) | `./opendmtq restore <name>`, or the same page | `./opendmtq restore <name>`, or the same page |
 | Delete its data | admin pages, **Server**, the parts ticked | `./opendmtq delete-data <part>...`, or the same page | `./opendmtq delete-data <part>...` |
 | Remove it | admin pages, **Server**, **Uninstall** (or `OpenDMTQ.exe uninstall`) | `./opendmtq uninstall`, or the same page | `./opendmtq uninstall` |
 | Move it to another port | admin pages, **Server**, **Move to this port** (or `OpenDMTQ.exe port <port>`) | `./opendmtq port <port>`, or the same page | `./opendmtq port <port>` |
@@ -241,15 +242,47 @@ by `port 80`.
 The server makes a backup a day while something changed, and keeps the latest seven, in `data/backups`. A backup holds
 the database (accounts, scores, players, settings), from whichever database the server uses, the app's signing key and
 the added songs; recordings and live video stay out of it. The admin pages' **Backups** page makes one at any time,
-downloads, uploads and restores them ([the admin pages](admin.md#the-admin-pages)). With Docker Compose the command line
-does the same: `./opendmtq backup`, `./opendmtq backups` and `./opendmtq restore <name>`, and `./opendmtq down` backs up
-as it stops ([restoring](troubleshooting.md#restoring)).
+downloads, uploads and restores them ([the admin pages](admin.md#the-admin-pages)). The command line does the same on the
+server PC, also while the server does not start: `./opendmtq backup`, `./opendmtq backups` and `./opendmtq restore <name>`
+(`OpenDMTQ.exe restore <name>` on Windows; [restoring](troubleshooting.md#restoring)). With Docker Compose `./opendmtq down`
+also backs up as it stops.
 
 To move a server to another computer, stop it, copy its `data` folder and `.env` into a new install of the same kind,
 and start it there; a server on a database server of yours reaches the same database from there, as `.env` names it.
 The signing key comes along in `data/apk/keystore`, so phones update their app over the old one.
 Give the new computer's address with `./opendmtq host <address>` (`OpenDMTQ.exe host <address>` on Windows) when it
 differs, and phones install the app it builds.
+
+### Going back to the release before
+
+A release that changes the database's tables keeps the SQLite file as it was before its first start, as a backup named after
+the release it comes from: `opendmtq-server-backup-<time>-update-from-<version>.tar.gz`, **Before an update** on the Backups
+page. That release does not start on the newer tables, and goes on from this backup. What was played since the update is not in
+it. `<version>` below is the release to go back to.
+
+- **Docker:** in the clone's folder
+
+  ```sh
+  ./opendmtq down
+  git fetch origin tag v<version> && git checkout -q v<version>
+  ./opendmtq restore <the backup>
+  ./opendmtq up
+  ```
+
+- **Windows:** close the window, rename `data\state\dmtq.db3`, unpack that release's zip over the folder and start it. It starts
+  with an empty database, and its **Backups** page restores the backup.
+- **Linux or macOS:** the same, with that release's own line:
+
+  ```sh
+  ./opendmtq stop && mv data/state/dmtq.db3 data/state/dmtq-newer.db3
+  curl -fsSL https://raw.githubusercontent.com/kanggu12/openDMTQ/v<version>/host/get.sh | \
+    OPENDMTQ_TARBALL_TAG=v<version> OPENDMTQ_TARBALL=https://github.com/kanggu12/openDMTQ/archive/refs/tags/v<version>.tar.gz sh
+  ```
+
+- **A database server:** a release only adds to its tables, and makes no backup by itself there. The one to go back to is the
+  day's, or one you make before the update. The release before takes an empty database (`DATABASE_URL` in `.env`), makes its
+  tables there at its start, and the backup is restored into it.
+- **Kubernetes:** [there](kubernetes.md#going-back-to-the-release-before).
 
 ## Settings
 

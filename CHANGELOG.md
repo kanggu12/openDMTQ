@@ -26,6 +26,10 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - Whatever changes the server's address (`host`, `port`, `expose`, the Server page, the setup) names the redirect address
   to register at each service, and the Status page, `./opendmtq status` and `doctor` name a service that is on and signs
   nobody in, with what there is to do about it.
+- `backup`, `backups` and `restore` on the command line of a host install and of the Windows zip (`OpenDMTQ.exe restore
+  <name>`), as Docker Compose has them, also while the server is stopped or does not start.
+- A release that changes the database's tables keeps the SQLite file as it was as a backup first, named after the release it
+  comes from, and the install guide says how to go back to that release with it.
 
 ### Changed
 
@@ -37,11 +41,16 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The admin pages' cards say what they are for, and what there is for you to do, in a sentence or two.
 - A restore says how many accounts of the backup did not come, where the server has accounts of its own and keeps them, and
   how to have the backup's instead.
+- A server whose database's file is damaged or gone names the command that puts the newest backup back, on every kind of
+  install, and `./opendmtq up` says why a server does not start as soon as it has ended.
 - `port` back to the port the server is still on takes a move back that waits for the next start. Before, the port was refused
   as taken by another program.
 
 ### Fixed
 
+- On Kubernetes with a database server the owner could not sign in to the players' site, only to the admin pages, and a
+  player could take the owner's ID on MY PAGE. An account that has taken it signs in no more: delete it on the Accounts
+  page and give its player another.
 - The game ended by itself when the list of partners was drawn to its end.
 - Keyboard play in client 1.3.5: its keys did nothing there, and the FPS counter and the question before quitting took a
   song for the menus.
@@ -59,9 +68,6 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - A file with a password or token for the command line (`--password-file`, `--token-file`) is read as Notepad and Windows
   PowerShell write it. Before, what they put at its start became part of the password.
 - Ctrl+C at a question of the command line ended with lines of Python, and so did a host install's output piped into `head`.
-- On Kubernetes with a database server the owner could not sign in to the players' site, only to the admin pages, and a
-  player could take the owner's ID on MY PAGE. An account that has taken it signs in no more: delete it on the Accounts
-  page and give its player another.
 
 ## [0.12.0] - 2026-12-03
 

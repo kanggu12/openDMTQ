@@ -173,6 +173,9 @@ def wait_healthy(timeout=60):
         h = checks.health()
         if h and h.get("ok"):
             return h
+        # One that ended by itself is not coming (RESTART is no): its own words say why (not_healthy).
+        if system.container_state() == "exited":
+            return None
         time.sleep(1)
     return None
 
@@ -183,7 +186,8 @@ def not_healthy():
     edge = system.container_state("edge")
     if edge != "running":
         die(f"the edge proxy, which holds the public port, is {edge or 'not created'}; see ./opendmtq logs edge")
-    die("the server did not become healthy within 60 s; see ./opendmtq logs")
+    why = system.last_words() if system.container_state() != "running" else ""
+    die(f"the server does not start: {why}" if why else "the server did not become healthy within 60 s; see ./opendmtq logs")
 
 
 def ensure_https(host):
@@ -426,6 +430,8 @@ def cmd_up(args):
     # so re-imported game files are picked up. Quick: only missing thumbnails are made.
     if not song_list():
         die("could not prepare data/custom (see above)")
+    # An older release's SQLite file, kept as it is before the server's start changes its tables.
+    db.db_kept(ComposePlace())
     renewed = ensure_https(host)
     # The owner's certificate held to its check again before the edge starts with it: one that
     # ended or changed since its check is never answered with.
@@ -1635,6 +1641,11 @@ class ComposePlace(db.Place):
         if self.running():
             self.say("Starting the server again with it")
             restart_server()
+
+    def keep_before_update(self):
+        r = system.tool("server_data", "before-update", container_env=tools_env(), capture=True)
+        said = [line.strip() for line in ((r.stdout if r.returncode == 0 else r.stderr) or "").splitlines() if line.strip()][-1:]
+        return (said[0] if said else "", "") if r.returncode == 0 else ("", said[0] if said else "the tools ended with no word")
 
     def migrate(self, environ, args):
         """setup-db.php in the server's own image (its PHP and its drivers), on the database environ names; data/state

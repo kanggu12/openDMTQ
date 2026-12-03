@@ -10,8 +10,8 @@ from .output import die
 from opendmtq_cli import db, https, look, signin
 from . import certificate, database
 from .server import cmd_run
-from .commands import (cmd_apk, cmd_check, cmd_delete_data, cmd_host, cmd_import, cmd_name, cmd_password, cmd_port,
-                       cmd_repair, cmd_restart, cmd_runtime, cmd_service, cmd_start, cmd_status, cmd_stop, cmd_uninstall)
+from .commands import (cmd_apk, cmd_backup, cmd_backups, cmd_check, cmd_delete_data, cmd_host, cmd_import, cmd_name, cmd_password, cmd_port,
+                       cmd_repair, cmd_restart, cmd_restore, cmd_runtime, cmd_service, cmd_start, cmd_status, cmd_stop, cmd_uninstall)
 from .setup import cmd_setup
 
 
@@ -53,6 +53,13 @@ def main(argv=None):
     r = sub.add_parser("runtime", help="get the newest runtime for phones without 32-bit support, then build the app")
     r.add_argument("--no-app", action="store_true", help="only the runtime: the server's next start builds the app")
     r.set_defaults(fn=cmd_runtime)
+    sub.add_parser("backup", help="back up the database, the signing key and the added songs").set_defaults(fn=cmd_backup)
+    sub.add_parser("backups", help="list the backups").set_defaults(fn=cmd_backups)
+    b = sub.add_parser("restore", help="restore a backup, also where the server does not start (the current state is kept)")
+    b.add_argument("name", help=f"a name from {CLI} backups, or the path of an archive copied here")
+    b.add_argument("--with-key", action="store_true", help="also replace the signing key (moving to a new computer: phones keep their app)")
+    b.add_argument("--key-only", action="store_true", help="put back the signing key alone: the database and the rest stay as they are")
+    b.set_defaults(fn=cmd_restore)
     w = sub.add_parser("password", help="change the owner's password for the admin pages and the players' site (typed, or one made)")
     w.set_defaults(fn=cmd_password)
     n = sub.add_parser("name", help="show or change the server's name in the app's title (from the next start, with the app built again)")

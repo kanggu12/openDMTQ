@@ -771,6 +771,15 @@ def main(argv=None):
 
 # ------------------------------------------------------------------------------------------------ the install
 
+def db_kept(place):
+    """An older release's SQLite file kept as a backup before its tables change (Place.keep_before_update), said in a line."""
+    kept, why = place.keep_before_update()
+    if kept:
+        place.ok(f"the database as it was before this release is kept as the backup {kept}")
+    elif why:
+        place.warn(f"the database before this release could not be kept as a backup ({why}); this goes on")
+
+
 class Place:
     """Where an install keeps what these commands read and change, and how it stops, starts and prepares its database.
     The host program and the Docker command line each give one (host/opendmtq_host/database.py, cli/opendmtq_cli/app.py);
@@ -863,6 +872,11 @@ class Place:
     def migrate(self, environ, args):
         """php setup-db.php with args on the database environ names: (exit status, what it said)."""
         raise NotImplementedError
+
+    def keep_before_update(self):
+        """The server's SQLite file kept as a backup where an older release made it (server_data.before_update): (its name, ""),
+        ("", why it could not be), or ("", "") where there is none to make."""
+        return "", ""
 
     def unheard(self, key):
         """Words for a setting the server's parts would not get from .env on this install, or None (a host install's
@@ -1453,6 +1467,7 @@ class Commands:
 
     def migrate(self):
         """./opendmtq db migrate: the database brought to this release's schema (the migrations, under their lock)."""
+        db_kept(self.place)
         code, said = self.place.migrate(self.place.environ(), ["--migrate-only"])
         # What the runner did, version by version, in its own lines (without its program's name in front).
         for line in (said or "").splitlines():

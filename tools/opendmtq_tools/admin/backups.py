@@ -653,7 +653,7 @@ def backup_kind(name):
         return "bak.kind_other"
     if "-before-" in name:
         return "bak.kind_before"
-    if "-deploy" in name:
+    if "-deploy" in name or "-update" in name:
         return "bak.kind_deploy"
     return "bak.kind_hand"
 
@@ -724,17 +724,13 @@ def kept_key_folder(when=None):
     return os.path.join(core.APK, "keystore-before-" + time.strftime("%Y%m%d-%H%M%S", time.localtime(when)))
 
 
-def restore_key(name):
-    """Puts the signing key of the backup name in place of this server's, and nothing else of it: the database, the added
-    songs and the settings stay as they are (the Backups page's Restore the signing key, its API twin; Docker Compose's
-    ./opendmtq restore --key-only). The way back for a server whose key went missing (the builder stops, as phones update
-    only with the key their app was signed with), or that moved to a new PC with data of its own. The key in place, when
-    there is one, goes to a folder of its own beside it (kept_key_folder); then the app is built again with the restored
-    key, as the App page builds it. Returns (what to say, [(tone, words)], the build's job id or None, the folder the key
-    before it went to or None). Refused: no such
-    backup, one changed after it was made, one that holds no key or this server's key already, or a restore, a backup, a
-    repair or a deletion running."""
-    path = backup_path(name)
+def put_key(name, path):
+    """Puts the signing key of the backup at path in place of this server's, and nothing else of it: the database, the added
+    songs and the settings stay as they are. The way back for a server whose key went missing (the builder stops, as phones
+    update only with the key their app was signed with), or that moved to a new PC with data of its own. The key in place, when
+    there is one, goes to a folder of its own beside it (kept_key_folder), which is returned, None where there was none. Refused: a
+    backup changed after it was made, one that holds no key or this server's key already, or a restore, a backup, a repair or a
+    deletion running."""
     # Not while a backup reads the key folder, nor a restore or the data's work runs: one at a time, as they are.
     if not _restoring.acquire(blocking=False):
         raise Refused(409, "busy", t("bak.busy"))
@@ -771,6 +767,14 @@ def restore_key(name):
     finally:
         _restoring.release()
     changed("backup_action:key", name)
+    return kept
+
+
+def restore_key(name):
+    """put_key() as the Backups page's Restore the signing key and its API twin, then the app built again with the restored key, as
+    the App page builds it. Returns (what to say, [(tone, words)], the build's job id or None, the folder the key before it went to
+    or None). Refused: no such backup, and put_key()'s."""
+    kept = put_key(name, backup_path(name))
     said = [("ok", t("bak.key_restored", when=made_words(name)))]
     if kept:
         said.append(("ok", t("bak.key_kept", folder=os.path.basename(kept))))
@@ -950,16 +954,21 @@ def kept_words(known):
     return said + [("bad", t("bak.password_again" if one["kind"] == "ldap" else "bak.secret_again", name=one["name"])) for one in known["secrets"]]
 
 
-def restore_backup(name, path):
-    """Puts an archive's database and added songs in place, as the page's Restore does. Returns what to say of it, in the
-    page's words, [(tone, words)], and whether it was restored: the caller notes the change (a page in its request, the
-    API's job when it ends). The caller holds _restoring."""
+class NotRestored(Exception):
+    """Why a backup was not put back, in the page's words."""
+
+
+def put_back(name, path):
+    """Puts an archive's database and added songs in place, for the Backups page (restore_backup) and a host install's command
+    line (opendmtq_tools/restore.py). What came of it: {"saved": the backup of the state before it or None, "kept": the file a
+    damaged database before it was kept as or None, "missing": whether there was none at all, "known": what became of today's
+    accounts and sign-in services (move.put_kept)}. Raises NotRestored. The caller holds _restoring."""
     # Unpacked beside the backups, where the archive itself is (WORK_PREFIXES): the database and every added song may be
     # larger than this service's /tmp, and a restore failed there saying the disk was full.
     try:
         work = work_folder(WORK_PREFIXES[1])
     except OSError as e:
-        return [("bad", t("bak.not_restored", detail=why(e)))], False
+        raise NotRestored(t("bak.not_restored", detail=why(e)))
     with work as tmp:
         try:
             # The database and the added songs (if the backup has them), read to the archive's end: one whose bytes
@@ -969,13 +978,13 @@ def restore_backup(name, path):
             restored = os.path.join(tmp, "dmtq.db3")
             check_restorable(restored)
         except ChangedArchive:
-            return [("bad", t("bak.not_restored", detail=tp("bak.changed")))], False
+            raise NotRestored(t("bak.not_restored", detail=tp("bak.changed")))
         except ValueError as e:
-            return [("bad", t("bak.not_restored", detail=str(e)))], False
+            raise NotRestored(t("bak.not_restored", detail=str(e)))
         except sqlite3.DatabaseError:
-            return [("bad", t("bak.not_restored", detail=tp("bak.damaged")))], False
+            raise NotRestored(t("bak.not_restored", detail=tp("bak.damaged")))
         except (tarfile.TarError, OSError, EOFError, zlib.error) as e:
-            return [("bad", t("bak.not_restored", detail=why(e)))], False
+            raise NotRestored(t("bak.not_restored", detail=why(e)))
         # The way back first. A live database too damaged to copy is the case a backup is for: kept as a file instead.
         saved = kept = None
         # A SQLite database that is not there at all (deleted, or gone with its folder): nothing of it to save or keep, and
@@ -988,7 +997,7 @@ def restore_backup(name, path):
             except (*DB_ERRORS, OSError, tarfile.TarError) as e:
                 if not (isinstance(e, sqlite3.DatabaseError) and database_is_damaged()):
                     # Nothing has changed yet, and nothing changes without the way back.
-                    return [("bad", t("bak.not_saved", detail=why(e)))], False
+                    raise NotRestored(t("bak.not_saved", detail=why(e)))
                 kept = set_damaged_aside()
         try:
             if settings.dialect == "sqlite":
@@ -1007,8 +1016,8 @@ def restore_backup(name, path):
             app.logger.exception("restore of %s failed", name)
             if missing:
                 # Nothing was saved first, as there was nothing to save: why alone.
-                return [("bad", t("bak.not_restored", detail=why(e)))], False
-            return [("bad", t("bak.restore_failed", detail=why(e), saved=saved or kept))], False
+                raise NotRestored(t("bak.not_restored", detail=why(e)))
+            raise NotRestored(t("bak.restore_failed", detail=why(e), saved=saved or kept))
         restored_custom = os.path.join(tmp, "custom")
         if os.path.isdir(restored_custom):
             # The added songs, hidden flags and ids, and the song list made for them, under the songs' lock in one go: an
@@ -1017,15 +1026,26 @@ def restore_backup(name, path):
             if not_rebuilt:
                 # Without client data there is nothing to merge them with yet; the database is back all the same.
                 app.logger.warning("restore: songs not rebuilt: %s", not_rebuilt)
-    # The backup by its day, as its question named it; the state saved before it is the newest backup on the list.
-    when = made_words(name)
-    said = [("ok", t("bak.restored_missing", when=when) if missing else
-                   t("bak.restored_damaged", when=when, kept=kept) if kept else t("bak.restored", when=when)), *kept_words(known)]
     # The data is back: the start's note of a database found gone has nothing more to say (the Status page's line).
     from . import status
     status.forget_lost_database()
+    return {"saved": saved, "kept": kept, "missing": missing, "known": known}
+
+
+def restore_backup(name, path):
+    """put_back() as the page's Restore. Returns what to say of it, in the page's words, [(tone, words)], and whether it was
+    restored: the caller notes the change (a page in its request, the API's job when it ends). The caller holds _restoring."""
+    try:
+        came = put_back(name, path)
+    except NotRestored as e:
+        return [("bad", str(e))], False
+    # The backup by its day, as its question named it; the state saved before it is the newest backup on the list.
+    when = made_words(name)
+    said = [("ok", t("bak.restored_missing", when=when) if came["missing"] else
+                   t("bak.restored_damaged", when=when, kept=came["kept"]) if came["kept"] else t("bak.restored", when=when)),
+            *kept_words(came["known"])]
     # The signing key stays this server's. A backup from another server (a move to a new PC)
-    # needs its key, or its players' phones cannot update; only the CLI puts a key back.
+    # needs its key, or its players' phones cannot update.
     theirs = key_digest_in(path)
     if theirs and theirs != current_key_digest():
         # Where the key comes back from: Docker Compose's command line has restore --with-key; a host install and the

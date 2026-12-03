@@ -2,10 +2,11 @@
 # The life of a server without containers that people sign in to through services: tests/signin/life.sh's, as it goes on a Linux
 # install and, with --windows, on the Windows bundle under Wine. A container stands in for the server's computer: the install as
 # the README's one command makes it, or the bundle unpacked. A first start, a stop and a start, a move to MariaDB and back, a
-# backup made and restored on the Backups page, the database deleted, uninstalled with its data kept and installed again, another
-# port, and its backup restored on a second computer. After each (tests/signin/life.py): the owner and an account of the server's
-# own sign in; Keycloak's and OpenLDAP's people do, to the accounts they had, or the tile says what has to be done, which is then
-# done. The services are the ones tests/signin/run.sh starts.
+# backup made and restored on the Backups page, and put back at the command line after the database's file was damaged, the
+# database deleted, uninstalled with its data kept and installed again, another port, and its backup restored on a second
+# computer. After each (tests/signin/life.py): the owner and an account of the server's own sign in; Keycloak's and OpenLDAP's
+# people do, to the accounts they had, or the tile says what has to be done, which is then done. The services are the ones
+# tests/signin/run.sh starts.
 #
 # Usage: tests/signin/life_host.sh [--windows] [--from RELEASE]
 #   --from RELEASE  the start alone, from that release (v0.12.0, v0.11.4; needs git with its tag): installed as its own README said
@@ -117,8 +118,10 @@ else
   # Its window closed.
   stops_release() { inside 'wineserver -k; sleep 3' || true; }
   content() { inside 'mkdir -p data/content && php /repo/tests/ui/make_content.php "$PWD/data/content"' >/dev/null; }
-  # (Through a pipe: under Wine, Python cannot start with its output sent to a file.)
-  command_line() { inside "set -o pipefail; timeout 900 wine OpenDMTQ.exe $* 2>&1 | cat"; }
+  # Through a pipe: under Wine, Python cannot start with its output sent to a file. The pipe is read to the program's end, not to
+  # its own: Wine's services, which a program starts with it where none run any more, hold it open after it.
+  UNTIL_ENDED="awk '/^ended [0-9]+\$/ { exit \$2 } { gsub(/\r/, \"\"); print }'"
+  command_line() { inside "{ timeout 900 wine OpenDMTQ.exe $* 2>&1; echo ended \$?; } | $UNTIL_ENDED"; }
   # As a double-click does; whether it answers is the next look's.
   starts() { docker exec -d "$PC" bash -c 'cd "$D" && OPENDMTQ_NO_FIREWALL=1 wine OpenDMTQ.exe 2>&1 | cat > /tmp/run.log'; }
   gone() {
@@ -137,7 +140,7 @@ else
     gone
     inside 'find . -mindepth 1 -maxdepth 1 ! -name data ! -name .env -exec rm -rf {} +'
   }
-  run() { inside "set -o pipefail; wine runtime/python/python.exe 'Z:\\tmp\\look\\life_here.py' app $(printf '%q ' "$@") 2>&1 | tr -d '\r'"; }
+  run() { inside "{ wine runtime/python/python.exe 'Z:\\tmp\\look\\life_here.py' app $(printf '%q ' "$@") 2>&1; echo ended \$?; } | $UNTIL_ENDED"; }
 fi
 
 # The computer that the functions are about.
@@ -182,6 +185,35 @@ EOF
   starts
   look first "updated from $FROM"
   look set "updated from $FROM, two services set"
+  # And back, as the guide says it: the newer tables' file aside, that release over this one, and on its Backups page the backup that
+  # this one's first start made of them as they were.
+  before=$(inside 'ls data/backups | grep -e -update' || true)
+  expect "the first start kept the database of $FROM as it was: $before" test -n "$before"
+  stops
+  inside 'mv data/state/dmtq.db3 data/state/dmtq-newer.db3; rm -f data/state/dmtq.db3-wal data/state/dmtq.db3-shm'
+  installs_release
+  starts
+  cat > "$WORK/back.sh" <<'EOF'
+at=http://127.0.0.1:8791/opendmtq
+web() { curl -sL -m 120 -c /tmp/jar -b /tmp/jar -H "Origin: http://127.0.0.1:8791" "$@"; }
+up() { curl -sf -m 5 -o /dev/null $at/health.php && [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' $at/admin/login)" = 200 ]; }
+for _ in $(seq 300); do up && break; sleep 1; done
+web -o /dev/null $at/admin/login
+web -o /dev/null --data-urlencode name=admin --data-urlencode "password=$OWNER_PASSWORD" $at/admin/login
+token=$(web $at/admin/backups | grep -o 'name="csrf" value="[^"]*"' | head -n 1 | cut -d'"' -f4)
+web -o /tmp/restored.html --data-urlencode "csrf=$token" -d action=restore "$at/admin/backups/$BEFORE"
+rm -f /tmp/jar
+for _ in $(seq 60); do
+  web -o /dev/null $at/login.php
+  web -o /dev/null -d user=friend -d password=friends-own-pass -d next=/opendmtq/ $at/login.php
+  web $at/me.php | tr -d '\n' | grep -qE '>[[:space:]]*friend[[:space:]]*<' && exit 0
+  sleep 2
+done
+sed 's/<[^>]*>//g' /tmp/restored.html | grep . | head -n 40
+exit 1
+EOF
+  comes_back() { docker exec -i "${AS[@]}" -e BEFORE="$before" -e OWNER_PASSWORD="$OWNER_PASSWORD" "$PC" bash -s < "$WORK/back.sh"; }
+  expect "back to $FROM with the backup made before the update: its account signs in" comes_back
   echo "$([ $failures = 0 ] && echo PASS || echo FAIL) sign-in services on a server updated from $FROM ($WHERE): $failures failure(s)"
   exit $((failures > 0))
 fi
@@ -202,12 +234,28 @@ look all "stopped and started again"
 look move "moved to MariaDB on the Server page" mysql "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$MARIADB")" \
   "$DATABASE_PASSWORD"
 look all "moved to MariaDB"
+expect "a backup at the command line" command_line backup
+there=$(inside 'ls -t data/backups | grep -e -manual | head -n 1' | tr -d '\r')
+expect "put back at the command line on MariaDB, the server running" command_line restore "$there"
+look all "its own backup restored on MariaDB at the command line"
 look move "moved back to SQLite's file on the Server page" sqlite
 look all "and back to SQLite's file"
 look backup "with two services"
 made=$(tail -n 1 "$WORK/look.txt")
 look restore "its own backup" "$made"
 look all "its own backup restored"
+# The file's first bytes gone while the server was stopped: its start names the command that puts a backup back, which does. (The key
+# of the services' secrets was in that file alone.)
+stops
+inside 'dd if=/dev/zero of=data/state/dmtq.db3 bs=4096 count=1 conv=notrunc 2>/dev/null; rm -f data/state/dmtq.db3-wal data/state/dmtq.db3-shm'
+command_line run > "$WORK/damaged.txt" 2>&1 || true
+expect "a damaged database: the start names the command that puts a backup back" sh -c "tr -d '\r' < '$WORK/damaged.txt' | tr '\n' ' ' | tr -s ' ' \
+  | grep -q \"The database's file is damaged. [^ ]* restore opendmtq-server-backup-[^ ]* puts the newest backup back\" || { cat '$WORK/damaged.txt'; exit 1; }"
+command_line restore "$made" > "$WORK/restored.txt" 2>&1 || true
+expect "restore at the command line puts it back, and names the secrets to be entered again" sh -c "tr -d '\r' < '$WORK/restored.txt' | tr '\n' ' ' | tr -s ' ' \
+  | grep -q 'ok restored $made.*signin change \"Office\" --client-secret-file -.*signin change \"Library\" --bind-password-file -' || { cat '$WORK/restored.txt'; exit 1; }"
+starts
+look keyless "a damaged database, its backup put back at the command line"
 inside 'cat "data/backups/'"$made"'"' > "$WORK/kept.tar.gz"
 expect "delete-data database" command_line delete-data database --yes
 look deleted "the database deleted"
@@ -229,7 +277,7 @@ starts
 look new "another server, new"
 docker exec -i "$PC" sh -c 'cat > /tmp/kept.tar.gz && chmod a+r /tmp/kept.tar.gz' < "$WORK/kept.tar.gz"
 inside "mkdir -p data/backups && cp /tmp/kept.tar.gz 'data/backups/$made'"
-look restore "the first server's backup" "$made"
+look restore "the first server's backup" "$made" Office Library
 look secrets "the first server's backup restored on it"
 
 what=$([ "$WHERE" = linux ] && echo "an install on $DISTRO" || echo "the Windows bundle under Wine")
