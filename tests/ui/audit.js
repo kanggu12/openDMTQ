@@ -87,6 +87,7 @@ const FULL = [
   ['admin-status', `${A}/`],
   ['admin-app', `${A}/app`],
   ['admin-songs', `${A}/songs`],
+  ['admin-game', `${A}/game`],
   ['admin-players', `${A}/players`],
   // A player's own page (PAGE-75): one who plays much with nothing changed, one with a balance of his own and purchases,
   // and a long name banned with the longest reason, unlimited, items given and taken, and changes listed (seed.php).
@@ -123,6 +124,7 @@ const EMPTY = [
   ['admin-status', `${A}/`],
   ['admin-app', `${A}/app`],
   ['admin-songs', `${A}/songs`],
+  ['admin-game', `${A}/game`],
   ['admin-players', `${A}/players`],
   ['admin-accounts', `${A}/accounts`],
   ['admin-signin', `${A}/signin`],
@@ -172,6 +174,7 @@ const DOWN = [
   ['admin-status', `${A}/`],
   ['admin-app', `${A}/app`],
   ['admin-songs', `${A}/songs`],
+  ['admin-game', `${A}/game`],
   ['admin-players', `${A}/players`],
   ['admin-accounts', `${A}/accounts`],
   ['admin-signin', `${A}/signin`],
@@ -452,7 +455,7 @@ async function noAppYet(contexts) {
 // The bars on screens held sideways, from a phone on its side to a laptop at 200 % (600 to 1000 px wide, 360 and 400
 // tall), in both languages, with LIVE and its count in the site's menu (the widest it gets): the site's sections either
 // all in the top row, each one's words 8 px or more clear of the keys at its end and its middle its own to press, or all at
-// the thumb, each pressed where it is; the admin pages' eleven pages all in view, none past the row's edge. Before: from 600
+// the thumb, each pressed where it is; the admin pages' twelve pages all in view, none past the row's edge. Before: from 600
 // to 700 px the site's last section ran under the language keys (a press on SONGS switched the language), and below 620
 // px the admin pages' Logs lay past the screen's edge with no sign there was more. One page each, its window resized.
 async function barsSideways(contexts) {
@@ -521,7 +524,8 @@ const BACKGROUND_PAGES = [
   ['home', `${P}/`], ['rankings', `${P}/ranking.php`], ['rankings-month', `${P}/ranking.php?sort=month`], ['songs', `${P}/songs.php`],
   ['song', `${P}/song.php?id=1`], ['player', `${P}/player.php?id=1`], ['live', `${P}/live.php`], ['download', `${P}/download.php`],
   ['my page', `${P}/me.php`], ['licenses', `${P}/licenses.php`],
-  ['admin-status', `${A}/`], ['admin-app', `${A}/app`], ['admin-songs', `${A}/songs`], ['admin-players', `${A}/players`],
+  ['admin-status', `${A}/`], ['admin-app', `${A}/app`], ['admin-songs', `${A}/songs`], ['admin-game', `${A}/game`],
+  ['admin-players', `${A}/players`],
   ['admin-player', `${A}/players/1`], ['admin-accounts', `${A}/accounts`], ['admin-signin', `${A}/signin`], ['admin-recordings', `${A}/recordings`],
   ['admin-backups', `${A}/backups`], ['admin-notices', `${A}/maintenance`], ['admin-server', `${A}/server`],
   ['admin-requests', `${A}/logs`], ['admin-setup', `${A}/setup?step=files`],

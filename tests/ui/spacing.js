@@ -115,8 +115,10 @@ window.spacingAudit = function spacingAudit() {
   // are (their panel's bands, edge to edge of it). Short, and each one a look the game itself has.
   // The mailbox is the game's screen with the letter's panel against it, its rows with a line between them; a closed song's condition
   // is a band across the foot of its head, and a quest's gift the end of its bar.
+  // A number's two keys are the ends of its field, and a sheet's two halves stand against each other: what a player sees, and the form; a chart's price
+  // is asked on a band over the sheet's foot.
   // A gauge's fill runs from its track's edge, and a strip's or a calendar's cells stand a hair apart: they are drawings.
-  const JOINED = 'td, th, tr, thead, tbody, tfoot, caption, .seg > *, .tabs > *, .tabbar > *, .lang-switch > *, [role=tablist] > *, [role=menu] > *, [role=listbox] > *, .said-stack > *, .meter > *, .tile-meter > *, .strip > *, .daycells > *, .mailbox > *, .mail-list li > *, .songhead > .how, .gq-bar > .gq-gift';
+  const JOINED = 'td, th, tr, thead, tbody, tfoot, caption, .seg > *, .tabs > *, .tabbar > *, .lang-switch > *, [role=tablist] > *, [role=menu] > *, [role=listbox] > *, .said-stack > *, .meter > *, .tile-meter > *, .strip > *, .daycells > *, .mailbox > *, .mail-list li > *, .songhead > .how, .gq-bar > .gq-gift, .mails > li, .mails > li > *, .stepper > *, .price-panel, .sheet-split > *, .scene > .gs';
   // A drawing's parts: a box with no words and nothing to press in a box with none either (a gauge's track and its fill,
   // a stacked bar's segments) is drawn as one figure.
   const wordless = el => !el.textContent.trim() && !el.querySelector(CONTROL) && !el.matches(CONTROL);
@@ -140,6 +142,17 @@ window.spacingAudit = function spacingAudit() {
       if (a === stop) break;
     }
     return true;
+  };
+  // Whether a list between the words and their box goes on past that side: what stands at its edge now is on its way through.
+  const passing = (el, stop, side) => {
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      if (['auto', 'scroll'].includes(getComputedStyle(a).overflowY)) {
+        if (side === 'Top' && a.scrollTop > 0) return true;
+        if (side === 'Bottom' && a.scrollTop + a.clientHeight < a.scrollHeight - 1) return true;
+      }
+      if (a === stop) break;
+    }
+    return false;
   };
   // Every box on the page, with its place, the box it sits in and its layer.
   const boxes = [];
@@ -235,7 +248,7 @@ window.spacingAudit = function spacingAudit() {
         const into = pad[side] - g > (side === 'Top' || side === 'Bottom' ? 3 : 2);
         // At a drawn edge with no room at all: the letters on the border, or on the fill's edge.
         const flush = drawn.includes(side) && g < 3;
-        if (into || flush) {
+        if ((into || flush) && !passing(el, own, side)) {
           const key = `${describe(own)} ${side}`;
           const t = tight.get(key);
           if (!t || g < t.g) tight.set(key, { el: own, side, g, pad: pad[side], text: n.nodeValue.trim().slice(0, 30) });
