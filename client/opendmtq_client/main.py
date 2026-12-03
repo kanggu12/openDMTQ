@@ -564,9 +564,10 @@ def _status(state):
     # Gaps marked as the window's lamp marks them (a ring there, a warning's mark here).
     _part("Sound", [("last game", last, None if not said or said[0] == "ok" else "warn")])
     # Its HD textures likewise, when some were held back (the Screen page's line).
-    held = player.picture_words(i18n.Words("en"), player.last_picture())
+    held = player.picture_words(i18n.Words("en"), player.last_picture()) if state.values["hd_textures"] == "on" else None
     if held:
-        _part("Picture", [("last game", held.partition(": ")[2], "warn")])
+        # The page has the line under the setting's name: here it is named.
+        _part("Picture", [("HD textures, last game", held.partition(": ")[2], "warn")])
     # Where the logs are, as Help's Open buttons show them.
     _part("Logs", [("%s log" % name, path or "none yet (no app on this PC)") for name, path in _log_paths(state).items()])
     # The launcher's version, and a newer one when the look found it (nothing more without a network or an answer in

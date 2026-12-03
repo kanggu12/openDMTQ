@@ -1,11 +1,14 @@
 """The last game's HD textures as the player writes them (last-game-picture.txt beside the settings file), and what the
 Screen page and --status say of them: nothing while all were shown, else which were held back and why, in both languages."""
 
+import contextlib
+import io
 import os
 import re
 import unittest
 
-from opendmtq_client import i18n, player
+from opendmtq_client import i18n, main, player
+from opendmtq_client import state as st
 from tests.base import Folder
 
 # The player's own words for them.
@@ -44,6 +47,22 @@ class PictureResult(Folder):
                 self.assertEqual(words, i18n.Words(language)("screen.hd.last." + state))
         for state in player.FILM_STATES[1:]:
             self.assertEqual(self.said(RESULT.replace("film=ok", "film=" + state)), i18n.Words("en")("screen.hd.last.film"))
+
+    def test_the_command_line_names_the_setting(self):
+        # The Screen page has the line under the setting's name; --status, where it stands alone, names it, and has none
+        # while the setting is off (as the page).
+        self.said(RESULT.replace("pictures=ok", "pictures=memory"))
+
+        def status():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                main.main(["--status"])
+            return out.getvalue()
+        self.assertIn("\nHD textures, last game: there was not enough graphics memory for all of them.\n", status())
+        s = st.LauncherState.load()
+        s.set_value("hd_textures", "off")
+        s.save()
+        self.assertNotIn("HD textures, last game", status())
 
     def test_a_file_the_player_did_not_write(self):
         for text in ("", "pictures=lovely\nfilm=ok\n", RESULT.replace("made=12", "made=many"), RESULT.replace("film=ok\n", "")):
