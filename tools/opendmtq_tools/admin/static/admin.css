@@ -167,6 +167,8 @@ tr.dim td.primary a { color: var(--ash); }
 td.account-player { min-width: 14em; }
 /* The rights in one word, never split (over the site's own table.data td, which lets words break). */
 table.accounts td.account-rights { white-space: nowrap; }
+/* Where they come from and until when, a long name on lines of its own. */
+table.accounts td.account-rights .runtime { max-width: 18em; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
 .account-link { display: flex; gap: 6px; align-items: center; min-width: 13em; }
 /* The list as tall as its Link button, whatever height the button has (34px, 42px on a touch screen and in a phone's rows),
    also on a line of its own, and in the button's size of letters. It asks for the width of the name it shows

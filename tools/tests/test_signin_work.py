@@ -561,6 +561,37 @@ class Links(OnAServer):
         self.assertIn("The account sena is linked to sena.kim already", page)
         self.assertNotIn("The link that connects", page)
 
+    def test_admin_rights_a_service_gave_say_until_when(self):
+        one = self.added()
+        admin.accounts.auth.account_create("sena", "password-1", admin_rights=True)
+
+        def rights(sql="", *given):
+            """What the account's line says of its rights, with what its tip says, after a change of them."""
+            with admin.core.db() as con:
+                if sql:
+                    con.execute("UPDATE SiteUser SET " + sql + " WHERE name = 'sena'", given)
+            cell = re.search(r'class="account-rights">(.*?)</td>', self.page(ACCOUNTS), re.S).group(1)
+            tip = re.search(r'data-tip="([^"]*)"', cell)
+            return html.unescape(re.sub("<[^>]+>", " ", cell)).split(), html.unescape(tip.group(1)) if tip else None
+
+        day = lambda days: time.strftime("%Y-%m-%d", time.localtime(time.time() + days * 86400))
+        keep = "Admin rights without an end"
+        # Given on this page: nothing more to say, and no end to take away.
+        self.assertEqual(rights(), (["Admin"], None))
+        self.assertNotIn(keep, self.page(ACCOUNTS))
+        end = int(time.time()) + 27 * 86400
+        self.assertEqual(rights("admin_by = ?, admin_until = ?", one.id, end),
+                         (["Admin", "Keycloak,", "until", day(27)], "30 days from the last sign-in with Keycloak"))
+        self.assertIn(keep, self.page(ACCOUNTS))
+        # Over since; and given by a service that was removed.
+        self.assertEqual(rights("admin_until = ?", end - 30 * 86400), (["Player", "Admin", "until", day(-3)], "30 days from the last sign-in with Keycloak"))
+        self.assertNotIn(keep, self.page(ACCOUNTS))
+        self.assertEqual(rights("admin_by = 'gone', admin_until = ?", end), (["Admin", "Until", day(27)], None))
+        # Without an end from now on.
+        page = self.post({"action": "admin", "name": "sena"}, ACCOUNTS, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("“sena” has admin rights without an end.", html.unescape(page))
+        self.assertEqual(rights(), (["Admin"], None))
+
     def test_an_account_without_a_password_says_so_before_it_gets_one(self):
         admin.accounts.auth.account_create("sena", "password-1")
         self.assertIn("The old one stops working.", self.page(ACCOUNTS))

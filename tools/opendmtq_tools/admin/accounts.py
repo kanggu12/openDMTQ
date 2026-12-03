@@ -221,7 +221,9 @@ def accounts_action():
         session["stamp"] = auth.account_stamp(done["stored"])
     if action == "password":
         return show_once(done["name"], done["password"], done["note"], "acc.new_done")
-    flash(t({"off": "acc.done_off", "on": "acc.done_on", "delete": "acc.done_delete", "admin": "acc.done_admin", "player": "acc.done_player"}[action],
+    # Admin rights that had an end have none now; anyone else's are new.
+    flash(t("sso.done_rights_keep", name=done["name"]) if action == "admin" and done["kept"] else
+          t({"off": "acc.done_off", "on": "acc.done_on", "delete": "acc.done_delete", "admin": "acc.done_admin", "player": "acc.done_player"}[action],
             name=done["name"]), "ok")
     return redirect(url_for("accounts_page"))
 
@@ -290,7 +292,8 @@ def create(name, password, password2, note, admin_rights, player):
 def change(name, action, acting):
     """One of an account's buttons: a new password (password), off, on, delete, admin (give admin rights) or player (take
     them away). acting: (ID, owner) of who does it: an admin cannot disable, delete or demote their own account, which is
-    for another admin or the owner. Returns {name, password (new, or empty), note, stored (its hash), own}."""
+    for another admin or the owner. Returns {name, password (new, or empty), note, stored (its hash), own, kept (it had the
+    admin rights it is given now)}."""
     row = auth.account_find(name)
     if not row or action not in ACTIONS:
         raise Refused(404, "account_not_found", t("acc.gone", name=name))
@@ -330,7 +333,7 @@ def change(name, action, acting):
     except DB_ERRORS as e:
         raise Refused(503, "database_unavailable", t("err.db_title") + f": {why(e)}")
     changed(f"accounts_page:{action}", name)
-    return {"name": name, "password": password, "note": row["note"], "stored": stored, "own": own}
+    return {"name": name, "password": password, "note": row["note"], "stored": stored, "own": own, "kept": bool(row["admin"])}
 
 
 def account_player(value):

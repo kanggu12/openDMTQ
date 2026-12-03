@@ -494,6 +494,8 @@ def rec_length(ms):
 app.jinja_env.filters["rec_length"] = rec_length
 
 app.jinja_env.filters["rec_date"] = lambda t: datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+# The day alone, where the hour says nothing more.
+app.jinja_env.filters["day"] = lambda t: datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d")
 
 
 def live_rows(con):

@@ -249,6 +249,12 @@ STRINGS = {
         "sso.at_link_once": "Link",
         "sso.unlink": "Unlink {name}",
         "sso.unlink_ask": "Unlink {name} from “{account}”? The account and its scores stay. It then signs in with its password, if it has one.",
+        "sso.rights_until": "{name}, until {when}",
+        "sso.rights_until_gone": "Until {when}",
+        "sso.rights_over": "Admin until {when}",
+        "sso.rights_days": "30 days from the last sign-in with {name}",
+        "sso.rights_keep": "Admin rights without an end",
+        "sso.done_rights_keep": "“{name}” has admin rights without an end.",
     },
     "ko": {
         # -------- 페이지
@@ -480,5 +486,11 @@ STRINGS = {
         "sso.at_link_once": "링크",
         "sso.unlink": "{name} 연결 해제",
         "sso.unlink_ask": "‘{account}’ 계정에서 {name} 연결을 해제할까요? 계정과 기록은 그대로 남고, 비밀번호가 있으면 비밀번호로 로그인합니다.",
+        "sso.rights_until": "{name}, {when}까지",
+        "sso.rights_until_gone": "{when}까지",
+        "sso.rights_over": "{when}까지 관리자",
+        "sso.rights_days": "마지막 {name} 로그인부터 30일",
+        "sso.rights_keep": "관리자 권한 기한 없애기",
+        "sso.done_rights_keep": "‘{name}’ 계정의 관리자 권한 기한을 없앴습니다.",
     },
 }

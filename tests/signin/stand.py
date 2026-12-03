@@ -301,9 +301,14 @@ def accounts(path):
     con = sqlite3.connect(path)
     people = [("minseo", "2층", 0, 12 * MINUTE, 40), ("haneul.k", "운영 담당", 1, 3 * HOUR, 38), ("dohyun.lee", "", 0, 40 * MINUTE, 21),
               ("seoyeon", "", 0, 2 * HOUR, 21), ("yuna", "옆자리 유나", 0, DAY, 12), ("jiho", "", 1, 2 * DAY, 9), ("taemin", "", 0, None, 2)]
+    # Whose admin rights a service's group gave, and for how many days yet; whose were over before they came back.
+    given = {"haneul.k": ("keycloak", 1, 27), "dohyun.lee": ("ad", 1, -4)}
     for name, note, rights, last, days in people:
         con.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, off, guid) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
                     (name, "external:none", note, rights, ago(days * DAY), ago(last) if last else None, 1 if name == "taemin" else 0))
+        if name in given:
+            service, rights, left = given[name]
+            con.execute("UPDATE SiteUser SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?", (rights, service, ago(-left * DAY), name))
     con.commit()
     con.close()
 
