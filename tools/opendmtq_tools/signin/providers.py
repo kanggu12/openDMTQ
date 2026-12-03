@@ -549,10 +549,10 @@ def _sealed(db, provider_id, typed, kept):
     return out
 
 
-def free_key(db, preset):
+def free_key(db, preset, taken=None):
     """The end of a new provider's return address: its preset's name, a second one's with a number (keycloak, keycloak-2). Free
     again once a provider is removed, so that one added again has the address that is registered there."""
-    taken = {p.key for p in listed(db)}
+    taken = {p.key for p in listed(db)} if taken is None else taken
     return next(key for key in (preset if n == 1 else f"{preset}-{n}" for n in range(1, MOST + 2)) if key not in taken)
 
 

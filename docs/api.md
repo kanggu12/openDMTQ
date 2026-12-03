@@ -1918,6 +1918,7 @@ Body (JSON):
 
 - `preset` (string): Which service it is. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
 - `on` (boolean, optional): False to leave it off: a trial sign-in can be made before anyone sees it. Left out: on.
+- `key` (string, optional): With a page of its own: the end of its return address, /opendmtq/sso/callback/&lt;key&gt;: lower-case letters, digits and hyphens. Left out: the one GET /sign-in/presets gives. It never changes.
 - `name` (string, optional): Its name on the sign-in pages, 40 characters at most. Left out when it is added: the preset's own.
 - `doors` (list of string, optional): Where it signs people in: admin (the admin pages), site (the players' site), launcher (the PC client). Left out when it is added: site and launcher.
 - `address` (string, optional): Where it is (keycloak, authentik, adfs, okta, and a directory's host, host:port or whole address, several with spaces between them: the next is asked where one does not answer).
@@ -1974,6 +1975,7 @@ Checks a sign-in service that is not added, as the page's steps do. Asks the ser
 Body (JSON):
 
 - `preset` (string): Which service it is. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
+- `key` (string, optional): With a page of its own: the end of its return address, /opendmtq/sso/callback/&lt;key&gt;: lower-case letters, digits and hyphens. Left out: the one GET /sign-in/presets gives. It never changes.
 - `name` (string, optional): Its name on the sign-in pages, 40 characters at most. Left out when it is added: the preset's own.
 - `doors` (list of string, optional): Where it signs people in: admin (the admin pages), site (the players' site), launcher (the PC client). Left out when it is added: site and launcher.
 - `address` (string, optional): Where it is (keycloak, authentik, adfs, okta, and a directory's host, host:port or whole address, several with spaces between them: the next is asked where one does not answer).
@@ -3835,6 +3837,7 @@ A service to choose from.
 - `kind` (string): oidc: people sign in on its own page (OpenID Connect). ldap: a directory, whose ID and password work in the sign-in forms. One of `oidc`, `ldap`.
 - `asks` (list of string): The settings that say where it is.
 - `return_url` (string, or null): The address to register there before it is added here; null for a directory.
+- `key` (string, or null): The end of that address, for the same one when it is added.
 - `register` (string, or null): Where in its own screens that address goes.
 - `fits` (boolean): False when it does not take that address as it is.
 - `fit_says` (string, or null): What it takes, then.

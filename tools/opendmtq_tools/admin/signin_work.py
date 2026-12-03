@@ -11,7 +11,7 @@ from . import auth, core, this_pc
 from .core import DB_ERRORS, Refused, changed, db, t, why
 
 # The label of each field, for where its words stand alone (a page without its script, the record): the pages' own.
-LABELS = {"preset": "sso.at_service", "name": "sso.name", "doors": "sso.where_in", "address": "sso.at_where", "realm": "sso.f_realm",
+LABELS = {"preset": "sso.at_service", "key": "sso.redirect", "name": "sso.name", "doors": "sso.where_in", "address": "sso.at_where", "realm": "sso.f_realm",
           "tenant": "sso.f_tenant", "application": "sso.f_slug", "issuer": "sso.f_issuer", "client_id": "sso.client_id",
           "client_secret": "sso.client_secret", "scopes": "sso.scopes", "claim_login": "sso.claim_name", "claim_groups": "sso.claim_groups",
           "bind_dn": "sso.account", "bind_password": "db.field_password", "base": "sso.base", "filter": "sso.filter",
@@ -20,9 +20,10 @@ LABELS = {"preset": "sso.at_service", "name": "sso.name", "doors": "sso.where_in
           "who": "sso.row_who", "groups": "sso.groups_short", "domain": "sso.domain", "admin_groups": "sso.admins"}
 
 
-def return_url():
-    """The address every service sends people back to, at this server's public address."""
-    return handoff.return_url(this_pc.site_url())
+def said(name, reason):
+    """Why a field cannot be kept as it is, in words."""
+    # The end of a return address is the only one that is taken by another's address.
+    return t("sso.field_key_taken" if (name, reason) == ("key", "taken") else f"sso.field_{reason}")
 
 
 def refusal(error, preset_id="", name=""):
@@ -32,9 +33,9 @@ def refusal(error, preset_id="", name=""):
     if isinstance(error, BadFields):
         fields = owner.named(error.fields, preset_id)
         field, reason = next(iter(fields.items()), ("", "wrong_type"))
-        said = t(f"sso.field_{reason}")
+        words = said(field, reason)
         label = t(LABELS[field]) if field in LABELS else field
-        return Refused(400, "bad_fields", Markup("{}: {}").format(label, said), message=f"{field}: {core.plain(said)}", fields=fields)
+        return Refused(400, "bad_fields", Markup("{}: {}").format(label, words), message=f"{field}: {core.plain(words)}", fields=fields)
     if isinstance(error, LinksAsked):
         return Refused(409, "links_asked", t("sso.why_links_asked", name=name, n=error.linked), linked=error.linked)
     if isinstance(error, SignInError):
@@ -69,6 +70,11 @@ def rows():
     """Every service in its order, as the pages and the API read it (owner.row())."""
     base = this_pc.site_url()
     return done(lambda con: [owner.row(con, p, base) for p in providers.listed(con)])
+
+
+def new_addresses(kept=None):
+    """The return address a new service of each preset would have (owner.new_addresses()), beside rows() (kept)."""
+    return owner.new_addresses(this_pc.site_url(), rows() if kept is None else kept)
 
 
 def row_of(provider):
@@ -132,7 +138,7 @@ def remove(provider_id):
 def test(given, provider_id="", login="", password=""):
     """The test of a service as given says it, kept or not (signin/trial.py's answer)."""
     preset = found(provider_id).preset if provider_id else given.get("preset", "")
-    return done(lambda con: owner.test(con, given, provider_id, return_url(), login, password), preset)
+    return done(lambda con: owner.test(con, given, provider_id, this_pc.site_url(), login, password), preset)
 
 
 def trial(provider_id):

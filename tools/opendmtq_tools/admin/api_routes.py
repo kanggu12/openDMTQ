@@ -138,6 +138,8 @@ SIGN_IN_SETTINGS = [
     Field("groups", "[string]", "With groups: whose people. A group's name, or its whole path or place.", optional=True),
     Field("domain", "string", "With domain: which one.", optional=True),
     Field("admin_groups", "[string]", "The groups that get admin rights. Empty: the Accounts page says who has them.", optional=True)]
+SIGN_IN_KEY = Field("key", "string", "With a page of its own: the end of its return address, /opendmtq/sso/callback/<key>: lower-case letters, digits and "
+                    "hyphens. Left out: the one GET /sign-in/presets gives. It never changes.", optional=True)
 SIGN_IN_LOGIN = Field("login", "string", "A directory: one person's ID there to look up, with no password.", optional=True)
 SIGN_IN_BAD = [(400, "bad_fields", "Settings that cannot be kept as they are (fields names each and why).")]
 SIGN_IN_GONE = (404, "provider_not_found", "No such sign-in service.")
@@ -736,6 +738,7 @@ SHAPES = {
               "sign-in forms.", enum=["oidc", "ldap"]),
         Field("asks", "[string]", "The settings that say where it is."),
         Field("return_url", "string", "The address to register there before it is added here; null for a directory.", nullable=True),
+        Field("key", "string", "The end of that address, for the same one when it is added.", nullable=True),
         Field("register", "string", "Where in its own screens that address goes.", nullable=True),
         Field("fits", "boolean", "False when it does not take that address as it is."),
         Field("fit_says", "string", "What it takes, then.", nullable=True)]),
@@ -1767,13 +1770,14 @@ ROUTES = [
           "The server's own accounts sign in as before, beside it. `POST /sign-in/test` checks the same settings first.",
           body=[Field("preset", "string", "Which service it is.", enum=SIGN_IN_PRESETS),
                 Field("on", "boolean", "False to leave it off: a trial sign-in can be made before anyone sees it. Left out: on.", optional=True),
+                SIGN_IN_KEY,
                 *SIGN_IN_SETTINGS],
           answer="SignInProviderAnswer", status=201, errors=SIGN_IN_BAD),
     Route("PUT", "/sign-in/order", "write", "signin_order", "Sign-in", "The order people see the services in and directories are asked in.",
           body=[Field("providers", "[string]", "The services' ids in their new order; those left out come after them.")], answer="SignInProviderList"),
     Route("POST", "/sign-in/test", "write", "signin_test", "Sign-in", "Checks a sign-in service that is not added, as the page's steps do.",
           "Asks the service itself, ten seconds at most, and keeps nothing.",
-          body=[Field("preset", "string", "Which service it is.", enum=SIGN_IN_PRESETS), *SIGN_IN_SETTINGS, SIGN_IN_LOGIN],
+          body=[Field("preset", "string", "Which service it is.", enum=SIGN_IN_PRESETS), SIGN_IN_KEY, *SIGN_IN_SETTINGS, SIGN_IN_LOGIN],
           answer="SignInTest", errors=SIGN_IN_BAD),
     Route("GET", "/sign-in/trials/{trial}", "write", "signin_trial", "Sign-in", "What came of a trial sign-in, once.", answer="SignInTrialResult"),
     Route("GET", "/sign-in/providers/{provider}", "read", "signin_provider", "Sign-in", "One sign-in service.", answer="SignInProviderAnswer",

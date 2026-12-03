@@ -204,6 +204,28 @@ class Steps(OnAServer):
         with admin.core.db() as con:
             self.assertEqual(self.kept()[0].secret(con, "client_secret"), "s3cret")
 
+    def test_a_return_address_of_its_own(self):
+        def shown():
+            """The end of the address each card of the steps that add one shows, which is the one its form sends."""
+            found = re.findall(r'/callback/([a-z0-9-]+)</code>(?:(?!</code>)[\s\S])*?name="([a-z]+)_key" value="([^"]+)"', self.page().replace("<wbr>", ""))
+            self.assertEqual([end for end, _, _ in found], [sent for _, _, sent in found])
+            return {card: end for end, card, _ in found}
+        # Every card shows the address its service would have, and sends its end with the rest.
+        self.assertEqual(shown(), {p["id"]: p["id"] for p in presets.PRESETS if p["kind"] == "oidc"})
+        self.post(self.steps(step="check", keycloak_key="keycloak"), script=True)
+        # The steps on their way keep theirs; looked at anew, another of it has the next.
+        self.assertEqual(shown()["keycloak"], "keycloak")
+        self.assertEqual(shown()["keycloak"], "keycloak-2")
+        one, = self.kept()
+        self.post(self.steps(service=one.id, keycloak_key="keycloak"))
+        self.assertEqual([p.key for p in self.kept()], ["keycloak"])
+        self.assertEqual(self.page().replace("<wbr>", "").count("/opendmtq/sso/callback/keycloak</code>"), 2)
+        # Two windows with these steps at once: the second is told that its address is another's now, and nothing is kept.
+        self.post(self.steps(name="Second", keycloak_key="keycloak"), script=True)
+        self.assertEqual(self.wrong(self.page()), ("add-form", "keycloak_key", "Another service took this address meanwhile. Open these steps again for the next one."))
+        self.post(self.steps(name="Second", keycloak_key="keycloak-2"), script=True)
+        self.assertEqual([p.key for p in self.kept()], ["keycloak", "keycloak-2"])
+
     def test_another_card_chosen_after_the_check(self):
         self.post(self.steps(step="check"), script=True)
         first, = self.kept()

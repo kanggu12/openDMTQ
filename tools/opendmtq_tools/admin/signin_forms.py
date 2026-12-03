@@ -109,6 +109,9 @@ def given_of(form, preset_id, kept=True):
                    doors=form.getlist("door"), admin_groups=owner.names_of(form.get("admins", "")))
     if form.get("links"):
         out["links"] = form["links"]
+    if not kept and form.get(f"{asks}_key"):
+        # The end of the return address the steps showed, so that it is the one registered there.
+        out["key"] = form[f"{asks}_key"]
     if form.get("name", "").strip():
         out["name"] = form["name"].strip()
     return out
@@ -140,6 +143,8 @@ def field_of(name, form):
         asks = form.get("preset", "")
         mine = [f"{asks}_{n}" for n in (name, "issuer", "address", "tenant") if f"{asks}_{n}" in form]
         return mine[0] if mine else "host"
+    if name == "key":
+        return f"{form.get('preset', '')}_key"
     return {"doors": "door", "admin_groups": "admins", "ca": "ca_path", "client_cert": "client_cert_path", "client_key": "client_key_path"}.get(name, name)
 
 
@@ -160,7 +165,7 @@ def say_wrong(error, form_id, form):
     fields = error.extra.get("fields") or {}
     if fields and in_place():
         name, reason = next(iter(fields.items()))
-        session["signin_wrong"] = {"form": form_id, "field": field_of(name, form), "words": str(t(f"sso.field_{reason}"))}
+        session["signin_wrong"] = {"form": form_id, "field": field_of(name, form), "words": str(signin_work.said(name, reason))}
     elif error.words is not None:
         flash(error.words, error.tone)
 

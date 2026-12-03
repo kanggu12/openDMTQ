@@ -128,7 +128,7 @@ def fields(given, old=None):
     typed = {n: given[n] for n in providers.SECRETS[kind] if given.get(n) is not None}
     if typed:
         out["secrets"] = typed
-    for name in ("name", "doors", "on", "links"):
+    for name in ("name", "doors", "on", "links", "key"):
         if given.get(name) is not None:
             out[name] = given[name]
     if old is None or any(given.get(k) is not None for k in PEOPLE):
@@ -185,10 +185,19 @@ STATES = ("unfinished", "off", "secret", "cannot", "address", "down", "on")
 def row(db, provider, base, most=5):
     """A kept service as the pages, the API and the command line read it: what it is kept with, its first answers, its return
     address at this server's address (base), how many accounts are linked to it, its last sign-ins. No secret is in it."""
-    back = handoff.return_url(base)
+    back = handoff.return_url(base, provider.key) if provider.kind == "oidc" else ""
     return {**provider.public(db), "answers": presets.answers_of(provider.preset, provider.settings), "given": given_of(provider),
             "returns": providers.return_state(provider, back), "linked": links.count(db, provider.id),
             "events": events.listed(db, provider.id, most)}
+
+
+def new_addresses(base, kept):
+    """The return address a new service of each preset would have at this server's address (base), beside the ones there are
+    (kept, row()s): {the preset: (the end it would be kept with, the address)}. It is registered there before the service is
+    added here."""
+    taken = {one["key"] for one in kept}
+    keys = {p["id"]: providers.free_key(None, p["id"], taken) for p in presets.PRESETS if p["kind"] == "oidc"}
+    return {preset: (key, handoff.return_url(base, key)) for preset, key in keys.items()}
 
 
 def state_of(one):
@@ -235,16 +244,19 @@ def change(db, provider_id, given):
     return providers.change(db, provider_id, fields(given, old))
 
 
-def test(db, given, provider_id="", return_url="", login="", password=""):
+def test(db, given, provider_id="", base="", login="", password=""):
     """The test of a service as given says it (trial.run()'s answer, with linked: how many accounts a change would have to say
-    "links" for), kept or not; provider_id: the one being changed, whose
-    settings and secrets stand where given says nothing. The kept service as it is (nothing given) has what came of it on its
-    tile: one that answers is no longer said not to."""
+    "links" for), kept or not, at this server's address (base); provider_id: the one being changed, whose settings and secrets
+    stand where given says nothing. The kept service as it is (nothing given) has what came of it on its tile: one that answers
+    is no longer said not to."""
     old = providers.one(db, provider_id) if provider_id else None
     if provider_id and old is None:
         raise SignInError("provider_gone")
     made = fields(given, old)
-    out = trial.run(db, old.kind if old is not None else made["kind"], made, old, return_url, login, password)
+    kind = old.kind if old is not None else made["kind"]
+    # Its own return address, or the one it will have.
+    key = old.key if old is not None else given.get("key") or (providers.free_key(db, given["preset"]) if kind == "oidc" else "")
+    out = trial.run(db, kind, made, old, handoff.return_url(base, key) if kind == "oidc" else "", login, password)
     if old is not None and not made:
         _noted(db, old, out)
     # How many accounts the change asks about: they are linked to people of the service as it was.

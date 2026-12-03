@@ -48,11 +48,11 @@ def test_view(answer, name):
 def signin_presets(args):
     """GET /sign-in/presets: the first step's cards, each with what it is asked and the return address it would have."""
     out = []
-    for preset in signin_page.choices(signin_work.return_url()):
+    for preset in signin_page.choices(signin_work.new_addresses()):
         oidc = preset["kind"] == "oidc"
         out.append({"preset": preset["key"], "name": plain(preset["name"]), "kind": preset["kind"],
                     "asks": [f["name"] for f in presets.preset(preset["key"])["ask"]],
-                    "return_url": signin_work.return_url() if oidc else None,
+                    "key": preset["end"] or None, "return_url": preset["back"] or None,
                     "register": plain(preset["register"]) if oidc else None, "fits": not preset["fit"], "fit_says": plain(preset["fit"]) or None})
     return {"items": out}
 

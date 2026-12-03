@@ -30,7 +30,7 @@ def service(key="keycloak", **more):
         else {"preset": key, "issuer": "https://auth.example.com/realms/studio", "client_id": "client-of-ours"}
     return {"id": key, "kind": preset["kind"], "preset": key, "name": signin_page.button_name(preset), "on": True, "doors": ["admin", "site", "launcher"],
             "settings": settings, "answers": {}, "make_accounts": True, "rules": {"rules": [], "default": "player"}, "ok_at": int(time.time()) - 60,
-            "fail_at": None, "fail_why": "", "problem": "", "events": [], "returns": {"now": BACK, "moved": False}, **more}
+            "fail_at": None, "fail_why": "", "problem": "", "events": [], "key": key if preset["kind"] == "oidc" else "", "returns": {"now": f"{BACK}/{key}", "moved": False}, **more}
 
 
 @unittest.skipUnless(HAVE_FLASK, "Flask is not installed here")
@@ -43,7 +43,7 @@ class Pages(unittest.TestCase):
     @contextlib.contextmanager
     def serving(self, *rows):
         """The pages on a server with these services, at an address every one of them takes."""
-        with mock.patch.object(signin_page, "rows", lambda: list(rows)), mock.patch.object(signin_page, "brief", lambda: list(rows)), mock.patch.object(signin_page, "return_url", lambda: BACK):
+        with mock.patch.object(signin_page, "rows", lambda: list(rows)), mock.patch.object(signin_page, "brief", lambda: list(rows)), mock.patch.object(signin_page.signin_work.this_pc, "site_url", lambda: BACK.partition("/opendmtq")[0]):
             yield
 
     def page(self, path="/opendmtq/admin/signin", lang="en"):
@@ -132,7 +132,7 @@ class Pages(unittest.TestCase):
             with self.subTest(address):
                 self.assertEqual((fits("google", address), fits("entra", address), fits("keycloak", address)), (google, entra, None))
         self.install.sign_in()
-        with mock.patch.object(signin_page, "return_url", lambda: "http://192.168.0.10:8791/opendmtq/sso/callback"):
+        with mock.patch.object(signin_page.signin_work.this_pc, "site_url", lambda: "http://192.168.0.10:8791"):
             page = self.page()
         # What it takes, and the way to what makes it fit.
         google = re.search(r'<fieldset class="part" data-show="preset=google"[\s\S]*?</fieldset>', page).group(0)

@@ -64,7 +64,7 @@ def provider(key, kind, name, doors, settings, admins="", groups=(), domain="", 
     rules = [{"group": admins, "role": "admin"}] if admins else []
     rules += [{"group": g, "role": "player"} for g in groups] + ([{"claim": "hd", "has": domain, "role": "player"}] if domain else [])
     preset = more.pop("preset", key)
-    base = {"id": key, "kind": kind, "name": name, "off": 0, "doors": doors, "make_accounts": 1, "made_at": ago(30 * DAY), "changed_at": ago(30 * DAY),
+    base = {"id": key, "callback": key if kind == "oidc" else "", "kind": kind, "name": name, "off": 0, "doors": doors, "make_accounts": 1, "made_at": ago(30 * DAY), "changed_at": ago(30 * DAY),
             "settings": {**presets.of_kind(kind), **presets.preset(preset)["fills"], "preset": preset, **settings},
             "rules": {"rules": rules, "default": "refuse" if groups or domain else "player"},
             "ok_at": None, "fail_at": None, "fail_why": None, "fail_values": None, "secret": "s3cret", "events": []}
@@ -111,7 +111,7 @@ def moment(name):
     elif name == "trouble":
         # Each state that stops a service: no answer, a secret of another server's, another address, switched off.
         late = {"address": "dc1.corp.example:636", "seconds": 5}
-        there = dict(s["keycloak"]["settings"], return_url="https://old.example.com/opendmtq/sso/callback")
+        there = dict(s["keycloak"]["settings"], return_url="https://old.example.com/opendmtq/sso/callback/keycloak")
         out = [dict(s["ad"], fail_at=ago(25 * MINUTE), fail_why="timeout", fail_values=events.kept(late),
                     events=came((25 * MINUTE, "dohyun.lee", "site", "down", "timeout", late)) + s["ad"]["events"][:3]),
                dict(s["entra"], secret=None), dict(s["keycloak"], settings=there), dict(s["okta"], off=1)]
@@ -165,7 +165,7 @@ def site_url():
 
 def back():
     """The return address at it."""
-    return site_url() + "/opendmtq/sso/callback"
+    return site_url() + "/opendmtq/sso/callback/keycloak"
 
 
 # The directory's people, by their ID there.
@@ -302,7 +302,7 @@ if __name__ == "__main__":
         accounts(install.db)
         # Nobody at the other end: what is asked of a service is answered here.
         trial.run, ldap.find = tried, find
-        signin_work.return_url, signin_work.this_pc.site_url = back, site_url
+        signin_work.this_pc.site_url = site_url
         # The server as it runs: healthy, at its address.
         core.server_health = lambda fresh=False: {"ok": True, "https": now["https"], "patch": "0.13.0"}
         stand(admin.app)

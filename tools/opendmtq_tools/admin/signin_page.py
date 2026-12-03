@@ -314,13 +314,15 @@ def free_name(name, taken):
     return next(n for n in (name, *(f"{name} {i}" for i in range(2, 100))) if n.casefold() not in taken)
 
 
-def choices(back, names=()):
-    """The presets as the cards and the steps read them: the words of their names and fields, whether each takes this server's
-    return address (back), and the name a new one starts with beside the ones there are (names)."""
+def choices(addresses, names=()):
+    """The presets as the cards and the steps read them: the words of their names and fields, the return address a new one has
+    (addresses, signin_work.new_addresses()) and whether the service takes it, and the name it starts with beside the ones
+    there are (names)."""
     taken, out = {n.casefold() for n in names}, []
     for p in PRESETS:
-        why = fits(p, back) if p["kind"] == "oidc" else None
-        out.append({"key": p["key"], "kind": p["kind"], "name": service_name(p), "button": free_name(button_name(p), taken), "mark": p["mark"],
+        end, back = addresses.get(p["key"], ("", ""))
+        why = fits(p, back) if back else None
+        out.append({"key": p["key"], "end": end, "back": back, "kind": p["kind"], "name": service_name(p), "button": free_name(button_name(p), taken), "mark": p["mark"],
                     "fields": [field(p, name) for name in p.get("asks", ())], "register": t(p["register"]) if p.get("register") else "",
                     "fit": t(FIT_WORDS[why], name=p["name"]) if why else "", "fit_why": why or "",
                     "account": p.get("account", ""), "filter": t("sso.filter_auto", example=p["filter"]) if p.get("filter") else "",
@@ -366,11 +368,6 @@ def brief():
 def mark_of(row):
     """The letters of a service's mark."""
     return (BY_KEY.get(row.get("preset")) or BY_KEY[row["kind"]])["mark"]
-
-
-def return_url():
-    """The address every service sends people back to, at this server's public address."""
-    return signin_work.return_url()
 
 
 def ways(door, listed=None):
@@ -447,10 +444,12 @@ def page_values():
     """Everything the Sign-in page reads; what the last form left for this look at it (signin_forms.py) is taken: a field that was
     not right (wrong), the service the steps that add one have kept on their way (draft), the one whose details are open."""
     listed = rows()
-    back = return_url()
     draft = session.pop("signin_draft", "")
+    # The steps that add one have the address of the service they kept on their way, which is registered by now.
+    addresses = signin_work.new_addresses([r for r in listed if r["id"] != draft])
+    addresses.update({r["preset"]: (r["key"], r["returns"]["now"]) for r in listed if r["id"] == draft and r["kind"] == "oidc"})
     return {"local": local_accounts(), "services": [service(r, i == 0, i == len(listed) - 1) for i, r in enumerate(listed)],
-            "choices": choices(back, [r["name"] for r in listed if r["id"] != draft]), "return_url": back, "new": new_values(),
+            "choices": choices(addresses, [r["name"] for r in listed if r["id"] != draft]), "new": new_values(),
             "draft": draft, "wrong": session.pop("signin_wrong", None), "open": session.pop("signin_open", None) or ["", ""],
             # The check's lines as they wait, before a person is given to try.
             "checks": {kind: [t(f"sso.step_{keys[0]}") for keys in lines if keys[0] not in ASKED_FOR] for kind, lines in CHECK_LINES.items()}, "doors": doors([d[0] for d in DOORS])}

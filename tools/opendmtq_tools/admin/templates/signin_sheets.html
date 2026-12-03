@@ -28,7 +28,7 @@
           {% endfor %}
         </div>
       </fieldset>
-      {{ connection_steps('add', 'add', page.choices, v, page.return_url, page.checks) }}
+      {{ connection_steps('add', 'add', page.choices, v, '', page.checks) }}
       {{ who_step('add', 'add', page.choices, v, page.doors) }}
       {{ last_step('add', page.choices, v) }}
     </form>
@@ -51,7 +51,7 @@
     {# Added and never turned on: the steps that add one again, from what was kept. #}
     <form class="flow" id="{{ p }}-form" method="post" action="{{ url_for('signin_page') }}" enctype="multipart/form-data" rel="noopener" novalidate data-flow-form="add">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add"><input type="hidden" name="of" value="service"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.asks }}">
-      {{ connection_steps(p, 'add', mine, v, page.return_url, page.checks, keep=True) }}
+      {{ connection_steps(p, 'add', mine, v, s.return_url, page.checks, keep=True) }}
       {{ who_step(p, 'add', mine, v, page.doors) }}
       {{ last_step(p, mine, v) }}
     </form>
@@ -65,7 +65,7 @@
     </div>
     <form class="flow" id="{{ p }}-connect" method="post" action="{{ url_for('signin_page') }}" enctype="multipart/form-data" novalidate data-flow-form="connect">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="connect"><input type="hidden" name="of" value="service"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.asks }}">
-      {{ connection_steps(p, 'connect', mine, v, page.return_url, page.checks, keep=(s.state.key != 'secret')) }}
+      {{ connection_steps(p, 'connect', mine, v, s.return_url, page.checks, keep=(s.state.key != 'secret')) }}
       {# Another issuer or another directory while accounts are linked to its people (the check says so: data-if-data). #}
       {% if s.linked %}<fieldset class="step" data-page="links" data-path="connect" data-if-data>
         <legend class="step-title">{{ t('sso.links_title') }}</legend>

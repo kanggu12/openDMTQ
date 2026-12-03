@@ -35,13 +35,14 @@
 
 {# The return address to register, with Copy, the field of the service's own screens it goes into, and, where the service
    does not take it, what it takes and where that is changed. #}
-{% macro return_address(c, address) %}<div class="field"><span class="field-name">{{ t('sso.redirect') }}</span>{{ copy_address(address) }}<p class="field-fact">{{ c.register }}</p>
+{% macro return_address(c, address) %}<div class="field"><span class="field-name">{{ t('sso.redirect') }}</span>{{ copy_address(address or c.back) }}{% if not address %}<input type="hidden" name="{{ c.key }}_key" value="{{ c.end }}" data-bad="{{ tp('sso.field_key_taken') }}">{% endif %}<p class="field-fact">{{ c.register }}</p>
   {% if c.fit %}<div class="fact-box"><p>{{ c.fit }}</p>{% if c.fit_why in ('https', 'both') %}<a class="linkish" href="{{ url_for('server_page') }}#set-https">{{ t('sso.fit_go_https') }}</a>{% endif %}{% if c.fit_why in ('domain', 'both') %}<a class="linkish" href="{{ url_for('setup_page', step='address') }}">{{ t('sso.fit_go_address') }}</a>{% endif %}</div>{% endif %}
 </div>{% endmacro %}
 
 {# The steps that say where a service is, its client or service account, its certificates and its check. p, its fields'
    ids' prefix; path, the change they belong to; list, the presets they are for (one, where a service is changed); v, the
-   values they start with; checks, each kind's check as it waits; keep, whether an empty secret keeps the one set now. A part for one preset alone goes with the
+   values they start with; address, the return address of the one that is changed ("" where one is added: each preset's own);
+   checks, each kind's check as it waits; keep, whether an empty secret keeps the one set now. A part for one preset alone goes with the
    card chosen (data-show). #}
 {% macro connection_steps(p, path, list, v, address, checks, keep=False) %}
       {% set one = list|length == 1 %}
