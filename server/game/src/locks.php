@@ -185,14 +185,11 @@ function odq_chart_prices(): array
 
 /*
  * The charts' prices go to this request's game (game.getPatternUsePointData): up to which change it has them is kept with its
- * sign-in, as a play costs what that game shows. Written once after a change; on a server whose owner set none nothing is even asked.
+ * sign-in, as a play costs what that game shows; 1 where the owner had set none. Written once a sign-in and once after a change.
  */
 function odq_prices_listed(): void
 {
-    $newest = max([0, ...array_column(odq_set_prices(), 1)]);
-    if ($newest === 0) {
-        return;
-    }
+    $newest = max([1, ...array_column(odq_set_prices(), 1)]);
     // The sign-in found for a guarded call beside this one, as the game has one each time; else by the signature as well.
     $access = odq_request_sign_in()['access'] ?? odq_signing_sign_in(odq_batch_player(), ...odq_request_signature());
     $told = $access === null ? null : odq_try_rows(odq_db(), 'SELECT prices_at FROM SignIn WHERE access = :a', [':a' => $access])[0]['prices_at'] ?? null;
@@ -204,7 +201,8 @@ function odq_prices_listed(): void
 /*
  * What this request's game shows that a play of a chart costs, [1 MAX POINT or 2 Q POINT, how much], or null for nothing: what was
  * told to it last, whatever the owner set since. START carries no price, and the game asks for the prices after a play, not
- * before it. Null too where that is further back than the server keeps: a play takes what was shown, or nothing.
+ * before it. Null too where that is further back than the server keeps: a play takes what was shown, or nothing. A sign-in that never
+ * asked for the prices shows none: its plays cost what they cost now.
  */
 function odq_chart_cost(int $chart): ?array
 {
@@ -213,7 +211,7 @@ function odq_chart_cost(int $chart): ?array
     if ($changed > 0) {
         $sign_in = odq_request_sign_in();
         $told = $sign_in === null ? 0 : (int)(odq_try_rows(odq_db(), 'SELECT prices_at FROM SignIn WHERE access = :a', [':a' => $sign_in['access']])[0]['prices_at'] ?? 0);
-        if ($told < $changed) {
+        if ($told > 0 && $told < $changed) {
             // Before its first change it was the client's own.
             $price = odq_own_prices()[$chart] ?? null;
             foreach (odq_json_row(odq_try_rows(odq_db(), 'SELECT former FROM ChartPrice WHERE pattern_id = :p', [':p' => $chart])[0]['former'] ?? null) as [$from, $point]) {

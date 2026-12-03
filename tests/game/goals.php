@@ -352,8 +352,16 @@ $KEYS[9571] = $first;
 check('GAME-348 each phone of a player pays what it shows itself', $second === 700 && cost(7) === 0, [$second, cost(7)]);
 $db->run("UPDATE ChartPrice SET former = '[[0,-1]]' WHERE pattern_id = 7");
 check('GAME-348 what a game shows is further back than the server keeps: nothing is taken', cost(7) === 0);
-$db->run('UPDATE SignIn SET prices_at = 0');
-check('GAME-348 and nothing from a game that was never told, beyond the client\'s own', cost(7) === 0 && cost(61) === 350, [cost(7), cost(61)]);
+price(61, 900);
+sign_in(9571);
+check('GAME-348 a sign-in that never asks what the charts cost pays the price of now', cost(7) === 700 && cost(61) === 900, [cost(7), cost(61)]);
+price(7, 800);
+check('GAME-348 also after the next change', cost(7) === 800, cost(7));
+$shown(7);
+price(7, 900);
+check('GAME-348 and once it asked, what it was told', cost(7) === 800, cost(7));
+price(7, 700);
+price(61, null);
 
 // ------------------------------------------------------------------ GAME-349: START asked again
 

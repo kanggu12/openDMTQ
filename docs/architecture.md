@@ -1289,7 +1289,7 @@ erDiagram
     TEXT play_token "the play its game started last, until a save pays for it"
     INTEGER play_pattern
     INTEGER play_at
-    INTEGER prices_at "the newest change of ChartPrice its game was told of"
+    INTEGER prices_at "the newest change of ChartPrice its game was told of, 1 for none yet, 0 never told"
   }
   Webhook {
     INTEGER id PK
