@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The test authority and the three providers' certificates, made once into the folder given: an authority as an office has
+# The test authority, the three providers' certificates and the server's, made once into the folder given: an authority as an office has
 # its own (no system trusts it), and for each provider a certificate of its name alone. Runs in the OpenLDAP test's image,
 # which has openssl. Usage: certs.sh FOLDER
 set -euo pipefail
@@ -29,6 +29,8 @@ authority other "Another authority"
 issue id "DNS:id.example.test" serverAuth -days 30
 issue ldap "DNS:ldap.example.test" serverAuth -days 30
 issue dc1 "DNS:dc1.ad.example.test,DNS:ad.example.test" serverAuth -days 30
+# This server's, for its one port.
+issue server "DNS:dmtq.example.test,DNS:localhost" serverAuth -days 30
 # The server's own, for a provider that asks who connects.
 issue client "DNS:dmtq.example.test" clientAuth -days 30
 # Every server reads its key as an account of its own inside its container; the folder is the test's alone.

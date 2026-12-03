@@ -18,7 +18,7 @@
 <path d="M14,364 H394 L406,376 V400 H14 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="28" y="386.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="28,392">compose: its databases, the chart's pods</text>
 <path d="M14,410 H394 L406,422 V446 H14 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
-<text x="28" y="432.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="28,392">settings: the Settings card</text>
+<text x="28" y="432.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="28,392">settings, signin: the card, sign-in services</text>
 <path d="M14,456 H394 L406,468 V492 H14 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="28" y="478.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="28,392">ui: the pages</text>
 <path d="M14,502 H394 L406,514 V538 H14 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>

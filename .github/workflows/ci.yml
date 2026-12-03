@@ -456,6 +456,44 @@ jobs:
             -f tests/settings/tools.Dockerfile tests/settings
           NO_BUILD=1 tests/settings/run.sh
 
+  # Signing in through sign-in services (tests/signin/run.sh): Keycloak, OpenLDAP and an Active Directory domain of the run's own,
+  # and a server beside them as Docker Compose starts one; every way in at each door, every refusal, what changes at a service,
+  # and how long the owner and the server's own accounts wait while one is stopped or never answers.
+  signin:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    # A stalled download fails after 20 minutes, not GitHub's six hours: several times what this job takes.
+    timeout-minutes: 20
+    env:
+      TAG: uitest
+      NO_BUILD: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+
+      # From the same cache as the images job below.
+      - name: Build server image
+        uses: docker/build-push-action@v7
+        with:
+          context: server
+          load: true
+          tags: opendmtq-server:${{ env.TAG }}
+          cache-from: type=gha,scope=server
+
+      - name: Build tools image
+        uses: docker/build-push-action@v7
+        with:
+          # From the repository's root: the image takes the server's migrations' runner and schema too.
+          context: .
+          file: tools/Dockerfile
+          load: true
+          tags: opendmtq-tools:${{ env.TAG }}
+          cache-from: type=gha,scope=tools
+
+      - name: Signing in through Keycloak, OpenLDAP and Active Directory
+        run: tests/signin/run.sh
+
   # The pages in a real browser: every page at five widths in both languages, a server empty and full, players on air, under
   # maintenance, and what people do on them. On stand-in game files, by the real start script (tests/ui/run.sh). The
   # stages of a server's life in three parts side by side, each part on a server of its own taken through its stages in
