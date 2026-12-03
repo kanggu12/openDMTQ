@@ -189,6 +189,10 @@ def listen_port(values):
 # note_move_off_80). `port 80` writes this setting, the owner's own choice of port 80, which every start then keeps.
 CHOSE_80 = "PORT_80"
 
+# The port the server had on the local network before `expose` put it on the internet: written by it, and taken back by
+# `expose --off`.
+LAN_PORT = "LAN_PORT"
+
 
 def leaves_80(values, port):
     """True for a set-up server whose start would serve port 80 (`port`) without its owner having chosen it with `port

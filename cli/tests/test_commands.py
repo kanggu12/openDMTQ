@@ -374,6 +374,57 @@ class ExposeTest(unittest.TestCase):
             self.assertEqual(sb.env()["PUBLIC_HOST"], "myhome.example.com:8790")
             self.assertIn("./opendmtq expose --off --host", sb.output())
 
+    def test_it_keeps_the_port_the_server_has_and_off_gives_it_back(self):
+        # CLI-277: without --port the server stays on its port, 8791 on a new install or the one its owner set, and the
+        # router forwards that one; --off gives back the one it had on the local network, with --port too (before: 8790
+        # whatever the server had, and 8791 after --off).
+        for port in (8791, 9000):
+            with Sandbox(f"PUBLIC_HOST=192.168.0.10:{port}\nLISTEN_PORT={port}\n", detected="192.168.0.10") as sb:
+                game_data(sb)
+                sb.state = "running"
+                self.assertEqual(self.expose(sb, port=None), 0, sb.output())
+                e = sb.env()
+                self.assertEqual((e["PUBLIC_HOST"], e["LISTEN_PORT"]), (f"myhome.example.com:{port}", str(port)))
+                self.assertIn(f"forward TCP {port} to this PC (192.168.0.10)", sb.output())
+                # Another port while exposed: the way back is still the local network's.
+                self.assertEqual(self.expose(sb, name="other.example.com", port=18790), 0, sb.output())
+                self.assertEqual(sb.env()["PUBLIC_HOST"], "other.example.com:18790")
+                self.assertEqual(self.expose(sb, name=None, off=True, host=None), 0, sb.output())
+                e = sb.env()
+                self.assertEqual((e["PUBLIC_HOST"], e["LISTEN_PORT"]), (f"192.168.0.10:{port}", str(port)))
+                self.assertNotIn("LAN_PORT", e)
+        # The command line's own default.
+        with mock.patch.object(app, "cmd_expose", return_value=0) as ran, mock.patch.object(sys, "argv", ["opendmtq", "expose", "a.example.com"]):
+            app.main()
+        self.assertIsNone(ran.call_args.args[0].port)
+
+    def test_a_server_already_exposed_stays_on_its_port(self):
+        # CLI-277: on 8790 (the default before 0.12.0), and behind a router's own port, which stays in the address.
+        with Sandbox(EXPOSED) as sb:
+            self.assertEqual(self.expose(sb, name="other.example.com", port=None, admin_public=True), 0, sb.output())
+            self.assertEqual((sb.env()["PUBLIC_HOST"], sb.env()["LISTEN_PORT"]), ("other.example.com:8790", "8790"))
+        with Sandbox("PUBLIC_HOST=myhome.example.com:8443\nLISTEN_PORT=8791\nADMIN_ON_PUBLIC_PORT=no\n") as sb:
+            self.assertEqual(self.expose(sb, name="other.example.com", port=None), 0, sb.output())
+            self.assertEqual((sb.env()["PUBLIC_HOST"], sb.env()["LISTEN_PORT"]), ("other.example.com:8443", "8791"))
+            self.assertIn("forward TCP 8443 to TCP 8791 on this PC", sb.output())
+
+    def test_a_port_that_cannot_be_kept(self):
+        # CLI-277: not set up yet with 8791 another program's: the next free one, as the setup picks it. On port 80 from
+        # before 0.11.0: the port its start moves it to. The port to go back to another program's by now: 8791.
+        with Sandbox("ADMIN_PASSWORD=x\n") as sb:
+            sb.busy_ports = {8791}
+            self.assertEqual(self.expose(sb, port=None), 0, sb.output())
+            self.assertEqual(sb.env()["PUBLIC_HOST"], "myhome.example.com:8792")
+            self.assertNotIn("LAN_PORT", sb.env())
+        with Sandbox("PUBLIC_HOST=192.168.0.10\n") as sb:
+            self.assertEqual(self.expose(sb, port=None), 0, sb.output())
+            self.assertEqual(sb.env()["PUBLIC_HOST"], "myhome.example.com:8791")
+            self.assertNotIn("LAN_PORT", sb.env())
+        with Sandbox("PUBLIC_HOST=myhome.example.com:18790\nLISTEN_PORT=18790\nLAN_PORT=9000\n", detected="192.168.0.20") as sb:
+            sb.busy_ports = {9000}
+            self.assertEqual(self.expose(sb, name=None, off=True, host=None), 0, sb.output())
+            self.assertEqual(sb.env()["PUBLIC_HOST"], "192.168.0.20:8791")
+
     def test_off_goes_back_to_the_local_network(self):
         with Sandbox(EXPOSED, detected="192.168.0.20") as sb:
             self.assertEqual(self.expose(sb, name=None, off=True, host=None), 0, sb.output())

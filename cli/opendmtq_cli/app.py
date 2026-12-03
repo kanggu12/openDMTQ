@@ -1154,6 +1154,24 @@ def forward_target(before):
     return None
 
 
+def port_to_expose(values):
+    """(the port the server listens on, the one in its address) for an `expose` without --port: the ones it has, 8791 for
+    a server not set up yet. Never port 80 that its owner did not choose, which its next start leaves anyway."""
+    port, public = env.listen_port(values), None
+    address = values.get("PUBLIC_HOST", "")
+    set_up = not env.check_host(address)
+    if set_up and env.leaves_80(values, port):
+        port = env.port_after_80(values, lambda p: not system.port_busy(p) or system.admin_holds(p))
+    elif not set_up and not values.get("LISTEN_PORT") and system.port_busy(port) and not system.edge_holds(port):
+        # Not set up yet, and another program has 8791: the first free one after it, as the setup picks one.
+        taken, port = port, system.free_port(port + 1)
+        ok(f"port {taken} is taken on this machine: this server uses {port}")
+    elif set_up and not env.is_lan_only(address):
+        # Exposed already (another name, or --admin-public): a router's own port in the address stays.
+        public = env.split(address)[1]
+    return port, public or port
+
+
 def cmd_expose(args):
     """Make the server reachable from the internet under a host name (DDNS or your domain)."""
     values = env.load(ENV_FILE)
@@ -1161,24 +1179,38 @@ def cmd_expose(args):
     if not args.off and not args.name:
         die("give the host name that points at your public IP: ./opendmtq expose myhome.example.com")
     if args.off:
-        # Back to the local network: no password, admin pages on the main port, port 8791 unless taken, and
-        # the address picked as setup picks it (detected, or --host). All of it is written together, once
-        # an address is found: the exposed server keeps running meanwhile, and a .env without an
-        # address would leave no command, ./opendmtq down included, able to reach it.
+        # Back to the local network: no password, admin pages on the main port, the port the server had there before
+        # it was exposed (LAN_PORT; without one, 8791 unless taken), and the address picked as setup picks it
+        # (detected, or --host). All of it is written together, once an address is found: the exposed server keeps
+        # running meanwhile, and a .env without an address would leave no command, ./opendmtq down included, able to
+        # reach it.
+        back = values.get(env.LAN_PORT, "")
+        # Another program took it meanwhile: as for a new server.
+        if back and int(back) != before[1] and system.port_busy(int(back)):
+            back = ""
         lan = ensure_env(host=args.host, quiet=True, retry="./opendmtq expose --off",
-                         reset={"PUBLIC_HOST": "", "LISTEN_PORT": "", "ADMIN_ON_PUBLIC_PORT": "yes"})
+                         reset={"PUBLIC_HOST": "", "LISTEN_PORT": back, "ADMIN_ON_PUBLIC_PORT": "yes"})
+        env.drop(ENV_FILE, (env.LAN_PORT,))
         ok(f"back to the local network: http://{lan}/")
     else:
-        address = env.join(args.name, args.port)
+        port, public = (args.port, args.port) if args.port else port_to_expose(values)
+        address = env.join(args.name, public)
         problem = env.check_host(address)
         if problem:
             die(problem)
+        # From the local network: the port it had there, for the way back (expose --off).
+        lan = {}
+        if not env.check_host(before[0]) and env.is_lan_only(before[0]) and not env.leaves_80(values, before[1]):
+            lan = {env.LAN_PORT: str(before[1])}
         # The admin pages: off the internet unless asked; on it, over the HTTPS door. Port 80 given with --port is the
         # owner's own choice, kept at every start.
-        env.save(ENV_FILE, {"PUBLIC_HOST": address, "LISTEN_PORT": str(args.port),
-                            "ADMIN_ON_PUBLIC_PORT": "yes" if args.admin_public else "no",
+        env.save(ENV_FILE, {"PUBLIC_HOST": address, "LISTEN_PORT": str(port),
+                            "ADMIN_ON_PUBLIC_PORT": "yes" if args.admin_public else "no", **lan,
                             **({env.CHOSE_80: "chosen"} if args.port == 80 else {})})
-        ok(f"PUBLIC_HOST={address}, listening on TCP {args.port}")
+        # The admin service of a server from before 0.11.0, on that port as its own: it goes first, made again by the start.
+        if port != before[1] and system.admin_holds(port):
+            system.compose("rm", "-sf", "admin")
+        ok(f"PUBLIC_HOST={address}, listening on TCP {port}")
         ok("the site is for accounts made on the admin pages' Accounts page; nobody makes their own")
         if args.admin_public:
             ok(f"admin pages: https://{env.https_address(address)}/opendmtq/admin/ once HTTPS is up (own certificate, "
@@ -1203,7 +1235,10 @@ def cmd_expose(args):
     if not args.off:
         if after != before:
             target = forward_target(before[0]) or "its LAN address; on Windows, ipconfig shows it"
-            print(f"\nNext, on the router(s): forward TCP {after[1]} to this PC ({target}).\n"
+            # A router's own port in the address goes to the port the server listens on.
+            public = env.split(after[0])[1]
+            forward = f"TCP {after[1]} to this PC" if public == after[1] else f"TCP {public} to TCP {after[1]} on this PC"
+            print(f"\nNext, on the router(s): forward {forward} ({target}).\n"
                   "With chained routers, add the rule on each one (docs/internet.md).")
         print("\nCheck from outside: ./opendmtq doctor")
     if built:
@@ -1933,8 +1968,8 @@ def main(argv=None):
 
     p = sub.add_parser("expose", help="reach the server from the internet under a host name (DDNS or domain)")
     p.add_argument("name", nargs="?", help="host name that points at your public IP, e.g. myhome.example.com")
-    p.add_argument("--port", type=int, default=8790, help="TCP port to forward on the router (default 8790)")
-    p.add_argument("--off", action="store_true", help="go back to local-network only")
+    p.add_argument("--port", type=int, help="TCP port to forward on the router (default: the port the server has)")
+    p.add_argument("--off", action="store_true", help="go back to local-network only, on the port the server had there")
     p.add_argument("--host", help="with --off: the LAN address to use instead of the detected one (host:port for another port)")
     p.add_argument("--no-firewall", action="store_true", help="do not touch the Windows firewall")
     p.add_argument("--admin-public", action="store_true",

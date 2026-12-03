@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 956 526" width="956" height="526" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="Playing from outside: a phone on mobile data and a browser look up the DDNS name, which follows your public IP, and connect to your router, which forwards TCP 8790 to the server PC. There the edge, the one public port, reads each connection's first bytes: plain HTTP goes to the plain door (the game, /apk, /ca.crt), TLS is ended and goes to the HTTPS door (the site and the download). The admin pages answer the server PC itself on the same port (localhost), and visits from elsewhere only after expose --admin-public, over HTTPS; under Docker Desktop and rootless Docker only with --admin-public">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -28 956 526" width="956" height="526" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="Playing from outside: a phone on mobile data and a browser look up the DDNS name, which follows your public IP, and connect to your router, which forwards TCP 8791 to the server PC. There the edge, the one public port, reads each connection's first bytes: plain HTTP goes to the plain door (the game, /apk, /ca.crt), TLS is ended and goes to the HTTPS door (the site and the download). The admin pages answer the server PC itself on the same port (localhost), and visits from elsewhere only after expose --admin-public, over HTTPS; under Docker Desktop and rootless Docker only with --admin-public">
 <rect x="-28" y="-28" width="956" height="526" rx="16" fill="#11151a"/>
 <path d="M0,30 H224 L236,42 V110 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="14" y="56.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,222">Phone outside</text>
 <text x="14" y="75.5" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="14,222">on mobile data, the app</text>
-<text x="14" y="93" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="14,222">for myhome.example.com:8790</text>
+<text x="14" y="93" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="14,222">for myhome.example.com:8791</text>
 <path d="M0,150 H224 L236,162 V230 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="14" y="176.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,222">Browser outside</text>
 <text x="14" y="195.5" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="14,222">https://myhome</text>
-<text x="14" y="213" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="14,222">.example.com:8790/</text>
+<text x="14" y="213" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="14,222">.example.com:8791/</text>
 <path d="M0,330 H224 L236,342 V410 H0 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="14" y="365.25" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="14,222">DDNS name</text>
 <text x="14" y="384.25" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="14,222">follows your public IP</text>
@@ -16,7 +16,7 @@
 <text x="126" y="284" font-size="12" fill="#aeb8c3" text-anchor="start" data-box="124,232">both look it up</text>
 <path d="M276,90 H414 L426,102 V170 H276 Z" fill="#1a1f25" stroke="#3a434d" stroke-width="1" stroke-linejoin="round"/>
 <text x="290" y="116.5" font-size="15" font-weight="600" fill="#eef2f6" text-anchor="start" data-box="290,412">Router</text>
-<text x="290" y="135.5" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="290,412">forwards TCP 8790</text>
+<text x="290" y="135.5" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="290,412">forwards TCP 8791</text>
 <text x="290" y="153" font-size="12.5" fill="#aeb8c3" text-anchor="start" data-box="290,412">to the server PC</text>
 <path d="M236.5,70 L256,70 L256,120 L268,120" fill="none" stroke="#7b8794" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M275,120 L266.0,124.5 L266.0,115.5 Z" fill="#7b8794" data-tip="275,120"/>

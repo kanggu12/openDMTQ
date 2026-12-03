@@ -4,7 +4,7 @@ For the server's owner: by default the server is reachable on your local network
 name that points at your public IP and forward one TCP port to it.
 
 This guide is for Docker Compose, which brings the HTTPS the site's sign-in needs on the internet. A host install and
-the Windows bundle have no HTTPS: their `host` command takes a host name too (`./opendmtq host myhome.example.com:8790`
+the Windows bundle have no HTTPS: their `host` command takes a host name too (`./opendmtq host myhome.example.com`
 on a host install), and their sign-ins then go over the internet in plain HTTP.
 
 ## What you need
@@ -12,7 +12,7 @@ on a host install), and their sign-ins then go over the internet in plain HTTP.
 - **A host name.** Most routers offer free dynamic DNS (ASUS: `*.asuscomm.com`, ipTIME: `*.iptime.org`, others:
   DuckDNS, No-IP). It follows your public IP when it changes; a bare public IP would break the app the first time it
   changes.
-- **A port forward.** On the router, forward TCP 8790 to the server's LAN address. With chained routers (an ISP
+- **A port forward.** On the router, forward TCP 8791, the server's port, to its LAN address. With chained routers (an ISP
   modem-router in front of your own, for example), every router in the chain needs the rule, each pointing at the next
   one's WAN address (the address the router in front gave it).
 - **NAT loopback (hairpinning).** Phones at home also use the public name, so the router must send those connections
@@ -23,16 +23,16 @@ on a host install), and their sign-ins then go over the internet in plain HTTP.
 How a phone on mobile data reaches the server PC:
 
 <p align="center">
-  <img src="images/fig-internet.svg" alt="Playing from outside: a phone on mobile data and a browser look up the DDNS name, which follows your public IP, and connect to your router, which forwards TCP 8790 to the server PC. There the edge, the one public port, reads each connection's first bytes: plain HTTP goes to the plain door (the game, /apk, /ca.crt), TLS is ended and goes to the HTTPS door (the site and the download). The admin pages answer the server PC itself on the same port (localhost), and visits from elsewhere only after expose --admin-public, over HTTPS" width="100%">
+  <img src="images/fig-internet.svg" alt="Playing from outside: a phone on mobile data and a browser look up the DDNS name, which follows your public IP, and connect to your router, which forwards TCP 8791 to the server PC. There the edge, the one public port, reads each connection's first bytes: plain HTTP goes to the plain door (the game, /apk, /ca.crt), TLS is ended and goes to the HTTPS door (the site and the download). The admin pages answer the server PC itself on the same port (localhost), and visits from elsewhere only after expose --admin-public, over HTTPS" width="100%">
 </p>
 
 ```sh
-./opendmtq expose myhome.example.com            # port 8790 by default; --port to change
+./opendmtq expose myhome.example.com            # on the port the server has; --port for another
 ```
 
-This sets `PUBLIC_HOST=myhome.example.com:8790` and `LISTEN_PORT=8790`, takes the admin pages off the public port
+This sets `PUBLIC_HOST=myhome.example.com:8791` with the server's own port, takes the admin pages off the public port
 (`--admin-public` keeps them there), rebuilds the app for that address, and (under WSL) opens the Windows firewall for
-the port from anywhere. Phones install the new app over the old one.
+the port from anywhere. Phones install the new app over the old one. `./opendmtq port` shows the server's port.
 
 With Docker Compose, `./opendmtq host` takes LAN addresses only, the addresses of your home network (a host install's
 `host` also takes a name). To change the name or the port, run `expose` again. If the server PC's LAN address
@@ -65,9 +65,9 @@ admin pages still go to HTTPS there). `/apk` answers on plain HTTP, but a browse
 the sign-in page, which is on HTTPS. While the edge proxy (below) runs without a certificate, nothing is redirected.
 `doctor` checks the HTTPS door on the server PC.
 
-The same port also answers HTTPS: `https://myhome.example.com:8790/` opens the site and the download encrypted (the
+The same port also answers HTTPS: `https://myhome.example.com:8791/` opens the site and the download encrypted (the
 admin pages too, with `--admin-public`), while the game keeps talking plain HTTP on that port (on the local network
-that is `https://<address>:8791/`). The edge proxy, a small program in front of the server that holds the public
+too, at `https://<address>:8791/`). The edge proxy, a small program in front of the server that holds the public
 port (`server/edge/nginx.conf`), looks at the first bytes of each connection: a TLS handshake is decrypted there and
 passed on to the server's HTTPS door, everything else goes to its plain door, each with the visitor's address. Only the
 edge holds the certificate's key, never the server and its PHP code. Nothing else needs to be forwarded on the router.
@@ -78,7 +78,7 @@ owner proves (a certificate of the owner's, below). Browsers therefore warn
 on the first visit ("Your connection is not private"); the visit can continue from there (Advanced, then Proceed). To
 make a phone trust the server without the warning:
 
-1. Open `http://myhome.example.com:8790/ca.crt` on the phone; it downloads `ca.crt`.
+1. Open `http://myhome.example.com:8791/ca.crt` on the phone; it downloads `ca.crt`.
 2. Settings, Security and privacy, More security settings, Install from device storage (or Encryption and credentials,
    Install a certificate), then CA certificate; pick `ca.crt`. The wording differs a little between phones.
 3. Check it is the server's: under Trusted credentials (or View security certificates), User, open it and compare its
@@ -133,8 +133,9 @@ game's protocol stays open as described above.
 ./opendmtq expose --off
 ```
 
-Returns to the local address on port 8791 (or the first free port after it when 8791 is taken), puts the admin pages
-back on the main port, limits the Windows firewall rule to the local network (under WSL) and rebuilds the app. Remove
-the port forward from the router(s). The address is detected as `setup` detects it; give it with `--host` when that
-fails, as it does with Docker Desktop while WSL runs in NAT mode: `./opendmtq expose --off --host 192.168.x.y` with the
-PC's Windows LAN address (`ipconfig` shows it). Nothing changes until an address is found.
+Returns to the local address on the port the server had there before `expose`, puts the admin pages back on the main
+port, limits the Windows firewall rule to the local network (under WSL) and rebuilds the app. A server exposed before
+0.12.0 goes to 8791, and so does one whose port another program has meanwhile (to the first free port after 8791 when
+that is taken too). Remove the port forward from the router(s). The address is detected as `setup` detects it; give it
+with `--host` when that fails, as it does with Docker Desktop while WSL runs in NAT mode: `./opendmtq expose --off
+--host 192.168.x.y` with the PC's Windows LAN address (`ipconfig` shows it). Nothing changes until an address is found.
