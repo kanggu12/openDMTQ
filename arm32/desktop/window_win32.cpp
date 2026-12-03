@@ -407,26 +407,31 @@ void boost_refreshes(bool on) {
              static_cast<unsigned long>(hr));
 }
 
-// The picture's colour as the settings file has it, whenever the launcher or its command line changes the file: the game
-// shows it at its next frame. The file is replaced whole each time, so it is there or it is not; a moment without it, or
-// one it cannot be read in, leaves the colour as it is, and the next look reads it.
-void follow_colour() {
+// The picture's colour and its HD textures as the settings file has them, whenever the launcher or its command line changes
+// the file: the game shows them at its next frames. The file is replaced whole each time, so it is there or it is not; a
+// moment without it, or one it cannot be read in, leaves them as they are, and the next look reads it.
+void follow_picture() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     const std::filesystem::path path = utf8_path(settings_path());
     std::error_code error;
     auto seen = std::filesystem::last_write_time(path, error);
     picture::Colour now = settings().colour;
+    bool hd = settings().sharper_pictures;
     for (;;) {
         Sleep(250);
         const auto time = std::filesystem::last_write_time(path, error);
         if (error || time == seen) continue;
         picture::Colour read;
-        if (!settings_colour(settings_path(), read)) continue;
+        bool read_hd = hd;
+        if (!settings_picture(settings_path(), read, read_hd)) continue;
         seen = time;
-        if (read == now) continue;
+        if (read == now && read_hd == hd) continue;
         now = read;
+        hd = read_hd;
         post_colour(now);
-        jvm::log("player: the picture: brightness %+d, contrast %+d, saturation %+d, gamma %+d", now.brightness, now.contrast, now.saturation, now.gamma);
+        sharper_on(hd);
+        jvm::log("player: the picture from the settings: brightness %+d, contrast %+d, saturation %+d, gamma %+d, high-resolution textures %s", now.brightness,
+                 now.contrast, now.saturation, now.gamma, hd ? "on" : "off");
     }
 }
 
@@ -1961,9 +1966,15 @@ bool open_window(const std::string& title) {
     post_colour(settings().colour);
     // Changed while the game runs too, by the launcher's sliders beside it or its command line: the settings file's time
     // looked at four times a second, and the file read when it changed. A thread of its own, so that no disk holds a frame.
-    if (!settings_path().empty()) std::thread(follow_colour).detach();
-    // The game's pictures made larger, kept beside its data: before its first picture.
-    if (settings().sharper_pictures) sharper_start(app().host_data + "/../pictures");
+    if (!settings_path().empty()) std::thread(follow_picture).detach();
+    // The game's pictures made larger, kept beside its data: before its first picture. What came of it goes beside the
+    // settings file, for the launcher.
+    {
+        const std::string kept = settings_path();
+        const std::size_t slash = kept.find_last_of("/\\");
+        sharper_start(app().host_data + "/../pictures", kept.empty() ? "" : (slash == std::string::npos ? "" : kept.substr(0, slash + 1)) + "last-game-picture.txt",
+                      settings().sharper_pictures);
+    }
     if ((g_area_w != app().width || g_area_h != app().height) && settings().upscaler != Settings::Upscaler::kBilinear) {
         // The upscaler's own line follows at the first frame (post_pass.cpp), with the sizes it scales between.
         jvm::log("player: the game draws at %dx%d for an area of %dx%d (render scale %d%%), upscaled by %s", app().width, app().height, g_area_w,

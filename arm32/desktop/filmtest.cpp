@@ -2,9 +2,11 @@
 // written as the game writes them, and the swaps of a game at 240 frames a second.
 //
 //   filmtest                                  a drawn picture: the checks below, and what the work took
-//   filmtest <planes> <out>                   a film's frame from a file (512x256 of brightness, then the colours' 256x128
-//                                             twice), its finer brightness out (2048x1024)
+//   filmtest <planes> <out>                   a film's frames from a file, one after another (each 512x256 of brightness, then
+//                                             the colours' 256x128 twice), their finer brightness out (each 2048x1024)
+#include "etc2.h"
 #include "film.h"
+#include "picture_reader.h"
 #include "sharper.h"
 
 #include "../src/host.h"
@@ -125,9 +127,10 @@ int main(int argc, char** argv) {
     std::printf("on %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
 
     std::vector<unsigned char> planes = drawn();
+    std::ifstream frames;
     if (argc == 3) {
-        std::ifstream f(argv[1], std::ios::binary);
-        if (!f.read(reinterpret_cast<char*>(planes.data()), static_cast<std::streamsize>(planes.size()))) return std::printf("cannot read %s\n", argv[1]), 1;
+        frames.open(argv[1], std::ios::binary);
+        if (!frames.read(reinterpret_cast<char*>(planes.data()), static_cast<std::streamsize>(planes.size()))) return std::printf("cannot read %s\n", argv[1]), 1;
     }
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / "odq-filmtest";
     std::error_code error;
@@ -152,6 +155,51 @@ int main(int argc, char** argv) {
     // States of the game's that are to be there after each swap.
     glViewport(3, 5, 33, 44);
     glEnable(GL_BLEND);
+
+    // One of the game's pictures read back from the graphics card, strip by strip (picture_reader.cpp): point for point what
+    // was uploaded, a plain one and one of the phone's compressed kinds in every way a block of it can be, the game's state
+    // as it was.
+    if (argc != 3) {
+        GLFN(PFNGLCOMPRESSEDTEXIMAGE2DPROC, glCompressedTexImage2D);
+        GLFN(PFNGLDELETETEXTURESPROC, glDeleteTextures);
+        std::uint32_t seed = 41;
+        const auto noise = [&seed](std::size_t n) {
+            std::vector<std::uint8_t> all(n);
+            for (auto& b : all) b = static_cast<std::uint8_t>((seed = seed * 1664525 + 1013904223) >> 24);
+            return all;
+        };
+        for (const bool packed : {false, true}) {
+            const int pw = packed ? 512 : 700, ph = packed ? 1024 : 333;
+            const std::vector<std::uint8_t> bytes = noise(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph) * (packed ? 1 : 4));
+            GLuint name = 0;
+            glGenTextures(1, &name);
+            glBindTexture(GL_TEXTURE_2D, name);
+            if (packed) glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA8_ETC2_EAC, pw, ph, 0, static_cast<GLsizei>(bytes.size()), bytes.data());
+            else glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, pw, ph, 0, GL_RGBA, GL_UNSIGNED_BYTE, bytes.data());
+            // With a filter that blends points, as the game's.
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glBindTexture(GL_TEXTURE_2D, names[1]);
+            std::vector<std::uint8_t> rgba;
+            bool whole = false, failed = false;
+            int steps = 0;
+            reader::begin(pw, ph);
+            for (; !whole && !failed && steps < 2000; ++steps) {
+                whole = reader::step(name, rgba, failed);
+                glFlush();
+                Sleep(1);
+            }
+            reader::end();
+            GLint seen[4], on = 0;
+            glGetIntegerv(GL_VIEWPORT, seen);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &on);
+            check(whole && rgba == (packed ? etc2::decode(bytes.data(), bytes.size(), pw, ph, true) : bytes),
+                  packed ? "a compressed picture read back is its pixels" : "a plain picture read back is what was uploaded");
+            check(steps > 2 && seen[0] == 3 && seen[3] == 44 && glIsEnabled(GL_BLEND) && on == static_cast<GLint>(names[1]) && glGetError() == GL_NO_ERROR,
+                  "in more than one step, with the game's state as it was");
+            glDeleteTextures(1, &name);
+        }
+    }
 
     GLuint out[3] = {}, again[3] = {};
     double longest = 0;
@@ -201,14 +249,31 @@ int main(int argc, char** argv) {
     std::vector<unsigned char> rgba(static_cast<std::size_t>(w * h * 4)), fine(static_cast<std::size_t>(w * h));
     GLuint read = 0;
     glGenFramebuffers(1, &read);
-    glBindFramebuffer(GL_FRAMEBUFFER, read);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out[0], 0);
-    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    for (std::size_t i = 0; i < fine.size(); ++i) fine[i] = rgba[i * 4];
+    const auto read_back = [&] {
+        glBindFramebuffer(GL_FRAMEBUFFER, read);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out[0], 0);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        for (std::size_t i = 0; i < fine.size(); ++i) fine[i] = rgba[i * 4];
+    };
+    read_back();
     if (argc == 3) {
-        std::ofstream(argv[2], std::ios::binary).write(reinterpret_cast<const char*>(fine.data()), static_cast<std::streamsize>(fine.size()));
-        std::printf("written\n");
+        std::ofstream to(argv[2], std::ios::binary);
+        int written = 0;
+        do {
+            // A frame's own planes, and swaps enough for all of its work.
+            for (int p = 0; p < 3; ++p) {
+                glBindTexture(GL_TEXTURE_2D, names[p]);
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, wide[p], high[p], GL_ALPHA, GL_UNSIGNED_BYTE, from[p]);
+            }
+            film_planes(names[0], names[1], names[2], kW, kH);
+            for (int i = 0; i < 64; ++i) film_swap();
+            read_back();
+            to.write(reinterpret_cast<const char*>(fine.data()), static_cast<std::streamsize>(fine.size()));
+            ++written;
+        } while (frames.read(reinterpret_cast<char*>(planes.data()), static_cast<std::streamsize>(planes.size())));
+        std::printf("%d written\n", written);
+        return 0;
     } else {
         // Each of the film's points against the sixteen that stand for it: the same picture, at its place, as bright.
         double all = 0, steps = 0, steeper = 0;
@@ -243,6 +308,34 @@ int main(int argc, char** argv) {
     const double second = now_ms();
     check(play(60, again, 0), "it is made ready again from what is kept");
     std::printf("%.1f s the second time\n", (now_ms() - second) / 1000);
+    // The graphics card taken by another program while a film plays: after two seconds of it this film goes on as it is, and
+    // the next one tries again.
+    check(film_state() == FilmState::kReady, "a film is made finer");
+    film_most(0.0001);
+    play(4, again, 5000);
+    check(!film_ready(again) && film_state() == FilmState::kBusy, "a card with no time for it gives the film its own frames back");
+    film_most(5);
+    play(0.2, again, 0);
+    check(!film_ready(again), "and it stays so to the film's end");
+    film_ended();
+    check(play(5, again, 0) && film_state() == FilmState::kReady, "the next film is made finer again");
+    // Switched off: the film's own at once, everything made for it gone a swap later, the game's own state untouched; on again.
+    GLFN(PFNGLISTEXTUREPROC, glIsTexture);
+    film_wanted(false);
+    film_swap();
+    check(!film_ready(again) && glIsTexture(again[0]), "switched off: the film's own frames, its finer planes still there to be taken off the units");
+    film_swap();
+    check(!glIsTexture(again[0]) && film_state() == FilmState::kNotWanted, "and gone from the graphics card a swap later");
+    film_wanted(true);
+    check(play(60, again, 0), "switched on again: ready from what is kept");
+    // A card that needs too long for a frame, found before the first film: nothing of it stays on the card.
+    film_wanted(false);
+    film_swap();
+    film_swap();
+    film_most(0.0001);
+    film_wanted(true);
+    play(10, again, 0);
+    check(!film_ready(again) && film_state() == FilmState::kSlow, "a card too slow for it keeps the film as it is");
     check(glGetError() == GL_NO_ERROR, "no call was refused");
     if (!std::getenv("FILMTEST_KEEP")) std::filesystem::remove_all(folder, error);
     std::printf("%s\n", g_failed ? "FAILED" : "all as they should be");

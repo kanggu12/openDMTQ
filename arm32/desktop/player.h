@@ -138,14 +138,15 @@ inline DrawSize draw_size(int w, int h, int scale) {
 }
 // Reads a settings file into settings(); false when there is none (the defaults stay).
 bool load_settings(const std::string& path);
-// The picture's colour alone as a settings file has it now, nothing else read or said: the launcher's sliders and its
-// command line change it while the game runs. False when the file cannot be read.
-bool settings_colour(const std::string& path, picture::Colour& out);
-// Writes keys changed in the game (the sound panel's: volume, music_volume, effects_volume, eq, eq_low, eq_mid, eq_high)
-// back into the settings file at `path`, only those, each in its place; every other line kept as it is in the file just
-// before (what the launcher wrote meanwhile stays), the file's line ends and byte order mark kept; a key the file has
-// not goes after the sound's keys before it in that order (volume first), else at the end. By a temporary file beside
-// it then a rename: the launcher never reads half a file. False when it could not.
+// The picture's colour and its HD textures alone as a settings file has them now, nothing else read or said: the launcher
+// and its command line change them while the game runs. False when the file cannot be read.
+bool settings_picture(const std::string& path, picture::Colour& colour, bool& hd_textures);
+// Writes keys changed in the game (the sound panel's: volume, music_volume, effects_volume, eq, eq_low, eq_mid, eq_high;
+// the picture panel's: hd_textures, brightness, contrast, saturation, gamma) back into the settings file at `path`, only
+// those, each in its place; every other line kept as it is in the file just before (what the launcher wrote meanwhile
+// stays), the file's line ends and byte order mark kept; a key the file has not goes after the sound's keys before it in
+// that order (volume first), else at the end. By a temporary file beside it then a rename: the launcher never reads half a
+// file. False when it could not.
 bool save_settings_keys(const std::string& path, const std::vector<std::pair<std::string, std::string>>& changes);
 namespace audio {
 struct Options;

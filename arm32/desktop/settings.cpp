@@ -22,7 +22,7 @@
 //                                            SMAA 1x over the finished picture (msaa2, msaa4 and msaa8, which earlier
 //                                            launchers wrote, read as cmaa2: MSAA left the game's picture as it was)
 //   hd_textures   on | off                   the game's pictures (notes, jackets, menus) made twice as wide and high on
-//                                            the graphics card, for a window of more than 800 lines, or as the game
+//                                            the graphics card, for a window of 800 lines or more, or as the game
 //                                            has them
 //   brightness    -100..100                  the finished picture's brightness, contrast, saturation and gamma on this
 //   contrast                                 PC's display, 0 the game's own (a number out of it held to it); a broadcast
@@ -133,20 +133,23 @@ int* colour_key(const std::string& key, picture::Colour& c) {
 
 }  // namespace
 
-bool settings_colour(const std::string& path, picture::Colour& out) {
+bool settings_picture(const std::string& path, picture::Colour& colour, bool& hd_textures) {
     std::ifstream f(utf8_path(path));
     if (!f) return false;
     picture::Colour c;
+    bool hd = Settings{}.sharper_pictures;
     std::string line, key, value;
     bool first = true;
     while (std::getline(f, line)) {
         const bool read = key_value(line, first, key, value);
         first = false;
+        if (read && key == "hd_textures" && (value == "on" || value == "off")) hd = value == "on";
         int n = 0;
         int* one = read ? colour_key(key, c) : nullptr;
         if (one && number(value, -2000000000, 2000000000, n)) *one = std::clamp(n, picture::kColourLeast, picture::kColourMost);
     }
-    out = c;
+    colour = c;
+    hd_textures = hd;
     return true;
 }
 

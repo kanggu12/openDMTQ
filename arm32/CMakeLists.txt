@@ -90,7 +90,7 @@ if(NOT ANDROID)
   if(WIN32)
     set(WIN_DEPS "" CACHE PATH "Folder with ANGLE's DLLs, the EGL and GLES headers and zlib (arm32/build_windows.sh)")
     # The game's pictures made larger on the graphics card (desktop/sharper.h): the bridge's side is src/sharper.cpp.
-    set(PLAYER_SHARPER desktop/sharper_win32.cpp desktop/picture_enlarger.cpp desktop/film.cpp)
+    set(PLAYER_SHARPER desktop/sharper_win32.cpp desktop/picture_reader.cpp desktop/picture_enlarger.cpp desktop/film.cpp)
     set(PLAYER_WINDOW desktop/window_win32.cpp desktop/overlay_win32.cpp desktop/overlay_glass.cpp desktop/frame_rate.cpp desktop/error_box_win32.cpp
                       desktop/player.rc)
     set(PLAYER_OUTPUT desktop/output_wasapi.cpp)
@@ -161,7 +161,7 @@ if(NOT ANDROID)
     target_compile_options(enlargetest PRIVATE -Wall -Wextra)
     target_link_libraries(enlargetest PRIVATE uuid)
     # A song's film by itself (desktop/film.cpp), in a context as the game's; ANGLE beside it, as beside the player.
-    add_executable(filmtest desktop/filmtest.cpp desktop/film.cpp)
+    add_executable(filmtest desktop/filmtest.cpp desktop/film.cpp desktop/picture_reader.cpp)
     target_include_directories(filmtest PRIVATE desktop src)
     target_include_directories(filmtest SYSTEM PRIVATE ${PLAYER_SYSTEM_INCLUDE})
     target_compile_options(filmtest PRIVATE -Wall -Wextra -Wno-unused-parameter)

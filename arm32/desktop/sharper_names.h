@@ -51,12 +51,16 @@ inline void digest(const std::uint8_t* bytes, std::size_t size, std::uint64_t ou
     out[1] = b;
 }
 
-inline std::string file(std::uint32_t format, int w, int h, int scale, const std::uint8_t* bytes, std::size_t size) {
-    std::uint64_t d[2];
-    digest(bytes, size, d);
+// The file of a picture by its bytes' digest.
+inline std::string file(std::uint32_t format, int w, int h, int scale, const std::uint64_t d[2]) {
     char name[96];
     std::snprintf(name, sizeof name, "%016llx%016llx-%x-%dx%d-x%d.odqs", static_cast<unsigned long long>(d[0]), static_cast<unsigned long long>(d[1]), format, w, h, scale);
     return name;
+}
+inline std::string file(std::uint32_t format, int w, int h, int scale, const std::uint8_t* bytes, std::size_t size) {
+    std::uint64_t d[2];
+    digest(bytes, size, d);
+    return file(format, w, h, scale, d);
 }
 
 }  // namespace player::names

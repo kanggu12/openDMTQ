@@ -13,17 +13,13 @@
 
 namespace arm32 {
 
-// Whether the game's pictures are exchanged: set by a computer player before the game's first picture.
+// Whether the game's pictures are watched: set by a computer player before the game's first picture.
 extern std::atomic<bool> g_sharper;
+// Whether the larger ones are shown in their place: changed at any time, by any thread. Off, the ones there are let go over
+// the next swaps and the game has its own back; on again, the player's side hands them out anew.
+extern std::atomic<bool> g_sharper_show;
 
-// A picture the game uploaded, as it uploaded it.
-struct SharperPicture {
-    std::uint64_t id = 0;  // one upload: a picture written again is another
-    GLenum format = 0;     // its internal format (a compressed one, or GL_RGBA8)
-    int w = 0, h = 0;
-    std::vector<std::uint8_t> bytes;
-};
-// The larger one: BC7's blocks, the first level first, each half the one before.
+// A larger picture: BC7's blocks, the first level first, each half the one before.
 struct SharperResult {
     std::uint64_t id = 0;
     struct Level {
@@ -32,12 +28,21 @@ struct SharperResult {
     };
     std::vector<Level> levels;
 };
-// The player's side: takes a picture (any thread of the game's), says that one is gone, and gives a larger one that is
-// ready (false: none now). Set before g_sharper.
+// The player's side, set before g_sharper. An upload is known by its number: a picture written again is another.
 struct SharperMaker {
-    void (*take)(SharperPicture&&);
+    // A picture the game uploaded, whole: its internal format (a compressed one, or GL_RGBA8) and its bytes, there for the
+    // call alone. On the game's thread.
+    void (*take)(std::uint64_t id, GLenum format, int w, int h, const std::uint8_t* bytes, std::size_t size);
     void (*gone)(std::uint64_t id);
+    // A larger one that is ready; false: none now.
     bool (*ready)(SharperResult&);
+    // Before each swap, on the game's thread, its context current: work of its own there. `name` gives the game's own
+    // picture for an upload, 0 once it is gone.
+    void (*swap)(GLuint (*name)(std::uint64_t id));
+    // The game's context went, and what the player's side made there.
+    void (*lost)();
+    // A larger one the graphics card did not take: no memory for it now, or (`never`) none of its kind at all.
+    void (*refused)(std::uint64_t id, bool never);
 };
 extern std::atomic<const SharperMaker*> g_sharper_maker;
 
@@ -46,7 +51,7 @@ extern std::atomic<const SharperMaker*> g_sharper_maker;
 struct FilmMaker {
     void (*planes)(GLuint y, GLuint u, GLuint v, int w, int h);  // the three, just written
     void (*swap)();                                              // its work, a share at a swap
-    bool (*ready)(GLuint out[3]);                                // the finer three, to be bound in their place
+    bool (*ready)(GLuint out[3]);                                // the finer three, to be bound in their place, or none (any more)
     void (*ended)();                                             // the film's planes are gone
     void (*lost)();                                              // and all it made itself, with the context
 };
@@ -58,8 +63,9 @@ GLuint sharper_bound(GLuint name);
 // the game's own picture, whose larger one is then let go.
 GLuint sharper_own(GLuint name);
 void sharper_written(GLuint name);
-// Before each swap, the game's context current: a piece of a larger picture that is ready is uploaded, and the last piece
-// exchanges the two. A piece is small, so that no frame waits for it.
+// Before each swap, the game's context current: a level of a larger picture that is ready is uploaded, or a few of the small
+// ones, with a rest after it, and the last exchanges the two. The larger one starts at its level of the game's own size and
+// comes to its first within a quarter of a second: the change is no jump.
 void sharper_swap(EGLContext current);
 // A context went, and its pictures with it: the game's, when it is the one its frames are drawn in, so that a name it gives
 // out again in a new one stands for itself.

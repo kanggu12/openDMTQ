@@ -10,7 +10,7 @@
 //   glDeleteTextures                     the larger one goes with the game's
 //   glGetIntegerv, glFramebufferTexture2D (offscreen.cpp) the game's own name
 //
-// and at the swap the larger one is uploaded in pieces, then bound on every unit the game's own is bound on.
+// and at the swap the larger one is uploaded, a level at a time, then bound on every unit the game's own is bound on.
 //
 // A song's film is three pictures of one byte a pixel, the brightness and two colours at half its size, written whole for
 // each of the film's frames, one after another: those go to the player's film side, and its three are bound in their place.
@@ -19,6 +19,7 @@
 #include "gl_bridge.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <ctime>
 #include <iterator>
@@ -37,7 +38,7 @@
 
 namespace arm32 {
 
-std::atomic<bool> g_sharper{false};
+std::atomic<bool> g_sharper{false}, g_sharper_show{false};
 std::atomic<const SharperMaker*> g_sharper_maker{nullptr};
 std::atomic<const FilmMaker*> g_film_maker{nullptr};
 std::atomic<std::uint64_t> g_sharper_pictures{0}, g_sharper_bytes{0}, g_sharper_thread_ns{0}, g_sharper_longest_ns{0};
@@ -46,8 +47,16 @@ namespace {
 
 // Pictures smaller than this on a side, or thinner, are not the kind a larger one helps: a white point, a shade's strip.
 constexpr int kLeast = 32;
-// The most a swap uploads: at 240 frames a second, a tenth of a frame's time here (measured on an RTX 4090's PC).
+// What a swap uploads: a level of a picture whole, and more of the small ones up to this together. In parts a level would cost
+// far more: ANGLE fetches what it has back from the graphics card before each further part, and the game's thread waits for
+// the card there (measured: 4 MB whole 1 ms, in five parts 2.6 ms, a part 11 ms at the most).
 constexpr std::size_t kPiece = 768 * 1024;
+// And for the time a swap's took the next ones rest this many times as long, so that a slow PC's frames with a piece in them
+// stand alone and nine tenths of the game's time stay its own.
+constexpr std::int64_t kRest = 9;
+std::int64_t g_rest_until = 0;
+// The most of the larger ones a swap lets go, when they are no longer to be shown.
+constexpr int kLetGo = 8;
 
 // What is known of one of the game's textures.
 struct Own {
@@ -74,9 +83,20 @@ struct Upload {
     SharperResult result;
     GLuint texture = 0;
     std::size_t level = 0;
-    int row = 0;  // of blocks
+    float fade = 0;  // the level it is shown from at first
 };
 Upload g_upload;
+
+// The larger ones that just came: each from its level of the game's own size (the second, or the third of a picture four
+// times as large) to its first in kFadeMs, in steps few enough for the sampler states they make.
+struct Fade {
+    GLuint texture;
+    std::int64_t began;
+    float from, at;
+};
+std::vector<Fade> g_fades;
+constexpr double kFadeMs = 250;
+constexpr float kFadeSteps = 16;
 
 // The film that plays: its three planes, and whether the finer ones stand in their place.
 struct Planes {
@@ -95,6 +115,7 @@ struct Gl {
     void (*get_integer)(GLenum, GLint*);
     void (*get_parameter)(GLenum, GLenum, GLint*);
     void (*parameter)(GLenum, GLenum, GLint);
+    void (*parameter_f)(GLenum, GLenum, GLfloat);
     void (*active)(GLenum);
     void (*bind)(GLenum, GLuint);
     void (*bind_buffer)(GLenum, GLuint);
@@ -115,6 +136,7 @@ const Gl& gl() {
         bool ok = get(x.get_integer, "glGetIntegerv");
         ok = get(x.get_parameter, "glGetTexParameteriv") && ok;
         ok = get(x.parameter, "glTexParameteri") && ok;
+        ok = get(x.parameter_f, "glTexParameterf") && ok;
         ok = get(x.active, "glActiveTexture") && ok;
         ok = get(x.bind, "glBindTexture") && ok;
         ok = get(x.bind_buffer, "glBindBuffer") && ok;
@@ -149,6 +171,12 @@ void count(std::int64_t began) {
     if (took > g_sharper_longest_ns.load(std::memory_order_relaxed)) g_sharper_longest_ns.store(took, std::memory_order_relaxed);
 }
 
+// The errors that stand now, taken: what is asked after this is of the calls in between. A context that went says so each
+// time it is asked, so not without an end.
+void no_errors() {
+    for (int i = 0; i < 16 && gl().error() != GL_NO_ERROR; ++i) {}
+}
+
 // The player's side no longer needs an upload (g_lock held).
 void forget_upload(Own& o) {
     if (!o.id) return;
@@ -179,6 +207,7 @@ void let_go(GLuint name, Own& o, bool bound) {
     if (name < kNames) g_big[name].store(0, std::memory_order_release);
     if (bound) rebind(o.big, name);
     if (o.big < kNames) g_back[o.big].store(0, std::memory_order_release);
+    g_fades.erase(std::remove_if(g_fades.begin(), g_fades.end(), [&o](const Fade& f) { return f.texture == o.big; }), g_fades.end());
     g.del(1, &o.big);
     g_sharper_pictures.fetch_sub(1, std::memory_order_relaxed);
     g_sharper_bytes.fetch_sub(o.bytes, std::memory_order_relaxed);
@@ -230,14 +259,9 @@ void after_write(GLint level, GLint x, GLint y, GLsizei w, GLsizei h, const void
     // Read from a buffer of the graphics card's, or a kind not read here: as it is.
     if (!m || buffer || !bytes || !want || size < want || name >= kNames) return;
     const std::int64_t began = now_ns();
-    SharperPicture p;
-    p.id = o.id = g_next++;
-    p.format = o.format;
-    p.w = o.w;
-    p.h = o.h;
-    p.bytes.assign(static_cast<const std::uint8_t*>(bytes), static_cast<const std::uint8_t*>(bytes) + want);
-    g_ids[p.id] = name;
-    m->take(std::move(p));
+    o.id = g_next++;
+    g_ids[o.id] = name;
+    m->take(o.id, o.format, o.w, o.h, static_cast<const std::uint8_t*>(bytes), want);
     count(began);
 }
 
@@ -253,16 +277,22 @@ void note_storage(GLenum target, GLsizei levels, GLenum format, GLsizei w, GLsiz
     o.h = h;
 }
 
-// The film's own planes bound again, its finer ones for the next film.
+// The film's own planes in the finer ones' place again.
+void film_own(bool bound) {
+    Planes& p = g_planes;
+    if (!p.exchanged) return;
+    for (GLuint name : p.name) {
+        const GLuint fine = g_big[name].exchange(0);
+        if (fine < kNames) g_back[fine].store(0);
+        if (bound) rebind(fine, name);
+    }
+    p.exchanged = false;
+}
+
+// The film is over: its own planes bound again, its finer ones for the next film.
 void film_over(bool bound) {
     Planes& p = g_planes;
-    if (p.exchanged) {
-        for (GLuint name : p.name) {
-            const GLuint fine = g_big[name].exchange(0);
-            if (fine < kNames) g_back[fine].store(0);
-            if (bound) rebind(fine, name);
-        }
-    }
+    film_own(bound);
     const bool was = p.name[0] != 0;
     p = Planes{};
     if (const FilmMaker* m = g_film_maker.load(std::memory_order_acquire); m && was) m->ended();
@@ -333,9 +363,51 @@ void sharper_context_destroyed(EGLContext context) {
         g_back[i].store(0);
     }
     g_upload = Upload{};
+    g_fades.clear();
     g_planes = Planes{};
     g_seen_count = 0;
     if (const FilmMaker* film = g_film_maker.load(std::memory_order_acquire)) film->lost();
+    if (const SharperMaker* m = g_sharper_maker.load(std::memory_order_acquire)) m->lost();
+}
+
+// The game's own picture for an upload, for the player's side.
+GLuint own_name(std::uint64_t id) {
+    std::lock_guard lock(g_lock);
+    const auto at = g_ids.find(id);
+    return at == g_ids.end() ? 0 : at->second;
+}
+
+// The larger ones that just came, a step nearer to their first level.
+void fade_step() {
+    const Gl& g = gl();
+    GLint was = 0;
+    g.get_integer(GL_TEXTURE_BINDING_2D, &was);
+    const std::int64_t now = now_ns();
+    for (Fade& f : g_fades) {
+        const float left = f.from * (1 - static_cast<float>(std::min(1.0, static_cast<double>(now - f.began) / 1e6 / kFadeMs)));
+        const float at = std::ceil(left * kFadeSteps) / kFadeSteps;
+        if (at == f.at) continue;
+        f.at = at;
+        g.bind(GL_TEXTURE_2D, f.texture);
+        g.parameter_f(GL_TEXTURE_2D, GL_TEXTURE_MIN_LOD, at);
+    }
+    g.bind(GL_TEXTURE_2D, static_cast<GLuint>(was));
+    g_fades.erase(std::remove_if(g_fades.begin(), g_fades.end(), [](const Fade& f) { return f.at <= 0; }), g_fades.end());
+}
+
+// No longer to be shown: a few of the larger ones let go, the rest at the next swaps.
+void let_some_go() {
+    const std::int64_t began = now_ns();
+    std::lock_guard lock(g_lock);
+    if (g_upload.texture) gl().del(1, &g_upload.texture);
+    g_upload = Upload{};
+    int left = kLetGo;
+    for (auto& [name, own] : g_own) {
+        if (!own.big) continue;
+        let_go(name, own, true);
+        if (!--left) break;
+    }
+    count(began);
 }
 
 void sharper_swap(EGLContext current) {
@@ -345,8 +417,11 @@ void sharper_swap(EGLContext current) {
         film->swap();
         Planes& p = g_planes;
         GLuint fine[3];
-        // The first frame of a film done: from here on its planes' names are the finer ones'.
-        if (!p.exchanged && p.name[0] && film->ready(fine)) {
+        const bool there = p.name[0] && film->ready(fine);
+        // The first frame of a film done: from here on its planes' names are the finer ones'. None any more (switched off,
+        // or the graphics card has no time for it): its own again.
+        if (p.exchanged && !there) film_own(true);
+        if (!p.exchanged && there) {
             p.exchanged = true;
             for (int i = 0; i < 3; ++i) {
                 if (fine[i] >= kNames || p.name[i] >= kNames) return film_over(true);
@@ -358,10 +433,17 @@ void sharper_swap(EGLContext current) {
     }
     const SharperMaker* m = g_sharper_maker.load(std::memory_order_acquire);
     const Gl& g = gl();
-    if (!m || !g.ok) return;
+    if (!g.ok) return;
+    if (!g_fades.empty()) fade_step();
+    if (!g_sharper_show.load(std::memory_order_acquire) && (g_sharper_pictures.load(std::memory_order_relaxed) || g_upload.result.id)) let_some_go();
+    if (!m) return;
+    const std::int64_t swapping = now_ns();
+    m->swap(own_name);
+    count(swapping);
     Upload& u = g_upload;
-    if (!u.result.id && !m->ready(u.result)) return;
+    if (!g_sharper_show.load(std::memory_order_acquire) || (!u.result.id && !m->ready(u.result))) return;
     const std::int64_t began = now_ns();
+    if (began < g_rest_until) return;
     std::lock_guard lock(g_lock);
     GLint was = 0, buffer = 0;
     g.get_integer(GL_TEXTURE_BINDING_2D, &was);
@@ -372,10 +454,12 @@ void sharper_swap(EGLContext current) {
     const GLuint name = id == g_ids.end() ? 0 : id->second;
     auto own = g_own.find(name);
     const bool wanted = name && own != g_own.end() && own->second.id == u.result.id && !u.result.levels.empty();
+    const bool first = !u.texture;
     bool done = false;
-    if (wanted && !u.texture) {
+    GLenum error = GL_NO_ERROR;
+    if (wanted) no_errors();
+    if (wanted && first) {
         // The larger one's texture, with the game's own way of reading the picture.
-        while (g.error() != GL_NO_ERROR) {}
         g.gen(1, &u.texture);
         GLint min = GL_LINEAR, mag = GL_LINEAR, s = GL_CLAMP_TO_EDGE, t = GL_CLAMP_TO_EDGE;
         g.bind(GL_TEXTURE_2D, name);
@@ -390,41 +474,39 @@ void sharper_swap(EGLContext current) {
         g.parameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
         g.parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, s);
         g.parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, t);
-        if (g.error() != GL_NO_ERROR || u.texture >= kNames) {
-            // No BC7 here (ANGLE has it on every Direct3D 11 card), or no room: none from now on. Those that stand already
-            // stay, and go with the game's as before.
-            log("arm32: no more larger pictures can be kept on this graphics card: the game's own stay");
-            g.del(1, &u.texture);
-            u = Upload{};
-            for (auto& [own_name, o] : g_own) forget_upload(o);
-            g_sharper_maker.store(nullptr);
-            g.bind(GL_TEXTURE_2D, static_cast<GLuint>(was));
-            if (buffer) g.bind_buffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(buffer));
-            return;
-        }
+        // It shows its level of the game's own size first (fade_step).
+        u.fade = min != GL_NEAREST ? std::log2(static_cast<float>(u.result.levels[0].w) / static_cast<float>(own->second.w)) : 0;
+        if (u.fade > 0) g.parameter_f(GL_TEXTURE_2D, GL_TEXTURE_MIN_LOD, u.fade);
+        error = u.texture < kNames ? g.error() : GL_INVALID_VALUE;
     } else if (wanted) {
         g.bind(GL_TEXTURE_2D, u.texture);
     }
-    if (wanted) {
-        // A piece: as many rows of blocks as a swap's share holds.
-        for (std::size_t room = kPiece; room && u.level < u.result.levels.size();) {
+    if (wanted && error == GL_NO_ERROR) {
+        // The next level, and the ones after it that are small enough to go with it.
+        std::size_t sent = 0;
+        do {
             const auto& l = u.result.levels[u.level];
-            const std::size_t line = static_cast<std::size_t>(l.w / 4) * 16;
-            const int rows = std::min<int>(l.h / 4 - u.row, std::max<int>(1, static_cast<int>(room / line)));
-            g.compressed(GL_TEXTURE_2D, static_cast<GLint>(u.level), 0, u.row * 4, l.w, rows * 4, GL_COMPRESSED_RGBA_BPTC_UNORM_EXT,
-                         static_cast<GLsizei>(line * static_cast<std::size_t>(rows)), l.blocks.data() + line * static_cast<std::size_t>(u.row));
-            room -= std::min(room, line * static_cast<std::size_t>(rows));
-            u.row += rows;
-            if (u.row == l.h / 4) {
-                u.row = 0;
-                ++u.level;
-            }
-        }
-        done = u.level == u.result.levels.size();
+            g.compressed(GL_TEXTURE_2D, static_cast<GLint>(u.level), 0, 0, l.w, l.h, GL_COMPRESSED_RGBA_BPTC_UNORM_EXT, static_cast<GLsizei>(l.blocks.size()), l.blocks.data());
+            sent += l.blocks.size();
+            ++u.level;
+        } while (u.level < u.result.levels.size() && sent + u.result.levels[u.level].blocks.size() <= kPiece);
+        // ANGLE makes the texture at its first level: a card that has no memory for it says so here.
+        error = g.error();
+        done = error == GL_NO_ERROR && u.level == u.result.levels.size();
     }
-    if (done) {
+    if (error != GL_NO_ERROR) {
+        // Not whole, and never shown: the game's own stays. No memory now, or the context is going: the player's side tries it
+        // again later; anything else (no BC7 here, which ANGLE has on every Direct3D 11 card): none of them from now on.
+        const bool never = error != GL_OUT_OF_MEMORY && error != GL_CONTEXT_LOST_KHR;
+        log("arm32: a larger picture of %dx%d is not taken by the graphics card (0x%x): the game's own stays", u.result.levels[0].w, u.result.levels[0].h, error);
+        m->refused(u.result.id, never);
+        g.bind(GL_TEXTURE_2D, static_cast<GLuint>(was));
+        g.del(1, &u.texture);
+    } else if (done) {
         // There: the two exchanged, on every unit that has the game's own bound now too.
         Own& o = own->second;
+        // One from before still there (switched off and on between two swaps): this one in its place.
+        let_go(name, o, true);
         o.big = u.texture;
         for (const auto& l : u.result.levels) o.bytes += l.blocks.size();
         g_back[u.texture].store(name, std::memory_order_release);
@@ -433,12 +515,15 @@ void sharper_swap(EGLContext current) {
         g_sharper_bytes.fetch_add(o.bytes, std::memory_order_relaxed);
         g.bind(GL_TEXTURE_2D, static_cast<GLuint>(was));
         rebind(name, u.texture);
+        if (u.fade > 0) g_fades.push_back({u.texture, now_ns(), u.fade, u.fade});
     } else {
         g.bind(GL_TEXTURE_2D, static_cast<GLuint>(was));
         if (!wanted && u.texture) g.del(1, &u.texture);
     }
     if (buffer) g.bind_buffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(buffer));
-    if (done || !wanted) u = Upload{};
+    if (done || !wanted || error != GL_NO_ERROR) u = Upload{};
+    const std::int64_t now = now_ns();
+    g_rest_until = now + (now - began) * kRest;
     count(began);
 }
 

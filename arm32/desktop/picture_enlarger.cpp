@@ -840,7 +840,7 @@ bool Direct3D::enlarge(const std::uint8_t* rgba, int w, int h, int scale, const 
     took_ = Took{};
     go_on_ = &go_on;
     open_ = 0;
-    if (w < 4 || h < 4 || w % 2 || h % 2 || (scale != 2 && scale != 4) || w * scale > 16384 || h * scale > 16384) return false;
+    if (!takes(w, h, scale)) return false;
     Picture source;
     if (!picture(w, h, 0, 1, DXGI_FORMAT_R8G8B8A8_UNORM, source, rgba, w * 4)) return false;
     // See-through anywhere: both grounds; none of it: one.

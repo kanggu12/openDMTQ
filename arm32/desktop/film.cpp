@@ -11,10 +11,13 @@
 //   - the programs are made at the first start by a thread of their own, in a context of its own on a display of its own: to
 //     make one takes ANGLE up to a sixth of a second, part of it only as the program is drawn with the first time. They are
 //     kept in the pictures' folder and read back, one at a swap, by the game's thread;
-//   - the steps are then timed on the graphics card itself, a step at a swap: a card that would need more than kMost of its
-//     time for each of the film's frames keeps the film as it is.
+//   - the steps are then timed on the graphics card itself, a step at a swap: a card that would need more than g_most of its
+//     time for each of the film's frames keeps the film as it is;
+//   - and they are timed as a film plays: a card that another program has taken meanwhile, or that has slowed down, gets the
+//     film's own frames back after two seconds of it, and the next film tries again.
 #include "film.h"
 
+#include "own_gl.h"
 #include "sharper.h"
 #include "sharper_names.h"
 
@@ -38,12 +41,8 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
-
-// The host's OpenGL ES, as src/gl_bridge.h has it; declared here alone, so that a check can have the film without the runtime.
-namespace arm32 {
-void* gl_proc(const char* name);
-}
 
 // The three networks' shaders as their files, put into the program by the assembler.
 __asm__(".section .rdata,\"dr\"\n"
@@ -57,41 +56,10 @@ namespace player {
 
 namespace {
 
-// The calls of the host's OpenGL ES.
-#define FILM_GL(X)                                                                                                                      \
-    X(PFNGLGETINTEGERVPROC, glGetIntegerv) X(PFNGLGETBOOLEANVPROC, glGetBooleanv) X(PFNGLISENABLEDPROC, glIsEnabled)                     \
-    X(PFNGLENABLEPROC, glEnable) X(PFNGLDISABLEPROC, glDisable) X(PFNGLCOLORMASKPROC, glColorMask) X(PFNGLVIEWPORTPROC, glViewport)       \
-    X(PFNGLGENTEXTURESPROC, glGenTextures) X(PFNGLBINDTEXTUREPROC, glBindTexture) X(PFNGLACTIVETEXTUREPROC, glActiveTexture)              \
-    X(PFNGLTEXSTORAGE2DPROC, glTexStorage2D) X(PFNGLTEXPARAMETERIPROC, glTexParameteri) X(PFNGLBINDSAMPLERPROC, glBindSampler)            \
-    X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers) X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer)                                         \
-    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D) X(PFNGLDRAWBUFFERSPROC, glDrawBuffers)                                       \
-    X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus) X(PFNGLCREATESHADERPROC, glCreateShader)                                 \
-    X(PFNGLSHADERSOURCEPROC, glShaderSource) X(PFNGLCOMPILESHADERPROC, glCompileShader) X(PFNGLCREATEPROGRAMPROC, glCreateProgram)        \
-    X(PFNGLATTACHSHADERPROC, glAttachShader) X(PFNGLLINKPROGRAMPROC, glLinkProgram) X(PFNGLGETPROGRAMIVPROC, glGetProgramiv)              \
-    X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog)                                   \
-    X(PFNGLUSEPROGRAMPROC, glUseProgram) X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) X(PFNGLUNIFORM1IPROC, glUniform1i)          \
-    X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) X(PFNGLDRAWARRAYSPROC, glDrawArrays)    \
-    X(PFNGLGETSTRINGPROC, glGetString) X(PFNGLPROGRAMBINARYPROC, glProgramBinary) X(PFNGLGETPROGRAMBINARYPROC, glGetProgramBinary)       \
-    X(PFNGLPROGRAMPARAMETERIPROC, glProgramParameteri) X(PFNGLDELETEPROGRAMPROC, glDeleteProgram)
-
-struct Gl {
-#define X(type, name) type name = nullptr;
-    FILM_GL(X)
-#undef X
-    bool ok = true;
-};
-const Gl& gl() {
-    static const Gl g = [] {
-        Gl x;
-#define X(type, name)                                                  \
-    x.name = reinterpret_cast<type>(arm32::gl_proc(#name));            \
-    x.ok = x.ok && x.name;
-        FILM_GL(X)
-#undef X
-        return x;
-    }();
-    return g;
-}
+using own_gl::gl;
+using own_gl::Gl;
+using own_gl::kUnits;
+using own_gl::Saved;
 
 const char* const kVertex = R"(#version 300 es
 out highp vec2 place;
@@ -143,14 +111,23 @@ struct Film {
     GLuint vertex_array = 0;
     GLuint planes[3] = {};        // the game's, as written last
     bool working = false, shown = false;
+    bool leaving = false;         // no longer wanted: its things go at the next swap, the game's own bound again by then
     bool anew = false;            // the kept programs were refused: they are made again, once
     std::int64_t began = 0;
     // What it took, for the log.
     double longest_ms = 0, longest[8] = {};  // the second by stage, while it is made ready
     int rounds = 0;                          // of the trial
     std::uint64_t frames = 0, spent_ns = 0, swaps = 0;
+    // As it plays: how many seconds in a row the card took too long for it, and whether this film is left alone for that.
+    int slow = 0;
+    bool tired = false;
+    double ms_before = 0;  // the card's time in all, a second ago
+    int rushed = 0;        // the frames of this second that were not done when the next came
 };
 Film g_film;
+// Whether the film is to be made finer (any thread), and what became of it (film_state).
+std::atomic<bool> g_wanted{true};
+std::atomic<FilmState> g_state{FilmState::kMaking};
 
 // Where the programs are kept, and what the thread that makes them has come to.
 std::filesystem::path g_folder;
@@ -170,8 +147,8 @@ std::int64_t now_ns() {
 constexpr int kWide = 512, kHigh = 256;
 
 // The most of the graphics card's time a film's frame may take, a third of the sixteen milliseconds its work is shared out
-// over: a card that needs more keeps the film as it is, and the game its frames.
-constexpr double kMost = 5.0;
+// over: a card that needs more keeps the film as it is, and the game its frames. (A check sets it lower: film_most.)
+double g_most = 5.0;
 // How often the trial times each step: the least of them counts, another program may have the card for a while.
 constexpr int kRounds = 4;
 
@@ -331,59 +308,6 @@ void main() { vec3 c = texture(planes, place).rgb; u = c.g; v = c.b; }
     plan.out[2] = v;
     return plan;
 }
-
-// ---- the game's state, put back after
-
-constexpr GLenum kSwitches[] = {GL_SCISSOR_TEST, GL_BLEND, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE, GL_RASTERIZER_DISCARD, GL_DITHER};
-// The most pictures a step reads.
-constexpr int kUnits = 16;
-
-struct Saved {
-    GLint draw = 0, read = 0, program = 0, active = 0, vertex_array = 0, viewport[4] = {}, textures[kUnits] = {}, samplers[kUnits] = {};
-    GLboolean mask[4] = {}, on[sizeof kSwitches / sizeof kSwitches[0]] = {};
-    int units = 0;
-    void save(int how_many) {
-        const Gl& g = gl();
-        units = how_many;
-        g.glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
-        g.glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-        g.glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-        g.glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertex_array);
-        g.glGetIntegerv(GL_VIEWPORT, viewport);
-        g.glGetBooleanv(GL_COLOR_WRITEMASK, mask);
-        for (std::size_t i = 0; i < sizeof kSwitches / sizeof kSwitches[0]; ++i) {
-            on[i] = g.glIsEnabled(kSwitches[i]);
-            if (on[i]) g.glDisable(kSwitches[i]);
-        }
-        g.glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
-        for (int u = 0; u < units; ++u) {
-            g.glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(u));
-            g.glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures[u]);
-            g.glGetIntegerv(GL_SAMPLER_BINDING, &samplers[u]);
-            if (samplers[u]) g.glBindSampler(static_cast<GLuint>(u), 0);
-        }
-        g.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        if (!g_film.vertex_array) g.glGenVertexArrays(1, &g_film.vertex_array);
-        g.glBindVertexArray(g_film.vertex_array);
-    }
-    void restore() const {
-        const Gl& g = gl();
-        for (int u = units - 1; u >= 0; --u) {
-            g.glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(u));
-            g.glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[u]));
-            if (samplers[u]) g.glBindSampler(static_cast<GLuint>(u), static_cast<GLuint>(samplers[u]));
-        }
-        g.glActiveTexture(static_cast<GLenum>(active));
-        for (std::size_t i = 0; i < sizeof kSwitches / sizeof kSwitches[0]; ++i)
-            if (on[i]) g.glEnable(kSwitches[i]);
-        g.glColorMask(mask[0], mask[1], mask[2], mask[3]);
-        g.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-        g.glBindVertexArray(static_cast<GLuint>(vertex_array));
-        g.glUseProgram(static_cast<GLuint>(program));
-        g.glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
-        g.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw));
-    }
-};
 
 // ---- the work
 
@@ -616,9 +540,24 @@ void programs_thread(std::string card, EGLDisplay games, bool anew) {
     g_programs.store(ok ? Programs::kThere : Programs::kCannot, std::memory_order_release);
 }
 
-void off(const char* why, const std::string& more = "") {
+// Everything made in the game's context goes, the context current.
+void free_made(Film& f) {
+    const Gl& g = gl();
+    const auto count = [](const std::vector<GLuint>& v) { return static_cast<GLsizei>(v.size()); };
+    g.glDeleteTextures(count(f.made.pictures), f.made.pictures.data());
+    g.glDeleteFramebuffers(count(f.made.fbos), f.made.fbos.data());
+    for (GLuint program : f.made.programs) g.glDeleteProgram(program);
+    if (f.vertex_array) g.glDeleteVertexArrays(1, &f.vertex_array);
+    f.vertex_array = 0;
+    f.made = Made{};
+}
+
+void off(const char* why, const std::string& more = "", FilmState state = FilmState::kCannot) {
     arm32::log("player: a song's film stays as it is: %s%s%s", why, more.empty() ? "" : ": ", more.c_str());
+    // Nothing of it stays on the graphics card. Not the queries: a driver may still be at one (they are a few bytes).
+    free_made(g_film);
     g_film.stage = Stage::kOff;
+    g_state.store(state);
 }
 
 // The graphics card's own time for the film's work: elapsed-time queries, each read once it is there.
@@ -671,6 +610,7 @@ void prepare() {
         FILM_EGL(PFNEGLGETCURRENTDISPLAYPROC, eglGetCurrentDisplay);
         f.began = began;
         f.stage = Stage::kMaking;
+        g_state.store(FilmState::kMaking);
         // Not a second thread while one is at it still (the context before this one went meanwhile).
         if (g_programs.exchange(Programs::kMaking) != Programs::kMaking)
             std::thread(programs_thread, card, eglGetCurrentDisplay ? eglGetCurrentDisplay() : EGL_NO_DISPLAY, f.anew).detach();
@@ -717,7 +657,7 @@ void prepare() {
     } else if (f.stage == Stage::kFirst) {
         // Each drawn once, so that what a driver leaves for a program's first draw is done before a film.
         Saved saved;
-        saved.save(kUnits);
+        saved.save(kUnits, f.vertex_array);
         const bool whole = make_target(f.plan, f.made, f.at);
         if (whole) run(f.plan, f.made, f.at, f.planes);
         saved.restore();
@@ -740,7 +680,7 @@ void prepare() {
         }
         if (f.rounds < kRounds) {
             Saved saved;
-            saved.save(static_cast<int>(f.plan.steps[f.at].from.size()));
+            saved.save(static_cast<int>(f.plan.steps[f.at].from.size()), f.vertex_array);
             queries().begin(GL_TIME_ELAPSED_EXT, query);
             run(f.plan, f.made, f.at, f.planes);
             queries().end(GL_TIME_ELAPSED_EXT);
@@ -753,8 +693,9 @@ void prepare() {
         for (double each : f.ms) all += std::max(each, 0.0);
         char said[64];
         std::snprintf(said, sizeof said, "%.1f ms of it for each of the film's frames", all);
-        if (all > kMost) return off("the graphics card is not fast enough for it", said);
+        if (all > g_most) return off("the graphics card is not fast enough for it", said, FilmState::kSlow);
         f.stage = Stage::kReady;
+        g_state.store(FilmState::kReady);
         const auto most = [](Stage s) { return g_film.longest[static_cast<std::size_t>(s)]; };
         arm32::log("player: a song's film is made finer: %d steps (%s), %.2f ms of the graphics card for each of the film's frames; ready %.1f s after the first frame, "
                    "at a swap at the most %.1f ms for a picture, %.1f for a program, %.1f for its first draw",
@@ -766,7 +707,7 @@ void prepare() {
     f.longest[stage] = std::max(f.longest[stage], static_cast<double>(now_ns() - began) / 1e6);
 }
 
-// With the stats on, the work's time in songs: a ring of queries, each read when its turn comes again, long after its frame.
+// The work's time in songs: a ring of queries, each read when its turn comes again, long after its frame.
 struct Timer {
     static constexpr int kRing = 64;
     GLuint query[kRing] = {};
@@ -776,8 +717,12 @@ struct Timer {
     std::uint64_t swaps = 0;
     bool open = false;
 
+    // From 0 again, in the same context: its queries are used on.
+    void forget() {
+        ms = longest = 0;
+        swaps = 0;
+    }
     void begin() {
-        if (!arm32::g_stats || !queries().ok) return;
         if (!query[0]) queries().gen(kRing, query);
         if (waits[next]) {
             const double took = milliseconds(query[next]);
@@ -799,6 +744,25 @@ struct Timer {
     }
 } g_timer;
 
+// After each second of a film: what it took of the graphics card. Two in a row of more than it may take, or with most of the
+// frames not done in time, and this film goes on as it is.
+void look_at_second() {
+    Film& f = g_film;
+    const double each = (g_timer.ms - f.ms_before) / 30;
+    const bool slow = each > g_most || f.rushed > 15;
+    f.slow = slow ? f.slow + 1 : 0;
+    const int rushed = f.rushed;
+    f.ms_before = g_timer.ms;
+    f.rushed = 0;
+    if (f.slow < 2) return;
+    f.slow = 0;
+    f.tired = true;
+    f.working = f.shown = false;
+    g_state.store(FilmState::kBusy);
+    arm32::log("player: this film goes on as it is: the graphics card took %.1f ms for each of its frames, and %d of 30 were not done in time (another program on it?); the next film tries again",
+               each, rushed);
+}
+
 // The next `n` steps of the film's frame.
 void work(std::size_t n) {
     Film& f = g_film;
@@ -807,7 +771,7 @@ void work(std::size_t n) {
     // As many units as these steps read.
     std::size_t units = 1;
     for (std::size_t i = f.at; i < std::min(f.at + n, f.plan.steps.size()); ++i) units = std::max(units, f.plan.steps[i].from.size());
-    saved.save(static_cast<int>(units));
+    saved.save(static_cast<int>(units), f.vertex_array);
     g_timer.begin();
     for (; n && f.at < f.plan.steps.size(); --n) run(f.plan, f.made, f.at++, f.planes);
     if (f.at == f.plan.steps.size()) {
@@ -817,6 +781,7 @@ void work(std::size_t n) {
     }
     g_timer.end();
     saved.restore();
+    if (f.frames && !f.working && f.frames % 30 == 0) look_at_second();
     const std::int64_t took = now_ns() - began;
     f.spent_ns += static_cast<std::uint64_t>(took);
     ++f.swaps;
@@ -828,15 +793,29 @@ void work(std::size_t n) {
                    g_timer.longest);
 }
 
+// When a film had its last frame, 0 before any.
+std::atomic<std::int64_t> g_played{0};
+
 }  // namespace
 
+bool film_plays() {
+    const std::int64_t at = g_played.load(std::memory_order_relaxed);
+    return at && now_ns() - at < 1000000000;
+}
+
 void film_planes(GLuint y, GLuint u, GLuint v, int w, int h) {
+    g_played.store(now_ns(), std::memory_order_relaxed);
     Film& f = g_film;
     if (f.stage != Stage::kReady || w != kWide || h != kHigh) return;
+    if (f.tired) return;
     // A small window shows the film as it is, unless a finer one is in its place already.
     if (!f.shown && !f.working && g_lines && g_lines() < kSharperLines) return;
     // The one before not done yet (the game draws slowly now): the rest of it at once, so that the film goes on.
-    if (f.working) work(f.plan.steps.size());
+    if (f.working) {
+        ++f.rushed;
+        work(f.plan.steps.size());
+        if (f.tired) return;
+    }
     f.planes[0] = y;
     f.planes[1] = u;
     f.planes[2] = v;
@@ -848,7 +827,20 @@ void film_planes(GLuint y, GLuint u, GLuint v, int w, int h) {
 
 void film_swap() {
     Film& f = g_film;
-    if (f.stage == Stage::kOff || !gl().ok) return;
+    if (!gl().ok) return;
+    if (!g_wanted.load(std::memory_order_relaxed)) {
+        // Switched off, or the card's memory is wanted by others: the film's own planes first (film_ready says so after
+        // this), then everything made for it goes.
+        if (f.stage == Stage::kNone) return;
+        f.working = f.shown = false;
+        if (!std::exchange(f.leaving, true)) return;
+        free_made(f);
+        f = Film{};
+        g_timer.forget();
+        return;
+    }
+    f.leaving = false;
+    if (f.stage == Stage::kOff) return;
     if (f.stage != Stage::kReady) return prepare();
     // How long the game's frames take now.
     static std::int64_t before = 0;
@@ -873,6 +865,12 @@ void film_start(const std::filesystem::path& folder, int (*lines)()) {
     g_lines = lines;
 }
 
+void film_most(double ms) { g_most = ms; }
+
+void film_wanted(bool wanted) { g_wanted.store(wanted); }
+
+FilmState film_state() { return g_wanted.load() ? g_state.load() : FilmState::kNotWanted; }
+
 void film_lost() {
     // A thread that is making the programs still is left to it: a new context asks for them again once it is done.
     g_film = Film{};
@@ -882,6 +880,9 @@ void film_lost() {
 void film_ended() {
     g_film.working = g_film.shown = false;
     g_film.at = 0;
+    // The next one tries again.
+    if (std::exchange(g_film.tired, false)) g_state.store(FilmState::kReady);
+    g_film.slow = g_film.rushed = 0;
 }
 
 }  // namespace player

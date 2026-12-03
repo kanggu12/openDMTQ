@@ -27,6 +27,7 @@
 #include "etc2.h"
 #include "player.h"
 #include "refresh_meter.h"
+#include "card_room.h"
 #include "sharper_names.h"
 #include "sound_panel.h"
 #include "sound_mix.h"
@@ -1842,6 +1843,43 @@ void sound_panel_checks() {
     check(chips_bad == 0, "the equaliser's chips: each word in its chip's middle with the same room as the others, 8 at least, in both languages");
 }
 
+// Whether there is room for the larger pictures (card_room.h): a small card, a busy one, a PC short of memory.
+void card_room_checks() {
+    using namespace player::room;
+    Look card;
+    card.known = true;
+    card.budget = 1700 * kMB;
+    card.used = 320 * kMB;
+    card.free = 4000 * kMB;
+    check(fits(card, 260 * kMB), "a song's larger pictures fit a card of 2 GB");
+    card.budget = 600 * kMB;
+    check(fits(card, 60 * kMB) && !fits(card, 100 * kMB), "a small card keeps its spare for the game");
+    card.known = false;
+    check(fits(card, 260 * kMB), "a Windows that does not say: as if there were room");
+    card.free = 800 * kMB;
+    check(!fits(card, 260 * kMB), "a PC short of memory takes no more");
+    // Another program takes the card: gone at the second look over it, back after ten seconds of room, never in a song, and
+    // not a fourth time.
+    Look room, over;
+    room.known = over.known = true;
+    room.budget = 8000 * kMB;
+    room.used = 500 * kMB;
+    room.free = over.free = 8000 * kMB;
+    over.budget = 400 * kMB;
+    over.used = 500 * kMB;
+    Room r;
+    check(!r.look(over, 200 * kMB, false) && !r.look(room, 200 * kMB, false) && !r.held(), "one look over the budget changes nothing");
+    int back = 0;
+    for (int times = 0; times < 5; ++times) {
+        r.look(over, 200 * kMB, false);
+        if (r.look(over, 200 * kMB, false) && times == 0) check(r.held(), "two in a row, and they go");
+        for (int i = 0; i < 9; ++i) r.look(room, 0, false);
+        if (times == 0) check(r.held() && !r.look(room, 0, true) && r.held(), "nine seconds of room are not enough, and in a song none are");
+        if (r.look(room, 0, false) && !r.held()) ++back;
+    }
+    check(back == 3, "they come back three times and no more: no coming and going for a whole evening");
+}
+
 // The broadcast's notices as the PC player reads them (live_notice.h): each numbered notice once, never by its words,
 // the LIVE tag by its kind, off notices shown even where the PC cannot send, keys found only with their colon, and the
 // player's own notice when the server stops answering while it broadcasts and when it answers again.
@@ -2000,10 +2038,14 @@ int main() {
         check(read(path, "volume=3\n").colour.own(), "the game's own colours are the default");
         // Read again while the game runs, nothing else of the file taken.
         player::picture::Colour now;
+        bool hd = false;
         read(path, "volume=77\nsaturation=25\n");
         player::settings().volume = 5;
-        check(player::settings_colour(path, now) && now == player::picture::Colour{0, 0, 25, 0} && player::settings().volume == 5, "the colour alone read again");
-        check(!player::settings_colour("no-such-settings-file.txt", now), "no file: the colour stays");
+        check(player::settings_picture(path, now, hd) && now == player::picture::Colour{0, 0, 25, 0} && hd && player::settings().volume == 5,
+              "the colour and the HD textures alone read again, on where the file does not name them");
+        read(path, "hd_textures=off\ngamma=4\n");
+        check(player::settings_picture(path, now, hd) && now == player::picture::Colour{0, 0, 0, 4} && !hd, "and off where it says so");
+        check(!player::settings_picture("no-such-settings-file.txt", now, hd), "no file: the colour stays");
     }
     check_colour();
     check_etc2();
@@ -2159,6 +2201,7 @@ int main() {
     sound_settings_checks();
     // The sound panel's layout and the bar's Sound button.
     sound_panel_checks();
+    card_room_checks();
     // The broadcast's notices.
     live_notice_checks();
     // A ban's notice that stays.
