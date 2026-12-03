@@ -77,9 +77,12 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
       });
       check(`${tag} ${label}: the sheet is on top`, hit === 'sheet', hit);
     };
-    // A page at a moment, twice: the faces are font-display: optional, so a first visit may draw with the fallback.
+    // A page at a moment. The first time after a page before it is read whole: the faces are font-display: optional, so a first
+    // visit may draw with the fallback.
+    let faces = false;
     const at = async (name, where = '/signin') => {
-      await page.goto(`${HOST}/stand/${name}`, { waitUntil: 'networkidle0' });
+      await page.goto(`${HOST}/stand/${name}`, { waitUntil: faces ? 'domcontentloaded' : 'networkidle0' });
+      faces = true;
       await page.goto(`${A}${where}`, { waitUntil: 'networkidle0' });
       await page.evaluate(() => document.fonts.ready);
       await pause(120);
@@ -453,7 +456,9 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         file = `${lang}-${v.tag}`;
         for (const [name, look] of Object.entries(scenes)) {
           if (only.length && !only.includes(name)) continue;
+          const began = Date.now();
           try { await look(); } catch (e) { check(`${tag} ${name}: walked to its end`, false, e.stack || e); }
+          console.log(`${tag} ${name}: ${Math.round((Date.now() - began) / 1000)} s`);
         }
       }
     }

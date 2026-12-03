@@ -17,10 +17,12 @@ import sys
 import time
 
 import check
-from check import FRIEND, FRIEND_PASSWORD, HOME, OWNER, PASSWORD, WRONG, Browser, database, last, linked, through
+from check import HOME, OWNER, PASSWORD, WRONG, Browser, database, last, linked, through
 from opendmtq_tools import owner
 from opendmtq_tools.signin import flows, links, providers
 
+# An account of this server's own with its password alone: check.py links its own to services on the way.
+FRIEND, FRIEND_PASSWORD = "neighbour", "neighbours-own-pass"
 # The services that were on and are off while this runs.
 turned_off = []
 
@@ -29,8 +31,8 @@ CLIENT = "/opendmtq/client.php?"
 
 
 def ready():
-    """The services and the account of this server's own, made where check.py has not made them: (Keycloak, OpenLDAP). Every other
-    is off meanwhile: two directories know the same people."""
+    """The services, made where check.py has not made them, Keycloak before OpenLDAP, and the account of this server's own:
+    (Keycloak, OpenLDAP). Every other is off meanwhile: two directories know the same people."""
     with database() as con:
         if not con.value("SELECT COUNT(*) FROM SiteUser WHERE name = ?", (FRIEND,)):
             con.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at) VALUES (?, ?, '', 0, ?)",
@@ -40,7 +42,10 @@ def ready():
         if name not in ("Office", "Library") and one.on:
             check.turn(one, False)
             turned_off.append(one)
-    return here.get("Office") or check.add_keycloak(), here.get("Library") or check.add_library()
+    office, library = here.get("Office") or check.add_keycloak(), here.get("Library") or check.add_library()
+    with database() as con:
+        providers.order(con, [office.id, library.id])
+    return office, library
 
 
 def forget_tries():

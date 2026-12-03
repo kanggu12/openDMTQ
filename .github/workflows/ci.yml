@@ -499,6 +499,55 @@ jobs:
       - name: Signing in through Keycloak, OpenLDAP and Active Directory
         run: tests/signin/run.sh
 
+  # The sign-in services' pages in a browser (tests/signin/pages.sh), with services made up for them: every state and every step
+  # at a laptop's width and a phone's, one language in each job.
+  signin-pages:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [ko, en]
+    env:
+      TAG: uitest
+      NO_BUILD: "1"
+      LANGS: ${{ matrix.lang }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+
+      # From the same cache as the images job below.
+      - name: Build server image
+        uses: docker/build-push-action@v7
+        with:
+          context: server
+          load: true
+          tags: opendmtq-server:${{ env.TAG }}
+          cache-from: type=gha,scope=server
+
+      - name: Build tools image
+        uses: docker/build-push-action@v7
+        with:
+          # From the repository's root: the image takes the server's migrations' runner and schema too.
+          context: .
+          file: tools/Dockerfile
+          load: true
+          tags: opendmtq-tools:${{ env.TAG }}
+          cache-from: type=gha,scope=tools
+
+      - name: The sign-in services' pages
+        run: SHOTS="$PWD/_work/ui-report" tests/signin/pages.sh
+
+      # What the pages looked like, for looking through: also when it passed.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: signin-pages-${{ matrix.lang }}
+          path: _work/ui-report
+          retention-days: 14
+
   # The pages in a real browser: every page at five widths in both languages, a server empty and full, players on air, under
   # maintenance, and what people do on them. On stand-in game files, by the real start script (tests/ui/run.sh). The
   # stages of a server's life in three parts side by side, each part on a server of its own taken through its stages in

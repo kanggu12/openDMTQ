@@ -2,7 +2,8 @@
 # Signing in through a sign-in service, against real ones in containers: Keycloak (OpenID Connect), OpenLDAP and Samba as an
 # Active Directory domain controller, each with a certificate of a test authority, people, nested groups, and accounts that are
 # switched off, locked or out of date. Beside them a server as Docker Compose starts one (the edge with HTTPS, the server, the
-# admin pages, on stand-in game files), whose doors a browser goes through (tests/signin/check.py): every way in, every
+# admin pages, on stand-in game files). First an owner and their people in a real browser, from a server without a service to
+# everyone signed in (tests/signin/walk.js); then its doors by their requests (tests/signin/check.py): every way in, every
 # refusal, what changes at the service, and how long the owner and an account of the server's own wait while a service is
 # stopped or takes connections and never answers. What no service can be made to do (a token signed wrong) is
 # tools/tests/test_signin_providers.py's and test_sso.py's.
@@ -15,6 +16,7 @@
 #   SIGNIN_SUBNET   the network's addresses (default: Docker's choice)
 #   NO_BUILD=1      the server's and the tools' images are those already tagged opendmtq-server:$TAG and opendmtq-tools:$TAG
 #   KEEP=1          leaves everything up after the run
+#   BROWSER_IMAGE   as tests/ui/run.sh's
 # Needs Docker.
 set -euo pipefail
 
@@ -32,10 +34,11 @@ TLS=${TMPDIR:-/tmp}/$NAME_PREFIX-signin-tls
 HOST=dmtq.example.test:8790
 OWNER_PASSWORD=the-owners-own-pass
 DATA=${TMPDIR:-/tmp}/$NAME_PREFIX-signin-data
+BROWSER_IMAGE=${BROWSER_IMAGE:-zenika/alpine-chrome:with-puppeteer}
 name_of() { echo "$NAME_PREFIX-signin-$1"; }
 
 down() {
-  for c in edge admin server check keycloak ldap samba; do docker rm -f -v "$(name_of "$c")" >/dev/null 2>&1 || true; done
+  for c in edge admin server check walk keycloak ldap samba; do docker rm -f -v "$(name_of "$c")" >/dev/null 2>&1 || true; done
   docker network rm "$NET" >/dev/null 2>&1 || true
   # What the containers wrote is their user's: removed from inside an image.
   [ ! -d "$DATA" ] || docker run --rm -u 0 -v "$DATA:/d" --entrypoint sh "opendmtq-server:$TAG" -c 'rm -rf /d/*' >/dev/null 2>&1 || true
@@ -130,6 +133,15 @@ answers() {
   return 1
 }
 
+# What a stage prints, kept. One that ended with an error and named nothing that failed has failed as a whole.
+failures() { grep -c '^FAIL' "$DATA/out/results.txt" 2>/dev/null || true; }
+kept() {
+  local name=$1 before
+  shift
+  before=$(failures)
+  "$@" | tee -a "$DATA/out/results.txt" || [ "$(failures)" != "$before" ] || fail "$name: ended with an error"
+}
+
 # A stage of check.py, doors.py or terminal.py, from the server PC itself: its localhost is the edge's.
 check() { stage check.py "$@"; }
 doors() { stage doors.py "$@"; }
@@ -137,10 +149,26 @@ terminal() { stage terminal.py "$@"; }
 stage() {
   local script=$1
   shift
-  docker run --rm --name "$(name_of check)" --network "container:$(name_of edge)" -u 33:33 -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp \
+  kept "$script $*" docker run --rm --name "$(name_of check)" --network "container:$(name_of edge)" -u 33:33 -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp \
     -e PUBLIC_HOST="$HOST" -e ADMIN_PASSWORD="$OWNER_PASSWORD" -e PEOPLES_PASSWORD="$PASSWORD" -e ADMIN_URL=http://admin:8000 \
     -v "$DATA/state:/data" -v "$DATA/out:/out" -v "$TLS:/tls:ro" -v "$ROOT/tests/signin:/signin:ro" -v "$ROOT/cli:/cli:ro" --entrypoint python3 \
-    "opendmtq-tools:$TAG" "/signin/$script" "$@" | tee -a "$DATA/out/results.txt"
+    "opendmtq-tools:$TAG" "/signin/$script" "$@"
+}
+
+# The pages in a real browser, in the same place: it finds every service by its own name.
+walk() {
+  kept "the walk in a browser" docker run --rm --name "$(name_of walk)" --network "container:$(name_of edge)" --memory 2g -e HOME_URL="https://$HOST" \
+    -e ADMIN_PASSWORD="$OWNER_PASSWORD" -e PEOPLES_PASSWORD="$PASSWORD" -e CA=/tls/ca.pem -e UI=/tests/ui -e OUT=/out \
+    -e NODE_PATH=/usr/src/app/node_modules -v "$ROOT/tests:/tests:ro" -v "$TLS:/tls:ro" -v "$DATA/out:/out" \
+    --entrypoint node "$BROWSER_IMAGE" /tests/signin/walk.js
+}
+
+# The server with nothing of its own again.
+anew() {
+  docker stop -t 3 "$(name_of admin)" "$(name_of server)" >/dev/null
+  docker run --rm -u 33:33 -v "$DATA/state:/data" --entrypoint sh "opendmtq-server:$TAG" -c 'rm -rf /data/* 2>/dev/null; :'
+  docker start "$(name_of server)" "$(name_of admin)" >/dev/null
+  answers
 }
 
 pass() { echo "PASS $*" | tee -a "$DATA/out/results.txt"; }
@@ -185,6 +213,9 @@ fi
 [ "${KEEP:-0}" = 1 ] || trap down EXIT
 up
 server_up
+echo "-- from a server without a service to everyone signed in, in a browser"
+walk || true
+anew
 echo "-- every way in and every refusal"
 check sign-in || true
 echo "-- the players' site and the PC client"

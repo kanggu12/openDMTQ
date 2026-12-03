@@ -7,24 +7,20 @@
 # measurers and takes a picture of every state.
 #
 # Usage: tests/signin/pages.sh [scene ...]   (none: every scene. SHOTS=folder keeps the pictures; LANGS=ko,en; VIEWS=1280,360; SCALE=2;
-#                                           NAME_PREFIX, SUBNET (a /24), TAG; KEEP=1 leaves the two services up; NO_BUILD=1
-#                                           uses the images already tagged; BROWSER_IMAGE as tests/ui/run.sh's)
+#                                           NAME_PREFIX, TAG, SUBNET (default: Docker's choice); KEEP=1 leaves the two services
+#                                           up; NO_BUILD=1 uses the images opendmtq-server:$TAG and opendmtq-tools:$TAG as they
+#                                           are; BROWSER_IMAGE as tests/ui/run.sh's)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/tests/signin
 NAME_PREFIX=${NAME_PREFIX:-odq-signin}
-SUBNET=${SUBNET:-192.168.231.0/24}
 TAG=${TAG:-signin}
 NET=$NAME_PREFIX-net
-# The /24's first three numbers: both services have an address of their own in it.
-BASE=${SUBNET%.*}
-ADMIN_IP=$BASE.10
-SITE_IP=$BASE.11
 ADMIN=$NAME_PREFIX-admin
 SITE=$NAME_PREFIX-site
-TOOLS=$NAME_PREFIX-tools:$TAG
-SERVER=$NAME_PREFIX-server:$TAG
+TOOLS=opendmtq-tools:$TAG
+SERVER=opendmtq-server:$TAG
 BROWSER_IMAGE=${BROWSER_IMAGE:-zenika/alpine-chrome:with-puppeteer}
 WORK=$(mktemp -d)
 SHOTS=${SHOTS:-$WORK/shots}
@@ -46,7 +42,12 @@ if [ -z "${NO_BUILD:-}" ]; then
   docker build -q -t "$TOOLS" -f "$ROOT/tools/Dockerfile" "$ROOT" >/dev/null
 fi
 docker rm -f -v "$ADMIN" "$SITE" "$NAME_PREFIX-browser" >/dev/null 2>&1 || true
-docker network inspect "$NET" >/dev/null 2>&1 || docker network create --subnet "$SUBNET" "$NET" >/dev/null
+# The network, unless a kept run left it. Both services have an address of their own in it, and know each other's.
+. "$ROOT/tests/net.sh"
+docker network inspect "$NET" >/dev/null 2>&1 || make_net "$NET" "${SUBNET:-}"
+BASE=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$NET" | cut -d/ -f1 | cut -d. -f1-3)
+ADMIN_IP=$BASE.10
+SITE_IP=$BASE.11
 mkdir -p "$SHOTS" "$WORK/state" "$WORK/content"
 chmod a+rwx "$SHOTS" "$WORK/state" "$WORK/content"
 

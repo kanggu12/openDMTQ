@@ -169,7 +169,7 @@ def back():
 
 
 # The directory's people, by their ID there.
-PEOPLE = {"dohyun.lee": ("도현", "Dohyun"), "yuna.s": ("유나", "Yuna")}
+PEOPLE = {"dohyun.lee": ("도현", "Dohyun"), "yuna.s": ("유나", "Yuna"), "taemin.k": ("태민", "Taemin")}
 
 
 def find(db, provider, login, until=None):
