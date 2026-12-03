@@ -16,7 +16,9 @@
       {% if one %}<input type="hidden" name="service" value="{{ services[0].id }}">
       {% else %}<fieldset class="step" data-page="service" data-path="link">
         <legend class="step-title">{{ t('sso.link_pick') }}</legend>
-        <div class="services-grid field" role="radiogroup" aria-label="{{ t('sso.link_pick') }}">{% for s in services %}<label class="pick-card small{% if loop.last and loop.index % 2 %} across{% endif %}"><input type="radio" name="service" value="{{ s.id }}"{% if loop.first %} checked{% endif %}>{{ mark(s.mark) }}<b>{{ s.name }}</b></label>{% endfor %}</div>
+        {# A service the account is linked to already is no choice (data-linked of the button that opens the sheet, admin.js). #}
+        {% set taken = links.get(link_to|lower, [])|map(attribute='id')|list %}{% set free = services|rejectattr('id', 'in', taken)|map(attribute='id')|list %}
+        <div class="services-grid field" role="radiogroup" aria-label="{{ t('sso.link_pick') }}">{% for s in services %}<label class="pick-card small{% if free and s.id == free[-1] and free|length % 2 %} across{% endif %}"{% if s.id in taken %} hidden{% endif %}><input type="radio" name="service" value="{{ s.id }}"{% if s.id in taken %} disabled{% elif s.id == free[0] %} checked{% endif %}>{{ mark(s.mark) }}<b>{{ s.name }}</b></label>{% endfor %}</div>
       </fieldset>{% endif %}
       {% if ldap %}<fieldset class="step" data-page="login" data-path="link"{% if not one %} data-when="service={{ ldap }}"{% endif %}>
         <legend class="step-title">{{ t('sso.link_login_title') }}</legend>

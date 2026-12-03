@@ -1739,6 +1739,7 @@ dialog.sheet[open] .go-inline { display: none; }
 .pick-card.small .tile-ico.n3 { font-size: 14px; }
 .pick-card.small .tile-ico .ico { width: 20px; height: 20px; }
 .pick-card.small.across { grid-column: 1 / -1; }
+.pick-card[hidden] { display: none; }
 /* Parts of a step that go with a choice made in it: laid out as the step's own. */
 .part { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 18px; }
 .part-cards { display: contents; }

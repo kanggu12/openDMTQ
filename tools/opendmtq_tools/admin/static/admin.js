@@ -1747,6 +1747,17 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
         form.elements.name.value = account;
         const title = sheet.querySelector('[data-title]');
         title.textContent = title.dataset.title.replace('{name}', account);
+        // The services it is linked to already are no choice; the last of an odd number is as wide as the pair above it.
+        const linked = (from.dataset.linked || '').split(',');
+        const cards = [...sheet.querySelectorAll('.pick-card:has(input[name="service"])')];
+        for (const card of cards) card.hidden = card.querySelector('input').disabled = linked.includes(card.querySelector('input').value);
+        const free = cards.filter(card => !card.hidden);
+        cards.forEach(card => card.classList.toggle('across', free.length % 2 === 1 && card === free[free.length - 1]));
+        if (free.length && !free.some(card => card.querySelector('input').checked)) {
+          const first = free[0].querySelector('input');
+          first.checked = true;
+          first.dispatchEvent(new Event('change', { bubbles: true }));
+        }
         at = null;
       }
       if (!sheet.open) sheet.showModal();

@@ -108,10 +108,18 @@ module.exports = ({ scenes, page, at, open, next, step, shot, measure, mains, ch
       await page.$eval(`#acc-${who.replace('.', '\\.')} [data-sheet="sheet-link"]`, a => a.click());
       await pause(350);
     };
+    // Linked to two of the three already: the third alone is there to choose.
+    const choices = () => page.$$eval('#sheet-link input[name="service"]', all => all.filter(i => i.closest('.pick-card').getClientRects().length).map(i => `${i.value}${i.checked ? ' chosen' : ''}`).join(', '));
     await link('dohyun.lee');
+    const left = await choices();
+    check(`${tagged()} a service the account is linked to is no choice`, left === 'google chosen', left);
+    await at('three', '/accounts');
+    await link('taemin');
+    const all = await choices();
+    check(`${tagged()} an account linked to none has them all`, all.split(', ').length === 3, all);
     await step('accounts-link-1-service', 'link service', 'service');
     const title = await page.$eval('#sheet-link-title', h => h.textContent);
-    check(`${tagged()} the sheet names the account`, title.includes('dohyun.lee'), title);
+    check(`${tagged()} the sheet names the account`, title.includes('taemin'), title);
     // At a service of its own page: the link.
     await next();
     await step('accounts-link-2-once', 'link once', 'once');
