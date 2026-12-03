@@ -1785,6 +1785,8 @@ dialog.sheet[open] .go-inline { display: none; }
 .try-one > .grow { flex: 1 1 0; min-width: 0; }
 .try-one[hidden] { display: none; }
 .person-found:empty, .try-one[hidden] + .person-found { display: none; }
+/* Brought into view, the answer keeps a little room to the sheet's foot. */
+.person-found li { scroll-margin-bottom: 16px; }
 /* The places, a switch each on a line. */
 .switches { display: grid; gap: 0; font-weight: 400; background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
 .switches .switch { position: relative; min-height: 50px; padding: 0 16px; }

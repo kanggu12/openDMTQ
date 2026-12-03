@@ -155,7 +155,7 @@ def keep(made):
 
 
 # The server's own address now, and whether the game server behind it answers.
-now = {"host": "play.example.com:8791", "https": True, "ok": True}
+now = {"host": "play.example.com:8791", "https": True, "ok": True, "said": ""}
 
 
 def site_url():
@@ -291,14 +291,17 @@ def stand(app):
             # The page that goes on by itself is looked at: without its script's line.
             return re.sub(r"<script>\(function \(f\).*?</script>", "", page)
         if path.startswith("/stand-said/"):
-            why = path[len("/stand-said/"):]
-            if why == "rights_by_service":
-                # As the form answers the right password of an account whose admin rights a service's group gave.
-                flash(signin_page.said("not_allowed", why, "Keycloak", "minseo"), "bad")
-                return render_template("login.html", disabled=False, name="minseo", ways=signin_page.ways("admin", now="Keycloak"))
-            outcome = {"rules_refuse": "not_allowed", "not_admin": "not_allowed", "timeout": "down"}[why]
-            flash(signin_page.said(outcome, why, "Active Directory" if why == "timeout" else "Keycloak", "j.park"), "bad")
+            now["said"] = path[len("/stand-said/"):]
             return redirect("/opendmtq/admin/login")
+        if path == "/opendmtq/admin/login" and now["said"]:
+            # On the sign-in page itself, which has its words in its form: as the form answers (the right password of an account
+            # whose admin rights a service's group gave), or as a service sent somebody back.
+            why, now["said"] = now["said"], ""
+            outcome, name, who, beside = {
+                "rights_by_service": ("not_allowed", "Keycloak", "minseo", {"now": "Keycloak"}), "timeout": ("down", "Active Directory", "j.park", {}),
+            }.get(why, ("not_allowed", "Keycloak", "j.park", {"other": "Keycloak"}))
+            flash(signin_page.said(outcome, why, name, who), "bad")
+            return render_template("login.html", disabled=False, name=who if "now" in beside else "", ways=signin_page.ways("admin", **beside))
         if path == "/opendmtq/sso/check":
             return jsonify(said_of((request.get_json(silent=True) or {}).get("login", "")))
         return None
