@@ -20,6 +20,7 @@ command line:
 
 words() gives a step its label, its note and what to do about it, in the page's language."""
 
+import base64
 import re
 import secrets as randoms
 import urllib.parse
@@ -213,7 +214,7 @@ def _try_client(db, tried, document, return_url):
     except SignInError as e:
         if e.why in ("code_refused", "return_refused"):
             return {"fact": "client", "client": tried.settings["client_id"]}
-        if e.why == "provider_error" or (e.why == "client_wrong" and _return_alone(db, tried, document, return_url)):
+        if e.why == "provider_error" or (e.why == "client_wrong" and _authentik(document) and _return_alone(db, tried, document, return_url)):
             # It refused for a reason of its own before it looked at the client; or, as Authentik does, with the word for a wrong client
             # because of the address to come back to.
             return {"fact": "client_unsure"}
@@ -223,6 +224,12 @@ def _try_client(db, tried, document, return_url):
 
 # A return address that no provider can know: the name is one that nobody can have.
 NOBODYS = "https://opendmtq.invalid/opendmtq/sso/callback"
+
+
+def _authentik(document):
+    """Whether a document is Authentik's, whatever the owner chose: by the one token address of all its applications. (Keycloak's word for
+    a wrong client is about the client, also where the return address is wrong beside it.)"""
+    return urllib.parse.urlsplit(document["token_endpoint"]).path.endswith("/application/o/token/")
 
 
 def _return_alone(db, tried, document, return_url):
@@ -269,12 +276,26 @@ def _try_sign_out(db, tried, document, return_url):
         raise SignInError("sign_out_refused", return_url=return_url)
 
 
+def _error_in(query):
+    """The code of the error that a provider's page is opened with, "" for none: as it is, or (Google) at the start of a message of its
+    own, which is base64: a line feed, the code's length, the code."""
+    if query.get("error") or not query.get("authError"):
+        return query.get("error", "")
+    said = query["authError"]
+    try:
+        message = base64.urlsafe_b64decode(said + "=" * (-len(said) % 4))
+    except ValueError:
+        return ""
+    code = message[2:2 + message[1]] if message[:1] == b"\n" and len(message) > 1 else b""
+    return code.decode("ascii") if re.fullmatch(rb"[a-z_]{3,60}", code) else ""
+
+
 def _ask_return(db, tried, document, return_url):
     """What a provider answers a sign-in that comes back to an address: its status, and the page it goes on to. One that does not know
     the address says so on a page of its own, and sends nobody back there."""
     status, headers, body = oidc.ask(tried, db, oidc.address_for(tried, document, oidc.Nobody(return_url)), headers={"Accept": "text/html"})
     to = urllib.parse.urlsplit(headers.get("Location") or "")
-    error = dict(urllib.parse.parse_qsl(to.query)).get("error", "") if 300 <= status < 400 else ""
+    error = _error_in(dict(urllib.parse.parse_qsl(to.query))) if 300 <= status < 400 else ""
     if 300 <= status < 400 and (headers.get("Location") or "").startswith(return_url):
         # Sent straight back: with an error where something else of the request is not to its liking.
         if error and error not in ("login_required", "interaction_required"):
@@ -283,9 +304,9 @@ def _ask_return(db, tried, document, return_url):
         # Authelia's page for a client that is none of its.
         raise SignInError("client_wrong", client=tried.settings["client_id"])
     elif error or 400 <= status < 500:
-        # Its own page says it, at that address or (Authelia, Ory Hydra) at the one that it sends to with the error.
+        # Its own page says it, at that address or (Authelia, Ory Hydra, Google) at the one that it sends to with the error.
         refused = SignInError("return_refused", return_url=return_url)
-        refused.named = bool(NAMES_RETURN.search(body) or NAMES_RETURN.search(to.query.encode()))
+        refused.named = bool(NAMES_RETURN.search(body) or NAMES_RETURN.search(to.query.encode()) or NAMES_RETURN.search(error.encode()))
         raise refused
     elif status >= 500:
         raise SignInError("provider_error", error=f"HTTP {status}")

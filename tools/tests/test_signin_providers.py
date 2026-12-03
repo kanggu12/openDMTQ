@@ -565,11 +565,17 @@ class OpenIdConnect(SignedIn):
         # An address its provider does not know: a page of the provider's own, with an error.
         self.there.answers[urllib.parse.urlsplit(self.there.issuer).path + "/auth"] = (400, b"Invalid parameter: redirect_uri")
         self.assertEqual([s["why"] for s in trial.run(self.db, "oidc", {}, p, RETURN)["steps"] if s["state"] == "bad"], ["return_refused"])
-        # One that sends the browser on to a page of its own with the error (Authelia's own answers).
-        for error, step, why in (("invalid_request&error_description=The+%27redirect_uri%27+parameter+does+not+match", "return", "return_refused"),
-                                 ("invalid_client&error_description=Client+authentication+failed", "client", "client_wrong")):
-            self.there.answers[urllib.parse.urlsplit(self.there.issuer).path + "/auth"] = (303, b"", [("Location", f"{self.there.issuer}/consent/completion?error={error}")])
-            self.assertEqual([(s["key"], s["why"]) for s in trial.run(self.db, "oidc", {}, p, RETURN)["steps"] if s["state"] == "bad"], [(step, why)])
+        # One that sends the browser on to a page of its own with the error: Authelia's own answers, and Google's.
+        mismatch = base64.urlsafe_b64encode(b"\n\x15redirect_uri_mismatch\x12\x24You can't sign in to this app because").decode().rstrip("=")
+        for to, step, why in (("consent/completion?error=invalid_request&error_description=The+%27redirect_uri%27+parameter+does+not+match", "return", "return_refused"),
+                              ("consent/completion?error=invalid_client&error_description=Client+authentication+failed", "client", "client_wrong"),
+                              (f"signin/oauth/error?authError={mismatch}&flowName=GeneralOAuthFlow", "return", "return_refused"),
+                              ("signin/oauth/error?authError=Cg5pbnZhbGlkX2NsaWVudBIfVGhlIE9BdXRoIGNsaWVudCB3YXMgbm90IGZvdW5kLiCRAw", "client", "client_wrong"),
+                              # Its sign-in page for any address, and messages that are none.
+                              ("v3/signin/identifier?flowName=GeneralOAuthLite", "", ""), ("x?authError=A", "", ""), ("x?authError=Cg", "", ""), ("x?authError=%ED%95%9C", "", "")):
+            self.there.answers[urllib.parse.urlsplit(self.there.issuer).path + "/auth"] = (302, b"", [("Location", f"{self.there.issuer}/{to}")])
+            self.assertEqual([(s["key"], s["why"]) for s in trial.run(self.db, "oidc", {}, p, RETURN)["steps"] if s["state"] == "bad"],
+                             [(step, why)] if why else [], to)
         with self.assertRaises(errors.BadFields):
             trial.run(self.db, "oidc", {"settings": {"issuer": "", "client_id": ""}})
 
@@ -580,6 +586,10 @@ class OpenIdConnect(SignedIn):
         self.there.answers["/token"] = (400, {"error": "invalid_client", "error_description": "Client authentication failed (e.g., unknown client, no "
                                               "client authentication included, or unsupported authentication method)"})
         page = urllib.parse.urlsplit(self.there.issuer).path + "/auth"
+        # Keycloak means the client by it, also where the address is wrong too: what comes first is said first.
+        self.there.answers[page] = (400, b"Invalid parameter: redirect_uri")
+        self.assertEqual([(s["key"], s["why"]) for s in trial.run(self.db, "oidc", given, return_url=RETURN)["steps"] if s["state"] == "bad"], [("client", "client_wrong")])
+        self.there.document["token_endpoint"] = urllib.parse.urljoin(self.there.issuer, "/application/o/token/")
         for said, step, why in ((b"<h1>Redirect URI Error</h1> The request fails due to a missing, invalid, or mismatching redirection URI (redirect_uri).", "return", "return_refused"),
                                 (b"<h1>Client ID Error</h1> The client identifier (client_id) is missing or invalid.", "client", "client_wrong"), (None, "client", "client_wrong")):
             self.there.answers.pop(page, None)
