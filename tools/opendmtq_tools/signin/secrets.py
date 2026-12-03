@@ -1,19 +1,21 @@
 """The sign-in providers' secrets at rest (a client's secret, a directory account's password, a client certificate's key):
 each encrypted with AES-256-GCM under the server's own key (ServerKey secrets, 32 random bytes made with the database), so
 that the database's file, a backup of it or a dump shows none. The provider's id and the secret's name are the associated
-data: a secret copied into another row or under another name does not open.
+data: a secret copied into another row or under another name does not open. Encrypted with the text are the places it may be sent
+to, the ones it was typed for: with another address written into its row (a backup that was changed) it does not open either.
 
 A backup carries the encrypted secrets and never the key. Restored on another server, a secret there does not open
 (state() answers "unreadable") and is typed again; a move copies the key with everything else, so its secrets go on working.
 
-    seal(db, provider, name, text)      the text as IdentityProvider.secrets keeps it: "v1:" and base64
-    open_sealed(db, provider, name, sealed)     the text again, or SecretUnreadable
-    state(db, provider, name, sealed)   "none", "set", "unreadable"
+    seal(db, provider, name, text, places)      the text as IdentityProvider.secrets keeps it: "v1:" and base64
+    open_sealed(db, provider, name, sealed, places)     the text again, to be sent to those places, or secret_unreadable
+    state(db, provider, name, sealed, places)   "none", "set", "unreadable"
     this_runs_key()                     the key this process read last (64 hexadecimal digits), or ""
 """
 
 import base64
 import binascii
+import json
 import secrets
 
 from .. import shared
@@ -70,19 +72,21 @@ def _bound_to(provider, name):
     return f"{provider}/{name}".encode("utf-8")
 
 
-def seal(db, provider, name, text):
-    """text encrypted as the secret name of the provider (its id): what IdentityProvider.secrets keeps under name."""
+def seal(db, provider, name, text, places=()):
+    """text encrypted as the secret name of the provider (its id): what IdentityProvider.secrets keeps under name. places: the
+    ones it may be sent to, as texts (providers.good_for(); none for a key, which is sent nowhere)."""
     aesgcm, _ = _library()
     # Never the same nonce twice under one key: random, and the few secrets a server keeps come nowhere near a repeat.
     nonce = secrets.token_bytes(NONCE_BYTES)
-    sealed = aesgcm(key_bytes(db)).encrypt(nonce, text.encode("utf-8"), _bound_to(provider, name))
+    held = json.dumps([text, sorted(places)], ensure_ascii=False).encode("utf-8")
+    sealed = aesgcm(key_bytes(db)).encrypt(nonce, held, _bound_to(provider, name))
     return FORM + base64.b64encode(nonce + sealed).decode("ascii")
 
 
-def open_sealed(db, provider, name, sealed):
-    """The secret name of the provider in clear, for the connection that needs it: never for a page or an answer. Raises
-    SignInError secret_missing for none kept, secret_unreadable for one sealed with another server's key (or moved from
-    another row, or cut short)."""
+def open_sealed(db, provider, name, sealed, places=()):
+    """The secret name of the provider in clear, for the connection that needs it: never for a page or an answer. places: where
+    that connection may go. Raises SignInError secret_missing for none kept, secret_unreadable for one sealed with another
+    server's key, for one that was typed for other places (or moved from another row, or cut short)."""
     if not sealed:
         raise SignInError("secret_missing", secret=name)
     aesgcm, refused = _library()
@@ -90,19 +94,23 @@ def open_sealed(db, provider, name, sealed):
         raise SignInError("secret_unreadable", secret=name)
     try:
         raw = base64.b64decode(str(sealed)[len(FORM):], validate=True)
-        return aesgcm(key_bytes(db)).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], _bound_to(provider, name)).decode("utf-8")
-    except (refused, binascii.Error, ValueError) as e:
+        text, typed_for = json.loads(aesgcm(key_bytes(db)).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], _bound_to(provider, name)))
+    except (refused, binascii.Error, ValueError, TypeError) as e:
         # No word of the key or the text in the error: which of the two does not fit cannot be told, and need not be.
         raise SignInError("secret_unreadable", secret=name) from e
+    if set(places) - set(typed_for):
+        # Its service has another address than the one it was typed for: whoever answers there is not told it.
+        raise SignInError("secret_unreadable", secret=name)
+    return text
 
 
-def state(db, provider, name, sealed):
+def state(db, provider, name, sealed, places=()):
     """What a page says of a kept secret: "none", "set", or "unreadable" (it was saved on another server: it is typed
     again). "set" too where the library is not there: whether it opens cannot be told, and the provider says no_library."""
     if not sealed:
         return "none"
     try:
-        open_sealed(db, provider, name, sealed)
+        open_sealed(db, provider, name, sealed, places)
     except SignInError as e:
         return "set" if e.why == "no_library" else "unreadable"
     return "set"

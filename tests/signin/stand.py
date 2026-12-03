@@ -140,7 +140,8 @@ def keep(made):
         for at, row in enumerate(made):
             name = "client_secret" if row["kind"] == "oidc" else "bind_password"
             # One without a secret here is one whose secret another server encrypted.
-            sealed = secrets.seal(con, row["id"], name, row["secret"]) if row["secret"] else secrets.seal(con, "elsewhere", name, "x")
+            places = providers.good_for(row["kind"], row["settings"], name)
+            sealed = secrets.seal(con, row["id"], name, row["secret"], places) if row["secret"] else secrets.seal(con, "elsewhere", name, "x")
             kept = {"position": at, "secrets": json.dumps({name: sealed}), **{k: v if not isinstance(v, (dict, list)) else json.dumps(v)
                                                                              for k, v in row.items() if k not in ("secret", "events")}}
             con.execute(f"INSERT INTO IdentityProvider ({', '.join(kept)}) VALUES ({', '.join('?' * len(kept))})", tuple(kept.values()))

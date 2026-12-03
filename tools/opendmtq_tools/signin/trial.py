@@ -142,13 +142,14 @@ class Tried(providers.Provider):
             if self.typed.get(name):
                 return self.typed[name]
             raise SignInError("secret_missing", secret=name)
-        return self.old.secret(db, name)
+        # (Only where it was typed for: the settings it is tried with may be others.)
+        return self.old.secret(db, name, self.settings)
 
     def secret_or_empty(self, db, name):
         """The same, "" for none."""
         if name in self.typed or self.old is None:
             return self.typed.get(name) or ""
-        return self.old.secret_or_empty(db, name)
+        return self.old.secret_or_empty(db, name, self.settings)
 
 
 def run(db, kind, fields, old=None, return_url="", login="", password=""):

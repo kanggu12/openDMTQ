@@ -33,6 +33,7 @@ import urllib.parse
 
 from . import certs, mapping, presets, reach, secrets
 from .errors import BadFields, LinksAsked, SignInError
+from .ldap import address_of
 
 KINDS = ("oidc", "ldap")
 DOORS = ("admin", "site", "launcher")
@@ -120,13 +121,18 @@ class Provider:
         """The preset's id, for the mark on its tile and its button."""
         return self.settings.get("preset") or self.kind
 
-    def secret(self, db, name):
-        """The secret name in clear. Raises SignInError secret_missing, secret_unreadable or no_library."""
-        return secrets.open_sealed(db, self.id, name, self.sealed.get(name))
+    def secret(self, db, name, settings=None):
+        """The secret name in clear, to be sent where its settings say (settings: others it is tried with). Raises SignInError
+        secret_missing, secret_unreadable or no_library."""
+        return secrets.open_sealed(db, self.id, name, self.sealed.get(name), sent_to(self.kind, settings or self.settings, name))
 
-    def secret_or_empty(self, db, name):
+    def secret_or_empty(self, db, name, settings=None):
         """The secret name in clear, "" where none was typed (a client without a secret, an unnamed reader of a directory)."""
-        return self.secret(db, name) if self.sealed.get(name) else ""
+        return self.secret(db, name, settings) if self.sealed.get(name) else ""
+
+    def state_of(self, db, name):
+        """What a page says of the secret name (secrets.state())."""
+        return secrets.state(db, self.id, name, self.sealed.get(name), sent_to(self.kind, self.settings, name))
 
     def needs(self):
         """The secrets it cannot work without: a directory's service account has a password."""
@@ -134,10 +140,10 @@ class Provider:
 
     def problem(self, db):
         """Why it can sign nobody in as it stands, before it is asked anything: "secret_unreadable" (restored from another
-        server: its secrets are typed again), "secret_missing", "no_library", or ""."""
+        server, or with another address: its secrets are typed again), "secret_missing", "no_library", or ""."""
         if not library(self.kind):
             return "no_library"
-        states = [secrets.state(db, self.id, name, self.sealed.get(name)) for name in SECRETS[self.kind]]
+        states = [self.state_of(db, name) for name in SECRETS[self.kind]]
         if "unreadable" in states:
             return "secret_unreadable"
         if any(not self.sealed.get(name) for name in self.needs()):
@@ -148,7 +154,7 @@ class Provider:
         """Everything of it a page or the API shows: no secret, only whether each is there."""
         return {"id": self.id, "key": self.key, "kind": self.kind, "preset": self.preset, "name": self.name, "position": self.position,
                 "on": self.on, "never_on": self.never_on, "doors": list(self.doors), "settings": dict(self.settings),
-                "secrets": {name: secrets.state(db, self.id, name, self.sealed.get(name)) for name in SECRETS[self.kind]},
+                "secrets": {name: self.state_of(db, name) for name in SECRETS[self.kind]},
                 "make_accounts": self.make_accounts, "rules": self.rules, "made_at": self.made_at,
                 "changed_at": self.changed_at, "ok_at": self.ok_at, "fail_at": self.fail_at, "fail_why": self.fail_why or "",
                 "fail_values": self.fail_values,
@@ -234,7 +240,7 @@ def _plain(text, most=TEXT_MAX):
 
 def _issuer_of(settings):
     """An issuer to compare: a slash at its end is no other one."""
-    return settings["issuer"].rstrip("/")
+    return str(settings["issuer"]).rstrip("/")
 
 
 def _ldap_places(settings):
@@ -247,16 +253,40 @@ def _ldap_places(settings):
     return out
 
 
-def moved_secret(kind, old, new):
-    """The secret that new settings would send to another place than old ones did, "" for none: a client's secret goes where
-    the issuer's document says, a service account's password to the directory's addresses. (A client certificate's key is
-    sent nowhere.) The other usual port of the same directory is the same place: LDAPS and StartTLS are two ways to it."""
+# The secret of each kind that is sent to the service itself. (A client certificate's key is sent nowhere.)
+SENT = {"oidc": "client_secret", "ldap": "bind_password"}
+
+
+def sent_to(kind, settings, name):
+    """The places a secret is sent to with these settings, as texts: a client's secret goes where the issuer's document says, a
+    service account's password to the directory's addresses. Every address as a connection takes it, of a row written by hand
+    too: one that nobody can have typed is a place of its own."""
+    if SENT[kind] != name:
+        return set()
     if kind == "oidc":
-        return "client_secret" if _issuer_of(old) != _issuer_of(new) else ""
-    known = _ldap_places(old)
-    known |= {(host, port) for host, _ in known for port in (389, 636)}
+        return {_issuer_of(settings)}
+    out = set()
+    for url in settings["urls"] if isinstance(settings["urls"], list) else [settings["urls"]]:
+        try:
+            host, port, _ = address_of(url)
+            out.add(f"{host}:{port}")
+        except (ValueError, TypeError, AttributeError):
+            out.add(str(url))
+    return out
+
+
+def good_for(kind, settings, name):
+    """The places a secret typed with these settings may be sent to from then on: those, and the other usual port of the same
+    directory, as LDAPS and StartTLS are two ways to it."""
+    places = sent_to(kind, settings, name)
+    return places if kind == "oidc" else places | {f"{place.rpartition(':')[0]}:{port}" for place in places for port in (389, 636)}
+
+
+def moved_secret(kind, old, new):
+    """The secret that new settings would send to another place than old ones did, "" for none."""
+    name = SENT[kind]
     # (A service account that is taken away takes its password with it: _fitting().)
-    return "bind_password" if new["bind_dn"] and _ldap_places(new) - known else ""
+    return name if (kind == "oidc" or new["bind_dn"]) and sent_to(kind, new, name) - good_for(kind, old, name) else ""
 
 
 def _fitting(kind, settings, sealed):
@@ -584,15 +614,9 @@ def _by_another_id(db, old, fields):
     return found
 
 
-def _sealed(db, provider_id, typed, kept):
-    """A provider's secrets after typed (clear texts by name) came: the kept ones with the new sealed, a "" taken away."""
-    out = dict(kept)
-    for name, text in typed.items():
-        if text:
-            out[name] = secrets.seal(db, provider_id, name, text)
-        else:
-            out.pop(name, None)
-    return out
+def _sealed(db, provider_id, typed, kind, settings):
+    """The secrets that were typed (clear texts by name), sealed for the provider and the addresses in its settings."""
+    return {name: secrets.seal(db, provider_id, name, text, good_for(kind, settings, name)) for name, text in typed.items() if text}
 
 
 def free_key(db, preset, taken=None):
@@ -613,7 +637,7 @@ def add(db, fields):
     whole["rules"] = _placed(whole["rules"], _group_places(db, kind, fields))
     provider_id = randoms.token_hex(8)
     # Sealed before the transaction: the key's first look may write (its row made), which waits for no guard then.
-    sealed = _fitting(kind, whole["settings"], _sealed(db, provider_id, fields.get("secrets", {}), {}))
+    sealed = _fitting(kind, whole["settings"], _sealed(db, provider_id, fields.get("secrets", {}), kind, whole["settings"]))
     now = int(time.time())
 
     def work(tx):
@@ -654,7 +678,8 @@ def change(db, provider_id, fields):
         why = certs.pair_problem(new_cert, old.secret(db, "client_key"),
                                  old.secret_or_empty(db, "client_key_password") if password is None else password)
         _refuse({"secrets.client_key": why} if why else {})
-    new, places, people = _sealed(db, provider_id, typed, {}), _group_places(db, old.kind, fields, old), _by_another_id(db, old, fields)
+    seen = whole_fields(old.kind, fields, old)["settings"]
+    new, places, people = _sealed(db, provider_id, typed, old.kind, seen), _group_places(db, old.kind, fields, old), _by_another_id(db, old, fields)
     now = int(time.time())
 
     def work(tx):
@@ -667,10 +692,11 @@ def change(db, provider_id, fields):
         whole["rules"] = _placed(whole["rules"], places)
         if whole["name"].casefold() in {p.name.casefold() for p in listed(tx) if p.id != provider_id}:
             raise BadFields({"name": "taken"})
-        moved = moved_secret(here.kind, here.settings, whole["settings"])
-        if moved and here.sealed.get(moved) and moved not in typed:
-            # Typed on another page since the first look, for the address it had then.
-            raise BadFields({"secrets." + moved: "secret_again"})
+        sent = SENT[here.kind]
+        # Typed here, or on another page since the first look: in either case for the address there was then.
+        if (typed[sent] if sent in typed else here.sealed.get(sent)) \
+                and moved_secret(here.kind, seen if sent in typed else here.settings, whole["settings"]):
+            raise BadFields({"secrets." + sent: "secret_again"})
         if other_service(here.kind, here.settings, whole["settings"]):
             linked = int(tx.value("SELECT COUNT(*) FROM IdentityLink WHERE provider = ?", (here.id,), 0) or 0)
             if linked and fields.get("links") not in ("keep", "drop"):

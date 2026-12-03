@@ -98,6 +98,70 @@ class Secrets(FreshDatabases):
                              ("p1", "client_secret", "typed"), ("p1", "client_secret", "v1:not base64!")):
                     self.assertEqual(why_of(secrets.open_sealed, d, *args), "secret_unreadable", args)
                 self.assertEqual(why_of(secrets.open_sealed, d, "p1", "client_secret", ""), "secret_missing")
+                # Nor for a place that it was not typed for.
+                sealed = secrets.seal(d, "p1", "bind_password", "typed", {"a:636", "b:636"})
+                self.assertEqual(secrets.open_sealed(d, "p1", "bind_password", sealed, {"b:636"}), "typed")
+                for places in ({"c:636"}, {"a:636", "c:636"}, {"a:389"}):
+                    self.assertEqual((why_of(secrets.open_sealed, d, "p1", "bind_password", sealed, places),
+                                      secrets.state(d, "p1", "bind_password", sealed, places)), ("secret_unreadable", "unreadable"))
+
+    def test_a_secret_goes_with_the_address_it_was_typed_for(self):
+        # SSO-002: the service's row written from elsewhere (a backup that was changed, on the server whose key it has) with another
+        # address: its secret is sent to nobody there and typed again. With the address it was typed for it works, whatever else is
+        # changed of it, and wherever the row is written back.
+        directory = {"kind": "ldap", "name": "Directory", "settings": {
+            "preset": "openldap", "urls": ["ldaps://ldap.example.com", "ldaps://ldap2.example.com:1636"], "base": "ou=people,dc=example,dc=com",
+            "bind_dn": "cn=reader,dc=example,dc=com"}, "secrets": {"bind_password": "reader-typed"}}
+        for d in self.dbs:
+            with self.subTest(dialect=d.dialect):
+                p, q = providers.add(d, OIDC), providers.add(d, directory)
+
+                def written(old, settings, **columns):
+                    """The service's row with other settings, put back as a restore does."""
+                    d.execute("DELETE FROM IdentityProvider WHERE id = ?", (old.id,))
+                    row = {"id": old.id, "kind": old.kind, "name": old.name, "position": 1, "off": 0, "doors": json.dumps(old.doors),
+                           "settings": json.dumps({**old.settings, **settings}), "secrets": json.dumps(old.sealed), "make_accounts": 1,
+                           "rules": json.dumps(old.rules), "made_at": 1, "changed_at": 1, "callback": old.key, **columns}
+                    d.execute(f"INSERT INTO IdentityProvider ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+                    return providers.one(d, old.id)
+
+                for old, name, text, same, others in (
+                        (p, "client_secret", "s3cret-typed", ({}, {"issuer": p.settings["issuer"] + "/"}, {"ca": "x", "client_id": "other"}),
+                         ({"issuer": "https://listener.example.net/realms/main"}, {"issuer": p.settings["issuer"] + "2"}, {"issuer": 5})),
+                        (q, "bind_password", "reader-typed", ({}, {"ca": "x"}, {"urls": ["ldap://ldap.example.com"]}, {"urls": ["ldaps://ldap2.example.com:1636"]},
+                                                              {"urls": ["ldap://LDAP2.example.com", "ldaps://ldap.example.com:636"]}),
+                         ({"urls": ["ldaps://listener.example.net"]}, {"urls": ["ldaps://ldap.example.com:1636"]}, {"urls": ["ldaps://ldap.example.com", "ldaps://x"]},
+                          {"urls": "ldaps://x"}, {"urls": ["ldaps://x/y z"]}, {"urls": ["ldaps://[x"]}, {"urls": [5]}))):
+                    for settings in same:
+                        here = written(old, settings, name="Another name", callback="other" if old.key else "")
+                        self.assertEqual((here.problem(d), here.secret(d, name)), ("", text), settings)
+                    for settings in others:
+                        here = written(old, settings)
+                        self.assertEqual((here.problem(d), here.public(d)["secrets"][name], why_of(here.secret, d, name)),
+                                         ("secret_unreadable", "unreadable", "secret_unreadable"), settings)
+                    with mock.patch("socket.getaddrinfo") as asked:
+                        here = written(old, others[0])
+                        stopped, = [s["why"] for s in trial.run(d, old.kind, {}, here)["steps"] if s["state"] == "bad"] if old.kind == "ldap" else ["secret_unreadable"]
+                        self.assertEqual(stopped, "secret_unreadable")
+                        asked.assert_not_called()
+                    # Entered again, it is the new address's.
+                    self.assertEqual(providers.change(d, old.id, {"secrets": {name: "typed again"}}).secret(d, name), "typed again")
+
+    def test_a_secret_typed_while_the_address_changes(self):
+        # SSO-068: typed on one page while another page gives the service another address: it was typed for the one before.
+        for d in self.dbs:
+            with self.subTest(dialect=d.dialect):
+                p = providers.add(d, OIDC)
+                real = providers._group_places
+
+                def meanwhile(con, kind, fields, old=None):
+                    """The other page's change, between this one's look and its save."""
+                    con.execute("UPDATE IdentityProvider SET settings = REPLACE(settings, 'id.example.com', 'id2.example.com') WHERE id = ?", (p.id,))
+                    return real(con, kind, fields, old)
+
+                with mock.patch.object(providers, "_group_places", meanwhile), self.assertRaises(BadFields) as bad:
+                    providers.change(d, p.id, {"secrets": {"client_secret": "for the one before"}})
+                self.assertEqual(bad.exception.fields, {"secrets.client_secret": "secret_again"})
 
     def test_another_servers_secret_is_typed_again(self):
         # SSO-003: a backup restored on another server has the secret and not its key: the provider says so, the rest of it is
