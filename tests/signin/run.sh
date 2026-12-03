@@ -145,7 +145,7 @@ kept() {
 # A stage of check.py, doors.py or terminal.py, from the server PC itself: its localhost is the edge's.
 check() { stage check.py "$@"; }
 doors() { stage doors.py "$@"; }
-terminal() { stage terminal.py "$@"; }
+terminal() { stage terminal.py; }
 stage() {
   local script=$1
   shift
