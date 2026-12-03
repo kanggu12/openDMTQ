@@ -3880,12 +3880,12 @@ A sign-in service. Never one of its secrets.
 - `name` (string): Its name on the sign-in pages.
 - `preset` (string): Which service it is. One of `keycloak`, `entra`, `google`, `authentik`, `adfs`, `okta`, `oidc`, `ad`, `openldap`, `freeipa`, `389ds`, `ldap`.
 - `kind` (string): How it signs people in. One of `oidc`, `ldap`.
-- `state` (string): unfinished (added, never turned on), off, secret (the key that opens its secret is not on this server: the secret is entered again), cannot (a part of this server it needs is not installed), address (the server's address is another than the one registered there), down (its last sign-in or test could not be done), on. One of `unfinished`, `off`, `secret`, `cannot`, `address`, `down`, `on`.
+- `state` (string): unfinished (added, never turned on), off, secret (the key that opens its secret is not on this server, or it was saved for another address: the secret is entered again), cannot (a part of this server it needs is not installed), address (the server's address is another than the one registered there), down (its last sign-in or test could not be done), on. One of `unfinished`, `off`, `secret`, `cannot`, `address`, `down`, `on`.
 - `says` (string): The same in words.
 - `on` (boolean): True while it signs people in.
 - `doors` (list of string): Where it signs people in: admin, site, launcher.
 - `settings` (object): What it is set to, by the names POST /sign-in/providers takes.
-- `secrets` (object of string): Each of its secrets: set, none, or unreadable (the key that opens it is not on this server).
+- `secrets` (object of string): Each of its secrets: set, none, or unreadable (the key that opens it is not on this server, or it was saved for another address).
 - `return_url` (string, or null): Its return address at this server's address now; null for a directory.
 - `registered_url` (string, or null): The one registered there, as far as this server knows: its own when the service was turned on, the one a test found there, or the one someone last came back to; null before that.
 - `linked` (integer): How many accounts sign in with it.

@@ -1790,10 +1790,11 @@ class JobTest(unittest.TestCase):
         # ADM-590: a restore keeps today's accounts and sign-in services where the server has its own, and said nothing of it: here
         # with what did not come, and the way to have it; on a new server, with the one thing that is left to do for each service.
         at_home = dict(issuer="https://id.example.com/realms/main", client_id="opendmtq")
+        shelves, other = dict(urls=["ldaps://ldap.example.com"], base="dc=example"), dict(issuer="https://id.example.net", client_id="x")
         with Server() as inst:
             with admin.core.db() as con:
                 put_provider(con, "gone", "Removed <since>", "v1:another-server's", **at_home)
-                put_provider(con, "two", "Directory", "v1:another-server's", position=2, urls=["ldaps://ldap.example.com"], base="dc=example")
+                put_provider(con, "two", "Directory", "v1:another-server's", position=2, **shelves)
             for name in ("gone", "gone2"):
                 self.assertEqual(inst.ask("POST", "/accounts", json={"name": name, "password": "hunter22"}).status_code, 201)
             name = inst.ask("POST", "/backups").get_json()["backup"]["name"]
@@ -1809,8 +1810,9 @@ class JobTest(unittest.TestCase):
                 "People can sign in with Directory after that."]))
             # As it says, with the directory's password entered meanwhile, and another service by the name of the backup's.
             with admin.core.db() as con:
-                con.execute("UPDATE IdentityProvider SET secrets = ? WHERE id = 'two'", (json.dumps({"bind_password": seal(con, "two", "bind_password")}),))
-                put_provider(con, "new", "removed <SINCE>", seal(con, "new", "client_secret"), issuer="https://id.example.net", client_id="x")
+                con.execute("UPDATE IdentityProvider SET secrets = ? WHERE id = 'two'",
+                            (json.dumps({"bind_password": seal(con, "two", "bind_password", **shelves)}),))
+                put_provider(con, "new", "removed <SINCE>", seal(con, "new", "client_secret", **other), **other)
             with mock.patch.dict(os.environ, {"OPENDMTQ_DB": admin.core.DB}):
                 r = inst.ask("POST", "/server/data/delete", json={"parts": ["database"], "backup": False, "confirm": "delete"})
                 done = wait_job(inst, r.get_json()["job"]["id"])

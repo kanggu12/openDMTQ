@@ -593,20 +593,20 @@ DIRECTORY = {"urls": ["ldaps://ldap.example.com"], "base": "dc=example,dc=com"}
 def services_fixture(live, backup, attr_id="entryUUID"):
     """A new server whose owner set its sign-in services up, and where four people signed in for the first time (live); and the
     backup of another server that people sign in to through the same services, under other ids of theirs (backup)."""
-    put_provider(live, "here", "Keycloak", seal(live, "here", "client_secret"), key="keycloak", position=0, **ISSUER)
-    put_provider(live, "library", "Library", seal(live, "library", "bind_password"), **DIRECTORY, attr_id="entryUUID")
+    put_provider(live, "here", "Keycloak", seal(live, "here", "client_secret", **ISSUER), key="keycloak", position=0, **ISSUER)
+    put_provider(live, "library", "Library", seal(live, "library", "bind_password", **DIRECTORY), **DIRECTORY, attr_id="entryUUID")
     live.executemany("INSERT INTO SiteUser (name, pass, note, admin, created_at, signed_in_at, admin_by, admin_until) VALUES (?, ?, ?, ?, 50, 60, ?, ?)",
                      [("sena", "external:now-1", "Keycloak", 1, "here", 4000000000), ("Juno", "external:now-2", "Library", 0, "", None),
                       ("mina", "external:now-3", "Keycloak", 0, "", None), ("bora", "external:now-4", "Keycloak", 0, "", None)])
     live.executemany("INSERT INTO IdentityLink (provider, subject, account, name, made_at, last_at) VALUES (?, ?, ?, '', 50, 60)",
                      [("here", "s-1", "sena"), ("library", "u-2", "Juno"), ("here", "s-3", "mina"), ("here", "s-4", "bora")])
     backup.execute("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (1, 'one', '1', 'p1', 'u1'), (2, 'two', '2', 'p2', 'u2')")
-    put_provider(backup, "there", "Keycloak", seal(backup, "there", "client_secret"), key="keycloak", position=0,
+    put_provider(backup, "there", "Keycloak", seal(backup, "there", "client_secret", **ISSUER), key="keycloak", position=0,
                  issuer=ISSUER["issuer"] + "/", client_id="opendmtq")
-    put_provider(backup, "shelves", "Directory", seal(backup, "shelves", "bind_password"), position=1, attr_id=attr_id,
-                 urls=["ldap://other.example.com", "ldap://LDAP.example.com:389"], base="ou=people, dc=example, dc=com")
-    put_provider(backup, "books", "library", seal(backup, "books", "client_secret"), key="google", position=2,
-                 issuer="https://accounts.example.net", client_id="books")
+    shelves = {"urls": ["ldap://other.example.com", "ldap://LDAP.example.com:389"], "base": "ou=people, dc=example, dc=com"}
+    put_provider(backup, "shelves", "Directory", seal(backup, "shelves", "bind_password", **shelves), position=1, attr_id=attr_id, **shelves)
+    books = {"issuer": "https://accounts.example.net", "client_id": "books"}
+    put_provider(backup, "books", "library", seal(backup, "books", "client_secret", **books), key="google", position=2, **books)
     backup.executemany("INSERT INTO SiteUser (name, pass, note, admin, created_at, guid, admin_by, admin_until) VALUES (?, ?, '', ?, 5, ?, ?, ?)",
                        [("sena", "pbkdf2_sha256$sena's own", 1, 1, "there", 1700000000), ("juno", "external:then", 0, 2, "", None),
                         ("bora", "pbkdf2_sha256$another bora's", 0, None, "", None), ("rumi", "external:then", 1, None, "", None)])
@@ -614,9 +614,9 @@ def services_fixture(live, backup, attr_id="entryUUID"):
                        [("there", "s-1", "sena"), ("shelves", "u-2", "juno"), ("books", "b-1", "rumi")])
 
 
-def seal(d, provider, name):
-    """A secret sealed with d's own key, which is made with the first."""
-    return sealing.seal(d, provider, name, "a made-up secret")
+def seal(d, provider, name, **settings):
+    """A secret typed for the address in these settings, sealed with d's own key, which is made with the first."""
+    return sealing.seal(d, provider, name, "a made-up secret", providers.sent_to("ldap" if "urls" in settings else "oidc", settings, name))
 
 
 def check_services(test, d, said):
@@ -724,12 +724,27 @@ class RestoresWithServices(FreshDatabases):
                          [("library", "juno"), ("here", "mina"), ("here", "sena")])
         self.assertEqual((said["accounts_left"], said["providers_left"], said["secrets"]), (0, ["library"], []))
 
+    def test_a_secret_of_another_address(self):
+        # DB-202: a secret whose key is here, in a row that has another address than it was typed for: it is sent to nobody there, and
+        # the restore names the service as one whose secret is entered again.
+        key = {sealing.KEY: "0f" * 32}
+        self.lite.execute("INSERT INTO ServerKey (name, secret, made_at) VALUES (?, ?, 1)", (sealing.KEY, key[sealing.KEY]))
+        backup = self.backup()
+        backup.execute("INSERT INTO ServerKey (name, secret, made_at) VALUES (?, ?, 1)", (sealing.KEY, key[sealing.KEY]))
+        put_provider(backup, "a", "Keycloak", seal(backup, "a", "client_secret", **ISSUER), position=1, **ISSUER)
+        put_provider(backup, "b", "Directory", seal(backup, "b", "bind_password", **DIRECTORY), position=2, **DIRECTORY)
+        self.assertEqual(move.unread_secrets(backup), [])
+        for row, settings in (("a", dict(ISSUER, issuer="https://id.example.net")), ("b", dict(DIRECTORY, urls=["ldaps://ldap.example.net"]))):
+            backup.execute("UPDATE IdentityProvider SET settings = ? WHERE id = ?", (json.dumps(settings), row))
+        self.assertEqual(move.unread_secrets(backup), [{"name": "Keycloak", "kind": "oidc", "secrets": ["client_secret"]},
+                                                       {"name": "Directory", "kind": "ldap", "secrets": ["bind_password"]}])
+
     def test_the_same_service_twice_in_a_backup(self):
         # A backup of a server that had one service twice (a restore made two of it before): one here, and who signed in through both
         # has the account they used last.
         backup = self.backup()
         services_fixture(self.lite, backup)
-        put_provider(backup, "twice", "Keycloak 2", seal(backup, "twice", "client_secret"), key="keycloak-2", position=3, **ISSUER)
+        put_provider(backup, "twice", "Keycloak 2", seal(backup, "twice", "client_secret", **ISSUER), key="keycloak-2", position=3, **ISSUER)
         backup.execute("INSERT INTO SiteUser (name, pass, created_at) VALUES ('sena-3', 'external:then', 7)")
         backup.execute("INSERT INTO IdentityLink (provider, subject, account, name, made_at, last_at) VALUES ('twice', 's-1', 'sena-3', '', 7, 5)")
         self.restored(backup)

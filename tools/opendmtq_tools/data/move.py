@@ -678,12 +678,15 @@ def put_accounts(db, kept, same):
 
 
 def unread_secrets(db):
-    """The sign-in providers of a restored database whose secrets do not open with the key it has, in their order: [{"name",
-    "secrets": [each one's name]}]. They are typed again before anybody signs in there: no backup holds the key."""
+    """The sign-in providers of a restored database whose secrets do not open with the key it has, or not for the address it has, in
+    their order: [{"name", "secrets": [each one's name]}]. They are typed again before anybody signs in there: no backup holds the key."""
+    from ..signin import providers
     from ..signin import secrets as sealing
     key, out = str(db.value("SELECT secret FROM ServerKey WHERE name = ?", (sealing.KEY,)) or ""), []
     for r in sorted(table_rows(db, "IdentityProvider"), key=lambda r: (r["position"], r["id"])):
-        shut = [name for name, text in json.loads(r["secrets"] or "{}").items() if text and not sealing.opens(key, r["id"], name, text)]
+        settings = provider_settings(r)
+        shut = [name for name, text in json.loads(r["secrets"] or "{}").items()
+                if text and not sealing.opens(key, r["id"], name, text, providers.sent_to(r["kind"], settings, name))]
         if shut:
             out.append({"name": r["name"], "kind": r["kind"], "secrets": shut})
     return out
