@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# The life of a server without containers that people sign in to through services: tests/signin/life.sh's, as it goes on a Linux
+# install and, with --windows, on the Windows bundle under Wine. A container stands in for the server's computer: the install as
+# the README's one command makes it, or the bundle unpacked. A first start, a stop and a start, a move to MariaDB and back, a
+# backup made and restored on the Backups page, the database deleted, uninstalled with its data kept and installed again, another
+# port, and its backup restored on a second computer. After each (tests/signin/life.py): the owner and an account of the server's
+# own sign in; Keycloak's and OpenLDAP's people do, to the accounts they had, or the tile says what has to be done, which is then
+# done. The services are the ones tests/signin/run.sh starts.
+#
+# Usage: tests/signin/life_host.sh [--windows] [--from RELEASE]
+#   --from RELEASE  the start alone, from that release (v0.12.0, v0.11.4; needs git with its tag): installed as its own README said
+#                   and run, this tree's over it, the services set then
+#   DISTRO          the Linux (default ubuntu:24.04; debian:12, ubuntu:22.04)
+#   BUNDLE          the Windows bundle's folder (default _work/windows/OpenDMTQ: host/windows/build.sh makes it), with --from
+#                   also OLD_BUNDLE, the release's unpacked, and
+#   WINE_IMAGE      the image with Wine (default opendmtq-wine:$TAG: tests/windows/wine.sh makes it)
+#   NAME_PREFIX, TAG, SIGNIN_SUBNET   as tests/signin/run.sh takes them; KEEP=1 leaves everything up
+# Needs Docker. Wine is not Windows: the bundle's copy is changed for it as tests/windows/wine.sh says.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+WHERE=linux FROM=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --windows) WHERE=windows; shift ;;
+    --from) FROM=$2; shift 2 ;;
+    *) echo "life_host.sh: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+export NAME_PREFIX=${NAME_PREFIX:-odq} TAG=${TAG:-local}
+NET=$NAME_PREFIX-signin-net
+TLS=${TMPDIR:-/tmp}/$NAME_PREFIX-signin-tls
+PASSWORD=Made-up-1
+OWNER_PASSWORD=the-owners-own-pass
+DATABASE_PASSWORD="made-up-database-pass"
+NAME=dmtq.example.test
+DISTRO=${DISTRO:-ubuntu:24.04}
+BUNDLE=${BUNDLE:-$ROOT/_work/windows/OpenDMTQ}
+WINE_IMAGE=${WINE_IMAGE:-opendmtq-wine:$TAG}
+MARIADB=$NAME_PREFIX-signin-life-mariadb
+IMAGE=$NAME_PREFIX-signin-pc:$(echo "$DISTRO" | tr ':/' '--')
+WORK=$(mktemp -d)
+failures=0
+
+pass() { echo "PASS $*"; }
+fail() { echo "FAIL $*"; failures=$((failures + 1)); }
+# expect <name> <command...>: PASS when the command succeeds, its words shown where it does not.
+expect() {
+  local name=$1
+  shift
+  if "$@" > "$WORK/last.log" 2>&1; then pass "$name"; else
+    fail "$name"
+    tail -n 25 "$WORK/last.log" | sed 's/^/    /'
+  fi
+}
+
+cleanup() {
+  docker rm -f -v "$NAME_PREFIX-signin-life-a" "$NAME_PREFIX-signin-life-b" "$MARIADB" >/dev/null 2>&1 || true
+  docker image rm "$IMAGE" >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+  "$ROOT/tests/signin/run.sh" --down
+}
+[ -n "${KEEP:-}" ] || trap cleanup EXIT
+
+# ------------------------------------------------------------------------------ the two computers
+
+if [ "$WHERE" = linux ]; then
+  # A user who may use sudo without a password, as tests/host/database.sh has.
+  docker build -q -t "$IMAGE" - >/dev/null <<EOF
+FROM $DISTRO
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sudo ca-certificates curl >/dev/null \
+    && useradd -m -s /bin/bash player && echo 'player ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/player
+EOF
+  AS=(-u player)
+  # inside <command>: as that user, in the install's folder where there is one.
+  inside() { docker exec -u player -w /home/player -e OPENDMTQ_NO_FIREWALL=1 -e PEOPLES_PASSWORD="$PASSWORD" "$PC" bash -lc "cd OpenDMTQ 2>/dev/null; $1"; }
+  computer() {
+    docker run -d --name "$PC" --network "$NET" --add-host "$NAME:127.0.0.1" "$IMAGE" sleep infinity >/dev/null
+    tar -C "$ROOT" --exclude=./data --exclude=./_work --exclude=./.host --exclude=./.git --exclude=./.env --exclude=__pycache__ \
+      --transform 's,^\.,openDMTQ-main,' -czf - . | docker exec -i -u player "$PC" sh -c 'cat > /tmp/release.tar.gz'
+    tar -C "$ROOT" -cf - host/get.sh | docker exec -i -u player "$PC" tar -C /tmp -xf -
+    if [ -n "$FROM" ]; then
+      git -C "$ROOT" archive --prefix="openDMTQ-${FROM#v}/" "$FROM" | gzip | docker exec -i -u player "$PC" sh -c 'cat > /tmp/old.tar.gz'
+      git -C "$ROOT" show "$FROM:host/get.sh" | docker exec -i -u player "$PC" sh -c 'cat > /tmp/old-get.sh'
+    fi
+  }
+  # The one command, up to where it would start the setup. (Over a folder that kept its data: installed again.)
+  installs() {
+    expect "$1" timeout 1200 docker exec -u player -w /home/player "$PC" bash -lc \
+      "cat /tmp/${2:-host/get.sh} | OPENDMTQ_TARBALL=file:///tmp/${3:-release.tar.gz} OPENDMTQ_DIR=\$HOME/OpenDMTQ OPENDMTQ_NO_SETUP=1 bash"
+  }
+  installs_release() { installs "$FROM installed" old-get.sh old.tar.gz; }
+  content() { inside 'mkdir -p data/content && php tests/ui/make_content.php "$PWD/data/content"' >/dev/null; }
+  command_line() { inside "./opendmtq $*"; }
+  starts() { expect "started" command_line start; }
+  stops() { expect "stopped" command_line stop; }
+  stops_release() { stops; }
+  uninstalls() { expect "uninstall --keep-data" command_line uninstall --keep-data --yes; }
+  # run <life.py's stage> <when> [more]
+  run() { inside ".host/venv/bin/python /tmp/look/life_here.py . $(printf '%q ' "$@")"; }
+else
+  AS=()
+  inside() { docker exec -e OPENDMTQ_NO_FIREWALL=1 -e PEOPLES_PASSWORD="$PASSWORD" "$PC" bash -c "cd \"\$D\" 2>/dev/null; $1"; }
+  computer() {
+    # Its user's name has Korean letters, and so has the folder the bundle lies in.
+    docker run -d --name "$PC" --network "$NET" --add-host "$NAME:127.0.0.1" -e WINEDEBUG=-all -e LANG=ko_KR.UTF-8 -e USER=홍길동 \
+      -e WINEUSERNAME=홍길동 -e WINEPREFIX=/tmp/wine -e D="/tmp/wine/drive_c/users/홍길동/Open DMTQ" \
+      -e WINEDLLOVERRIDES="vcruntime140=n;vcruntime140_1=n" -v "$BUNDLE:/bundle:ro" -v "${OLD_BUNDLE:-$BUNDLE}:/old:ro" -v "$ROOT:/repo:ro" "$WINE_IMAGE" sleep infinity >/dev/null
+    docker exec "$PC" bash -c 'wine cmd /c ver' >/dev/null 2>&1 || true
+  }
+  # (Unpacked over what is there, as the guide says of an update too.)
+  installs() {
+    expect "$1" inside 'mkdir -p "$D" && cp -r '"${2:-/bundle}"'/. "$D" && cd "$D" && rm -f runtime/python/_wmi.pyd \
+      && sed -i "/runtime\/python\/_wmi\.pyd$/d" app/MANIFEST.sha256'
+  }
+  installs_release() { installs "$FROM installed" /old; }
+  # Its window closed.
+  stops_release() { inside 'wineserver -k; sleep 3' || true; }
+  content() { inside 'mkdir -p data/content && php /repo/tests/ui/make_content.php "$PWD/data/content"' >/dev/null; }
+  # (Through a pipe: under Wine, Python cannot start with its output sent to a file.)
+  command_line() { inside "set -o pipefail; timeout 900 wine OpenDMTQ.exe $* 2>&1 | cat"; }
+  # As a double-click does; whether it answers is the next look's.
+  starts() { docker exec -d "$PC" bash -c 'cd "$D" && OPENDMTQ_NO_FIREWALL=1 wine OpenDMTQ.exe 2>&1 | cat > /tmp/run.log'; }
+  gone() {
+    expect "and nothing of it is left running" inside 'for _ in $(seq 120); do
+      grep -qaiE "httpd\.exe|php[a-z-]*\.exe|opendmtq\.exe" /proc/[0-9]*/cmdline 2>/dev/null || exit 0; sleep 1; done; exit 1'
+  }
+  # Stopped on the Maintenance page, and every program of it gone.
+  stops() {
+    look stop "stopped on the admin pages"
+    gone
+  }
+  # Its window closes, and a script of its own then empties the folder but for data and .env. (Wine's cmd finds nothing where the
+  # script looks for what is in the folder, a quoted path with a star, which Windows' does: done here in its place.)
+  uninstalls() {
+    expect "uninstall --keep-data" command_line uninstall --keep-data --yes
+    gone
+    inside 'find . -mindepth 1 -maxdepth 1 ! -name data ! -name .env -exec rm -rf {} +'
+  }
+  run() { inside "set -o pipefail; wine runtime/python/python.exe 'Z:\\tmp\\look\\life_here.py' app $(printf '%q ' "$@") 2>&1 | tr -d '\r'"; }
+fi
+
+# The computer that the functions are about.
+at() { PC=$NAME_PREFIX-signin-life-$1; }
+
+# Its settings with its port, and the stand-in game files.
+set_up() {
+  inside "printf 'PUBLIC_HOST=%s\nLISTEN_PORT=%s\nADMIN_PASSWORD=%s\n' '$NAME:$1' '$1' '$OWNER_PASSWORD' > .env"
+  content
+}
+
+# A look at it: look <stage of life.py> <when> [more], run where its admin pages run, with their settings.
+look() {
+  tar -C "$ROOT/tests/signin" -cf - check.py life.py life_here.py -C "$TLS" ca.pem other.pem \
+    | docker exec -i "$PC" sh -c 'mkdir -p /tmp/look && tar -x -C /tmp/look --no-same-owner && chmod -R a+rwX /tmp/look'
+  run "$@" | tee "$WORK/look.txt" || true
+  failures=$((failures + $(grep -c '^FAIL' "$WORK/look.txt" || true)))
+  # (A look that ended before its first line is a failure too.)
+  grep -q '^PASS' "$WORK/look.txt" || fail "$2: nothing was looked at"
+}
+
+# ------------------------------------------------------------------------------ a server's life
+
+"$ROOT/tests/signin/run.sh" --up
+if [ -n "$FROM" ]; then
+  # The release, set up and run; an account of its own, as it kept one; then this tree over it.
+  at a
+  computer
+  installs_release
+  set_up 8791
+  starts
+  expect "$FROM answers" inside "for _ in \$(seq 300); do curl -sf -m 5 -o /dev/null http://127.0.0.1:8791/opendmtq/health.php && exit 0; sleep 1; done; exit 1"
+  stops_release
+  docker exec -i "${AS[@]}" "$PC" bash -c 'cd "${D:-/home/player/OpenDMTQ}" && python3 -' <<'EOF'
+import hashlib, sqlite3, time
+salt = bytes(range(16))
+kept = "pbkdf2_sha256$600000$" + salt.hex() + "$" + hashlib.pbkdf2_hmac("sha256", b"friends-own-pass", salt, 600000).hex()
+with sqlite3.connect("data/state/dmtq.db3") as con:
+    con.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at) VALUES ('friend', ?, '', 0, ?)", (kept, int(time.time())))
+EOF
+  installs "this tree installed over it"
+  starts
+  look first "updated from $FROM"
+  look set "updated from $FROM, two services set"
+  echo "$([ $failures = 0 ] && echo PASS || echo FAIL) sign-in services on a server updated from $FROM ($WHERE): $failures failure(s)"
+  exit $((failures > 0))
+fi
+
+docker run -d --name "$MARIADB" --network "$NET" -e MARIADB_RANDOM_ROOT_PASSWORD=1 -e MARIADB_DATABASE=opendmtq -e MARIADB_USER=opendmtq \
+  -e MARIADB_PASSWORD="$DATABASE_PASSWORD" mariadb:10.11.19 >/dev/null
+at a
+computer
+installs "installed"
+set_up 8791
+starts
+look first "a new server"
+look set "two services set"
+stops
+starts
+look all "stopped and started again"
+# (By its number: a program under Wine asks the system's resolver, which knows no container's name.)
+look move "moved to MariaDB on the Server page" mysql "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$MARIADB")" \
+  "$DATABASE_PASSWORD"
+look all "moved to MariaDB"
+look move "moved back to SQLite's file on the Server page" sqlite
+look all "and back to SQLite's file"
+look backup "with two services"
+made=$(tail -n 1 "$WORK/look.txt")
+look restore "its own backup" "$made"
+look all "its own backup restored"
+inside 'cat "data/backups/'"$made"'"' > "$WORK/kept.tar.gz"
+expect "delete-data database" command_line delete-data database --yes
+look deleted "the database deleted"
+uninstalls
+expect "its programs are gone, its data is there" inside '[ ! -e app ] && [ ! -e host ] && [ -s .env ] && [ -s data/state/dmtq.db3 ]'
+installs "installed again"
+starts
+look all "uninstalled with the data kept, and installed again"
+stops
+expect "port 8792" command_line port 8792
+starts
+look moved "at another address"
+# The second computer, new, beside it: the first one's backup put there.
+at b
+computer
+installs "installed on a second computer"
+set_up 8793
+starts
+look new "another server, new"
+docker exec -i "$PC" sh -c 'cat > /tmp/kept.tar.gz && chmod a+r /tmp/kept.tar.gz' < "$WORK/kept.tar.gz"
+inside "mkdir -p data/backups && cp /tmp/kept.tar.gz 'data/backups/$made'"
+look restore "the first server's backup" "$made"
+look secrets "the first server's backup restored on it"
+
+what=$([ "$WHERE" = linux ] && echo "an install on $DISTRO" || echo "the Windows bundle under Wine")
+echo "$([ $failures = 0 ] && echo PASS || echo FAIL) the life of $what with sign-in services: $failures failure(s)"
+exit $((failures > 0))

@@ -283,7 +283,7 @@ jobs:
           # sign-in providers' own.
           "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" \
             -m unittest discover -s tests -p 'test_data_*.py' -t .
-          "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" -m unittest tests.test_signin tests.test_signin_providers
+          "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" -m unittest tests.test_signin tests.test_signin_providers tests.test_signin_directories
           # The admin pages and their API on the same server, answering as they do on SQLite, and the leases and the
           # values shown once between their copies (each leaves itself out without a network database).
           "${tools[@]}" -e OPENDMTQ_TEST_DATABASE_URL="$url" "opendmtq-tools:$TAG" \
@@ -362,13 +362,14 @@ jobs:
 
   # Docker Compose's stack on this commit's images with each of its database and cache choices: nothing set (SQLite, the
   # same three services as before), MariaDB, PostgreSQL and Valkey on the same PC under their profiles, and the command
-  # line's moves between them (tests/compose/run.sh); then the Helm chart's pods on the same images (tests/chart/pods.py).
+  # line's moves between them (tests/compose/run.sh), and the life of a server with sign-in services through those and more
+  # (tests/signin/life.sh); then the Helm chart's pods on the same images (tests/chart/pods.py).
   compose:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    # A stalled download fails after 40 minutes, not GitHub's six hours: about twice what this job takes.
-    timeout-minutes: 40
+    # A stalled download fails after an hour, not GitHub's six: about twice what this job takes.
+    timeout-minutes: 60
     env:
       TAG: uitest
       NO_BUILD: "1"
@@ -411,6 +412,10 @@ jobs:
 
       - name: The stack on each database and cache
         run: tests/compose/run.sh
+
+      # Keycloak and OpenLDAP set up on a server of its own: who signs in after each move, restore, deletion and change of address.
+      - name: The life of a server with sign-in services
+        run: tests/signin/life.sh
 
       - uses: azure/setup-helm@v5
         with:

@@ -33,9 +33,11 @@ from opendmtq_tools.data import db as data_db
 from opendmtq_tools.data import settings as data_settings
 from opendmtq_tools.signin import errors, events, flows, handoff, links, presets, providers, trial
 
-# The server as its players reach it, and as a browser on the server PC may.
+# The server as its players reach it (a host install has no HTTPS of its own), and as a browser on the server PC may.
 HOST = os.environ["PUBLIC_HOST"]
-HOME, LOCAL = "https://" + HOST, "http://localhost:" + HOST.rpartition(":")[2]
+HOME, LOCAL = os.environ.get("SCHEME", "https") + "://" + HOST, "http://localhost:" + HOST.rpartition(":")[2]
+# The test authority's folder, and the one for what run.sh looks at.
+TLS, OUT = os.environ.get("TLS", "/tls"), os.environ.get("OUT", "/out")
 # The admin service itself, which the server's own pages ask.
 ADMIN = os.environ["ADMIN_URL"]
 OWNER, OWNER_PASSWORD = "admin", os.environ["ADMIN_PASSWORD"]
@@ -46,10 +48,16 @@ FRIEND, FRIEND_PASSWORD = "friend", "friends-own-pass"
 # A wrong password that the logs are looked through for.
 WRONG = "not-their-pass-" + secrets.token_hex(4)
 
-with open("/tls/ca.pem", encoding="ascii") as f:
+with open(TLS + "/ca.pem", encoding="ascii") as f:
     CA = f.read()
-with open("/tls/other.pem", encoding="ascii") as f:
+with open(TLS + "/other.pem", encoding="ascii") as f:
     OTHER_CA = f.read()
+# A server's own authority beside it, where it has one: a browser of its people trusts both.
+TRUSTED = CA
+OWN_CA = os.path.join(os.environ.get("OPENDMTQ_HTTPS", "/srv/https"), "ca.crt")
+if os.path.isfile(OWN_CA):
+    with open(OWN_CA, encoding="ascii") as f:
+        TRUSTED += f.read()
 
 KEYCLOAK = "https://id.example.test"
 LDAP = "ldaps://ldap.example.test"
@@ -67,13 +75,13 @@ def check(what, good, got=""):
 
 def database():
     """The server's database, as its own parts open it."""
-    return data_db.connect(data_settings.parse_env({"OPENDMTQ_DB": "/data/dmtq.db3", **{
+    return data_db.connect(data_settings.parse_env({"OPENDMTQ_DB": os.environ.get("OPENDMTQ_DB", "/data/dmtq.db3"), **{
         k: v for k, v in os.environ.items() if k.startswith("DATABASE_")}}))
 
 
 def keep(name, *values):
     """Values that must be in no log, for run.sh to look for: a line each."""
-    with open("/out/" + name, "a", encoding="utf-8") as f:
+    with open(f"{OUT}/{name}", "a", encoding="utf-8") as f:
         f.writelines(v + "\n" for v in values if v)
 
 
@@ -124,7 +132,7 @@ class Browser:
     def __init__(self):
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), Stays(),
-                                                  urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=CA)))
+                                                  urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=TRUSTED)))
 
     def go(self, url, form=None, **headers):
         """An address of this server's (a path: at HOME) or of anyone's; with form, sent as one."""
@@ -311,7 +319,7 @@ class KeycloakAdmin:
 def directory(url, user, password=PASSWORD):
     """A directory's own administrator on a connection, or somebody else."""
     import ldap3
-    server = ldap3.Server(url, tls=ldap3.Tls(ca_certs_file="/tls/ca.pem", validate=ssl.CERT_REQUIRED), get_info=ldap3.NONE)
+    server = ldap3.Server(url, tls=ldap3.Tls(ca_certs_file=TLS + "/ca.pem", validate=ssl.CERT_REQUIRED), get_info=ldap3.NONE)
     return ldap3.Connection(server, user, password, auto_bind=True, raise_exceptions=True)
 
 
@@ -842,7 +850,7 @@ def speed(name, times=40, visitors=8):
     for t in crowd:
         t.join()
     out.update(directory=waits["directory"], browser=waits["browser"], outcomes=sorted(outcomes))
-    with open(f"/out/speed-{name}.json", "w", encoding="utf-8") as f:
+    with open(f"{OUT}/speed-{name}.json", "w", encoding="utf-8") as f:
         json.dump(out, f)
 
 
@@ -883,10 +891,10 @@ def back():
 def compare():
     """Everyone's times beside the ones of the server with no service set."""
     found = []
-    for file in os.listdir("/out"):
+    for file in os.listdir(OUT):
         if file.startswith("speed-"):
-            with open("/out/" + file, encoding="utf-8") as f:
-                found.append((os.path.getmtime("/out/" + file), json.load(f)))
+            with open(f"{OUT}/{file}", encoding="utf-8") as f:
+                found.append((os.path.getmtime(f"{OUT}/{file}"), json.load(f)))
     runs = [run for _, run in sorted(found, key=lambda x: x[0])]
     print("milliseconds, median / 95 of 100 / longest")
     print(f"{'':24}{'the owner':>22}{'an account here':>22}{'at a directory':>22}{'to the browser':>22}  came to")
