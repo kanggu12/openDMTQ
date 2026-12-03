@@ -249,11 +249,11 @@ def service_action(action, name, service):
 
 
 def look_up(account, service, login):
-    """A directory's person by their ID there, said in the sheet's list with the account they are already: what is linked is
-    seen before it is."""
+    """A directory's person by their ID there, said in the sheet's list before they are linked; why not, for one who signs in to
+    another account, and for an account that has its person there."""
     try:
-        person, linked = signin_work.person(service, login)
-        lines = signin_page.person_line(login, {"name": person.name, "login": person.who}, "", linked if linked.lower() != account.lower() else "")
+        person, _ = signin_work.person(service, login, account)
+        lines = [{"state": "ok", "label": person.name or person.who, "note": person.who, "certs": False}]
     except Refused as e:
         lines = [{"state": "bad", "label": t("sso.step_base"), "note": e.words, "certs": False}]
     lifecycle.keep_check("link-check", lines[0]["state"] != "bad", lines)

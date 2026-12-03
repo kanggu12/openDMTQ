@@ -45,7 +45,7 @@
 <dialog class="sheet" id="sheet-{{ s.id }}" aria-labelledby="sheet-{{ s.id }}-title">
   {{ head('sheet-' ~ s.id, t('sso.finish_title' if unfinished else 'sso.change_title', name=s.name)) }}
   {{ steps(([] if unfinished else [('what', t('db.step_what'))]) + [('where', t('sso.at_where')), ('where_ldap', t('sso.at_where')), ('client', t('sso.at_client')), ('account', t('sso.at_account')),
-            ('certs', t('db.step_certs')), ('check', t('db.page_check')), ('check_ldap', t('db.page_check')), ('apply', t('set.apply')), ('who', t('sso.at_who')), ('go', t('sso.at_go')) if unfinished else ('name', t('set.apply'))]) }}
+            ('certs', t('db.step_certs')), ('check', t('db.page_check')), ('check_ldap', t('db.page_check')), ('links', t('sso.at_links')), ('apply', t('set.apply')), ('who', t('sso.at_who')), ('go', t('sso.at_go')) if unfinished else ('name', t('set.apply'))]) }}
   <div class="sheet-body">
     {% if unfinished %}
     {# Added and never turned on: the steps that add one again, from what was kept. #}
@@ -66,6 +66,14 @@
     <form class="flow" id="{{ p }}-connect" method="post" action="{{ url_for('signin_page') }}" enctype="multipart/form-data" novalidate data-flow-form="connect">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="connect"><input type="hidden" name="of" value="service"><input type="hidden" name="service" value="{{ s.id }}"><input type="hidden" name="preset" value="{{ s.asks }}">
       {{ connection_steps(p, 'connect', mine, v, page.return_url, page.checks, keep=(s.state.key != 'secret')) }}
+      {# Another issuer or another directory while accounts are linked to its people (the check says so: data-if-data). #}
+      {% if s.linked %}<fieldset class="step" data-page="links" data-path="connect" data-if-data>
+        <legend class="step-title">{{ t('sso.links_title') }}</legend>
+        <div class="picks field" role="radiogroup" aria-label="{{ t('sso.links_title') }}">
+          <label class="pick-card"><input type="radio" name="links" value="keep" required data-bad="{{ tp('sso.bad_links') }}"><span class="tile-ico">{{ icon('link') }}</span><b>{{ t('sso.links_keep') }}</b><span>{{ t('sso.links_keep_fact', n=s.linked) }}</span></label>
+          <label class="pick-card"><input type="radio" name="links" value="drop"><span class="tile-ico">{{ icon('swap') }}</span><b>{{ t('sso.links_drop') }}</b><span>{{ t('sso.links_drop_fact', n=s.linked) }}</span></label>
+        </div>
+      </fieldset>{% endif %}
       <fieldset class="step" data-page="apply" data-path="connect" data-go="{{ t('set.apply') }}">
         <legend class="step-title">{{ t('sso.apply_title') }}</legend>
         <dl class="recap-rows">

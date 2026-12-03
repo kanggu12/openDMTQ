@@ -19,7 +19,7 @@ import unittest
 import urllib.parse
 from unittest import mock
 
-from opendmtq_tools.signin import handoff, ldap, owner, presets, providers
+from opendmtq_tools.signin import handoff, ldap, links, owner, presets, providers
 from opendmtq_tools.signin.errors import BadFields, SignInError
 from opendmtq_tools.signin.mapping import Person
 
@@ -260,8 +260,42 @@ class Steps(OnAServer):
         sheet = page[page.index(f'id="sheet-{one.id}"'):]
         self.assertIn('name="oidc_issuer" value="https://id.example.com/auth"', sheet)
         self.assertNotIn('name="keycloak_address" value="https://id', sheet)
-        self.post({"action": "connect", "of": "service", "service": one.id, "preset": "oidc", "oidc_issuer": "https://id.example.com/auth2", "client_id": "x"})
+        self.post({"action": "connect", "of": "service", "service": one.id, "preset": "oidc", "oidc_issuer": "https://id.example.com/auth2", "client_id": "x", "client_secret": "y"})
         self.assertEqual((self.kept()[0].settings["issuer"], self.kept()[0].preset), ("https://id.example.com/auth2", "keycloak"))
+
+    def test_a_secret_stays_with_the_address_it_was_saved_for(self):
+        one = self.added()
+        mine = {"action": "connect", "of": "service", "service": one.id, "preset": "keycloak", "keycloak_address": self.address.replace("127.0.0.1", "localhost"),
+                "keycloak_realm": "main", "client_id": "opendmtq", "client_secret": ""}
+        for step in ({"step": "check"}, {}):
+            self.service.asked.clear()
+            page = self.post({**mine, **step}, script=True, follow_redirects=True).get_data(as_text=True)
+            self.assertEqual(self.wrong(page), (f"w-{one.id}-connect", "client_secret", "It was saved for another address. Enter it again for this one."))
+            self.assertEqual((self.service.asked, self.kept()[0].settings["issuer"]), ([], self.service.issuer))
+
+    def test_another_service_asks_about_the_accounts(self):
+        one = self.added()
+        mine = {"action": "connect", "of": "service", "service": one.id, "preset": "keycloak", "keycloak_address": "https://id.example.com", "keycloak_realm": "main",
+                "client_id": "opendmtq", "client_secret": "new"}
+        with admin.core.db() as con:
+            con.execute("INSERT INTO SiteUser (name, pass, note, admin, created_at) VALUES ('sena', 'external:none', '', 0, 1)")
+            links.link(con, one.id, "person-1", "sena", "sena")
+        # Its check says that the steps go by the question, which the sheet has ready.
+        with mock.patch.object(owner.trial, "run", return_value={"ok": True, "steps": [], "found": {}}):
+            page = self.post({**mine, "step": "check"}, script=True, follow_redirects=True).get_data(as_text=True)
+            self.assertIn(f'id="w-{one.id}-check" data-region data-ok="1" data-has-data="1"', page)
+            page = self.post({**mine, "keycloak_address": self.address, "client_id": "other", "step": "check"}, script=True, follow_redirects=True).get_data(as_text=True)
+            self.assertIn(f'id="w-{one.id}-check" data-region data-ok="1" data-has-data=""', page)
+        self.assertIn("Accounts that stay linked: 1", page)
+        # Not answered, nothing is changed.
+        self.assertIn("Say whether the accounts linked to its people (1) stay linked.", html.unescape(self.post(mine, follow_redirects=True).get_data(as_text=True)))
+        self.assertEqual(self.kept()[0].settings["issuer"], self.service.issuer)
+        with admin.core.db() as con:
+            self.post({**mine, "links": "keep"})
+            self.assertEqual((self.kept()[0].settings["issuer"], links.count(con, one.id)), ("https://id.example.com/realms/main", 1))
+            self.post({**mine, "keycloak_realm": "second", "links": "drop"})
+            self.assertEqual((self.kept()[0].settings["issuer"], links.count(con, one.id)), ("https://id.example.com/realms/second", 0))
+            self.assertEqual(con.value("SELECT COUNT(*) FROM SiteUser WHERE name = 'sena'"), 1)
 
     def test_the_buttons_of_a_tile(self):
         first, second = self.added(), self.added(name="Second")
@@ -314,7 +348,7 @@ class Steps(OnAServer):
 class Directory(OnAServer):
     """A directory's steps, its certificates, and the people of it the Accounts page links."""
 
-    PEOPLE = {"sena": Person("id-1", "sena", "Sena Kim", "sena@corp.example", ["dmtq-players"])}
+    PEOPLE = {"sena": Person("id-1", "sena", "Sena Kim", "sena@corp.example", ["dmtq-players"]), "juno": Person("id-2", "juno", "Juno Lee")}
 
     def steps(self, **more):
         return {"action": "add", "preset": "ad", "host": "dc1.corp.example", "port": "636", "directory_tls": "ldaps", "bind_dn": "dmtq@corp.example",
@@ -384,8 +418,12 @@ class Directory(OnAServer):
             self.assertIn("sena is linked to sena of Active Directory.", link(login="sena"))
             with admin.core.db() as con:
                 self.assertEqual([tuple(r) for r in con.execute("SELECT provider, subject, account FROM IdentityLink")], [(one.id, "id-1", "sena")])
-            # Another account now: whose person it is is said before it moves.
-            self.assertIn("Linked to sena now", link(name="dmtq", login="sena", step="check"))
+            # Nobody is taken from an account, and no account from its person: the look says whose it is, and so does the link.
+            for step in ({"step": "check"}, {}):
+                self.assertIn("sena signs in to the account sena already", link(name="dmtq", login="sena", **step))
+                self.assertIn("the account sena is linked to sena already".capitalize(), link(login="juno", **step))
+            with admin.core.db() as con:
+                self.assertEqual([tuple(r) for r in con.execute("SELECT subject, account FROM IdentityLink")], [("id-1", "sena")])
         page = self.page(ACCOUNTS)
         self.assertIn('data-tip="Active Directory: sena"', page)
         self.post({"action": "sso_unlink", "name": "sena", "service": one.id}, ACCOUNTS)
@@ -435,6 +473,12 @@ class Links(OnAServer):
         # Shown once, as a new password is.
         self.assertRegex(html.unescape(re.sub(r"<wbr>|</?code[^>]*>", "", page)), r"/opendmtq/sso/open#[\w-]{20,}")
         self.assertNotIn("sso/open#", re.sub("<wbr>", "", self.page(ACCOUNTS)))
+        # None for an account that has its person there: that link is taken off first.
+        with admin.core.db() as con:
+            links.link(con, one.id, "person-1", "sena", "sena.kim")
+        page = html.unescape(self.post({"action": "sso_link", "name": "sena", "service": one.id}, ACCOUNTS, follow_redirects=True).get_data(as_text=True))
+        self.assertIn("The account sena is linked to sena.kim already", page)
+        self.assertNotIn("The link that connects", page)
 
     def test_an_account_without_a_password_says_so_before_it_gets_one(self):
         admin.accounts.auth.account_create("sena", "password-1")

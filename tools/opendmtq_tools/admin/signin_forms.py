@@ -107,6 +107,8 @@ def given_of(form, preset_id, kept=True):
     if "who" in form:
         out.update(who=form["who"], groups=owner.names_of(form.get("groups", "")), domain=form.get("domain", "").strip(),
                    doors=form.getlist("door"), admin_groups=owner.names_of(form.get("admins", "")))
+    if form.get("links"):
+        out["links"] = form["links"]
     if form.get("name", "").strip():
         out["name"] = form["name"].strip()
     return out
@@ -179,7 +181,8 @@ def check(form, service, preset_id, form_id, region):
         refused = signin_work.refusal(e, preset_id) if isinstance(e, BadFields) else e
         say_wrong(refused, form_id, form)
         ok, lines = False, [{"state": "bad", "label": t("sso.step_reach"), "note": refused.words, "certs": False}]
-    lifecycle.keep_check(region, ok, lines)
+    # Another service's people may only look like the ones of this one: asked about on a step of its own.
+    lifecycle.keep_check(region, ok, lines, has_data=ok and bool(answer["linked"]))
     if form.get("action") == "add":
         session["signin_draft"] = service
 
@@ -290,11 +293,11 @@ def answers(provider):
 def kept_rows():
     """Every service as the Sign-in page reads it: what it is kept with, its return address, its last sign-ins. [] while the
     database is away (its own tile's numbers say nothing then either)."""
-    from ..signin import events
+    from ..signin import events, links
     try:
         back = signin_work.return_url()
         with db() as con:
-            return [{**p.public(con), "answers": answers(p), "returns": providers.return_state(p, back),
+            return [{**p.public(con), "answers": answers(p), "returns": providers.return_state(p, back), "linked": links.count(con, p.id),
                      "events": events.listed(con, p.id, 5)} for p in providers.listed(con)]
     except DB_ERRORS + (SignInError,):
         return []

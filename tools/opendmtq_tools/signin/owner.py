@@ -18,12 +18,14 @@ The names, every one of them optional in a change:
     who                                      "all", "groups", "domain" (a Google Workspace domain) or "linked"
     groups, domain                           whom of "groups" and "domain": a list, a text
     admin_groups                             the groups that get admin rights: a list
+    links                                    for a change that may make it another service while accounts are linked to its
+                                             people: "keep" where they are the same people, "drop" where they are others
 """
 
 import re
 import time
 
-from . import events, presets, providers, trial
+from . import events, links, presets, providers, trial
 from .errors import WHYS, BadFields, SignInError
 
 WHO = ("all", "groups", "domain", "linked")
@@ -121,7 +123,7 @@ def fields(given, old=None):
     typed = {n: given[n] for n in providers.SECRETS[kind] if given.get(n) is not None}
     if typed:
         out["secrets"] = typed
-    for name in ("name", "doors", "on"):
+    for name in ("name", "doors", "on", "links"):
         if given.get(name) is not None:
             out[name] = given[name]
     if old is None or any(given.get(k) is not None for k in PEOPLE):
@@ -187,7 +189,8 @@ def change(db, provider_id, given):
 
 
 def test(db, given, provider_id="", return_url="", login="", password=""):
-    """The test of a service as given says it (trial.run()'s answer), kept or not; provider_id: the one being changed, whose
+    """The test of a service as given says it (trial.run()'s answer, with linked: how many accounts a change would have to say
+    "links" for), kept or not; provider_id: the one being changed, whose
     settings and secrets stand where given says nothing. The kept service as it is (nothing given) has what came of it on its
     tile: one that answers is no longer said not to."""
     old = providers.one(db, provider_id) if provider_id else None
@@ -197,7 +200,9 @@ def test(db, given, provider_id="", return_url="", login="", password=""):
     out = trial.run(db, old.kind if old is not None else made["kind"], made, old, return_url, login, password)
     if old is not None and not made:
         _noted(db, old, out)
-    return out
+    # How many accounts the change asks about: they are linked to people of the service as it was.
+    other = old is not None and providers.other_service(old.kind, old.settings, providers.whole_fields(old.kind, made, old)["settings"])
+    return {**out, "linked": links.count(db, old.id) if other else 0}
 
 
 def _noted(db, provider, answer):

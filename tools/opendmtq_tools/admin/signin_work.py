@@ -6,7 +6,7 @@ fields that are not right (fields: {the owner's name: why}). Every change is in 
 from markupsafe import Markup
 
 from ..signin import handoff, ldap, links, mapping, owner, providers
-from ..signin.errors import BadFields, SignInError
+from ..signin.errors import BadFields, LinksAsked, SignInError
 from . import auth, core, this_pc
 from .core import DB_ERRORS, Refused, changed, db, t, why
 
@@ -35,6 +35,8 @@ def refusal(error, preset_id="", name=""):
         said = t(f"sso.field_{reason}")
         label = t(LABELS[field]) if field in LABELS else field
         return Refused(400, "bad_fields", Markup("{}: {}").format(label, said), message=f"{field}: {core.plain(said)}", fields=fields)
+    if isinstance(error, LinksAsked):
+        return Refused(409, "links_asked", t("sso.why_links_asked", name=name, n=error.linked), linked=error.linked)
     if isinstance(error, SignInError):
         status, code = {"provider_gone": (404, "provider_not_found"), "no_account": (404, "account_not_found")}.get(error.why, (409, error.why))
         # An account that is gone is said as the Accounts page says it.
@@ -139,9 +141,9 @@ def trial_result(token):
 
 # ------------------------------------------------------------------------------------------------ an account's people there
 
-def person(provider_id, login):
+def person(provider_id, login, account=""):
     """A directory's person by their ID there, looked up with no password: (the Person, the account they are linked to or "").
-    Refused where nobody is found."""
+    Refused where nobody is found, and, for an account they are to be linked to, where either is linked to another."""
     provider = found(provider_id)
     if provider.kind != "ldap":
         raise Refused(409, "not_a_directory", t("sso.not_a_directory", name=provider.name))
@@ -151,9 +153,21 @@ def person(provider_id, login):
     def work(con):
         """The person, and whose they are here."""
         one = ldap.find(con, provider, login)
-        return one, links.account_of(con, provider.id, one.subject) or ""
+        theirs = links.account_of(con, provider.id, one.subject) or ""
+        if account and theirs and theirs.lower() != account.lower():
+            raise SignInError("person_linked", login=one.who, account=theirs)
+        if account and not theirs:
+            free(con, provider.id, account)
+        return one, theirs
 
     return done(work, name=provider.name)
+
+
+def free(con, provider_id, account):
+    """Refuses an account that has its person at a service already: another is linked once that one is taken off."""
+    other = next((one["name"] for one in links.of_account(con, account) if one["provider"] == provider_id), None)
+    if other is not None:
+        raise SignInError("account_linked", login=other, account=account)
 
 
 def link(account, provider_id, login=""):
@@ -164,11 +178,17 @@ def link(account, provider_id, login=""):
         raise refusal(SignInError("no_account", login=account))
     provider, account = found(provider_id), row["name"]
     if provider.kind == "ldap":
-        one, _ = person(provider_id, login)
-        done(lambda con: links.link(con, provider.id, one.subject, account, one.who), name=provider.name)
+        one, _ = person(provider_id, login, account)
+        done(lambda con: links.link(con, provider.id, one.subject, account, one.who, owner=core.ADMIN_USER), name=provider.name)
         changed("accounts_page:sso_link", f"{account}, {provider.name}")
         return {"person": one.who}
-    out = done(lambda con: handoff.open_once(con, this_pc.site_url(), "link", provider_id, account), name=provider.name)
+
+    def once(con):
+        """The address, for an account that has nobody there yet."""
+        free(con, provider.id, account)
+        return handoff.open_once(con, this_pc.site_url(), "link", provider_id, account)
+
+    out = done(once, name=provider.name)
     changed("accounts_page:sso_link", f"{account}, {provider.name}")
     return {"url": out["url"], "expires": out["expires"]}
 

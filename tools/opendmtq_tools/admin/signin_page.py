@@ -302,7 +302,7 @@ def service(row, first=False, last=False):
             # (Nobody can have signed in with one that was never on: where it is then.)
             "last": t("sso.last", ago=ago(row["ok_at"])) if row.get("ok_at") else host_of(row) if row.get("never_on") else t("sso.last_none"),
             "return_url": (row.get("returns") or {}).get("now", ""), "events": [event(e) for e in (row.get("events") or [])[:5]],
-            "on": bool(row.get("on")), "first": first, "last_place": last, "asks": asks["key"], "form": signin_forms.values(row)}
+            "on": bool(row.get("on")), "linked": row.get("linked", 0), "first": first, "last_place": last, "asks": asks["key"], "form": signin_forms.values(row)}
 
 
 def new_values():
@@ -434,15 +434,6 @@ def links():
             return kept_links.by_account(con)
     except DB_ERRORS:
         return {}
-
-
-def person_line(login, person=None, why="", account=""):
-    """A directory's person looked up to be linked, as the sheet's list says it: the person, with the account they are linked
-    to already, where they are; or why nobody was found. A list of one line (lifecycle.keep_check)."""
-    if person is None:
-        return [{"state": "bad", "label": t("sso.step_base"), "note": sentence(why_words(why, {"login": login}), (login,)), "certs": False}]
-    return [{"state": "ask" if account else "ok", "label": person["name"] or person["login"], "certs": False,
-             "note": t("sso.link_taken", account=account) if account else person["login"]}]
 
 
 def account_links():

@@ -1577,6 +1577,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
           if (more) more.open = true;
           if (field.hidden) field.closest('[data-drop]').querySelector('[data-way]').click();
           field.setCustomValidity(wrong.textContent);
+          // "Left empty, it stays" is not so any more.
+          if (field.type === 'password') field.placeholder = '';
           sayWrong(form, field);
           field.addEventListener('input', () => field.setCustomValidity(''), { once: true });
           return;
