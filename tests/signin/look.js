@@ -25,6 +25,20 @@ const VIEWS = [
 ].filter(v => (process.env.VIEWS || '1280,360').split(',').includes(v.tag));
 const LANGS = (process.env.LANGS || 'ko,en').split(',');
 
+// A certificate authority's file, as an owner gives it: made up, and good for a hundred years.
+const CA = path.join(require('os').tmpdir(), 'example-ca.pem');
+fs.writeFileSync(CA, ['-----BEGIN CERTIFICATE-----',
+  'MIIBizCCATGgAwIBAgIUVzjBm0oxryuuPVDwXcFY1eF1hYQwCgYIKoZIzj0EAwIw',
+  'GjEYMBYGA1UEAwwPRXhhbXBsZSBSb290IENBMCAXDTI2MTIwMzE2MDc0N1oYDzIx',
+  'MjYxMTA5MTYwNzQ3WjAaMRgwFgYDVQQDDA9FeGFtcGxlIFJvb3QgQ0EwWTATBgcq',
+  'hkjOPQIBBggqhkjOPQMBBwNCAAQTZL7WG/51g8Q/Yb74mhd1QNRSMsc/V2KAriPj',
+  'ZKWhjkffP4ItFDKTcw42IkTu88U/Qd1R4gAZCQd1RcUnsSmPo1MwUTAdBgNVHQ4E',
+  'FgQUs8vrFYu+lZZfWpm2If5dAhL9vAUwHwYDVR0jBBgwFoAUs8vrFYu+lZZfWpm2',
+  'If5dAhL9vAUwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiEAsXC3',
+  '5o+hF+1zQBb09Idz0UCFzNvg5OISbSSHn7optigCIAOSVqhVHS1HlEGa1JzW2x4L',
+  '4nLhbdHGd5ojYWyegF2w',
+  '-----END CERTIFICATE-----', ''].join('\n'));
+
 let failed = 0;
 const check = (name, ok, detail = '') => {
   if (!ok || process.env.LOUD) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` (${String(detail).slice(0, 600)})`}`);
@@ -177,6 +191,18 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
           await open(`.tile-more[aria-controls="way-${id}-more-wrap"]`);
           await measure(`details ${word}`);
           await shot(`signin-details-${word}`, true);
+          // Its place among the sign-in pages' buttons: on a phone its words on one line, its buttons under them as wide as the others.
+          // The one directory has no order.
+          const row = await page.$eval(`#way-${id}-more-wrap .set-acts`, acts => {
+            const order = acts.querySelector('.order'), r = e => e.getBoundingClientRect();
+            if (!order) return 'none';
+            const words = order.querySelector('span'), keys = [...order.querySelectorAll('button')], other = acts.querySelector(':scope > form button');
+            const lines = Math.round(r(words).height / parseFloat(getComputedStyle(words).lineHeight));
+            const under = keys.every(k => r(k).top >= r(words).bottom), wide = keys.every(k => Math.abs(r(k).width - r(other).width) < 1);
+            return `${lines} line${keys.every(k => r(k).right <= r(acts).right + 0.5) ? '' : ', past the end'}${innerWidth < 700 ? `${under ? ', under' : ''}${wide ? ', as wide' : ''}` : ''}`;
+          });
+          const want = id === 'ad' ? 'none' : page.viewport().width < 700 ? '1 line, under, as wide' : '1 line';
+          check(`${tag} details ${word}: the order's words and buttons`, row === want, row);
         }
       },
       // Adding Keycloak, step by step, with the groups and the admin pages chosen on the way.
@@ -195,6 +221,11 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         const empty = await page.$$eval('dialog.sheet[open] .step.on .field-error', all => all.map(e => e.textContent));
         check(`${tag} add: every empty field is said, in the same words`, empty.length === 2 && new Set(empty).size === 1, empty);
         await shot('signin-add-2-where-empty');
+        // The realm's address copied whole has both answers: each comes into its own field.
+        await type('input[name=keycloak_address]', 'https://auth.example.com/realms/main%20hall/.well-known/openid-configuration');
+        await page.keyboard.press('Tab');
+        const parts = await page.$$eval('dialog.sheet[open] .step.on input[name^=keycloak_]', all => all.filter(f => f.type !== 'hidden').map(f => f.value).join(' | '));
+        check(`${tag} add: the realm is read from an address copied whole`, parts === 'https://auth.example.com | main hall', parts);
         await type('input[name=keycloak_address]', 'https://auth.example.com');
         await type('input[name=keycloak_realm]', 'studio');
         // (The red edge of the empty field fades.)
@@ -310,6 +341,14 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await pick('ad');
         await next();
         await step('signin-add-ad-2-where', 'ad where', 'where_ldap');
+        const example = await page.$eval('dialog.sheet[open] input[name=host]', f => f.placeholder);
+        check(`${tag} directory: its own example of an address`, example === 'dc1.corp.example', example);
+        await next();
+        // The empty address is said under it, and the port's box stays beside it.
+        const [drop, told] = await page.$eval('dialog.sheet[open] .step.on', s => [s.querySelector('input[name=port]').getBoundingClientRect().top - s.querySelector('input[name=host]').getBoundingClientRect().top,
+          s.querySelector('.field-error') && s.querySelector('.field-error').textContent]);
+        check(`${tag} directory: the port stays beside an empty address`, Math.abs(drop) < 1 && told === await page.$eval('#add-form input[name=bind_dn]', f => f.dataset.bad), [drop, told]);
+        await shot('signin-add-ad-2-where-empty');
         await type('input[name=host]', 'dc1.corp.example');
         await next();
         await step('signin-add-ad-3-account', 'ad account', 'account');
@@ -391,7 +430,17 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await page.click('dialog.sheet[open] .step.on button[data-put=return]');
         await pause(200);
         check(`${tag} stop return: its button leads to the redirect address`, await at_step() === 'where', await at_step());
-        await fill('tls.example.com', 'x');
+        // Registered there, with nothing changed here: the check is asked again by itself on the way back to it.
+        let asked = 0;
+        const counts = r => { if (r.method() === 'POST') asked++; };
+        page.on('request', counts);
+        await next();
+        check(`${tag} stop return: nothing is asked before its step`, asked === 0, asked);
+        await next();
+        await checked();
+        check(`${tag} stop return: come to again, it is checked again, once`, await at_step() === 'check' && asked === 1, [await at_step(), asked]);
+        page.off('request', counts);
+        await fill('tls.elsewhere.example.com', 'x');
         await step('signin-stop-authority', 'stop authority', 'check');
         await offers('authority', 'certs button,again link');
         await page.click('dialog.sheet[open] .step.on button[data-put=certs]');
@@ -400,6 +449,21 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await page.click('dialog.sheet[open] .step.on details summary');
         await pause(120);
         await step('signin-stop-certs-client', 'stop certs client');
+        // Loaded anew at the check: the secret and the file are not kept, so that the steps go on at the first one that had either,
+        // and nothing is asked before they are there again.
+        await (await page.$('dialog.sheet[open] .step.on input[name=ca_file]')).uploadFile(CA);
+        await next();
+        await checked();
+        await offers('return after the authority', 'return button,again link');
+        let sent = 0;
+        page.on('request', r => { if (r.method() === 'POST') sent++; });
+        await page.reload({ waitUntil: 'networkidle0' });
+        await open('[data-sheet="sheet-add"]');
+        check(`${tag} loaded anew: the steps go on where the secret was`, await at_step() === 'client' && sent === 0, [await at_step(), sent]);
+        await shot('signin-stop-again-client');
+        await type('input[name=client_secret]', 'kq7Yb1vTz0wPn4');
+        await next();
+        check(`${tag} loaded anew: then where the file was`, await at_step() === 'certs' && sent === 0, [await at_step(), sent]);
       },
       // The other presets' addresses, and what a service takes where this server's address does not fit it.
       where: async () => {
@@ -446,13 +510,16 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await step('signin-change-2-apply', 'change apply', 'apply');
         await anew(async () => (await mainButton()).click());
         check(`${tag} change: kept, said on the page as it is now`, (await tiles()).join() === 'on,on,on' && !!(await page.$('.flash.ok, .flash-ok')), await tiles());
-        // One place later, with its details still open and the same button at hand.
+        // One place later among the buttons of the sign-in pages (the directory between them has none), with its details still open and
+        // the keyboard on the button that is at hand now: the one back.
         await at('three');
-        await open('.tile-more[aria-controls="way-ad-more-wrap"]');
-        await anew(() => page.click('#way-ad-more-wrap .set-acts form:has(input[value=down]) button'));
+        await open('.tile-more[aria-controls="way-keycloak-more-wrap"]');
+        await anew(() => page.click('#way-keycloak-more-wrap .set-acts form:has(input[value=down]) button'));
         const order = await page.$$eval('.set-tile[data-state]', all => all.map(t => t.id).join());
-        check(`${tag} order: one place later, its details open`, order === 'way-keycloak,way-google,way-ad' && await page.$eval('#way-ad-more-wrap', w => !w.hidden), order);
-        const seen = await page.$eval('#way-ad', e => { const r = e.getBoundingClientRect(); return e.classList.contains('moved') && r.top >= 0 && r.top < innerHeight - 60; });
+        check(`${tag} order: one place later, its details open`, order === 'way-ad,way-google,way-keycloak' && await page.$eval('#way-keycloak-more-wrap', w => !w.hidden), order);
+        const held = await page.evaluate(() => { const f = document.activeElement.closest('form'); return f ? `${f.elements.service.value} ${f.elements.action.value}` : document.activeElement.tagName; });
+        check(`${tag} order: the keyboard stays with it`, held === 'keycloak up', held);
+        const seen = await page.$eval('#way-keycloak', e => { const r = e.getBoundingClientRect(); return e.classList.contains('moved') && r.top >= 0 && r.top < innerHeight - 60; });
         check(`${tag} order: the moved tile is on the screen`, seen);
         await shot('signin-order-moved');
         // A certificate that is kept: taken out, and kept after all, before anything is saved.
@@ -465,10 +532,13 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await page.click('dialog.sheet[open] .step.on [data-out]');
         await pause(150);
         const out = await kept();
+        // Its path's field, left empty, is none then, and not the one that was kept.
+        const left = () => page.$eval('dialog.sheet[open] .step.on [data-drop] input.path', f => f.placeholder === f.dataset.keeps);
+        const gone = !(await left());
         await shot('signin-change-9-certs-out');
         await page.click('dialog.sheet[open] .step.on [data-out]');
         await pause(150);
-        check(`${tag} change: a kept certificate is taken out, and kept after all`, out !== before && await kept() === before, [before, out]);
+        check(`${tag} change: a kept certificate is taken out, and kept after all`, out !== before && await kept() === before && gone && await left(), [before, out, gone]);
         await at('three');
         await open('#way-ad [data-sheet]');
         await pick('who');

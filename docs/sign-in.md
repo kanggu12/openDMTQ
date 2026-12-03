@@ -80,7 +80,7 @@ In the realm of the people:
 
 | Here | From there |
 | :--- | :--- |
-| Keycloak address | What is in front of `/realms/` or `/admin/` in its addresses: `https://auth.example.com`. An address of the realm copied whole is as good |
+| Keycloak address | What is in front of `/realms/` or `/admin/` in its addresses: `https://auth.example.com`. An address of the realm copied whole fills in both |
 | Realm | The realm's name |
 | Client ID, Client secret | As above |
 
@@ -232,8 +232,8 @@ dsacls "CN=Password Settings Container,CN=System,DC=corp,DC=example" /I:T /G "CO
 
 | Here | What it is |
 | :--- | :--- |
-| Address | `ldap.example.com`, with **LDAPS** (port 636) or **StartTLS** (port 389). A directory is never asked without encryption |
-| Service account | An entry that can read people and groups, by its whole name: `cn=reader,dc=example,dc=com`, and its password |
+| Address | `ldap.corp.example`, with **LDAPS** (port 636) or **StartTLS** (port 389). A directory is never asked without encryption |
+| Service account | An entry that can read people and groups, by its whole name: `cn=dmtq,ou=services,dc=corp,dc=example`, and its password |
 | Certificate | The authority's that signed the directory's own |
 
 People are found by `uid`, and what never changes of them is `entryUUID`. Their groups come from `memberOf`, where the
@@ -243,9 +243,9 @@ directory keeps it, else from the groups that name them (`member`, `uniqueMember
 
 | Here | What it is |
 | :--- | :--- |
-| Address | `ipa.example.com` |
-| Service account | A system account, `uid=opendmtq,cn=sysaccounts,cn=etc,dc=example,dc=com`, or a person's, `uid=reader,cn=users,cn=accounts,dc=example,dc=com`, and its password |
-| Certificate | `http://ipa.example.com/ipa/config/ca.crt`, saved as a file |
+| Address | `ipa.corp.example` |
+| Service account | A system account, `uid=dmtq,cn=sysaccounts,cn=etc,dc=corp,dc=example`, or a person's, `uid=dmtq,cn=users,cn=accounts,dc=corp,dc=example`, and its password |
+| Certificate | `http://ipa.corp.example/ipa/config/ca.crt`, saved as a file |
 
 A group is one under `cn=groups,cn=accounts`, by its name alone. Groups within groups count.
 
@@ -253,7 +253,7 @@ A group is one under `cn=groups,cn=accounts`, by its name alone. Groups within g
 
 | Here | What it is |
 | :--- | :--- |
-| Address | `ldap.example.com`, with **LDAPS** or **StartTLS** |
+| Address | `ldap.corp.example`, with **LDAPS** or **StartTLS** |
 | Service account | An entry that can read people and groups, by its whole name, and its password |
 | Certificate | The authority's that signed the directory's own |
 
@@ -262,16 +262,16 @@ What never changes of a person is `nsUniqueId`.
 Where it locks people, it shows an account that reads it neither how nor what it has counted. Two rights let the service
 account see both, and the policies that some people or a part of the tree have of their own, so that
 [no wrong password typed here locks anybody](#wrong-passwords-in-a-directory). On the entry of the whole directory
-(`dc=example,dc=com`), with the service account's own name in both:
+(`dc=corp,dc=example`), with the service account's own name in both:
 
 ```
-aci: (targetattr="passwordRetryCount || retryCountResetTime || accountUnlockTime || pwdPolicySubentry || objectClass || passwordLockout || passwordMaxFailure || passwordResetFailureCount")(version 3.0; acl "OpenDMTQ reads the lock"; allow (read,search,compare) userdn="ldap:///uid=reader,dc=example,dc=com";)
+aci: (targetattr="passwordRetryCount || retryCountResetTime || accountUnlockTime || pwdPolicySubentry || objectClass || passwordLockout || passwordMaxFailure || passwordResetFailureCount")(version 3.0; acl "OpenDMTQ reads the lock"; allow (read,search,compare) userdn="ldap:///uid=dmtq,ou=services,dc=corp,dc=example";)
 ```
 
 and on `cn=config`:
 
 ```
-aci: (targetattr="objectClass || passwordLockout || passwordMaxFailure || passwordResetFailureCount")(version 3.0; acl "OpenDMTQ reads how it locks"; allow (read,search,compare) userdn="ldap:///uid=reader,dc=example,dc=com";)
+aci: (targetattr="objectClass || passwordLockout || passwordMaxFailure || passwordResetFailureCount")(version 3.0; acl "OpenDMTQ reads how it locks"; allow (read,search,compare) userdn="ldap:///uid=dmtq,ou=services,dc=corp,dc=example";)
 ```
 
 ### Another LDAP directory

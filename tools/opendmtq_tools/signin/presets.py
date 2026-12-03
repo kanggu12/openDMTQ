@@ -115,27 +115,27 @@ PRESETS = (
      "ask": ({"name": "issuer", "example": "https://id.example.com", "needed": True},),
      "fills": {}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "ad", "kind": "ldap", "name": "Active Directory",
-     "ask": ({"name": "address", "example": "dc1.example.com", "needed": True},),
+     "ask": ({"name": "address", "example": "dc1.corp.example", "needed": True},),
      "fills": {"filter": "(&(objectCategory=person)(objectClass=user)(|(sAMAccountName={login})(userPrincipalName={login})))",
                "groups": "chain", "attr_id": "objectGUID", "attr_login": "sAMAccountName", "attr_name": "displayName"},
      "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "openldap", "kind": "ldap", "name": "OpenLDAP",
-     "ask": ({"name": "address", "example": "ldap.example.com", "needed": True},),
+     "ask": ({"name": "address", "example": "ldap.corp.example", "needed": True},),
      "fills": {}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "freeipa", "kind": "ldap", "name": "FreeIPA",
-     "ask": ({"name": "address", "example": "ipa.example.com", "needed": True},),
+     "ask": ({"name": "address", "example": "ipa.corp.example", "needed": True},),
      # FreeIPA lists every person twice, the second time in its compat tree: people are read in one of the two alone.
      # What it has counted, and which of its policies a person has (each group may have one, stricter than the one for everyone), it
      # shows to nobody but its administrators.
      "fills": {"groups": "memberof", "attr_id": "ipaUniqueID", "attr_name": "displayName", "tries": 2},
      "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "389ds", "kind": "ldap", "name": "389 Directory Server",
-     "ask": ({"name": "address", "example": "ldap.example.com", "needed": True},),
+     "ask": ({"name": "address", "example": "ldap.corp.example", "needed": True},),
      # Where it locks accounts it does so after three wrong passwords, unless it was told another number, and shows neither that nor
      # what it has counted to an account without the right to it.
      "fills": {"attr_id": "nsUniqueId", "tries": 2}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "ldap", "kind": "ldap", "name": "LDAP",
-     "ask": ({"name": "address", "example": "ldap.example.com", "needed": True},),
+     "ask": ({"name": "address", "example": "ldap.corp.example", "needed": True},),
      "fills": {}, "https_return": False, "anyone": False, "register": "", "secret_at": ""},
 )
 
@@ -148,6 +148,8 @@ GROUPS_IN = {"freeipa": "cn=groups,cn=accounts"}
 GOOGLE = "https://accounts.google.com"
 # Entra ID's issuer of one tenant, by its id: the tenant's domain names the same one only in the discovery's address.
 ENTRA = "https://login.microsoftonline.com/{tenant}/v2.0"
+# What stands in an application's place in the addresses that Authentik's applications share, which its provider's page lists too.
+SHARED = ("authorize", "token", "userinfo", "introspect", "revoke", "device")
 # A part of an address (a realm, an application, a tenant) as the providers take them.
 PART = re.compile(r"[^/?#\x00-\x1f\x7f]{1,200}\Z")
 
@@ -173,8 +175,8 @@ def web_address(text):
 
 
 def ldap_url(text):
-    """A directory's address as settings keep it: ldaps:// in front where a name alone was typed (dc1.example.com,
-    dc1.example.com:636); a port of 389 typed alone is StartTLS's (ldap://)."""
+    """A directory's address as settings keep it: ldaps:// in front where a name alone was typed (dc1.corp.example,
+    dc1.corp.example:636); a port of 389 typed alone is StartTLS's (ldap://)."""
     text = str(text or "").strip().rstrip("/")
     if not text or "://" in text:
         return text
@@ -233,8 +235,7 @@ def fill(preset_id, answers):
         application = given.get("application") or ""
         m = re.match(r"(https?://[^?#]*?)/application/o/([^/?#]+)", address)
         if m:
-            # (Its provider's page lists the addresses all of them share too, which name no application.)
-            shared = m.group(2) in ("authorize", "token", "userinfo", "introspect", "revoke", "device")
+            shared = m.group(2) in SHARED
             address, application = m.group(1), application or ("" if shared else urllib.parse.unquote(m.group(2)))
         # The addresses of its own pages are the server's with /if/ and what follows it: /if/admin/#/core/applications.
         address = re.sub(r"/if/.*\Z", "", address)

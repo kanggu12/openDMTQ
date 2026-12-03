@@ -25,8 +25,8 @@ from .core import DB_ERRORS, ago, app, BASE, db, t
 # pages' own face (no service's logo). asks: the answers its address needs, each a field of the step "Address". anyone: its
 # accounts are the whole world's, so that new people are not let in unless the owner says so. where: the title of the step that
 # asks them. register: the line that names the field of its own screens the return address goes into; at: the one that says
-# where in them the client's ID and secret are, or which account a directory is read with. filter and attrs: a directory's
-# example of a filter, and the attributes with a person's ID and with what never changes of them.
+# where in them the client's ID and secret are, or which account a directory is read with. host, filter and attrs: a directory's
+# examples of its address and of a filter, and the attributes with a person's ID and with what never changes of them.
 PRESETS = (
     {"key": "keycloak", "kind": "oidc", "name": "Keycloak", "mark": "K", "asks": ("address", "realm"),
      "where": "sso.where_realm", "register": "sso.reg_keycloak", "at": "sso.at_keycloak", "example": "https://auth.example.com"},
@@ -42,16 +42,17 @@ PRESETS = (
      "where": "sso.where_title", "register": "sso.reg_okta", "at": "sso.at_okta", "example": "https://company.okta.com"},
     {"key": "oidc", "kind": "oidc", "name": "sso.pick_oidc", "mark": "ID", "asks": ("issuer",),
      "where": "sso.where_issuer", "register": "sso.reg_oidc", "at": "sso.at_oidc", "example": "https://auth.example.com"},
-    {"key": "ad", "kind": "ldap", "name": "Active Directory", "mark": "AD", "account": "dmtq@corp.example",
+    {"key": "ad", "kind": "ldap", "name": "Active Directory", "mark": "AD", "host": "dc1.corp.example", "account": "dmtq@corp.example",
      "filter": "(sAMAccountName={login})", "at": "sso.at_ad",
      "attrs": ("sAMAccountName", "objectGUID")},
-    {"key": "openldap", "kind": "ldap", "name": "OpenLDAP", "mark": "OL", "account": "cn=dmtq,ou=services,dc=corp,dc=example", "at": "sso.at_ldap",
-     "filter": "(uid={login})", "attrs": ("uid", "entryUUID")},
-    {"key": "freeipa", "kind": "ldap", "name": "FreeIPA", "mark": "IPA", "at": "sso.at_freeipa",
+    {"key": "openldap", "kind": "ldap", "name": "OpenLDAP", "mark": "OL", "host": "ldap.corp.example",
+     "account": "cn=dmtq,ou=services,dc=corp,dc=example", "at": "sso.at_ldap", "filter": "(uid={login})", "attrs": ("uid", "entryUUID")},
+    {"key": "freeipa", "kind": "ldap", "name": "FreeIPA", "mark": "IPA", "host": "ipa.corp.example", "at": "sso.at_freeipa",
      "account": "uid=dmtq,cn=sysaccounts,cn=etc,dc=corp,dc=example", "filter": "(uid={login})", "attrs": ("uid", "ipaUniqueID")},
-    {"key": "389ds", "kind": "ldap", "name": "389 Directory Server", "mark": "389", "at": "sso.at_ldap",
+    {"key": "389ds", "kind": "ldap", "name": "389 Directory Server", "mark": "389", "host": "ldap.corp.example", "at": "sso.at_ldap",
      "account": "uid=dmtq,ou=services,dc=corp,dc=example", "filter": "(uid={login})", "attrs": ("uid", "nsUniqueId")},
-    {"key": "ldap", "kind": "ldap", "name": "sso.pick_ldap", "mark": "", "account": "cn=dmtq,dc=corp,dc=example", "at": "sso.at_ldap",
+    {"key": "ldap", "kind": "ldap", "name": "sso.pick_ldap", "mark": "", "host": "ldap.corp.example",
+     "account": "cn=dmtq,dc=corp,dc=example", "at": "sso.at_ldap",
      "filter": "(uid={login})", "attrs": ("uid", "entryUUID")},
 )
 BY_KEY = {p["key"]: p for p in PRESETS}
@@ -60,6 +61,10 @@ BY_KEY = {p["key"]: p for p in PRESETS}
 # whether they are an address.
 ASKS = {"address": ("sso.f_address", 300, True), "realm": ("sso.f_realm", 100, False), "tenant": ("sso.f_tenant", 100, False),
         "application": ("sso.f_slug", 100, False), "issuer": ("sso.f_issuer", 300, True)}
+
+# What stands in front of an answer in its service's addresses, and what stands there that is none (addresses that Authentik's
+# applications share): an address copied whole has both answers in it.
+PARTS = {"realm": ("/realms/",), "application": ("/application/o/", *presets.SHARED)}
 
 # Where people sign in, in the one order every screen has them: their words and their mark (the sprite of signin.html).
 DOORS = (("site", "sso.door_site", "window"), ("launcher", "sso.door_launcher", "screen"), ("admin", "sso.door_admin", "shield"))
@@ -316,7 +321,7 @@ def choices(addresses, names=()):
                     "fields": [field(p, name) for name in p.get("asks", ())], "register": t(p["register"]) if p.get("register") else "",
                     "where": t(p["where"], name=p["name"]) if p.get("where") else "", "at": t(p["at"]),
                     "fit": t(FIT_WORDS[why], name=p["name"]) if why else "", "fit_why": why or "",
-                    "account": p.get("account", ""), "filter": t("sso.filter_auto", example=p["filter"]) if p.get("filter") else "",
+                    "account": p.get("account", ""), "host": p.get("host", ""), "filter": t("sso.filter_auto", example=p["filter"]) if p.get("filter") else "",
                     "attrs": p.get("attrs", ("", "")), "anyone": bool(p.get("anyone")),
                     # How many wrong passwords of one person a directory is asked with, before the owner says another number.
                     "tries": owner.of_preset(p["key"])["tries"] if p["kind"] == "ldap" else ""})
@@ -327,9 +332,12 @@ def field(preset, name):
     """One answer of the step "Address" for a preset: its name in the form, its label, its example."""
     words, most, is_url = ASKS[name]
     product = preset["name"] if not preset["name"].startswith("sso.") else ""
-    # The first answer has the preset's example; a realm's and a slug's say nothing more than their label.
+    # The first answer has the preset's example; a realm's and a slug's say nothing more than their label, and are read from the first
+    # one where it was copied whole.
+    first = name == preset["asks"][0]
     return {"name": name, "label": t(words, name=product) if "{name}" in strings.STRINGS["en"][words] else t(words), "max": most,
-            "url": is_url, "example": preset["example"] if name == preset["asks"][0] else ""}
+            "url": is_url, "example": preset["example"] if first else "", "parts": " ".join((f"{preset['key']}_{preset['asks'][1]}", *PARTS[preset["asks"][1]]))
+            if first and len(preset["asks"]) > 1 else ""}
 
 
 def local_accounts():

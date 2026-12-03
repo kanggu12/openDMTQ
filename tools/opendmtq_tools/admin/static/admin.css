@@ -1502,7 +1502,7 @@ dialog.sheet[open] .step:not(.on), dialog.sheet[open] .page:not(.on) { display: 
 .switch input:focus-visible ~ .track { outline: 2px solid var(--chalk); outline-offset: 2px; }
 /* Fields in a step: as wide as what they hold; an address and its port side by side. */
 .fields { display: grid; gap: 16px; }
-.field-pair { display: flex; gap: 12px; min-width: 0; }
+.field-pair { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .field-pair > .grow { flex: 1 1 0; min-width: 0; }
 .field-pair > .port { flex: 0 0 9em; }
 .field.short { max-width: 14em; }

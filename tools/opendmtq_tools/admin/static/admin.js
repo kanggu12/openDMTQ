@@ -1280,7 +1280,7 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
 // goes through the change's steps one page at a time. Its head says where it is among them (the steps on its path: the
 // change chosen on its first page, the kind of database chosen, the certificates' step where it was asked for); its foot
 // has Back and the page's one main button: Next, or the step's own action (Move, Apply, Save), which sends its form through
-// the form's own checks. A step's check runs by itself as it is reached (again only after its fields changed), and its
+// the form's own checks. A step's check runs by itself as it is reached (again after its fields changed, and after it stopped), and its
 // list comes back from the server in place; Next waits for it to pass. Esc or Close closes the sheet, the keyboard's place
 // back on the button that opened it; what was typed stays for the next time it opens.
 (() => {
@@ -1473,6 +1473,7 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       }
     };
     const show = page => {
+      leave(page);
       at = page;
       const steps = route();
       for (const p of pages) p.classList.toggle('on', p === page);
@@ -1504,6 +1505,9 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const host = form.elements.host.value.trim(), port = form.elements.port.value, name = form.elements.name.value;
       return `${label} · ${host}${port ? `:${port}` : ''}${name ? `/${name}` : ''}`;
     };
+    // A check that stopped and is left: what put it right may have been done elsewhere (the redirect address registered at the
+    // service), with nothing changed here. It runs again when its step is come to again.
+    const leave = to => { if (at && at !== to && at.hasAttribute('data-check') && !passed(at)) dirty.set(formOf(at), true); };
     // The check of a step, run where it has not run or its form's fields changed since.
     const run = (page, again) => {
       const wrap = checkOf(page);
@@ -1516,11 +1520,30 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       sending = form;
       form.requestSubmit(page.querySelector('[data-run]'));
     };
+    // An address that has the next field's answer in it (a realm's, copied whole): each in its own field, as the server would read it
+    // (data-parts: the field's name, what stands in front of its answer, and what may stand there that is none).
+    const parts = f => {
+      const [name, before, ...none] = f.dataset.parts.split(' ');
+      const at = f.value.indexOf(before);
+      const other = f.form.elements[name];
+      if (at < 0 || !other) return;
+      const part = f.value.slice(at + before.length).split(/[/?#]/)[0];
+      let text = part;
+      try { text = decodeURIComponent(part); } catch (_) { /* a percent sign of its own */ }
+      if (text && !none.includes(text) && !other.value.trim()) {
+        other.value = text;
+        other.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (other.value.trim()) f.value = f.value.slice(0, at);
+    };
+    sheet.addEventListener('change', e => { if (e.target.dataset.parts) parts(e.target); });
+    sheet.addEventListener('input', e => { if (e.target.dataset.parts && e.inputType === 'insertFromPaste') parts(e.target); });
     // A step's fields as its form's checks hold them, before Next: each that breaks its rule is said under it, the keyboard on the
     // first.
     const valid = page => {
       const form = formOf(page);
       if (!form || page.tagName !== 'FIELDSET') return true;
+      for (const f of page.querySelectorAll('[data-parts]')) parts(f);
       const mode = form.querySelector('input[name=by]:checked');
       for (const f of page.querySelectorAll('[data-need]')) f.required = !!mode && f.dataset.need === mode.value;
       const wrong = [...page.querySelectorAll('input, select, textarea')].filter(f => f.willValidate && !f.validity.valid);
@@ -1563,6 +1586,7 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     });
     sheet.querySelector('[data-close]').addEventListener('click', () => sheet.close());
     sheet.addEventListener('close', () => {
+      leave(null);
       // The address without the sheet's name, and the keyboard's place back on the button that opened it.
       if (location.hash === `#${sheet.id}`) history.replaceState(null, '', location.pathname + location.search);
       if (opener && opener.isConnected) opener.focus();
@@ -1730,6 +1754,8 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
         else if (!path.value) name.textContent = stays ? kept : name.dataset.none;
         drop.classList.toggle('picked', !!f || !!path.value || stays);
         act.textContent = f || path.value || stays ? act.dataset.change : act.dataset.pick;
+        // Left empty, its path's field is what it is now: the one that is kept, or none.
+        if (kept) path.placeholder = stays ? path.dataset.keeps : path.dataset.example;
       };
       // Sent as what it is: kept, while neither a file nor a path takes its place.
       if (kept) path.form.addEventListener('formdata', e => { if (stays && !file.files.length && !path.value.trim() && e.formData.has(path.name)) e.formData.set(path.name, '#kept'); });
@@ -1852,12 +1878,14 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     });
 
     // What was typed into steps whose check has not passed yet (data-keep) is there again when the page was loaded anew, at the
-    // step it was left at: in this window alone, and never a password or a file. A check that passed keeps it in the server.
+    // step it was left at: in this window alone, and never a password or a file. Where one of those had been given, it is the first
+    // such step instead: the check would stop for want of it. A check that passed keeps it in the server.
     function keepTyped() {
       const name = sheet.dataset.keep;
       if (!name) return;
       const form = sheet.querySelector('form');
       const fields = [...form.elements].filter(f => f.name && f.matches('input, select, textarea') && !f.matches('[type=hidden], [type=password], [type=file]'));
+      const unkept = [...form.elements].filter(f => f.name && f.matches('[type=password], [type=file]'));
       const picked = f => f.matches('[type=radio], [type=checkbox]');
       const key = f => `${f.name}|${picked(f) ? f.value : f.id}`;
       let kept = null;
@@ -1867,7 +1895,7 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const keep = () => {
         try {
           if (over()) sessionStorage.removeItem(name);
-          else if (at) sessionStorage.setItem(name, JSON.stringify({ at: at.dataset.page, fields: Object.fromEntries(fields.map(f => [key(f), picked(f) ? f.checked : f.value])) }));
+          else if (at) sessionStorage.setItem(name, JSON.stringify({ at: at.dataset.page, added: [...added], gone: unkept.filter(f => f.value).map(key), fields: Object.fromEntries(fields.map(f => [key(f), picked(f) ? f.checked : f.value])) }));
         } catch (_) { /* as above */ }
       };
       if (kept && kept.fields) {
@@ -1876,7 +1904,13 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
         // The parts that go with a choice follow it, and then what was typed into them.
         for (const f of back.filter(one => picked(one) && one.checked)) f.dispatchEvent(new Event('change', { bubbles: true }));
         for (const f of back.filter(one => !picked(one))) { f.value = kept.fields[key(f)]; f.dispatchEvent(new Event('input', { bubbles: true })); }
-        at = route().find(p => p.dataset.page === kept.at) || null;
+        // The path of a certificate's file, in the place of its box.
+        for (const f of back.filter(one => one.matches('.path') && one.value)) f.closest('[data-drop]').querySelector('[data-way]').click();
+        for (const page of kept.added || []) added.add(page);
+        const steps = route();
+        const left = steps.findIndex(p => p.dataset.page === kept.at);
+        const gone = unkept.filter(f => (kept.gone || []).includes(key(f))).map(f => f.closest('[data-page]'));
+        at = steps.slice(0, left + 1).find(p => gone.includes(p)) || steps[left] || null;
       }
       for (const kind of ['input', 'change', 'odq:step']) sheet.addEventListener(kind, keep);
       document.addEventListener('odq:swapped', keep);
