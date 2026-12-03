@@ -7,6 +7,32 @@ import unittest
 from opendmtq_client import widgets
 
 
+class Brand(unittest.TestCase):
+    def test_the_version_stands_close_to_the_wordmark(self):
+        # WIN-540: in the launcher and the installer, on the rows they share: the version's line as far from the Q as OPEN
+        # is from its own line (0.14 of the mark), and its words from the line by less than half their size.
+        from opendmtq_client import art
+        seen = []
+        for mark, label in ((26, "PC CLIENT"), (24, "SETUP")):
+            for scale in (1.0, 1.5, 2.0):
+                name = art.wordmark(mark, scale)
+                whole = art.brand(scale, "v0.12.0", mark=mark, label=label)
+                foot = whole.height - name.height
+                to_line, to_words = [], []
+                for y in range(foot, whole.height):
+                    q = [x for x in range(name.width) if name.getpixel((x, y - foot))[3] > 90]
+                    ink = [(x, whole.getpixel((x, y))) for x in range(q[-1] + 1 if q else 0, whole.width)]
+                    # The line is lime, the words grey and white.
+                    line = [x for x, (r, g, b, a) in ink if a > 90 and g > r and g - b > 80]
+                    words = [x for x, (r, g, b, a) in ink if a > 90 and g - b <= 80 and line and x > line[-1]]
+                    if q and line:
+                        to_line.append((line[0] - q[-1] - 1) / scale / mark)
+                    if words:
+                        to_words.append((words[0] - line[-1] - 1) / scale)
+                seen.append((label, scale, round(min(to_line), 3), round(min(to_words), 1)))
+        self.assertTrue(all(0.09 <= line <= 0.19 and 4 <= words <= 8 for _, _, line, words in seen), seen)
+
+
 class Wheel(unittest.TestCase):
     def test_the_wheel_never_changes_a_drop_down(self):
         # Tk's own bindings for every drop-down step its value under the wheel and say it was chosen: all of them go.

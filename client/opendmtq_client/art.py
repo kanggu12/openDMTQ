@@ -127,7 +127,8 @@ def version_block(label, version, scale=1.0, accent=theme.OK):
     s = scale * k
     label_font = ImageFont.truetype(theme.WIDE_ITALIC_FILE, max(1, int(round(12 * s))))
     number_font = ImageFont.truetype(theme.WIDE_FILE, max(1, int(round(16 * s))))
-    pad_left, gap_y, pad_bottom = 12 * s, 4 * s, 2 * s
+    # The words as far from the line as OPEN is from its own: 0.42 of the lettering's size.
+    pad_left, gap_y, pad_bottom = 0.42 * 16 * s, 4 * s, 2 * s
     spacing = 0.08 * 12 * s
     label_w = sum(label_font.getlength(ch) + spacing for ch in label)
     number_w = number_font.getlength(version)
@@ -164,7 +165,9 @@ def brand(scale=1.0, version="", mark=26, label="PC CLIENT"):
     block = version_block(label, version, scale) if version else None
     if block is None:
         return logo
-    gap = int(round(16 * scale))
+    # The line as far from the Q as OPEN is from its own (0.42 of OPEN's size, 0.14 of the mark's), on the same rows: the
+    # wordmark's picture ends in the room its lean takes, which the line, leaning alike, stands in.
+    gap = -int(round(0.16 * mark * scale))
     width = logo.width + gap + block.width
     height = max(logo.height, block.height)
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
