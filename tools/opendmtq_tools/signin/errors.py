@@ -72,7 +72,7 @@ WHYS = {
     "person_expired": ("off", ("login",)),          # past the day the provider keeps them until
     "person_locked": ("off", ("login",)),           # locked there after wrong passwords
     "person_tries": ("wrong", ("login", "minutes")),  # too many wrong passwords were typed for them here: the directory is not asked
-    "person_stopped": ("wrong", ("login",)),        # one more wrong password would lock them there, and only a sign-in there sets it back
+    "person_stopped": ("wrong", ("login",)),        # one more wrong password could lock them there, and only a sign-in there sets it back
     "password_expired": ("off", ("login",)),        # the password ran out there, or must be changed first
     "rules_refuse": ("not_allowed", ("login",)),    # the rules let them in nowhere
     "groups_cut": ("refused", ("login", "group")),  # the provider did not give all their groups, and a rule names one

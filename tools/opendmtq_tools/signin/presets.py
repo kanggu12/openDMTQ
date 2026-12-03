@@ -125,7 +125,9 @@ PRESETS = (
     {"id": "freeipa", "kind": "ldap", "name": "FreeIPA",
      "ask": ({"name": "address", "example": "ipa.example.com", "needed": True},),
      # FreeIPA lists every person twice, the second time in its compat tree: people are read in one of the two alone.
-     "fills": {"groups": "memberof", "attr_id": "ipaUniqueID", "attr_name": "displayName"},
+     # What it has counted, and which of its policies a person has (each group may have one, stricter than the one for everyone), it
+     # shows to nobody but its administrators.
+     "fills": {"groups": "memberof", "attr_id": "ipaUniqueID", "attr_name": "displayName", "tries": 2},
      "https_return": False, "anyone": False, "register": "", "secret_at": ""},
     {"id": "389ds", "kind": "ldap", "name": "389 Directory Server",
      "ask": ({"name": "address", "example": "ldap.example.com", "needed": True},),

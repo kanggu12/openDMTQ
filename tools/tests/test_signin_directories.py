@@ -5,6 +5,7 @@ are in tests/signin/run.sh."""
 import resource
 import threading
 import time
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -182,6 +183,93 @@ class Directories(SignedIn):
                 with self.assertRaises(BadFields) as no:
                     providers.change(db, p.id, {"settings": {"tries": tries}})
                 self.assertEqual(no.exception.fields, {"settings.tries": "not_tries"})
+
+    def test_a_policy_of_ones_own(self):
+        # SSO-069: somebody whose own policy locks them sooner than the directory locks the others. Where the service account may read
+        # it, its numbers stand; where it may only see that there is one, one wrong password is sent on and no second before the
+        # person signed in there. The others have the directory's number.
+        for db in self.each():
+            for shows, hides, locks in ((s, h, n) for s in ("ad", "openldap", "389") for h, n in ((True, 3), (True, 2), (False, 3))):
+                with self.subTest(shows=shows, hides=hides, locks=locks):
+                    for old in providers.listed(db):
+                        providers.remove(db, old.id)
+                    there = self.made(lock_after=10, forgets=600, shows=shows, hides=hides)
+                    sena, hara = there.person("sena"), there.person("hara")
+                    there.own[sena] = locks
+                    self.kept(db, there, preset="ad" if shows == "ad" else "openldap", attr_id="entryUUID", attr_login="uid", filter="(uid={login})",
+                              groups="memberof")
+                    self.assertTrue(self.sign_in(db, "sena").ok)
+                    most = 1 if hides else 2
+                    came = [self.sign_in(db, "sena", f"guess {n}", f"198.51.100.{n}").why for n in range(6)]
+                    # 389 Directory Server says when it begins anew, whoever may read its policies.
+                    waits = "person_tries" if not hides or shows == "389" else "person_stopped"
+                    self.assertEqual((came, there.wrong[sena]), (["password_wrong"] * most + [waits] * (6 - most), most))
+                    # (OpenLDAP says nobody which of its policies is everyone's: the strictest that is shown.)
+                    others = 2 if shows == "openldap" and not hides else 4
+                    self.assertEqual([self.sign_in(db, "hara", "x").why for _ in range(5)], ["password_wrong"] * others + ["person_tries"] * (5 - others))
+                    # An hour later: where nothing says that it was forgotten, the next one could lock them still.
+                    there.later += 3600
+                    db.execute("UPDATE SignInTry SET at = at - 3600")
+                    came = [self.sign_in(db, "sena", f"guess {n}").why for n in range(3)]
+                    self.assertEqual(came, ["person_stopped"] * 3 if waits == "person_stopped" else ["password_wrong"] * most + [waits] * (3 - most))
+                    self.assertLess(there.wrong[sena], locks)
+                    # They sign in at the directory, and here again.
+                    there.times.pop(sena)
+                    db.execute("DELETE FROM SignInTry")
+                    self.assertTrue(self.sign_in(db, "sena").ok)
+
+    def test_a_policy_of_ones_own_that_locks_nobody(self):
+        # SSO-069: shown, with nothing of a lock in it: the owner's number of wrong ones, as for the others.
+        there = self.made(shows="openldap")
+        sena = there.person("sena", pwdPolicySubentry=["cn=open,ou=own,dc=example,dc=test"])
+        there.entries["cn=open,ou=own,dc=example,dc=test"] = {"objectClass": ["pwdPolicy"], "pwdAttribute": ["userPassword"]}
+        self.kept(self.lite, there)
+        self.assertEqual([self.sign_in(self.lite, "sena", "x").why for _ in range(5)], ["password_wrong"] * 4 + ["person_tries"])
+        self.assertEqual(there.wrong[sena], 4)
+
+    def test_numbers_that_no_directory_has(self):
+        # SSO-069: a directory's number is a number: nothing is made as long as it says, one that no directory has says nothing, and
+        # the owner's number of wrong ones stands.
+        ad = {"preset": "ad", "attr_id": "entryUUID", "attr_login": "uid", "filter": "(uid={login})", "groups": "memberof"}
+        domain, config = "dc=example,dc=test", "cn=config"
+        on = {"objectClass": ["nsslapdConfig"], "passwordLockout": ["on"], "passwordMaxFailure": [10], "passwordResetFailureCount": [600]}
+        limit, again = {"lockoutThreshold": [10], "lockOutObservationWindow": [-600 * 10 ** 7]}, {"retryCountResetTime": ["20200102030405Z"]}
+        for what, settings, place, says, has in (
+                ("badPwdCount", ad, domain, limit, {"badPwdCount": [30_000_000]}), ("badPwdCount", ad, domain, limit, {"badPwdCount": [-3]}),
+                ("badPwdCount", ad, domain, limit, {"badPwdCount": [10 ** 19]}), ("passwordRetryCount", {}, config, on, {"passwordRetryCount": [30_000_000], **again}),
+                ("lockoutThreshold", ad, domain, {**limit, "lockoutThreshold": [3 * 10 ** 9]}, {"badPwdCount": [30_000_000]}),
+                ("lockoutThreshold", ad, domain, {**limit, "lockoutThreshold": [-1]}, {"badPwdCount": [2]}),
+                ("passwordMaxFailure", {}, config, {**on, "passwordMaxFailure": [3 * 10 ** 9]}, {"passwordRetryCount": [30_000_000], **again})):
+            with self.subTest(what=what, has=has):
+                there = self.made()
+                there.entries[place] = {**there.entries.get(place, {}), **says}
+                sena = there.person("sena", **has)
+                p = self.kept(self.lite, there, f"{what} {has}"[:40], **settings)
+                tracemalloc.start()
+                try:
+                    came = [self.sign_in(self.lite, "sena", "x").why for _ in range(5)]
+                    most = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertEqual((came, there.wrong[sena]), (["password_wrong"] * 4 + ["person_tries"], 4))
+                self.assertLess(most, 20_000_000)
+                providers.remove(self.lite, p.id)
+        # A window of a thousand years is one that never ends: no minutes of it in words.
+        there = self.made(lock_after=3, shows="ad")
+        there.person("sena")
+        with mock.patch.object(there, "seen", lambda place, real=there.seen: {**real(place), **({"lockOutObservationWindow": [-10 ** 18]} if place == domain else {})}):
+            self.kept(self.lite, there, **ad)
+            self.assertEqual([self.sign_in(self.lite, "sena", "x").why for _ in range(3)], ["password_wrong"] * 2 + ["person_stopped"])
+
+    def test_a_place_in_a_list_that_is_no_number(self):
+        # SSO-041: a directory that gives a part of somebody's groups up to a number of thousands of digits: there may be more of them.
+        there = self.made()
+        banned = there.group("banned")
+        sena = there.person("sena", groups=[there.group("staff")])
+        there.entries[sena][f"memberOf;range=0-{'9' * 5000}"] = there.entries[sena].pop("memberOf")
+        self.kept(self.lite, there, rules={"rules": [{"group": banned, "role": "refuse"}], "default": "player"}, groups="memberof")
+        came = self.sign_in(self.lite, "sena")
+        self.assertEqual((came.outcome, came.why), ("refused", "groups_cut"))
 
     def test_a_typo_in_another_spelling(self):
         # SSO-069: three typos by the e-mail address, then the right password by the ID: what was wrong before is forgotten in every

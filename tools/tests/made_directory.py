@@ -71,8 +71,9 @@ def parts(data):
 class Directory(socketserver.ThreadingTCPServer):
     """One directory: entries {place: {attribute: [values]}}, passwords {place: password}; lock_after: how many wrong ones lock
     an entry (0 for never), wrong: how many each had, forgets: the seconds after which they are no longer counted (0 for never),
-    shows: how the service account sees it all: "" not at all, "ad" as at Active Directory, "openldap", "389"; size: the most entries of an answer (0 for all); ranges: the most values of an
-    attribute at a time, as Active Directory gives them (0 for all); answers: "", or how it lies ("endless", "deep", "half": no
+    shows: how the service account sees it all: "" not at all, "ad" as at Active Directory, "openldap", "389"; own: {place: how many
+    wrong ones lock this one entry, by a policy of its own}; hides: whether the service account may not read those; size: the most
+    entries of an answer (0 for all); ranges: the most values of an attribute at a time, as Active Directory gives them (0 for all); answers: "", or how it lies ("endless", "deep", "half": no
     values after the first ones). bound: {place: (the code, the words and the password policy's value)} a right password is
     answered with; whoever has to change theirs first (the code 0 and such a value) is told nothing more. shown: every password
     it was shown, with whose."""
@@ -94,6 +95,7 @@ class Directory(socketserver.ThreadingTCPServer):
         self.passwords, self.wrong, self.shown, self.searched = {READER: "reader"}, {}, [], []
         self.lock_after = self.forgets = self.size = self.ranges = 0
         self.answers, self.bound, self.shows = "", {}, ""
+        self.own, self.hides = {}, False
         # When each one's wrong passwords were, and how much later it is there than here.
         self.times, self.later = {}, 0
 
@@ -130,24 +132,53 @@ class Directory(socketserver.ThreadingTCPServer):
     def seen(self, place):
         """What the service account sees of how a person is locked, or of how anyone is: the real ones' own attributes and forms."""
         times, written = self.times.get(place, []), lambda at: time.strftime("%Y%m%d%H%M%S", time.gmtime(at - self.later))
-        locked = bool(self.lock_after) and len(times) >= self.lock_after
+        locked = bool(self.locks(place)) and len(times) >= self.locks(place)
+        # Whose policy it is, which each of them shows on the entry itself.
+        named = {} if place not in self.own else \
+            {"msDS-ResultantPSO" if self.shows == "ad" else "pwdPolicySubentry": [self.policy_of(place)]}
         if self.shows == "ad":
             if place == "dc=example,dc=test":
                 return {"lockoutThreshold": [self.lock_after], "lockOutObservationWindow": [-self.forgets * 10 ** 7]}
             # (The count stays as it was until the next wrong one, however long ago the last was.)
             return {"badPwdCount": [len(times)], "badPasswordTime": [int((times[-1] - self.later + 11644473600) * 10 ** 7) if times else 0],
-                    "msDS-User-Account-Control-Computed": [16 if locked else 0]}
+                    "msDS-User-Account-Control-Computed": [16 if locked else 0], **named}
         if self.shows == "openldap" and times:
-            return {"pwdFailureTime": [written(t) + ".244926Z" for t in times], **({"pwdAccountLockedTime": [written(times[-1]) + "Z"]} if locked else {})}
+            return {**named, "pwdFailureTime": [written(t) + ".244926Z" for t in times], **({"pwdAccountLockedTime": [written(times[-1]) + "Z"]} if locked else {})}
         if self.shows == "389" and place == "cn=config":
             return {"passwordLockout": ["on"], "passwordMaxFailure": [self.lock_after], "passwordResetFailureCount": [self.forgets]}
         if self.shows == "389" and times:
-            return {"passwordRetryCount": [len(times)], "retryCountResetTime": [written(times[-1] + self.forgets) + "Z"],
+            return {**named, "passwordRetryCount": [len(times)], "retryCountResetTime": [written(times[-1] + self.forgets) + "Z"],
                     **({"accountUnlockTime": [written(times[-1] + 3600) + "Z"]} if locked else {})}
-        return {}
+        return named
+
+    def locks(self, place):
+        """The wrong password that locks an entry, 0 for none."""
+        return self.own.get(place, self.lock_after)
+
+    def policy_of(self, place):
+        """The place of an entry's own policy."""
+        name = place.split(",")[0].partition("=")[2]
+        return {"ad": f"cn={name},cn=Password Settings Container,cn=System,dc=example,dc=test",
+                "389": f"cn=policy of {name},cn=nsPwPolicyContainer,ou=people,dc=example,dc=test"}.get(
+                    self.shows, f"cn={name},ou=own,dc=example,dc=test")
 
     def policies(self):
         """Its configuration and policies as entries of their own, where the service account sees them."""
+        return {**self.everyones(), **({} if self.hides else {self.policy_of(place): self.written(most) for place, most in self.own.items()})}
+
+    def written(self, most):
+        """The policy of one entry that locks after most wrong ones, in each one's own words; 389 Directory Server's leaves out what is as
+        it is everywhere (three)."""
+        if self.shows == "ad":
+            return {"objectClass": ["msDS-PasswordSettings"], "msDS-LockoutThreshold": [most], "msDS-LockoutObservationWindow": [-self.forgets * 10 ** 7]}
+        if self.shows == "389":
+            # (It answers by the first of its two names for each that it is asked for.)
+            return {"objectClass": ["passwordPolicy"], "pwdLockout": ["on"], "pwdFailureCountInterval": [self.forgets],
+                    **({} if most == 3 else {"pwdMaxFailure": [most]})}
+        return {"objectClass": ["pwdPolicy"], "pwdLockout": ["TRUE"], "pwdFailureCountInterval": [self.forgets], "pwdMaxFailure": [most]}
+
+    def everyones(self):
+        """What stands for whoever has no policy of their own."""
         if self.shows == "openldap":
             most = {"objectClass": ["pwdPolicy"], "pwdLockout": ["TRUE"], "pwdFailureCountInterval": [self.forgets]}
             return {"cn=staff,ou=policies,dc=example,dc=test": {**most, "pwdMaxFailure": [self.lock_after]},
@@ -211,7 +242,7 @@ class Asked(socketserver.StreamRequestHandler):
         s, place, password = self.server, asked[1][1].decode(), asked[2][1].decode("utf-8", "replace")
         if place != READER:
             s.shown.append((place, password))
-        locked = s.lock_after and s.had(place) >= s.lock_after
+        locked = s.locks(place) and s.had(place) >= s.locks(place)
         if place and not locked and s.passwords.get(place) == password:
             s.wrong.pop(place, None)
             s.times.pop(place, None)

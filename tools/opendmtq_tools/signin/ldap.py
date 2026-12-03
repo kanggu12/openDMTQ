@@ -39,6 +39,8 @@ GROUP = ("(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUni
 # when it is asked for them: this many times at most.
 PART = re.compile(r";range=\d+-(\d+)\Z", re.I)
 PARTS_MOST = 40
+# The digits of a place in such a list: one that is longer is a number nobody reads.
+PART_DIGITS = 9
 
 # What the directories keep of a person's wrong passwords: Active Directory's count, when the last one was, whether they are locked
 # and the policy of their own; a password policy's times, lock and place (OpenLDAP); 389 Directory Server's count, when it begins
@@ -54,8 +56,16 @@ POLICY = ("pwdLockout", "pwdMaxFailure", "pwdFailureCountInterval", "pwdLockoutD
           "passwordLockout", "passwordMaxFailure", "passwordResetFailureCount")
 # Active Directory counts time in tenths of a microsecond, from 1601 on.
 AD_SECOND, AD_BEGAN = 10 ** 7, 11644473600
-# A length of time that Active Directory means none by.
-AD_NEVER = 366 * 86400
+# The most wrong passwords a directory can count or lock after (Active Directory's end). A number beyond it says nothing, and no
+# list is made as long as a directory says.
+COUNT_MOST = 65535
+# The wrong password that is taken for the one that locks a person whose own policy is there and is not shown: the second, which
+# is the fewest that a directory is set to.
+UNSEEN = 2
+# What 389 Directory Server locks after, and forgets after, where a policy that locks says neither.
+DS_FAILURES, DS_FORGETS = 3, 600
+# A length of time that is none: Active Directory means "never" by one, and no policy has a longer one.
+NEVER = 366 * 86400
 
 # How long an address that did not answer is tried last, in seconds: the next sign-ins go to the directory's other server.
 LAST_FOR = 60
@@ -310,7 +320,9 @@ class Directory:
                     mine = has.setdefault(name.split(";")[0].lower(), [])
                     mine += values or []
                     part = PART.search(name)
-                    if part:
+                    if part and len(part.group(1)) > PART_DIGITS:
+                        cut = True
+                    elif part:
                         rest, short = self._rest(one["dn"], name.split(";")[0], int(part.group(1)) + 1)
                         mine += rest
                         cut = cut or short
@@ -332,6 +344,8 @@ class Directory:
             if part is None:
                 # "range=3000-*": the last of them. No answer of the kind: not given.
                 return out, not given
+            if len(part.group(1)) > PART_DIGITS:
+                return out, True
             at = int(part.group(1)) + 1
         return out, True
 
@@ -548,34 +562,35 @@ class Directory:
         return self._lock_policy(has, root)
 
     def _lock_ad(self, has, root):
-        """Active Directory's: a policy of the person's own, else the domain's."""
+        """Active Directory's: a policy of the person's own, else the domain's. Everyone sees that somebody has one of their own, and
+        what it says is shown to administrators, unless somebody else was given the right."""
         own = text_of((has.get("msds-resultantpso") or [b""])[0])
         names = ("msDS-LockoutThreshold", "msDS-LockoutObservationWindow") if own else ("lockoutThreshold", "lockOutObservationWindow")
         said = self._read(own or root, names)
-        # (A length of time is a negative one there.)
-        window = abs(number(said, names[1]) or 0) // AD_SECOND
-        count, last = number(has, "badPwdCount"), (number(has, "badPasswordTime") or 0) / AD_SECOND - AD_BEGAN
-        return Lock(number(said, names[0]), window if window < AD_NEVER else 0, None if count is None else [last] * count, together=True,
+        limit, window = number(said, names[0], COUNT_MOST), _forgets(abs(number(said, names[1]) or 0) // AD_SECOND)
+        if own and limit is None:
+            limit, window = UNSEEN, 0
+        last = (number(has, "badPasswordTime") or 0) / AD_SECOND - AD_BEGAN
+        return Lock(limit, window, _each(number(has, "badPwdCount", COUNT_MOST), limit, last), together=True,
                     # What it works out of the lock and its length itself.
                     locked=bool((number(has, "msDS-User-Account-Control-Computed") or 0) & 0x10))
 
     def _lock_policy(self, has, root):
         """A password policy's: the person's own, else the one the directory uses for everyone."""
         own = text_of((has.get("pwdpolicysubentry") or [b""])[0])
-        # Which one OpenLDAP uses for everyone is in its configuration, which no service account sees: every one there is.
-        found = [self._read(own, POLICY)] if own else \
-            [one["attributes"] for one in self._if_shown(lambda: self.search(root, "(objectClass=pwdPolicy)", list(POLICY))[0], [])]
-        # 389 Directory Server has its own in the configuration too, and shows it to those it was told to.
-        found = [one for one in found if any(one.values())] or [self._read("cn=config", POLICY)]
-        policies = []
-        for one in found:
-            on = {text_of(v).lower() for name in ("pwdlockout", "passwordlockout") for v in one.get(name) or []}
-            if on:
-                most = number(one, "pwdMaxFailure") or number(one, "passwordMaxFailure") or 0
-                window = number(one, "pwdFailureCountInterval") or number(one, "passwordResetFailureCount") or 0
-                policies.append((most if "true" in on or "on" in on else 0, window, number(one, "pwdLockoutDuration") or 0))
+        if own:
+            # (What it is, which every entry that is shown says: one that locks nobody may have nothing else.)
+            found = [self._read(own, (*POLICY, "objectClass"))]
+        else:
+            # Which one OpenLDAP uses for everyone is in its configuration, which no service account sees: every one there is.
+            found = [one["attributes"] for one in self._if_shown(lambda: self.search(root, "(objectClass=pwdPolicy)", list(POLICY))[0], [])]
+            # 389 Directory Server has its own in the configuration too, and shows it to those it was told to.
+            found = [one for one in found if any(one.values())] or [self._read("cn=config", POLICY)]
         # The strictest of them.
+        policies = [_locks(one) for one in found if one.get("pwdlockout") or one.get("passwordlockout")]
         limit, window, lasts = min((one for one in policies if one[0]), default=(0 if policies else None, 0, 0))
+        if own and not any(found[0].values()):
+            limit, window = UNSEEN, 0
         now, locked_at, opens = time.time(), moment(has, "pwdAccountLockedTime"), moment(has, "accountUnlockTime")
         # (A time that is none, or one long past by its year: someone there has to open it.)
         locked = bool(has.get("pwdaccountlockedtime") and (not locked_at or not lasts or locked_at + lasts > now) or
@@ -583,9 +598,10 @@ class Directory:
         if has.get("passwordretrycount"):
             # 389 Directory Server's count, with the moment from which it begins anew.
             window, last = window or 1, moment(has, "retryCountResetTime") - (window or 1)
-            return Lock(limit, window, [last] * (number(has, "passwordRetryCount") or 0), together=True, locked=locked)
-        # One time for each. Without any it may be that none was wrong, or that they are not shown.
-        times = [moment({"at": [value]}, "at") for value in has.get("pwdfailuretime") or []]
+            return Lock(limit, window, _each(number(has, "passwordRetryCount", COUNT_MOST), limit, last), together=True, locked=locked)
+        # One time for each, the last ones of them (they are written so that they sort). Without any it may be that none was wrong,
+        # or that they are not shown.
+        times = [moment({"at": [value]}, "at") for value in sorted(has.get("pwdfailuretime") or [])[-(limit or 1):]]
         return Lock(limit, window, times or None, locked=locked)
 
     def stopped(self, dn):
@@ -634,10 +650,35 @@ def _is_text(typed):
         return False
 
 
-def number(has, name):
-    """An attribute's first value as a whole number, None for none."""
+def number(has, name, most=None):
+    """An attribute's first value as a whole number, None for none; with most, from 0 to that, and None for any other."""
     value = text_of((has.get(name.lower()) or [b""])[0])
-    return int(value) if re.fullmatch(r"-?[0-9]{1,20}", value) else None
+    found = int(value) if re.fullmatch(r"-?[0-9]{1,20}", value) else None
+    return found if found is None or most is None or 0 <= found <= most else None
+
+
+def _forgets(seconds):
+    """After how many seconds a directory forgets a wrong password, 0 for never."""
+    return seconds if 0 < seconds < NEVER else 0
+
+
+def _each(count, limit, last):
+    """The moments of count wrong passwords of which the last one's alone is known, no more of them than lock; None for no count."""
+    return None if count is None else [last] * min(count, limit or 0)
+
+
+def _locks(policy):
+    """What a password policy's attributes say: (the wrong password that locks, 0 for none; after how many seconds one is forgotten;
+    how long a lock lasts, 0 for until somebody opens it)."""
+    # (389 Directory Server knows each by two names, and answers by the one it was asked for.)
+    by = lambda *names: next((name for name in names if policy.get(name.lower())), "")
+    limit, window = by("pwdMaxFailure", "passwordMaxFailure"), by("pwdFailureCountInterval", "passwordResetFailureCount")
+    on = text_of((policy.get("pwdlockout") or policy.get("passwordlockout") or [b""])[0]).lower()
+    # "on" is its word, OpenLDAP's is TRUE; and in a policy of somebody's own it has only what was set there.
+    usual = (DS_FAILURES, DS_FORGETS) if on == "on" else (0, 0)
+    most = number(policy, limit, COUNT_MOST) if limit else usual[0]
+    forgets = number(policy, window) if window else usual[1]
+    return (most or 0) if on in ("true", "on") else 0, _forgets(forgets or 0), number(policy, "pwdLockoutDuration") or 0
 
 
 def moment(has, name):

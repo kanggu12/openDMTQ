@@ -219,6 +219,15 @@ A service on your own network may have an `http` address. One on the internet ha
 
 People sign in with their user name (`sena`), `sena@corp.example` or `CORP\sena`. Groups within groups count.
 
+Where some people have a password policy of their own (a fine-grained one, made in **Password Settings Container**),
+Active Directory tells every account that there is one, and what it says to administrators alone. One right shows it to
+the service account, so that [wrong passwords typed here](#wrong-passwords-in-a-directory) are stopped by that policy's
+number. On a domain controller, as a domain administrator:
+
+```
+dsacls "CN=Password Settings Container,CN=System,DC=corp,DC=example" /I:T /G "CORP\dmtq:GR"
+```
+
 ### OpenLDAP
 
 | Here | What it is |
@@ -251,11 +260,12 @@ A group is one under `cn=groups,cn=accounts`, by its name alone. Groups within g
 What never changes of a person is `nsUniqueId`.
 
 Where it locks people, it shows an account that reads it neither how nor what it has counted. Two rights let the service
-account see both, so that [no wrong password typed here locks anybody](#wrong-passwords-in-a-directory). On the entry of
-the whole directory (`dc=example,dc=com`), with the service account's own name in both:
+account see both, and the policies that some people or a part of the tree have of their own, so that
+[no wrong password typed here locks anybody](#wrong-passwords-in-a-directory). On the entry of the whole directory
+(`dc=example,dc=com`), with the service account's own name in both:
 
 ```
-aci: (targetattr="passwordRetryCount || retryCountResetTime || accountUnlockTime")(version 3.0; acl "OpenDMTQ reads the lock"; allow (read,search,compare) userdn="ldap:///uid=reader,dc=example,dc=com";)
+aci: (targetattr="passwordRetryCount || retryCountResetTime || accountUnlockTime || pwdPolicySubentry || objectClass || passwordLockout || passwordMaxFailure || passwordResetFailureCount")(version 3.0; acl "OpenDMTQ reads the lock"; allow (read,search,compare) userdn="ldap:///uid=reader,dc=example,dc=com";)
 ```
 
 and on `cn=config`:
@@ -338,12 +348,16 @@ Most directories lock a person after a number of wrong passwords, and one typed 
 
   | Directory | Shows them |
   | :--- | :--- |
-  | Active Directory | To every account. Each domain controller counts by itself: tries at another one are seen once the primary one has them |
-  | OpenLDAP | Where its access rules let the account read the password policy's entry and people's `pwdFailureTime` |
+  | Active Directory | To every account; what a policy of somebody's own says, with [one right](#active-directory). Each domain controller counts by itself: tries at another one are seen once the primary one has them |
+  | OpenLDAP | Where its access rules let the account read the password policies' entries, and people's `pwdFailureTime` and `pwdPolicySubentry` |
+  | FreeIPA | To its own administrators alone |
   | 389 Directory Server | With [two rights](#389-directory-server) |
 
-- In every directory, four wrong passwords of one person in 30 minutes (two in 389 Directory Server), typed at any of
-  this server's doors, are the last that are sent on before those 30 minutes are over. **More settings** has another
+- Where the service account sees that a person has a policy of their own and may not read it, one wrong password of
+  theirs is the last that is sent on, until that person has signed in there or the directory says that it has forgotten
+  it.
+- In every directory, four wrong passwords of one person in 30 minutes (two in FreeIPA and 389 Directory Server), typed at
+  any of this server's doors, are the last that are sent on before those 30 minutes are over. **More settings** has another
   number for it, up to 20 of them. Where the directory's limit is no higher than that number and cannot be read, wrong
   passwords typed here can lock somebody there.
 - Whoever knows a person's ID can use these tries up. The person then waits until the 30 minutes are over, at this
