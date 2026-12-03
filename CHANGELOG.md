@@ -6,6 +6,15 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+### Changed
+
+- `./opendmtq expose` keeps the port the server has (8791 on a new one), which is the port to forward on the router.
+  Before, it moved every server to 8790 unless `--port` named another. A server already on 8790 stays there, and
+  `./opendmtq expose --off` gives back the port it had before.
+- The admin pages show the server's version by the OpenDMTQ name once you are signed in, as the site's home page and the
+  PC client do, and everywhere it stands closer to the name.
+- The admin pages' cards say what they are for, and what there is for you to do, in a sentence or two.
+
 ## [0.12.0] - 2026-12-03
 
 OpenDMTQ 0.12.0 keeps a server's data in MySQL, MariaDB or PostgreSQL as well as in SQLite, with an optional Valkey or
