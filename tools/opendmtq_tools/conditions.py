@@ -314,7 +314,7 @@ def clean_record(asked, known, whats=(), most=0):
         out["value"] = whole(asked.get("value"), *limits[out["what"]], out["what"])
     given = {k: v for k, v in asked.items() if v not in (None, "", [])}
     if "song" in given:
-        out["song"] = whole(given["song"], 1, 2**31 - 1, "song")
+        out["song"] = whole(given["song"], 1, 2**31 - 1, "song", id=given["song"])
         if out["song"] not in known["songs"]:
             raise BadRule("song_gone", id=out["song"])
     for part, names in (("line", "lines"), ("signature", "signatures")):
@@ -348,7 +348,7 @@ def clean_rule(rule, kind, known):
     if rule["type"] == "record":
         return {**out, **clean_record(rule, known)}
     if "min" in limits:
-        out["value"] = whole(rule.get("value"), limits["min"], limits["max"], rule["type"])
+        out["value"] = whole(rule.get("value"), limits["min"], limits["max"], rule["type"], id=rule.get("value"))
         if rule["type"] == "quest" and out["value"] not in known["quests"]:
             raise BadRule("quest_gone", id=out["value"])
         if rule["type"] == "achievement" and out["value"] not in known["achievements"]:
@@ -359,8 +359,9 @@ def clean_rule(rule, kind, known):
 
 
 def clean_lock(lock, kind, known):
-    """A lock as it is sent, in its one shape: {mode, rules, keep_played, from_at, until_at}. "Nobody" and "given" say all there
-    is to say, so they stand alone: beside a rule that can open it, they are left out."""
+    """A lock as it is sent, in its one shape: {mode, rules, keep_played, from_at, until_at}. What is given is open whatever the rules
+    say, so where one rule is enough "given" and "nobody" are left out beside another; where all of them are needed, they would be no
+    part of them, and neither would a second price, as the game asks for one."""
     if not isinstance(lock, dict) or not isinstance(lock.get("rules"), list):
         raise BadRule("rules")
     rules = []
@@ -370,9 +371,14 @@ def clean_lock(lock, kind, known):
         if clean not in rules:
             rules.append(clean)
     real = [r for r in rules if r["type"] not in ("nobody", "given")]
+    every = lock.get("mode") == "all" and len(rules) > 1
+    if every and len(real) < len(rules):
+        raise BadRule("alone")
     rules = real or rules[:1]
     if not 1 <= len(rules) <= book()["most_rules"]:
         raise BadRule("many", high=book()["most_rules"])
+    if every and sum(r["type"] in ("max", "q") for r in rules) > 1:
+        raise BadRule("two_prices")
     top = book()["rules"]["date"]["max"]
     times = {k: None if lock.get(k) in (None, "") else whole(lock[k], 1, top, "time") for k in ("from_at", "until_at")}
     if None not in times.values() and times["until_at"] <= times["from_at"]:

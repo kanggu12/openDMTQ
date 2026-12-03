@@ -115,10 +115,21 @@ class Sent(unittest.TestCase):
         self.assertEqual(self.lock({"type": "plays", "value": 10, "song": 2}, keep_played=False, mode="all")["keep_played"], 0)
 
     def test_alone(self):
-        """What opens for nobody or as a gift alone says nothing beside a rule; the same rule twice is one."""
+        """What opens for nobody or as a gift alone says nothing beside a rule that is enough; the same rule twice is one."""
         level = {"type": "level", "value": 5}
         self.assertEqual(self.lock({"type": "nobody"}, level, {"type": "given"}, level)["rules"], [level])
         self.assertEqual(self.lock({"type": "given"}, {"type": "nobody"})["rules"], [{"type": "given"}])
+        self.assertEqual(self.lock({"type": "given"}, {"type": "given"}, mode="all")["rules"], [{"type": "given"}])
+
+    def test_all_of_them(self):
+        """Where all are needed, none is left out in silence, and the game asks for one price."""
+        level, money, q = {"type": "level", "value": 5}, {"type": "max", "value": 10}, {"type": "q", "value": 5}
+        for alone in ("given", "nobody"):
+            self.refused("alone", level, {"type": alone}, mode="all")
+        self.refused("two_prices", money, level, q, mode="all")
+        self.refused("two_prices", money, {"type": "max", "value": 11}, mode="all")
+        self.assertEqual(self.lock(money, level, money, mode="all")["rules"], [money, level])
+        self.assertEqual(self.lock(money, q)["rules"], [money, q])
 
     def test_refused(self):
         """Every wrong one is named by what is wrong with it."""
@@ -136,7 +147,10 @@ class Sent(unittest.TestCase):
         self.refused("song_gone", {"type": "plays", "value": 3, "song": 9})
         self.refused("line", {"type": "record", "line": 6})
         self.refused("signature", {"type": "record", "signature": "HARD"})
-        self.refused("quest_gone", {"type": "quest", "value": 8})
+        self.assertEqual(self.refused("quest_gone", {"type": "quest", "value": 8})["id"], 8)
+        # Out of every range it is still said which one.
+        self.assertEqual(self.refused("quest", {"type": "quest", "value": -4})["id"], -4)
+        self.assertEqual(self.refused("song", {"type": "record", "song": "x"})["id"], "x")
         self.refused("achievement_gone", {"type": "achievement", "value": 1})
         self.refused("time_order", {"type": "nobody"}, from_at=20, until_at=20)
         # Asked of more songs than there are, or of a chart no song has.

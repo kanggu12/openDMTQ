@@ -1695,7 +1695,7 @@ Locks songs, charts or items, or changes what opens them. The same for every tar
 Body (JSON):
 
 - `targets` (list of [Target](#target)): What to lock, 1 to 5,000 of them.
-- `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. nobody and given count alone: beside another rule they are left out.
+- `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. What is given is open whatever the rules say: with any, nobody and given are left out beside another rule; with all, they are refused there.
 - `mode` (string, optional): Whether any one of the rules opens it or all of them together. any when left out. One of `any`, `all`.
 - `keep_played` (boolean, optional): Whether it stays open for those who have a record on it. True when left out.
 - `from` (integer or string, or null, optional): The lock begins then (Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)); null or left out: now.
@@ -1713,6 +1713,8 @@ Refusals:
 - `400 bad_not_for`: A price (max, q) on a chart or an item: the game asks it for a song alone.
 - `400 bad_level`: A value outside the rule's range; the code is bad_ and the rule's type (bad_max, bad_plays, bad_score, bad_stars and so on).
 - `400 bad_no_chart`: The server has fewer songs of that kind than the rule asks for.
+- `400 bad_alone`: nobody or given beside another rule, with all.
+- `400 bad_two_prices`: Two prices (max, q) with all: the game asks for one.
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
@@ -1724,7 +1726,7 @@ What a lock would say and for how many players it would be open, with nothing ke
 Body (JSON):
 
 - `targets` (list of [Target](#target)): What it would lock.
-- `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. nobody and given count alone: beside another rule they are left out.
+- `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. What is given is open whatever the rules say: with any, nobody and given are left out beside another rule; with all, they are refused there.
 - `mode` (string, optional): Whether any one of the rules opens it or all of them together. any when left out. One of `any`, `all`.
 - `keep_played` (boolean, optional): Whether it stays open for those who have a record on it. True when left out.
 - `from` (integer or string, or null, optional): The lock begins then (Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)); null or left out: now.
@@ -1742,6 +1744,8 @@ Refusals:
 - `400 bad_not_for`: A price (max, q) on a chart or an item: the game asks it for a song alone.
 - `400 bad_level`: A value outside the rule's range; the code is bad_ and the rule's type (bad_max, bad_plays, bad_score, bad_stars and so on).
 - `400 bad_no_chart`: The server has fewer songs of that kind than the rule asks for.
+- `400 bad_alone`: nobody or given beside another rule, with all.
+- `400 bad_two_prices`: Two prices (max, q) with all: the game asks for one.
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
@@ -1878,11 +1882,11 @@ Refusals:
 - `400 bad_gift`: No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range.
 - `400 bad_gift_gone`: The server has no such song, chart or item.
 - `400 bad_gift_twice`: The same gift twice.
-- `400 bad_name`: A name past 40 letters.
+- `400 bad_name`: A name past 40 letters or of two lines.
 - `400 bad_text`: A text past 300 letters.
 - `400 bad_players`: some without players, or more than 500.
 - `404 player_not_found`: No such player.
-- `400 bad_level`: A level outside 1 to 99.
+- `400 bad_level`: A level outside 1 to 99, or one for a quest of another place than level.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
 - `400 line_full`: The place has 200 quests.
@@ -1922,11 +1926,11 @@ Refusals:
 - `400 bad_gift`: No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range.
 - `400 bad_gift_gone`: The server has no such song, chart or item.
 - `400 bad_gift_twice`: The same gift twice.
-- `400 bad_name`: A name past 40 letters.
+- `400 bad_name`: A name past 40 letters or of two lines.
 - `400 bad_text`: A text past 300 letters.
 - `400 bad_players`: some without players, or more than 500.
 - `404 player_not_found`: No such player.
-- `400 bad_level`: A level outside 1 to 99.
+- `400 bad_level`: A level outside 1 to 99, or one for a quest of another place than level.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
 - `400 line_full`: The other place has 200 quests.
@@ -1999,7 +2003,7 @@ Answer: `200` with [QuestList](#questlist).
 Refusals:
 
 - `404 place_not_found`: No such place.
-- `409 stale`: Not the quests the place has now.
+- `409 stale`: Not each of the quests the place has now, once; the message has their numbers.
 
 #### `PUT /game/quests/sets/{set}`
 

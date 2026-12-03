@@ -266,7 +266,13 @@ class Game:
 
     def price(self, charts, price):
         """game price."""
-        wanted = [t["id"] for t in self.targets([c if ":" in c else f"chart:{c}" for c in charts]) if t["kind"] == "chart"]
+        found = self.targets([f"chart:{c}" if c.replace(",", "").strip().isdigit() else c for c in charts])
+        for one in found:
+            if one["kind"] != "chart":
+                # A song's own are what was meant.
+                own = next((s["charts"] for s in self.choices()["songs"] if one["kind"] == "song" and s["id"] == one["id"]), [])
+                self.place.die(f"a price is a chart's, and {one['kind']}:{one['id']} is none" + (f": the song's are chart:{','.join(str(c['id']) for c in own)}" if own else ""))
+        wanted = [one["id"] for one in found]
         n = self.ask(("prices_set", {}, {"charts": wanted, "price": price}))[0]["changed"]
         self.place.ok(f"a play of {db.counted(n, 'chart', 'charts')} " + ("costs what the game's own table says" if price is None else f"costs {price:,} MAX POINT" if price else "costs nothing"))
         return 0

@@ -132,6 +132,9 @@ class GameCommandTest(unittest.TestCase):
         self.assertEqual(self.said("price", "chart:11", "0"), "ok a play of 1 chart costs nothing")
         self.assertRegex(self.said("prices"), r"chart:120 +Made 12 2 LINE EASY +1,500 MAX POINT +set here")
         self.assertEqual(self.said("price", "chart:11,120,121", "own"), "ok a play of 3 charts costs what the game's own table says")
+        # A song or an item has no price of a play: said with what the song's charts are.
+        for typed, words in (("song:3", "a price is a chart's, and song:3 is none: the song's are chart:30,31"), ("Made 3", "a price is a chart's, and song:3 is none"), ("item:90001", "a price is a chart's, and item:90001 is none")):
+            self.assertIn(words, self.run_it("price", typed, "5")[1])
 
     def test_quests(self):
         self.assertIn("Today", self.said("quest", "on", "daily") + " Today")
@@ -146,6 +149,10 @@ class GameCommandTest(unittest.TestCase):
         self.assertEqual(self.said("quest", "place", "weekly", "--each", "week", "--day", "friday", "--hour", "20"), "ok weekly: a new quest each Friday at 20:00")
         self.said("quest", "order", "weekly", str(number))
         self.assertEqual(self.said("quest", "done", str(number)), "Nobody has done it yet.")
+        self.assertEqual(self.run_it("quest", "order", "game", "99"), (1, "error The place has no quest of these numbers: 99."))
+        self.said("quest", "add", "--place", "weekly", "--goal", "clear")
+        self.assertEqual(self.run_it("quest", "order", "weekly", str(number)), (1, f"error The order is of every quest of the place. Missing: {number + 1}."))
+        self.assertEqual(self.run_it("quest", "change", str(number), "--level", "5"), (1, "error Only a quest of the place level has a level."))
         self.assertEqual(self.said("quest", "remove", str(number)), f"ok quest {number} is gone")
         self.assertEqual(self.run_it("quest", "on", "licences"), (1, "error New players start at level 99: no licence is above it."))
         self.assertEqual(self.run_it("quest", "on", "hourly"), (1, "error There is no such ready-made line."))

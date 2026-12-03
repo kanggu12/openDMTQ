@@ -7,6 +7,9 @@ STRINGS = {
         # -------- what cannot be kept of a lock, a quest or a mail: its rules, goals and gifts
         "goals.bad_type": "There is no such condition.",
         "goals.bad_not_for": "This condition is for songs alone.",
+        "goals.bad_alone": "A gift and 'nobody' cannot stand among conditions that are all needed.",
+        "goals.bad_two_prices": "Conditions that are all needed can have one price: MAX POINT or Q POINT.",
+        "goals.bad_no_number": "Its number is missing.",
         "goals.bad_rules": "Pick at least one condition.",
         "goals.bad_many": "One to {high} conditions fit.",
         "goals.bad_level_value": "A level is from {low} to {high}.",
@@ -40,6 +43,7 @@ STRINGS = {
         # -------- locks
         "goals.bad_target": "What is locked is a song, a chart or an item by its number.",
         "goals.bad_targets": "Pick 1 to {n} songs, charts or items.",
+        "goals.bad_charts": "Pick 1 to {n} charts.",
         "goals.no_target": "The server has no {id}.",
         "goals.bad_state": "It is open, closed or left to its lock.",
         # -------- quests
@@ -47,6 +51,10 @@ STRINGS = {
         "goals.no_quest": "There is no such quest.",
         "goals.bad_own_way": "{goal}: only this quest opens that song, so nobody could do it.",
         "goals.line_full": "One place holds {n} quests.",
+        "goals.no_level_here": "Only a quest of the place level has a level.",
+        "goals.order_missing": "The order is of every quest of the place. Missing: {ids}.",
+        "goals.order_gone": "The place has no quest of these numbers: {ids}.",
+        "goals.order_twice": "These are there twice: {ids}.",
         "goals.bad_each": "The next quest comes each day, each week or when the one before is done.",
         "goals.bad_day": "A day of the week is from 1 (Monday) to 7 (Sunday).",
         "goals.bad_hour": "An hour is from 0 to 23.",
@@ -89,6 +97,9 @@ STRINGS = {
         # -------- what cannot be kept of a lock, a quest or a mail: its rules, goals and gifts
         "goals.bad_type": "없는 조건입니다.",
         "goals.bad_not_for": "곡에만 쓸 수 있는 조건입니다.",
+        "goals.bad_alone": "모두 채워야 하는 조건에는 '선물'과 '아무도'를 함께 넣을 수 없습니다.",
+        "goals.bad_two_prices": "모두 채워야 하는 조건에는 MAX POINT와 Q POINT 중 하나만 넣을 수 있습니다.",
+        "goals.bad_no_number": "번호가 빠졌습니다.",
         "goals.bad_rules": "조건을 하나 이상 고르세요.",
         "goals.bad_many": "조건은 1개에서 {high}개까지 넣을 수 있습니다.",
         "goals.bad_level_value": "레벨은 {low}부터 {high}까지입니다.",
@@ -122,6 +133,7 @@ STRINGS = {
         # -------- locks
         "goals.bad_target": "잠글 것은 곡, 차트, 아이템의 번호로 고릅니다.",
         "goals.bad_targets": "곡, 차트, 아이템을 1개에서 {n}개까지 고르세요.",
+        "goals.bad_charts": "차트를 1개에서 {n}개까지 고릅니다.",
         "goals.no_target": "이 서버에는 {id} 항목이 없습니다.",
         "goals.bad_state": "열림, 잠김, 조건대로 중 하나입니다.",
         # -------- quests
@@ -129,6 +141,10 @@ STRINGS = {
         "goals.no_quest": "없는 퀘스트입니다.",
         "goals.bad_own_way": "{goal}: 이 퀘스트로만 열리는 곡이라 아무도 할 수 없는 목표입니다.",
         "goals.line_full": "한 자리에는 퀘스트를 {n}개까지 둘 수 있습니다.",
+        "goals.no_level_here": "레벨은 레벨 자리의 퀘스트에만 있습니다.",
+        "goals.order_missing": "순서에는 그 자리의 퀘스트가 모두 있어야 합니다. 빠진 번호: {ids}.",
+        "goals.order_gone": "그 자리에 없는 퀘스트 번호: {ids}.",
+        "goals.order_twice": "두 번 있는 번호: {ids}.",
         "goals.bad_each": "다음 퀘스트는 매일, 매주, 또는 앞의 퀘스트를 끝냈을 때 나옵니다.",
         "goals.bad_day": "요일은 1(월요일)부터 7(일요일)까지입니다.",
         "goals.bad_hour": "시각은 0시부터 23시까지입니다.",

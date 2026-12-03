@@ -113,6 +113,9 @@ def checked(con, sent, known, was=None):
     place_or_refuse(out["place"])
     if "words" in sent:
         words = sent["words"] if isinstance(sent["words"], dict) else {}
+        # The name is a row of the game's list, its text a window with room for more.
+        if any("\n" in text for text in goals.both_words(words.get("name"), NAME_MOST, "name").values()):
+            raise Refused(400, "bad_name", t("goals.one_line"))
         out["words"] = {part: said for part, said in (("name", goals.both_words(words.get("name"), NAME_MOST, "name")), ("text", goals.both_words(words.get("text"), TEXT_MOST, "text"))) if said}
     if "goals" in sent or was["goals"] is None:
         out["goals"] = goals.clean(quest_rules.clean_goals, sent.get("goals"), known.playable)
@@ -128,6 +131,8 @@ def checked(con, sent, known, was=None):
             out[part] = goals.moment(sent[name])
     if None not in (out["from_at"], out["until_at"]) and out["until_at"] <= out["from_at"]:
         raise Refused(400, "bad_time_order", t("goals.bad_time_order"))
+    if out["place"] != "level" and sent.get("level") is not None:
+        raise Refused(400, "bad_level", t("goals.no_level_here"))
     if out["place"] == "level":
         level = game.whole(sent.get("level", was["level"] or 1))
         if level is None or not 1 <= level <= game.LEVEL_TOP:
@@ -219,8 +224,11 @@ def order(place, ids):
 
     def work(tx):
         there = [q["id"] for q in read(tx) if q["place"] == place]
-        if sorted(there) != sorted(i for i in wanted if i is not None) or len(wanted) != len(there):
-            raise Refused(409, "stale", t("err.stale_form"))
+        # What is wrong with the order, by its numbers.
+        for words, wrong in (("goals.order_gone", [n for n in wanted if n not in there]), ("goals.order_twice", [n for n in there if wanted.count(n) > 1]),
+                             ("goals.order_missing", [n for n in there if n not in wanted])):
+            if wrong:
+                raise Refused(409, "stale", t(words, ids=", ".join("?" if n is None else str(n) for n in dict.fromkeys(wrong))))
         if wanted != there:
             for pos, number in enumerate(wanted):
                 tx.execute("UPDATE Quest SET pos = ? WHERE id = ?", (pos, number))

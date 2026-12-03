@@ -207,7 +207,9 @@ def prices():
 def set_price(charts, price):
     """Sets what a play of these charts costs in MAX POINT (0: nothing), or leaves it to the client's own table again (None). Returns how many."""
     known = goals.Known()
-    wanted = targets_of([{"kind": "chart", "id": c} for c in charts] if isinstance(charts, list) else [], known, must_be_there=price is not None)
+    if not isinstance(charts, list) or not 1 <= len(charts) <= goals.TARGETS_MOST:
+        raise Refused(400, "bad_target", t("goals.bad_charts", n=f"{goals.TARGETS_MOST:,}"))
+    wanted = targets_of([{"kind": "chart", "id": c} for c in charts], known, must_be_there=price is not None)
     n = None if price is None else game.whole(price)
     if price is not None and (n is None or not 0 <= n <= game.POINTS_MAX):
         raise Refused(400, "bad_amount", t("game.bad_amount"))

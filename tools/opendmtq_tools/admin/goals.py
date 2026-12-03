@@ -209,13 +209,18 @@ BAD = {"type": "goals.bad_type", "not_for": "goals.bad_not_for", "rules": "goals
        "line": "goals.bad_line", "signature": "goals.bad_signature", "stars": "goals.bad_stars", "count": "goals.bad_count", "no_chart": "goals.bad_no_chart",
        "date": "goals.bad_time", "time": "goals.bad_time", "time_order": "goals.bad_time_order", "goals": "goals.bad_goals", "gifts": "goals.bad_gifts", "gift": "goals.bad_gift",
        "gift_max": "goals.bad_gift_amount", "gift_q": "goals.bad_gift_amount", "gift_exp": "goals.bad_gift_amount", "gift_gone": "goals.bad_gift_gone",
-       "gift_twice": "goals.bad_gift_twice"}
+       "gift_twice": "goals.bad_gift_twice", "alone": "goals.bad_alone", "two_prices": "goals.bad_two_prices"}
 
 
 def bad_words(e):
     """What is wrong with a rule, a goal or a gift (conditions.BadRule), in the page's language, with its figures as the page writes them."""
     values = {name: f"{value:,}" if name in ("low", "high", "have") else value for name, value in e.values.items()}
-    return Refused(400, "bad_" + e.code, t(BAD[e.code], **{"id": "", **values}))
+    if "id" in values and BAD[e.code].endswith("_gone"):
+        # A number that was typed as anything else is said as it was typed, as far as it fits; without one, that it is missing.
+        values["id"] = str("" if values["id"] is None else values["id"]).strip()[:20].strip()
+        if not values["id"]:
+            return Refused(400, "bad_" + e.code, t("goals.bad_no_number"))
+    return Refused(400, "bad_" + e.code, t(BAD[e.code], **values))
 
 
 def clean(work, *args, **values):

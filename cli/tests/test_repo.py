@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -539,6 +540,27 @@ class OneWordingTest(unittest.TestCase):
             self.assertIn("the arrow beside the code opens the transfer code's input, which takes it with **Select**", text, page)
             for gone in ("CONNECT ACCOUNT", "RESTORE DATA"):
                 self.assertNotIn(gone, text, page)
+
+
+class GoalsGuideTest(unittest.TestCase):
+    def test_the_examples_are_commands_the_command_line_takes(self):
+        # Each line of the guide's block as it is typed, with conditions that go on what it names: a price is on a song alone, and was
+        # on a song and a chart together here, which the server refuses.
+        from opendmtq_cli import game
+        with open(os.path.join(ROOT, "docs", "goals.md"), encoding="utf-8") as f:
+            lines = re.findall(r"^\./opendmtq (game.*)$", f.read(), re.M)
+        with open(os.path.join(ROOT, "server", "schema", "goals.json"), encoding="utf-8") as f:
+            rules = json.load(f)["rules"]
+        self.assertGreater(len(lines), 15)
+        parser = argparse.ArgumentParser()
+        game.add_commands(parser.add_subparsers(), lambda name, args: (name, args))
+        for line in lines:
+            with self.subTest(line):
+                args = parser.parse_args(shlex.split(line, comments=True))
+                if line.startswith("game lock "):
+                    kinds = {what.split(":")[0].rstrip("s") if re.fullmatch(r"(song|chart|item):[0-9,]+|songs|items", what) else "song" for what in args.what}
+                    for rule in game.Game.rules(args):
+                        self.assertTrue(kinds <= set(rules[rule["type"]]["for"]), rule)
 
 
 class WeightsTest(unittest.TestCase):

@@ -32,6 +32,9 @@ together.
 - **As a condition comes to hold**, the player's game shows a line over the song list with the names.
 - A play of something closed is not kept.
 
+With several conditions any one of them is enough, or all are needed. What a player was given is open to them whatever the
+others say, so a gift cannot be one of several that are all needed; and the game asks for one price, so those have one at most.
+
 A lock may begin and end at a time. The same lock goes on many songs at once.
 
 What **a play of a chart** costs is the game's own (a few charts cost some MAX POINT) until the owner sets another price, or
@@ -89,7 +92,8 @@ a lock shows three charts there, without EASY; the new ones show all four.
 ./opendmtq game songs planes                        # songs by their titles, with their numbers and their charts'
 
 ./opendmtq game lock "Paper Planes" --level 20
-./opendmtq game lock song:12,15 chart:120 --record grade=A,line=4,count=10 --max 5000 --look
+./opendmtq game lock song:12,15 --record grade=A,line=4,count=10 --max 5000 --look
+./opendmtq game lock chart:120 --record grade=A,count=10 --plays 200 --every
 ./opendmtq game lock songs --nobody                 # every song closed
 ./opendmtq game locks
 ./opendmtq game unlock song:12                      # --all: everything

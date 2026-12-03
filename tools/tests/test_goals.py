@@ -149,6 +149,11 @@ class LocksTest(unittest.TestCase):
             self.assertEqual(e.sentence(), "A level is from 1 to 99.")
             e = self.refused("bad_no_chart", locks.save, ["song:1"], {"rules": [{"type": "record", "stars": 10, "count": 20}]})
             self.assertEqual(e.sentence(), "Songs of that kind to play here: 9.")
+            # Numbers no quest, song or achievement can have are said like those that are not there.
+            for rule, code, said in (({"type": "quest", "value": 0}, "bad_quest", "There is no quest 0."), ({"type": "achievement", "value": -1}, "bad_achievement", "This server gives no achievement -1."),
+                                     ({"type": "plays", "value": 5, "song": 10 ** 12}, "bad_song", "There is no song 1000000000000 to play."), ({"type": "quest", "value": "the first one there ever was"}, "bad_quest", "There is no quest the first one there."),
+                                     ({"type": "quest"}, "bad_quest", "Its number is missing.")):
+                self.assertEqual(self.refused(code, locks.save, ["song:1"], {"rules": [rule]}).sentence(), said)
             # Every code a check gives has its words, in both languages with the same figures.
             for code, key in goals.BAD.items():
                 for lang in ("en", "ko"):
@@ -350,6 +355,27 @@ class QuestsTest(unittest.TestCase):
             self.assertEqual([q["can"] for q in self.place("game")["quests"]], [False, False])
             locks.remove()
             self.assertEqual([q["can"] for q in self.place("game")["quests"]], [True, True])
+
+    def test_what_is_no_quest_and_no_order_says_why(self):
+        def said(code, work, *args):
+            with self.assertRaises(Refused) as caught:
+                work(*args)
+            self.assertEqual(caught.exception.code, code)
+            return caught.exception.sentence()
+        with Server():
+            ids = [quests.save(None, {"goals": [{"what": "clear"}]})["id"] for _ in range(4)]
+            for wanted, words in ((ids[1:3], f"The order is of every quest of the place. Missing: {ids[0]}, {ids[3]}."), ([*ids, 99], "The place has no quest of these numbers: 99."),
+                                  ([*ids, ids[0]], f"These are there twice: {ids[0]}."), ([], f"The order is of every quest of the place. Missing: {', '.join(map(str, ids))}.")):
+                self.assertEqual(said("stale", quests.order, "game", wanted), words)
+            # A level where there are none was kept nowhere; null is what every other place's quest has.
+            self.assertEqual(said("bad_level", quests.save, ids[0], {"level": 5}), "Only a quest of the place level has a level.")
+            self.assertEqual(said("bad_level", quests.save, None, {"goals": [{"what": "clear"}], "level": 5}), "Only a quest of the place level has a level.")
+            self.assertIsNone(quests.save(ids[0], {"level": None})["level"])
+            self.assertEqual(quests.save(ids[0], {"place": "level", "level": 5})["level"], 5)
+            self.assertIsNone(quests.save(ids[0], {"place": "game"})["level"])
+            # A name is a row of the game's list; the text has room.
+            self.assertEqual(said("bad_name", quests.save, ids[0], {"words": {"name": {"en": "Two\nlines"}}}), "It is one line in the game's list.")
+            self.assertEqual(quests.save(ids[0], {"words": {"name": {"en": " One\n"}, "text": {"en": "Two\nlines"}}})["text"]["en"], "Two\nlines")
 
     def test_order_rule_and_what_they_begin_anew(self):
         with Server() as inst:

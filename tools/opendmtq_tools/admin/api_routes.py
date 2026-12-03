@@ -96,7 +96,7 @@ RECORD_WHAT = ["clear", "grade", "all_combo", "perfect", "score", "accuracy"]
 # The day and hour of a body: as the answers have it, or as a person writes it.
 MOMENT = "Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)"
 LOCK_BODY = [
-    Field("rules", "[LockRule]", "What opens it, 1 to 5 of them. nobody and given count alone: beside another rule they are left out."),
+    Field("rules", "[LockRule]", "What opens it, 1 to 5 of them. What is given is open whatever the rules say: with any, nobody and given are left out beside another rule; with all, they are refused there."),
     Field("mode", "string", "Whether any one of the rules opens it or all of them together. any when left out.", enum=["any", "all"], optional=True),
     Field("keep_played", "boolean", "Whether it stays open for those who have a record on it. True when left out.", optional=True),
     Field("from", "value", f"The lock begins then ({MOMENT}); null or left out: now.", nullable=True, optional=True),
@@ -106,6 +106,7 @@ LOCK_BAD = [(400, "bad_target", "No target, more than 5,000, or one that is no s
             (400, "bad_not_for", "A price (max, q) on a chart or an item: the game asks it for a song alone."),
             (400, "bad_level", "A value outside the rule's range; the code is bad_ and the rule's type (bad_max, bad_plays, bad_score, bad_stars and so on)."),
             (400, "bad_no_chart", "The server has fewer songs of that kind than the rule asks for."),
+            (400, "bad_alone", "nobody or given beside another rule, with all."), (400, "bad_two_prices", "Two prices (max, q) with all: the game asks for one."),
             (400, "bad_quest_gone", "No such quest; bad_song_gone and bad_achievement_gone likewise."),
             (400, "bad_time", "A time that is none."), (400, "bad_time_order", "until is not after from.")]
 QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "No such result of a play; a value outside its range is bad_ and what was asked (bad_score, bad_count)."),
@@ -113,8 +114,8 @@ QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "
              (400, "bad_own_way", "A goal on a song that only this quest opens, which nobody could do."),
              (400, "bad_gifts", "More than 3 gifts."), (400, "bad_gift", "No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range."),
              (400, "bad_gift_gone", "The server has no such song, chart or item."), (400, "bad_gift_twice", "The same gift twice."),
-             (400, "bad_name", "A name past 40 letters."), (400, "bad_text", "A text past 300 letters."), (400, "bad_players", "some without players, or more than 500."),
-             (404, "player_not_found", "No such player."), (400, "bad_level", "A level outside 1 to 99."), (400, "bad_time", "A time that is none."),
+             (400, "bad_name", "A name past 40 letters or of two lines."), (400, "bad_text", "A text past 300 letters."), (400, "bad_players", "some without players, or more than 500."),
+             (404, "player_not_found", "No such player."), (400, "bad_level", "A level outside 1 to 99, or one for a quest of another place than level."), (400, "bad_time", "A time that is none."),
              (400, "bad_time_order", "until is not after from.")]
 WHO = ["all", "new", "some"]
 
@@ -1984,7 +1985,7 @@ ROUTES = [
           errors=[(404, "place_not_found", "No such place."), (400, "bad_body", "None of the three was sent."), (400, "bad_day", "A day outside 1 to 7."), (400, "bad_hour", "An hour outside 0 to 23.")]),
     Route("PUT", "/game/quests/places/{place}/order", "write", "quests_order", "Quests", "Puts a place's quests in another order.",
           body=[Field("quests", "[integer]", "The ids of all of the place's quests, in their new order.")], answer="QuestList",
-          errors=[(404, "place_not_found", "No such place."), (409, "stale", "Not the quests the place has now.")]),
+          errors=[(404, "place_not_found", "No such place."), (409, "stale", "Not each of the quests the place has now, once; the message has their numbers.")]),
     Route("PUT", "/game/quests/sets/{set}", "write", "quests_set", "Quests", "Turns a ready-made line of quests on or off.",
           "On: its quests go into its place, whose other ready-made lines go off; one's own quests there stay as they are. Off: what players did stays.",
           body=[Field("on", "boolean", "On or off.")], answer="QuestList",
