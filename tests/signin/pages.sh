@@ -7,6 +7,7 @@
 # measurers and takes a picture of every state.
 #
 # Usage: tests/signin/pages.sh [scene ...]   (none: every scene. SHOTS=folder keeps the pictures; LANGS=ko,en; VIEWS=1280,360; SCALE=2;
+#                                           HEIGHT=860;
 #                                           NAME_PREFIX, TAG, SUBNET (default: Docker's choice); KEEP=1 leaves the two services
 #                                           up; NO_BUILD=1 uses the images opendmtq-server:$TAG and opendmtq-tools:$TAG as they
 #                                           are; BROWSER_IMAGE as tests/ui/run.sh's)
@@ -87,7 +88,7 @@ done
 
 status=0
 docker run --rm --name "$NAME_PREFIX-browser" --network "$NET" --cpus 3 --memory 2g -e ADMIN="http://$ADMIN_IP:8000" \
-  -e SITE="http://$SITE_IP:8080" -e UI=/tests/ui -e OUT=/out -e LANGS="${LANGS:-ko,en}" -e VIEWS="${VIEWS:-1280,360}" -e SCALE="${SCALE:-1}" \
+  -e SITE="http://$SITE_IP:8080" -e UI=/tests/ui -e OUT=/out -e LANGS="${LANGS:-ko,en}" -e VIEWS="${VIEWS:-1280,360}" -e SCALE="${SCALE:-1}" -e HEIGHT="${HEIGHT:-860}" \
   -e NODE_PATH=/usr/src/app/node_modules -v "$ROOT/tests:/tests:ro" -v "$SHOTS:/out" \
   --entrypoint node "$BROWSER_IMAGE" /tests/signin/look.js "$@" || status=$?
 if [ "$status" -ne 0 ]; then

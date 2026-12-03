@@ -4,7 +4,7 @@
 // and held to the page's rules: one main button on the screen, an open sheet on top, the steps' parts following the choice.
 // The sign-in pages, the page between a service and this server and the Accounts page's links are look_doors.js's.
 //   node look.js [scene ...]     the scenes to look at (none: all). Reads ADMIN, OUT (pictures), UI (tests/ui), LANGS, VIEWS,
-//                                SCALE (2: the laptop's pictures twice as fine, for a guide).
+//                                SCALE and HEIGHT (the laptop's pictures twice as fine, or higher, for a guide).
 // Prints PASS and FAIL lines; exit status 1 when one failed.
 const puppeteer = require('puppeteer');
 const fs = require('fs');
@@ -17,7 +17,7 @@ const UI = process.env.UI || '/ui';
 const only = process.argv.slice(2);
 const measurers = `${fs.readFileSync(path.join(UI, 'layout.js'), 'utf8')}\n${fs.readFileSync(path.join(UI, 'spacing.js'), 'utf8')}`;
 const VIEWS = [
-  { tag: '1280', width: 1280, height: 860, scale: Number(process.env.SCALE || 1) },
+  { tag: '1280', width: 1280, height: Number(process.env.HEIGHT || 860), scale: Number(process.env.SCALE || 1) },
   { tag: '360', width: 360, height: 780, scale: 2, mobile: true },
   { tag: '768', width: 768, height: 1024, scale: 1, mobile: true },
   { tag: '1024', width: 1024, height: 768, scale: 1 },
@@ -197,6 +197,8 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await shot('signin-add-2-where-empty');
         await type('input[name=keycloak_address]', 'https://auth.example.com');
         await type('input[name=keycloak_realm]', 'studio');
+        // (The red edge of the empty field fades.)
+        await pause(300);
         await shot('signin-add-2-where-typed');
         // Enter goes on, as Next does.
         await page.keyboard.press('Enter');
