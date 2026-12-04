@@ -6,7 +6,6 @@ require __DIR__ . '/lib.php';
 require_sign_in();
 
 $db = db();
-$everyone = array_values(array_filter($db ? players($db) : [], fn($p) => $p['charts'] > 0));
 // Sort keys a visitor can pick (with their tab labels); total best score is the default. "This month" is the game's
 // own ranking, which starts anew each month.
 $sorts = ['total' => t('nav.total'), 'month' => t('nav.month'), 's_count' => t('nav.s'), 'perfect' => t('nav.perfect'), 'charts' => t('nav.charts')];
@@ -18,7 +17,11 @@ if ($month) {
     // before, for the hall of fame under the table.
     $players = ($db && has_playlog($db)) ? month_players($db, odq_month_start(), PHP_INT_MAX) : [];
     $past_months = ($db && has_playlog($db)) ? past_months($db) : [];
+    // Of everybody's bests this tab shows nothing: they are not added up for it, only whether there are any is asked when this month has no player.
+    $anybody = $players || ($db && anybody_played($db));
 } else {
+    $everyone = array_values(array_filter($db ? players($db) : [], fn($p) => $p['charts'] > 0));
+    $anybody = (bool)$everyone;
     // Then by total, then the older account first (lower id), as on every other page: PHP 7.4's sort
     // is not stable, so equal players would otherwise swap places between visits.
     usort($everyone, fn($a, $b) => [$b[$sort], $b['total'], $a['id']] <=> [$a[$sort], $a['total'], $b['id']]);
@@ -50,7 +53,7 @@ page_header(t('rank.title'), 'ranking');
   <?php // This month's line says when it starts anew, in the server's own time. ?>
   <?= masthead('RANKINGS', $month ? t('rank.line.month', ['when' => month_moment(odq_month_start(-1))]) : t('rank.line.' . $sort)) ?>
   <?php // Nothing to put in order: no tabs above the message. ?>
-  <?php if ($everyone): ?>
+  <?php if ($anybody): ?>
     <p class="tabs">
       <?php foreach ($sorts as $key => $label): ?>
         <a href="?sort=<?= $key ?>"<?= $key === $sort ? ' class="on" aria-current="true"' : '' ?>><?= $label ?></a>
@@ -79,7 +82,7 @@ page_header(t('rank.title'), 'ranking');
   <section class="card">
     <?php if (!$db): ?>
       <?= no_rankings() ?>
-    <?php elseif (!$everyone): ?>
+    <?php elseif (!$anybody): ?>
       <div class="empty"><p><?= t('rank.empty') ?></p><div class="btn-line"><a class="btn btn-primary" href="/opendmtq/download.php"><?= t('nav.download') ?></a></div></div>
     <?php elseif (!$players): ?>
       <?php // What nobody has yet, by its name. ?>

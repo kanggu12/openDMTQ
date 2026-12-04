@@ -215,6 +215,12 @@ function players(OdqDb $db): array
     return $rows;
 }
 
+/* Whether any player with an account has a best: what players() would say of everybody, without adding anything up. */
+function anybody_played(OdqDb $db): bool
+{
+    return (bool)rows($db, "SELECT p.user_id FROM Play p WHERE p.user_id IN (SELECT guid FROM (" . PLAYER_ROWS . ") AS r) LIMIT 1", [':check' => CHECK_UDID]);
+}
+
 /* A moment of the server's clock in the page's words: "1 Dec at 09:00", "12월 1일 9:00". */
 function month_moment(int $at): string
 {

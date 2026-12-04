@@ -338,6 +338,8 @@ check_same('PAGE-319 for it was worked out again', 4, $ask($last));
 $db->run("DELETE FROM Member WHERE guid = '5102'");
 check_same('PAGE-319 nor one who was deleted', [5103, 3600000000], $first()[0]);
 check_same('PAGE-319 whatever was left of their plays', [5, 5], [$ask($last), $ask($last)]);
+check_same('PAGE-319 whether anybody has a best at all is asked without adding them up', [true, true],
+    [anybody_played($db), count(array_filter(players($db), fn($p) => $p['charts'] > 0)) > 0]);
 $db->run('DELETE FROM PlayLog WHERE user_id IN (5102, 5103)');
 $db->run("DELETE FROM Member WHERE guid = '5103'");
 

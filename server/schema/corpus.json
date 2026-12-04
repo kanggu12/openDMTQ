@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "835f3320",
+ "commit": "33f1469d",
  "dialects": [
   "mysql",
   "mariadb",
@@ -2531,12 +2531,21 @@
    "sqlite_only": true
   },
   {
+   "sqlite": "SELECT p.user_id FROM Play p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
+   "mysql": "SELECT p.user_id FROM Play p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
+   "mariadb": "SELECT p.user_id FROM Play p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
+   "pgsql": "SELECT p.user_id FROM \"Play\" p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
+   "where": [
+    "server/portal/ranking_lib.php:221"
+   ]
+  },
+  {
    "sqlite": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                COALESCE(a.avg_judgement, 0) AS avg_judgement\n           FROM ({PLAYER_ROWS}) m\n           LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM Play p WHERE p.user_id = :guid GROUP BY p.user_id) a\n             ON a.user_id = m.guid\n          WHERE m.guid = :guid",
    "mysql": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                COALESCE(a.avg_judgement, 0) AS avg_judgement\n           FROM ({PLAYER_ROWS}) m\n           LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM Play p WHERE p.user_id = :guid GROUP BY p.user_id) a\n             ON a.user_id = m.guid\n          WHERE m.guid = :guid",
    "mariadb": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                COALESCE(a.avg_judgement, 0) AS avg_judgement\n           FROM ({PLAYER_ROWS}) m\n           LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM Play p WHERE p.user_id = :guid GROUP BY p.user_id) a\n             ON a.user_id = m.guid\n          WHERE m.guid = :guid",
    "pgsql": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                COALESCE(a.avg_judgement, 0) AS avg_judgement\n           FROM ({PLAYER_ROWS}) m\n           LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM \"Play\" p WHERE p.user_id = :guid GROUP BY p.user_id) a\n             ON a.user_id = m.guid\n          WHERE m.guid = :guid",
    "where": [
-    "server/portal/ranking_lib.php:330"
+    "server/portal/ranking_lib.php:336"
    ]
   },
   {
