@@ -68,7 +68,11 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
     // A page at a moment of the server.
     const at = async (where, moment) => {
       await settled();
-      if (moment) await page.goto(`${A}/looks/${moment}`, { waitUntil: 'domcontentloaded' });
+      // (A sheet that closes at this very moment takes its step out of the history over the page asked for: asked for once more then.)
+      if (moment) await page.goto(`${A}/looks/${moment}`, { waitUntil: 'domcontentloaded' }).catch(async () => {
+        await pause(500);
+        await page.goto(`${A}/looks/${moment}`, { waitUntil: 'domcontentloaded' });
+      });
       await page.goto(`${A}${where}`, { waitUntil: 'networkidle0' });
       await page.evaluate(() => document.fonts.ready);
       presses = 0;
@@ -578,8 +582,25 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
       await measure('a price that is touched');
       await press('#price-panel [value=set]');
       await says('the list says how many charts have a price of their own', '#song-4 .song-charts', en() ? '1 paid' : '1개 유료');
-      const back = await page.waitForFunction(() => document.activeElement.matches('#charts-sheet .chart-tile input'), { timeout: 4000 }).then(() => true, () => false);
-      check(`${tag} the keyboard is back at the chart`, back, await focused());
+      const back = () => page.waitForFunction(() => document.activeElement.matches('#charts-sheet .chart-tile input'), { timeout: 4000 }).then(() => true, () => false);
+      check(`${tag} the keyboard is back at the chart`, await back(), await focused());
+      // The charts come again at once, before the browser has drawn the page without the key that was pressed.
+      await page.evaluate(async () => {
+        const own = window.fetch, sheet = document.getElementById('charts-sheet'), body = new FormData();
+        body.append('csrf', document.querySelector('input[name=csrf]').value);
+        body.append('target', sheet.songs.join(' '));
+        const charts = await (await own(sheet.dataset.charts, { method: 'POST', body })).text();
+        window.fetch = (url, how) => String(url) === sheet.dataset.charts ? Promise.resolve({ ok: true, text: () => Promise.resolve(charts) }) : own(url, how);
+      });
+      await press('#charts-sheet .chart-tile:has(input)');
+      if (!await page.$('#charts-sheet .chart-tile input:checked')) await press('#charts-sheet .chart-tile');
+      await press('#charts-sheet [data-price]');
+      await type('#price-panel [name=price]', '400');
+      await page.focus('#price-panel [value=set]');
+      await press('#price-panel [value=set]');
+      await page.waitForFunction(() => document.getElementById('price-panel').hidden, { timeout: 8000 });
+      await pause(300);
+      check(`${tag} so it is when they come at once`, await back(), await focused());
     };
     // What a lock is chosen from is the page's as it is now: a quest that was just put in is there without the page loaded again, and
     // the sheet of items opens with nothing ticked.

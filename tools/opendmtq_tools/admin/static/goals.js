@@ -777,6 +777,8 @@
     const open = $('dialog[data-charts][open]');
     if (!open) return;
     price(open, false);
+    // The key pressed in it is hidden now and keeps the focus until the page is drawn again: given up here, as the charts may be back before.
+    if (!document.activeElement.checkVisibility()) document.activeElement.blur();
     // Its charts came anew: the keyboard is back at the one that was ticked last.
     charts(open, open.songs).then(() => { if (!open.contains(document.activeElement)) (lastTick(open) || $('.sheet-close', open)).focus({ preventScroll: true }); });
   });
