@@ -39,15 +39,19 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   stayed, and thirty players reset one after another pushed out the daily backups and the one from before an update.
 - Stopping the server leaves its SQLite database in one file. Before, what was played last stayed beside it in `dmtq.db3-wal`, and a
   `dmtq.db3` that was copied or put aside alone lacked it; the guide's way back to the release before moves them together now.
-- An update with Docker takes away the images it replaced, and `uninstall` every image built or downloaded for the server. Before, each
-  release left about a gigabyte behind, and each start built images of the same programs that nothing used.
+- An update with Docker takes away the images it replaced, and `uninstall` every image built or downloaded for the server, but for
+  those that another program's containers use. Before, each release left about a gigabyte behind, and each start built images of the
+  same programs that nothing used.
 - A damaged SQLite database with Docker, whatever happened to the file: `./opendmtq up` names the newest backup that puts the data
   back, and `./opendmtq restore` puts it back and keeps the damaged file beside it. Before, `up` showed SQLite's own words, and
   `restore`, `repair` and `backup` ended in a Python error.
 - With another program on the server's port, the start says which one it is and how to move the server, before anything runs.
   Before, Docker's own words came, and the next start failed too with the port free again; a host install guessed after five tries.
+- `./opendmtq down` and `uninstall` take the database and the cache that Docker runs beside the server with the rest. Before,
+  `uninstall` could leave them running, with their data deleted under them.
 - An API token that was revoked stays revoked. Before, it worked again when the players, scores and accounts were deleted and a
   backup from before was restored.
+- `./opendmtq up` fetches a release's image that `.env` names and that is not on the computer. Before, it stopped there.
 - A full disk is said as one by a start, a backup and a restore. Before, some said "disk I/O error", or nothing that helps.
 - Every command of `./opendmtq` and `OpenDMTQ.exe` says the same before the setup (what to run first), and every one that needs
   Docker the same where Docker is missing, does not run or may not be used by this user. Before, many ended in a Python error, or

@@ -57,6 +57,7 @@ printf 'OPENDMTQ_SERVER_IMAGE=ghcr.io/kanggu12/opendmtq-server:1.2.3\nOPENDMTQ_T
 ```
 
 Those two lines in `.env` tell `./opendmtq` to run these images instead of building its own, which would need the internet.
+With internet, `./opendmtq up` fetches an image named there that is not on the computer.
 The tools image holds the runtime for newer phones.
 
 ## Kubernetes

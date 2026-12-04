@@ -5,6 +5,7 @@ delete-data, repair and uninstall (cli/opendmtq_cli/app.py), and the host instal
 import importlib
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ from unittest import mock
 
 from opendmtq_cli import app, system
 
-from .sandbox import Sandbox, done, game_database
+from .sandbox import DOWN, Sandbox, done, game_database
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -192,6 +193,11 @@ class Images:
             lambda cmd, **k: done(0, "".join(f"{one}\n" for one in self.labelled if self.images.get(one) == [])))
         sb.programs[("docker", "image", "rm")] = self.remove
         sb.programs[("docker", "image", "inspect")] = done(0)
+        sb.programs[("docker", "image", "inspect", "-f", "{{.Id}}")] = self.named
+
+    def named(self, cmd, **kwargs):
+        one = next((i for i, names in self.images.items() if cmd[-1] in (i, *names)), None)
+        return done(0, f"{one}\n") if one else done(1)
 
     def remove(self, cmd, **kwargs):
         said, code = "", 0
@@ -245,6 +251,52 @@ class OldImagesTest(unittest.TestCase):
             # The name somebody gave one stays with them, and so does the one another server's container is made from.
             self.assertEqual(docker.images, {"sha256:t1": ["mine:kept"], "sha256:m1": ["mariadb:1"], "sha256:s2": ["ghcr.io/x/server:2"],
                                              "sha256:t2": ["ghcr.io/x/tools:2"], "sha256:m2": ["mariadb:2"]})
+
+    def test_another_servers_stay_and_those_before_a_stop_go(self):
+        # CLI-349: the same release twice on one PC; this one is updated while the other one runs, and while down had taken this one's
+        # containers: what ran until then is noted, in data/state.
+        images = lambda: {"sha256:s1": ["ghcr.io/x/server:1"], "sha256:t1": ["ghcr.io/x/tools:1"], "sha256:s2": ["ghcr.io/x/server:2"],
+                          "sha256:t2": ["ghcr.io/x/tools:2"]}
+        ran = lambda n: {"server": (f"sha256:s{n}", f"ghcr.io/x/server:{n}"), "admin": (f"sha256:t{n}", f"ghcr.io/x/tools:{n}")}
+        for others, left in (({"theirs": ran(1)["server"]}, {"sha256:s1", "sha256:s2", "sha256:t2"}), ({}, {"sha256:s2", "sha256:t2"})):
+            with self.subTest(others), Sandbox() as sb:
+                docker = Images(sb, images(), {**ran(1), **others})
+                os.makedirs(os.path.join(sb.data, "state"))
+                system.note_images(stopping=True)
+                docker.ran = dict(others)
+                # The next start, a run of its own.
+                with mock.patch.object(system, "_ran", {}):
+                    system.note_images()
+                    docker.ran = {**ran(2), **others}
+                    system.drop_old_images()
+                self.assertEqual(set(docker.images), left)
+                self.assertNotIn("images.json", os.listdir(os.path.join(sb.data, "state")))
+
+    def test_one_named_in_env_is_fetched(self):
+        # CLI-349: a release image that is not here is fetched by the start, for the processor compose.yaml says; where it cannot be, the way to
+        # bring it, with what Docker said. (Before: refused, also where Docker had only to be asked.)
+        env_text = "PUBLIC_HOST=192.168.0.10\nOPENDMTQ_SERVER_IMAGE=ghcr.io/x/server:2\nOPENDMTQ_TOOLS_IMAGE=ghcr.io/x/tools:2\n"
+        for there in (True, False):
+            with self.subTest(there), Sandbox(env_text) as sb:
+                have, pulled = {"ghcr.io/x/tools:2"}, []
+                sb.programs[("docker", "image", "inspect")] = lambda cmd, **k: done(0 if cmd[-1] in have else 1)
+
+                def compose(*args, **kwargs):
+                    if "pull" in args:
+                        pulled.append(args)
+                        if there:
+                            have.add("ghcr.io/x/server:2")
+                            return done()
+                        return done(18, "", "dial tcp: lookup ghcr.io: no such host\n")
+                    self.fail(args)
+                with mock.patch.object(system, "compose", compose):
+                    status = sb.call(lambda args: system.build("server", "tools", profile="tools"))
+                self.assertEqual(pulled, [("--profile", "tools", "pull", "server")])
+                self.assertIn("Fetching the image ghcr.io/x/server:2, named in .env", sb.output())
+                self.assertEqual(status, 0 if there else 1)
+                if not there:
+                    self.assertIn("the image ghcr.io/x/server:2, named in .env, is not here and could not be fetched (dial tcp: lookup ghcr.io: no such host): "
+                                  "docker load or docker pull it first (docs/closed-network.md)", sb.output())
 
     def test_up_does_it_once_the_server_answers_and_a_failed_one_not(self):
         for healthy in (True, False):
@@ -306,8 +358,39 @@ class UninstallTest(unittest.TestCase):
             self.assertEqual(self.docker.images, {"sha256:other": ["nginx:2"]})
             self.assertEqual(sorted(os.listdir(root)), [".env", "data"])
             self.assertTrue(os.path.isfile(os.path.join(root, "data", "state", "dmtq.db3")))
-            self.assertIn(("--profile", "tools", "down", "--volumes", "--remove-orphans"), sb.compose_calls)
+            self.assertIn((*DOWN, "--volumes", "--remove-orphans"), sb.compose_calls)
             self.assertIn("removed the image", sb.output())
+
+    def test_every_service_of_compose_yaml_goes_whatever_env_asks_for(self):
+        # CLI-348: a profile named on the command line takes the place of .env's (COMPOSE_PROFILES): the database of this PC's own and its
+        # network stayed, its data deleted under it.
+        with open(os.path.join(REPO, "compose.yaml"), encoding="utf-8") as f:
+            profiles = set(re.findall(r'^ +profiles: \["([a-z]+)"\]', f.read(), re.M))
+        for asked in ("", "COMPOSE_PROFILES=mariadb,valkey\n", "COMPOSE_PROFILES=mine\n"):
+            with self.subTest(asked), Sandbox("PUBLIC_HOST=192.168.0.10\n" + asked) as sb:
+                words = system.every_profile()
+                self.assertEqual(set(words[::2]), {"--profile"})
+                self.assertEqual(set(words[1::2]), profiles | ({"mine"} if "mine" in asked else set()))
+                sb.call(app.cmd_down)
+                self.assertEqual(sb.compose_calls[-1], (*words, "down"))
+
+    def test_an_image_that_anything_else_is_made_from_stays(self):
+        # CLI-349: another server's, or another program's, by the name it was made by or by another one of the same image (Docker refuses the
+        # last name of an image alone).
+        with Sandbox() as sb:
+            root, paths = self.server(sb)
+            self.docker.images["sha256:e1"] = ["nginx:1", "nginx:latest"]
+            self.docker.images["sha256:db"] = ["mariadb:1"]
+            self.docker.ran = {**self.docker.ran, "theirs": ("sha256:e1", "nginx:latest"), "theirs-db": ("sha256:db", "mariadb:1")}
+            real = sb._compose
+
+            def compose(*args, **kwargs):
+                if "down" in args:
+                    self.docker.ran = {one: made for one, made in self.docker.ran.items() if "theirs" in one}
+                return done(0, "nginx:1\nmariadb:1\nopendmtq-server:local\nopendmtq-tools:local\n") if "config" in args else real(*args, **kwargs)
+            with paths, mock.patch.object(system, "compose", compose):
+                self.assertEqual(sb.call(app.cmd_uninstall, keep_data=True, yes=True), 0, sb.output())
+            self.assertEqual(self.docker.images, {"sha256:other": ["nginx:2"], "sha256:e1": ["nginx:1", "nginx:latest"], "sha256:db": ["mariadb:1"]})
 
     def test_whole_the_folder_goes(self):
         with Sandbox() as sb:

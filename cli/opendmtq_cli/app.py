@@ -588,7 +588,7 @@ def cmd_down(args):
     # snapshot that fails (a large database, a full disk) cannot keep the server from stopping.
     # The parts that write stop; a database of this PC's own (the mariadb or postgres service) answers
     # until its backup is made, and everything goes after it, the backup made or not.
-    system.note_images()
+    system.note_images(stopping=True)
     system.compose("stop", "server", "admin", "builder", "edge")
     try:
         # Nothing has the database open now: its log goes into it.
@@ -597,7 +597,8 @@ def cmd_down(args):
         if path:
             ok(f"backup {os.path.relpath(path, ROOT)}")
     finally:
-        system.compose("down")
+        # Those of this PC's own database and cache with them, also one .env does not ask for any more.
+        system.compose(*system.every_profile(), "down")
 
 
 def cmd_restart(args):
@@ -1168,7 +1169,7 @@ def cmd_uninstall(args):
     # The others it fetched, named while compose.yaml is here to say them, and the one the phones' runtime was built in, where it was.
     fetched = system.service_images() + (["opendmtq-arm32-dev:local"] if os.path.isdir(os.path.join(ROOT, "_work", "arm32")) else [])
     # The containers and their network: stopped and gone.
-    system.compose("--profile", "tools", "down", "--volumes", "--remove-orphans", check=False)
+    system.compose(*system.every_profile(), "down", "--volumes", "--remove-orphans", check=False)
     ok("containers removed")
     if not keep:
         # What the containers wrote may not be this user's (an earlier run with sudo): removed from inside the server's
@@ -1178,8 +1179,8 @@ def cmd_uninstall(args):
             subprocess.run(["docker", "run", "--rm", "-u", "0", "-v", f"{DATA}:/d", "--entrypoint", "sh", images[0], "-c",
                             "rm -rf /d/* /d/.[!.]*"], capture_output=True)
             shutil.rmtree(DATA, ignore_errors=True)
-    for image in dict.fromkeys(images + fetched):
-        # An image another copy still uses stays: docker refuses it.
+    # An image that another copy of this server uses, or anything else on this machine, stays.
+    for image in system.unused(dict.fromkeys(images + fetched)):
         if system.remove_images([image]):
             ok(f"removed the image {image}")
     # And whatever is left of the versions before.

@@ -134,11 +134,13 @@ class NoInternetBuildTest(unittest.TestCase):
         self.assertIn(["docker", "image", "inspect", "ghcr.io/x/server:1"], [c.args[0] for c in run.call_args_list])
 
     def test_a_named_image_that_is_not_here_says_what_to_do(self):
-        with Sandbox(env_text="OPENDMTQ_SERVER_IMAGE=ghcr.io/x/server:1\n"), mock.patch.object(system, "compose") as compose, \
+        # Fetched first; where that cannot be, as without internet, the way to bring it.
+        with Sandbox(env_text="OPENDMTQ_SERVER_IMAGE=ghcr.io/x/server:1\n"), \
+                mock.patch.object(system, "compose", return_value=subprocess.CompletedProcess([], 1, "", "no such host\n")) as compose, \
                 mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1)), \
                 mock.patch("sys.stderr", io.StringIO()) as err, self.assertRaises(SystemExit):
             system.build("server")
-        compose.assert_not_called()
+        self.assertEqual([c.args for c in compose.call_args_list], [("--profile", "tools", "pull", "server")])
         self.assertIn("docker load", err.getvalue())
 
     def test_the_first_builds_notice_is_said_once(self):

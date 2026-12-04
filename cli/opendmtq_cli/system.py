@@ -1,6 +1,7 @@
 """Running things: docker compose, Windows PowerShell (from WSL), and console output."""
 
 import base64
+import contextlib
 import json
 import os
 import re
@@ -360,11 +361,12 @@ def image_names():
 _ran = {}
 
 
-def images_run():
-    """{an image, by what it is: the name a container of this copy was made from it by}, of every container there is, running or not."""
+def images_run(everyone=False):
+    """{an image, by what it is: the name a container of this copy was made from it by}, of every container there is, running or not;
+    everyone: of every container on this machine."""
     ensure_own_project()
-    r = subprocess.run(["docker", "ps", "-aq", "--no-trunc", "--filter", f"label=com.docker.compose.project={project()}"],
-                       capture_output=True, text=True)
+    ours = [] if everyone else ["--filter", f"label=com.docker.compose.project={project()}"]
+    r = subprocess.run(["docker", "ps", "-aq", "--no-trunc", *ours], capture_output=True, text=True)
     containers = r.stdout.split()
     if r.returncode != 0 or not containers:
         return {}
@@ -372,16 +374,29 @@ def images_run():
     return dict(line.split(" ", 1) for line in r.stdout.splitlines() if " " in line)
 
 
-def note_images():
-    """Before an update (or a stop, whose containers go) changes what runs: what it ran until now, for old_images."""
+# What ran until ./opendmtq down took its containers, for the start after it, which may be another version's: in data/state.
+IMAGES_FILE = "images.json"
+
+
+def note_images(stopping=False):
+    """Before an update (or a stop, whose containers go) changes what runs: what it ran until now, for old_images. stopping: for a start to
+    come, too."""
+    path = os.path.join(DATA, "state", IMAGES_FILE)
+    with contextlib.suppress(OSError, ValueError, TypeError):
+        with open(path, encoding="utf-8") as f:
+            _ran.update({str(image): str(name) for image, name in json.load(f).items()})
     _ran.update(images_run())
+    if stopping and _ran:
+        with contextlib.suppress(OSError), open(path, "w", encoding="utf-8") as f:
+            json.dump(_ran, f)
 
 
 def old_images():
     """What this copy ran before this command and runs no more, and what it built and gave up the name of to a newer build: the
     names of those that have one, the images themselves of the others. (Compose writes the project on each image it builds. One
-    that was given another name by someone is theirs.)"""
-    now = images_run()
+    that was given another name by someone is theirs.) None that a container of anything on this machine is made from: Docker itself
+    keeps the last of an image's names alone."""
+    now = images_run(everyone=True)
     found = []
     for image, name in _ran.items():
         if image in now:
@@ -410,8 +425,22 @@ def remove_images(images):
 def drop_old_images():
     """Once the server runs: the images it replaced go (old_images). The release before is built or fetched again by who goes back to it."""
     count = remove_images(old_images())
+    # Done with: the next stop notes what runs then.
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(DATA, "state", IMAGES_FILE))
     if count:
         ok(f"removed {count} image{'s' if count > 1 else ''} this server ran before")
+
+
+def unused(names):
+    """Of images by their names, those no container on this machine is made from, by that name or any other of the same image."""
+    now = images_run(everyone=True)
+    free = []
+    for name in names:
+        r = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", name], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip() not in now and name not in now.values():
+            free.append(name)
+    return free
 
 
 def service_images():
@@ -531,14 +560,13 @@ def build(*services, profile=None, strict=False):
     """Build images, or confirm they are up to date. With no network (a LAN server whose router lost the internet, a
     registry down) a build fails even when nothing changed, as Docker asks for the base images' current versions: images
     already here are good enough then, and the server still starts. strict: not for a deploy, which would run the old code
-    under the new commit's name. An image .env names is not built: it only has to be here."""
+    under the new commit's name. An image .env names is not built: it is fetched where it is not here."""
     values = load_env(ENV_FILE)
-    named = {values.get(NAMED_IMAGES.get(service, "")) for service in services} - {None, ""}
+    named = {values[key]: service for service in services if values.get(key := NAMED_IMAGES.get(service, ""))}
     if named:
         require_docker()
-        for image in sorted(named):
-            if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0:
-                die(f"the image {image}, named in .env, is not here: docker load or docker pull it first (docs/closed-network.md)")
+        for image, service in sorted(named.items()):
+            fetch_named(image, service)
     services = [service for service in services if not values.get(NAMED_IMAGES.get(service, ""))]
     if not services:
         return
@@ -559,6 +587,20 @@ def build(*services, profile=None, strict=False):
 
 
 _offline_said = False
+
+
+def fetch_named(image, service):
+    """An image .env names, fetched for the service it is for (compose.yaml says for which processor) where it is not here; where it cannot
+    be, what brings it."""
+    if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0:
+        return
+    step(f"Fetching the image {image}, named in .env")
+    r = compose("--profile", "tools", "pull", service, check=False, capture=True)
+    if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0:
+        return
+    said = [line.strip() for line in (r.stderr or "").splitlines() if line.strip()]
+    die(f"the image {image}, named in .env, is not here" + (f" and could not be fetched ({said[-1]})" if said else "") +
+        ": docker load or docker pull it first (docs/closed-network.md)")
 
 
 def images_present():
@@ -636,6 +678,13 @@ def tools_mounts():
 BACKING = ("mariadb", "postgres", "valkey")
 # Those this command started (backing_up), for its end (backing_left).
 _backing_started = []
+
+
+def every_profile():
+    """The words that name every service there is to Docker Compose, whatever .env asks for now: its profiles, and any more .env has (a
+    profile named on the command line takes the place of those)."""
+    asked = [p.strip() for p in load_env(ENV_FILE).get("COMPOSE_PROFILES", "").split(",") if p.strip()]
+    return [word for p in dict.fromkeys(("tools", *BACKING, *asked)) for word in ("--profile", p)]
 
 
 def backing_services():

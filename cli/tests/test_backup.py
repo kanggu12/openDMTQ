@@ -18,7 +18,7 @@ from unittest import mock
 
 from opendmtq_cli import app, backup, checks, db, keep_tokens, system
 
-from .sandbox import REPO, Sandbox, done, game_database, killed_server
+from .sandbox import DOWN, REPO, Sandbox, done, game_database, killed_server
 
 
 # The sandbox replaces it (its archives hold a few bytes for a database); the real one, for the tests of it.
@@ -1140,7 +1140,7 @@ class DownTest(unittest.TestCase):
             sb.programs[("docker", "run")] = done(1, "", "database or disk is full\n")
             self.assertEqual(sb.call(app.cmd_down), 0, sb.output())
             self.assertIn("the newest changes stay in data/state/dmtq.db3-wal, beside the database: the disk is full", sb.output())
-            self.assertIn(("down",), sb.compose_calls)
+            self.assertIn(DOWN, sb.compose_calls)
             self.assertIn("dmtq.db3-wal", os.listdir(os.path.dirname(backup.DB)))
 
     def test_stops_even_when_the_online_snapshot_fails(self):
@@ -1150,7 +1150,7 @@ class DownTest(unittest.TestCase):
             # The server's 64 MB /tmp is too small for a large database.
             sb.programs[("docker", "exec")] = done(1, "", "disk I/O error")
             sb.call(app.cmd_down)
-            self.assertIn(("down",), sb.compose_calls)
+            self.assertIn(DOWN, sb.compose_calls)
             self.assertIsNone(sb.state)
             self.assertEqual(len(sb.backups()), 1, sb.output())
 
@@ -1175,11 +1175,11 @@ class DownTest(unittest.TestCase):
             self.assertEqual(len(taken), 1)
             self.assertNotIn("down", taken[0])
             self.assertEqual(sb.compose_calls[0], ("stop", "server", "admin", "builder", "edge"))
-            self.assertEqual(sb.compose_calls[-1], ("down",))
+            self.assertEqual(sb.compose_calls[-1], DOWN)
             self.assertEqual(len(sb.backups()), 1, sb.output())
             sb.steps["snapshot"] = lambda args: {"ok": False, "why": "refused", "detail": "nothing answers"}
             self.assertNotEqual(sb.call(app.cmd_down), 0)
-            self.assertEqual(sb.compose_calls[-1], ("down",))
+            self.assertEqual(sb.compose_calls[-1], DOWN)
             self.assertIn("database backup failed", sb.output())
 
     def test_down_after_down_starts_the_database_of_this_pcs_own_for_its_backup(self):
@@ -1204,7 +1204,7 @@ class DownTest(unittest.TestCase):
             calls = sb.compose_calls
             self.assertLess(calls.index(("--profile", "mariadb", "up", "-d", "--wait", "mariadb")),
                             next(i for i, c in enumerate(calls) if "python3" in c))
-            self.assertEqual(calls[-1], ("down",))
+            self.assertEqual(calls[-1], DOWN)
             self.assertIsNone(sb.backing)
 
 
