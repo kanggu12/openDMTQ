@@ -370,8 +370,9 @@ Options& options() {
 namespace {
 // The mix's other taker (set_mix_tap), read once each period.
 std::atomic<MixTap> g_tap{nullptr};
-// How much faster the sound is to go by (set_hurry), read once each period.
+// How much faster the sound is to go by (set_hurry) and when that was said, read once each period.
 std::atomic<double> g_hurry{0};
+std::atomic<std::chrono::steady_clock::time_point> g_hurry_said{std::chrono::steady_clock::time_point{}};
 // When a song's music was last said to play (song_plays), and how late the output is (output_late_ms), once each period.
 std::atomic<std::chrono::steady_clock::time_point> g_song{std::chrono::steady_clock::time_point{}};
 std::atomic<double> g_late{0};
@@ -381,7 +382,10 @@ std::atomic<const char*> g_mode{"none"};
 
 void set_mix_tap(MixTap tap) { g_tap.store(tap, std::memory_order_release); }
 
-void set_hurry(double part) { g_hurry.store(std::clamp(part, -0.01, 0.01), std::memory_order_relaxed); }
+void set_hurry(double part) {
+    g_hurry.store(std::clamp(part, -0.01, 0.01), std::memory_order_relaxed);
+    g_hurry_said.store(std::chrono::steady_clock::now(), std::memory_order_relaxed);
+}
 
 void song_plays() { g_song.store(std::chrono::steady_clock::now(), std::memory_order_relaxed); }
 
@@ -764,7 +768,8 @@ void Mixer::run() {
         std::fill(buf.begin(), buf.end(), 0.0f);
         // Two thousandths a second, 3 cents: no ear hears a pitch move that slowly.
         const double most_hurry = 2e-3 * static_cast<double>(period) / rate_;
-        hurry += std::clamp(g_hurry.load(std::memory_order_relaxed) - hurry, -most_hurry, most_hurry);
+        const double asked = woke - g_hurry_said.load(std::memory_order_relaxed) < std::chrono::seconds(1) ? g_hurry.load(std::memory_order_relaxed) : 0;
+        hurry += std::clamp(asked - hurry, -most_hurry, most_hurry);
         {
             std::lock_guard<std::mutex> l(lock_);
             for (const auto& s : streams_) s->mix_into(buf.data(), period, until, hurry);

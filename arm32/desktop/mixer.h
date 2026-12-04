@@ -420,7 +420,8 @@ Levels levels();
 using MixTap = void (*)(const float* stereo, std::size_t frames, int rate);
 void set_mix_tap(MixTap tap);
 // How much faster the game's sound goes by than its rates say (0.001: a thousandth, 1.7 cents), from the next period on, towards
-// it by two thousandths a second: what holds a song's music to the song's clock (music_follow.h).
+// it by two thousandths a second: what holds a song's music to the song's clock (music_follow.h). Said again at each look; a second
+// after the last one the sound goes back to its own speed, as a song that is left has no last look.
 void set_hurry(double part);
 // A song's music plays, said again at each of its updates: an output that is late is not opened anew before it is over
 // (what the output has in hand is lost with it, and the music would go on that much ahead of its notes).

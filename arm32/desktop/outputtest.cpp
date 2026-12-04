@@ -521,20 +521,25 @@ int main(int argc, char** argv) {
         d->forget();
         wait_ms(500);
         const double as_it_is = speed(*d, d->rate);
-        // Two thousandths a second towards it, then as fast as asked; and back.
-        set_hurry(0.003);
-        wait_ms(2000);
+        // Said again at each look, as a song's is. Two thousandths a second towards it, then as fast as asked.
+        const auto ask_for = [](double part, int ms) {
+            for (int i = 0; i < ms; i += 100) {
+                set_hurry(part);
+                wait_ms(100);
+            }
+        };
+        ask_for(0.003, 2000);
         const int under_way = breaks(*d, d->rate), dry_under_way = d->moments.load();
         d->forget();
-        wait_ms(1000);
+        ask_for(0.003, 1000);
         const double faster = speed(*d, d->rate);
-        set_hurry(0);
-        wait_ms(2000);
+        // The song is left: nobody says a speed any more, and the menus' music has its own again after a second and the way back.
+        wait_ms(3000);
         const int back = breaks(*d, d->rate), dry_back = d->moments.load();
         d->forget();
         wait_ms(1000);
         const double after = speed(*d, d->rate);
-        std::snprintf(what, sizeof what, "%s: the music goes by at %.5f, at %.5f when asked for 3 thousandths more, and at %.5f again; %d and %d breaks on the way, %d and %d by the device",
+        std::snprintf(what, sizeof what, "%s: the music goes by at %.5f, at %.5f when asked for 3 thousandths more, and at %.5f once nobody asks; %d and %d breaks on the way, %d and %d by the device",
                       d->what, as_it_is, faster, after, under_way, back, dry_under_way, dry_back);
         check(std::fabs(as_it_is - 1) < 1e-4 && std::fabs(faster - 1.003) < 1e-4 && std::fabs(after - 1) < 1e-4 && under_way <= dry_under_way && back <= dry_back, what);
     }
