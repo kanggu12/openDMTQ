@@ -55,23 +55,27 @@ LIVE_PRESETS = {
 QUALITY_DEFAULT = "standard"
 # Each quality's name on the page, in the page's language.
 QUALITY_WORDS = {"light": "live.q_light", "standard": "live.q_standard", "smooth": "live.q_smooth", "sharp": "live.q_sharp"}
-# The sound that goes with the picture (kAudioBitrate in arm32/src/live.cpp), and the transport stream's own share of a
-# segment, about: what an hour of broadcast takes on the disk, and each viewer's connection, at each quality.
-AUDIO_BITRATE = 128000
+# The transport stream's own share of a segment, about.
 TS_OVERHEAD = 1.06
 # A segment's length in seconds, the same for every quality (LIVE_SEGMENT in live_lib.php: the tests compare the two).
 SEGMENT = 2
 
 
+def audio_bitrate(quality):
+    """The sound that goes with a quality's picture, in bits a second (sound_bitrate in arm32/src/live_sound.h: the tests
+    compare the two)."""
+    return 192000 if LIVE_PRESETS[quality]["bitrate"] >= 2000000 else 128000
+
+
 def per_hour(quality):
     """The bytes an hour of broadcast takes at a quality: its picture and sound, with the transport stream's share."""
-    return int((LIVE_PRESETS[quality]["bitrate"] + AUDIO_BITRATE) * TS_OVERHEAD * 3600 / 8)
+    return int((LIVE_PRESETS[quality]["bitrate"] + audio_bitrate(quality)) * TS_OVERHEAD * 3600 / 8)
 
 
 def viewer_bits(quality):
     """What each viewer's connection takes at a quality, in bits a second: its picture and sound, with the transport
     stream's share."""
-    return int((LIVE_PRESETS[quality]["bitrate"] + AUDIO_BITRATE) * TS_OVERHEAD)
+    return int((LIVE_PRESETS[quality]["bitrate"] + audio_bitrate(quality)) * TS_OVERHEAD)
 
 
 def quality_costs():

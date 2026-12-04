@@ -71,14 +71,13 @@ constexpr Nanos kPollEvery = 15 * kSecond;
 constexpr Nanos kAwayAfter = 5 * kSecond;
 // No picture for this long (a pause, a load): the stream starts over from a new first segment.
 constexpr Nanos kRestartAfter = 3 * kSecond;
-// The stream's sound: 48 kHz stereo, as AAC at this bitrate whatever the picture's step is.
+// The stream's sound: 48 kHz stereo, as AAC at the bitrate the quality's has (sound_bitrate), whatever the picture's step is.
 constexpr int kAudioRate = 48000;
 constexpr int kAudioChunk = 1024;
 // How much of each source is kept in hand: mixers deliver in bursts, and an empty round is a click.
 constexpr Nanos kAudioDelay = 150000000;
 // The mix's level: the game's two outputs together go past full scale, and clipping is what ears notice.
 constexpr double kMixGain = 0.75;
-constexpr int kAudioBitrate = 128000;
 // A frame this much earlier than due still counts: frames come with some jitter around the display's
 // beat, and without this the 30 pictures a second of a 60 fps game would come unevenly.
 constexpr Nanos kCaptureTolerance = 4000000;
@@ -487,7 +486,7 @@ private:
         m.format_set_string(f, "mime", "audio/mp4a-latm");
         m.format_set_int(f, "sample-rate", kAudioRate);
         m.format_set_int(f, "channel-count", 2);
-        m.format_set_int(f, "bitrate", kAudioBitrate);
+        m.format_set_int(f, "bitrate", live::sound_bitrate(g_bitrate.load()));
         // AAC-LC.
         m.format_set_int(f, "aac-profile", 2);
         m.format_set_int(f, "max-input-size", 16384);

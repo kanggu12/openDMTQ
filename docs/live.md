@@ -106,7 +106,7 @@ While broadcasts are off for the server, which is how a new server starts:
 
 ## Limits
 
-Each stream has the quality the owner picks on the Broadcasts page, plus sound (AAC, 128 kbit/s). The upload is the
+Each stream has the quality the owner picks on the Broadcasts page, plus sound (AAC, 192 kbit/s; 128 kbit/s at Light). The upload is the
 player's, and each viewer takes the same again through the server's own connection.
 
 | Quality | Picture | An hour, recorded or uploaded | Each viewer |
@@ -114,7 +114,7 @@ player's, and each viewer takes the same again through the server's own connecti
 | Light | 480p, 30 fps, 1 Mbit/s | about 0.5 GB | about 1.2 Mbit/s |
 | Standard (the default) | 720p, 30 fps, 2 Mbit/s | about 1 GB | about 2.3 Mbit/s |
 | Smooth | 720p, 60 fps, 4 Mbit/s | about 1.8 GB | about 4.4 Mbit/s |
-| Sharp | 1080p, 60 fps, 8 Mbit/s | about 3.6 GB | about 8.6 Mbit/s |
+| Sharp | 1080p, 60 fps, 8 Mbit/s | about 3.6 GB | about 8.7 Mbit/s |
 
 A phone or a PC on a slow connection, or a warm phone, lowers its frame rate and bitrate by itself, then the picture's
 height. Viewers are roughly 10 seconds behind the player, as usual for HLS: a segment is two seconds, the device records
@@ -123,7 +123,7 @@ and uploads one before it can be served, and the web player stays two segments b
 ## From a PC
 
 [The PC client](windows-player.md) broadcasts as a phone does, to the same endpoints with the
-same stream: H.264 at the owner's quality, AAC sound at 128 kbit/s, two-second MPEG-TS segments. Windows' own encoders
+same stream: H.264 at the owner's quality, AAC sound at 192 kbit/s (128 at Light), two-second MPEG-TS segments. Windows' own encoders
 (Media Foundation's, on the processor) make it, on threads of their own. The frame the game draws is scaled
 to the stream's size and turned into the encoder's picture format on the graphics card, and read back a frame or two
 later, so the game never waits for it; the sound is the game's whole mix, before the volume the player set, taken to

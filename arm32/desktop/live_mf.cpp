@@ -29,11 +29,10 @@ namespace arm32::desktop_live {
 
 namespace {
 
-// The stream's sound: 48 kHz stereo AAC at this bitrate (bytes a second, as Media Foundation's AAC encoder takes it),
-// in chunks of an AAC frame's 1024 samples.
+// The stream's sound: 48 kHz stereo AAC at the bitrate the quality's has (sound_bitrate), in chunks of an AAC frame's 1024
+// samples.
 constexpr int kAudioRate = 48000;
 constexpr int kAudioChunk = 1024;
-constexpr UINT32 kAudioBytesPerSecond = 16000;
 // How much of the mix is kept in hand: the mixer writes a period at a time, and an empty round is a click.
 constexpr Nanos kAudioDelay = 150000000;
 // The ring of the mixer's sound: over two seconds of the highest rate a device mixes at (192 kHz, two floats a frame, as
@@ -397,7 +396,8 @@ private:
         out->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
         out->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, kAudioRate);
         out->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 2);
-        out->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, kAudioBytesPerSecond);
+        // Bytes a second, as Media Foundation takes them: 12,000, 16,000, 20,000 or 24,000.
+        out->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, static_cast<UINT32>(live::sound_bitrate(g_bitrate.load()) / 8));
         // Raw AAC frames: the ADTS header goes on here, as the transport stream wants it.
         out->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0);
         // The input's type first, then the output's: Windows' AAC encoder takes them in that order.

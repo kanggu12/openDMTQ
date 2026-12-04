@@ -1130,6 +1130,11 @@ class BroadcastsTest(unittest.TestCase):
         self.assertIn("const LIVE_QUALITY_DEFAULT = '%s';" % admin.recordings.QUALITY_DEFAULT, php)
         # A segment's length, which the API gives with each quality.
         self.assertIn("const LIVE_SEGMENT = %d;" % admin.recordings.SEGMENT, php)
+        # The sound beside each, which what an hour takes is counted with: the devices' own rule.
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "arm32", "src", "live_sound.h"), encoding="utf-8") as f:
+            least, high, low = map(int, re.search(r"sound_bitrate\(int picture_bitrate\) \{ return picture_bitrate >= (\d+) \? (\d+) : (\d+); \}", f.read()).groups())
+        for key, q in admin.recordings.LIVE_PRESETS.items():
+            self.assertEqual(admin.recordings.audio_bitrate(key), high if q["bitrate"] >= least else low, key)
         # Within what the phones' encoders take (arm32/src/live.cpp clamps to these).
         for q in admin.recordings.LIVE_PRESETS.values():
             self.assertTrue(5 <= q["fps"] <= 60 and 144 <= q["height"] <= 1080 and 100000 <= q["bitrate"] <= 20000000, q)

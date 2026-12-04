@@ -17,6 +17,12 @@
 
 namespace arm32::live {
 
+// The sound's own bits a second, by the picture's as the server's quality has it: 192,000 beside 2 Mbit/s and more, 128,000
+// beside less. The game's songs are coded at about 128,000 already, and coded again at that rate their top above 16 kHz goes
+// and as much error comes on them as they have; at 192,000 the error is 6 dB less in every band and the top is there, for a
+// thirtieth more of the stream.
+constexpr int sound_bitrate(int picture_bitrate) { return picture_bitrate >= 2000000 ? 192000 : 128000; }
+
 class SoundFeed {
 public:
     // Frames a second out, and how far behind what is played the sound is taken, in seconds: what a late mixer may use.
