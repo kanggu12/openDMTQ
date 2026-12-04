@@ -37,7 +37,7 @@ Guest& g() { return Guest::get(); }
 constexpr std::uint32_t kNumber = arm32::kReentrantBase + 0x7100;
 
 // OpenAL's names for what is asked and said (al.h).
-constexpr std::uint32_t kAlGain = 0x100A, kAlSourceType = 0x1027, kAlStreaming = 0x1029;
+constexpr std::uint32_t kAlGain = 0x100A, kAlSourceType = 0x1027, kAlStreaming = 0x1029, kAlSourceState = 0x1010, kAlPaused = 0x1013;
 constexpr std::uint32_t kAlMono16 = 0x1101, kAlStereo16 = 0x1103;
 
 // The calls taken over, in the stubs' order, and the one only called.
@@ -84,16 +84,18 @@ std::uint32_t to_bits(float f) {
     return v;
 }
 
-// Whether OpenAL says the source streams (queued buffers: music), asked on the calling thread with a guest word of its
-// own for the answer (each thread one, made once).
-bool streaming(Thread& t, std::uint32_t source) {
+// What OpenAL says of a source (alGetSourcei; 0 where it cannot be asked), asked on the calling thread with a guest word of
+// its own for the answer (each thread one, made once).
+std::uint32_t said_of(Thread& t, std::uint32_t source, std::uint32_t what) {
     thread_local gaddr answer = 0;
     if (!answer) answer = g().malloc(4);
-    if (!answer || !g_get_sourcei) return false;
+    if (!answer || !g_get_sourcei) return 0;
     *g().proc.mem.ptr<std::uint32_t>(answer) = 0;
-    t.call(g_get_sourcei, {source, kAlSourceType, answer});
-    return *g().proc.mem.ptr<std::uint32_t>(answer) == kAlStreaming;
+    t.call(g_get_sourcei, {source, what, answer});
+    return *g().proc.mem.ptr<std::uint32_t>(answer);
 }
+// Whether the source streams (queued buffers: music).
+bool streaming(Thread& t, std::uint32_t source) { return said_of(t, source, kAlSourceType) == kAlStreaming; }
 
 // The source's gain as OpenAL is given it: the game's times its kind's share; a song's as the game set it (its track's
 // share is in the track's volume already).
@@ -138,8 +140,9 @@ void before_play(Thread& t, std::uint32_t source) {
     }
     ++(score ? g_score_plays : music ? g_music_plays : g_effect_plays);
     if (t_in_score_sound) t_score_source = source;
-    // Another sound on the song's music's source: the music is over (its own play says so anew, on_sound_play).
-    if (source == g_follow_source.load(std::memory_order_relaxed)) {
+    // Another sound on the song's music's source: the music is over (its own play says so anew, on_sound_play). Played while it
+    // is paused it is the music itself, going on after the game's pause.
+    if (source == g_follow_source.load(std::memory_order_relaxed) && said_of(t, source, kAlSourceState) != kAlPaused) {
         g_follow_source.store(0, std::memory_order_relaxed);
         audio::set_hurry(0);
     }
@@ -424,7 +427,7 @@ void move_judged_time(gaddr player) {
 
 double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 // OpenAL's names for a source's state, playing, and its place in seconds.
-constexpr std::uint32_t kSourceState = 0x1010, kPlaying = 0x1012, kSecOffset = 0x1024;
+constexpr std::uint32_t kPlaying = 0x1012, kSecOffset = 0x1024;
 
 // The music against the song's clock, after the score player's update: how much faster the sound is to go by.
 void follow_music(Thread& t, gaddr player) {
@@ -434,7 +437,7 @@ void follow_music(Thread& t, gaddr player) {
     static const gaddr words = g().malloc(4);
     if (!words) return;
     *g().proc.mem.ptr<std::uint32_t>(words) = 0;
-    t.call(g_get_sourcei, {source, kSourceState, words});
+    t.call(g_get_sourcei, {source, kAlSourceState, words});
     if (*g().proc.mem.ptr<std::uint32_t>(words) != kPlaying) {
         // Paused, which the next look after it goes on from; or over.
         g_follow.start();
