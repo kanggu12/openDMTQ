@@ -47,8 +47,11 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - After a moment in which the PC was too busy for its sound, all of it came up to 30 ms later until the game was closed. The PC client sees
   that and opens the sound output again in the next silence, before the next song at the latest.
 - The PC client's sound is cleaner where a song is loudest: what its notes add over full scale is held under it, where it was cut
-  off before, which buzzed. The notes' sounds of some older songs, kept at a lower rate than the
-  rest, keep their top without the hiss that was over it, and a volume or the equaliser moved during a song makes no click ([the sound](docs/architecture.md#the-sound)).
+  off before, which buzzed. The notes' sounds of some older songs, kept at a lower rate than the rest, keep their top without
+  the hiss that was over it, and a volume or the equaliser moved during a song makes no click
+  ([the sound](docs/architecture.md#the-sound)).
+- A broadcast from the PC and its replay have their sound with the picture, within 5 ms: it came 27 to 38 ms after it. After a
+  moment in which the PC was too busy it is back with the picture within 15 seconds, where it took a minute.
 - A broadcast and its replay keep the top of the game's sound, from a phone and from the PC client. Before, the sound was 3 dB down
   at 16 kHz and had a faint hiss of its own over it. The sound has 192 kbit/s in place of 128, at every quality but Light, for 1 to
   3 % more to upload: half the error in every band, and the sound above 16 kHz, which was cut off.
