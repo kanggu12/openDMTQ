@@ -383,6 +383,21 @@ class Pages(unittest.TestCase):
                     self.assertEqual(json.loads(html.unescape(re.search(r'data-look-wrong="([^"]*)"', look).group(1)))["field"], field)
         self.assertEqual(locks.listed()["items"], [])
 
+    def test_a_lock_that_leaves_something_closed_for_good_is_refused_at_what_it_asks_for(self):
+        quest = str(quests.save(None, {"place": "weekly", "goals": [{"what": "clear", "song": 3}]})["id"])
+        locks.save(["song:1"], {"rules": [{"type": "record", "what": "clear", "song": 2}]})
+        whole = " ".join(f"song:{s['song_id']}" for s in SONGS)
+        for field, named, sent in [
+                ("record_song", "Made 2, Made 1", {"target": "song:2", "rule": "record", "record_what": "clear", "record_on": "song", "record_song": "1"}),
+                ("plays_song", "Made 2, Made 1", {"target": "song:2", "rule": "plays", "plays": "5", "plays_on": "song", "plays_song": "1"}),
+                ("quest", "Made 3", {"target": "song:3", "rule": "quest", "quest": quest}),
+                ("level", "Made 1, Made 2, Made 3 and 27 more", {"target": whole, "rule": "level", "level": "20"}),
+                ("", "Made 1", {"target": "song:2", "rule": "nobody"})]:
+            with self.subTest(field=field, named=named):
+                self.assertEqual(self.wrong(self.send("/game/locks", quiet=True, action="lock", **sent)), ("lock-form", field, f"With this condition nobody could ever open: {named}."))
+                self.assertEqual(json.loads(html.unescape(re.search(r'data-look-wrong="([^"]*)"', self.send("/game/locks/look", **sent)).group(1)))["field"], field)
+        self.assertEqual(len(locks.listed()["items"]), 1)
+
     def test_a_lock_as_it_is_filled_in(self):
         self.server.put("UPDATE PlayerState SET exp = ? WHERE guid = 1", [(admin.game.level_exp(50),)])
         look = self.send("/game/locks/look", target="song:2", rule="level", level="20")

@@ -63,20 +63,39 @@ def listed():
     return {"items": items, "players": len(everyone.players), "counts": {kind: sum(i["kind"] == kind for i in items) for kind in KINDS}}
 
 
-def checked(sent, wanted, known):
+def checked(con, sent, wanted, known):
     """A lock as it is sent, in its one shape, for these things (targets_of()): a rule one of them cannot have is refused, and so is one that
-    asks for a play of what it closes. Its times as goals.moment() takes them."""
+    asks for a play of what it closes, or with which something could never be opened any more. Its times as
+    goals.moment() takes them."""
     sent = sent if isinstance(sent, dict) else {}
     # A day a song opens from may come as the page's field has it.
     rules = [dict(r, value=goals.moment(r.get("value"))) if isinstance(r, dict) and r.get("type") == "date" else r for r in sent.get("rules") or []]
     lock = {**sent, "rules": rules, "from_at": goals.moment(sent.get("from")), "until_at": goals.moment(sent.get("until"))}
+    there = read(con)
     for kind in sorted({kind for kind, _ in wanted}):
         out = goals.clean(conditions.clean_lock, lock, kind, known.rules())
     goals.not_over(out["until_at"])
     own = conditions.own_condition(out["rules"], wanted, known.playable["charts"])
     if own:
         raise Refused(400, "bad_own_condition", t("goals.bad_own_condition", name=known.target(*own[:2])[lang()], n=f"{own[2]:,}"))
+    closing = closes_for_good(con, known, there, dict.fromkeys(wanted, out))
+    if closing:
+        names = ", ".join(known.target(*one)[lang()] for one in closing[:3])
+        raise Refused(400, "bad_own_condition", t("goals.bad_closed_for_good", names=t("goals.names_more", names=names, n=f"{len(closing) - 3:,}") if len(closing) > 3 else names))
     return out
+
+
+def closes_for_good(con, known, there, new):
+    """What nobody could ever open any more by playing once these new locks ({(kind, target): lock}) are kept beside those there are, and
+    still could before: [(kind, target)], what they are on first. What is to open for nobody is meant so, and not in it; what it was the only
+    way to is."""
+    def nobody(lock):
+        return all(rule["type"] == "nobody" for rule in lock["rules"])
+    after = {one for one, lock in goals.closed(con, known, {**there, **new}, known.quests, ever=True).items() if not nobody(lock) and known.target(*one)}
+    if not after:
+        return []
+    before = {one for one, lock in goals.closed(con, known, there, known.quests, ever=True).items() if not nobody(lock)}
+    return sorted(after - before, key=lambda one: (one not in new, KINDS.index(one[0]), one[1]))
 
 
 def preview(sent, targets):
@@ -85,7 +104,7 @@ def preview(sent, targets):
     with db() as con:
         known = goals.Known(con)
         wanted = targets_of(targets, known)
-        lock = checked(sent, wanted, known)
+        lock = checked(con, sent, wanted, known)
         everyone = goals.Everyone(con, known)
         opened = everyone.open_for([(lock, kind, target) for kind, target in wanted])
     now = int(time.time())
@@ -106,17 +125,19 @@ def save(targets, sent):
     with db() as con:
         known = goals.Known(con)
         wanted = targets_of(targets, known)
-        lock = checked(sent, wanted, known)
         who, now = acting_who() or "", int(time.time())
 
         def work(tx):
+            # Against the locks as they are now: two changes at once could close in two halves what neither closes alone.
+            lock = checked(tx, sent, wanted, known)
             for kind, target in wanted:
                 tx.execute("""INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                               ON CONFLICT (kind, target) DO UPDATE SET mode = excluded.mode, rules = excluded.rules, keep_played = excluded.keep_played,
                               from_at = excluded.from_at, until_at = excluded.until_at, changed_at = excluded.changed_at, changed_by = excluded.changed_by""",
                            (kind, target, lock["mode"], json.dumps(lock["rules"], ensure_ascii=False), lock["keep_played"], lock["from_at"], lock["until_at"], now, who))
+            return lock
 
-        con.write("locks", work)
+        lock = con.write("locks", work)
     opens = (" and " if lock["mode"] == "all" else " or ").join(conditions.rule_words(rule, None, known.names, now)["line"]["en"] for rule in lock["rules"])
     changed("locks:save", f"{said(wanted, known)}: {opens}")
     return len(wanted)

@@ -211,6 +211,72 @@ class LocksTest(unittest.TestCase):
             with mock.patch.object(locks, "lang", lambda: "ko"), mock.patch.object(admin.core, "lang", lambda: "ko"):
                 self.assertEqual(refused(["song:4"], {"type": "record", "song": 4}), "Made 4: 잠긴 동안에는 플레이할 수 없어 자기 자신의 조건이 될 수 없습니다. 조건에 맞는 다른 곡은 0곡입니다.")
 
+    def test_a_lock_with_which_something_could_never_be_opened(self):
+        def asks(song, **more):
+            return {"rules": [{"type": "record", "what": "clear", "song": song}], **more}
+        nobody, soon = {"rules": [{"type": "nobody"}]}, int(time.time()) + 3600
+
+        def refused(what, sent):
+            for work in (lambda: locks.save(what, sent), lambda: locks.preview(sent, what)):
+                said = self.refused("bad_own_condition", work).sentence()
+            return said
+        with Server() as inst:
+            # Two songs that ask for each other, then three; what the new lock is on is named first.
+            locks.save(["song:1"], asks(3))
+            self.assertEqual(refused(["song:3"], asks(1)), "With this condition nobody could ever open: Made 3, Made 1.")
+            locks.save(["song:3"], asks(4))
+            self.assertEqual(refused(["song:4"], asks(1)), "With this condition nobody could ever open: Made 4, Made 1, Made 3.")
+            # Behind those a whole song of others: the first three, and how many more.
+            locks.save(["song:5", "song:6", "chart:71"], asks(1))
+            self.assertEqual(refused(["song:4"], asks(1)), "With this condition nobody could ever open: Made 4, Made 1, Made 3 and 3 more.")
+            with mock.patch.object(locks, "lang", lambda: "ko"), mock.patch.object(admin.core, "lang", lambda: "ko"):
+                self.assertEqual(refused(["song:4"], asks(1)), "이 조건으로는 아무도 열 수 없게 됩니다: Made 4, Made 1, Made 3 외 3개")
+            # Opened for nobody it is meant so, and what asks for it is named alone.
+            self.assertEqual(refused(["song:4"], nobody), "With this condition nobody could ever open: Made 1, Made 3, Made 5 and 2 more.")
+            self.assertEqual(locks.save(["song:8"], nobody), 1)
+            # With another way out of it all is well: a price, the owner's gift, a day, an end of it.
+            for way in ({"type": "max", "value": 500}, {"type": "date", "value": soon}, {"type": "achievement", "value": 1}):
+                self.assertEqual(locks.save(["song:4"], {"rules": [*asks(1)["rules"], way]}), 1)
+            self.assertEqual(locks.save(["song:4"], {"rules": [{"type": "given"}]}), 1)
+            self.assertEqual(locks.save(["song:4"], asks(1, until=soon)), 1)
+            refused(["song:4"], asks(1))
+            # One that begins later closes as well, then.
+            refused(["song:4"], {**asks(1), "from": soon})
+            # A mail that gives it, though it comes later.
+            mail = mails.send({"line": {"en": "Here"}, "gift": {"type": "song", "value": 4}, "from": soon})["id"]
+            self.assertEqual(locks.save(["song:4"], asks(1)), 1)
+            # The mail taken back leaves them closed for good. What is so already is no reason to refuse a change of it, but opened for nobody
+            # before it was meant so: a condition in its place has to be one that can hold.
+            mails.withdraw(mail)
+            self.assertEqual(locks.save(["song:4", "song:1"], asks(3, keep_played=False)), 2)
+            self.assertEqual(locks.save(["song:4"], {"rules": [{"type": "level", "value": 5}]}), 1)
+            eight = {"rules": [{"type": "quest", "value": quests.save(None, {"goals": [{"song": 8}]})["id"]}]}
+            self.assertEqual(refused(["song:8"], eight), "With this condition nobody could ever open: Made 8.")
+            locks.remove()
+            # A quest that asks for what it is to open, and one further away.
+            quest = quests.save(None, {"goals": [{"song": 9}]})["id"]
+            self.assertEqual(refused(["song:9"], {"rules": [{"type": "quest", "value": quest}]}), "With this condition nobody could ever open: Made 9.")
+            locks.save(["item:90001"], {"rules": [{"type": "quest", "value": quest}]})
+            self.assertEqual(refused(["song:9"], nobody), "With this condition nobody could ever open: Note.")
+            locks.save(["song:9"], asks(10))
+            refused(["song:10"], {"rules": [{"type": "quest", "value": quest}]})
+            # As many songs as are left without it.
+            locks.remove()
+            locks.save(["song:11"], {"rules": [{"type": "record", "what": "clear", "count": 28}]})
+            self.assertEqual(refused(["song:12"], {"rules": [{"type": "record", "what": "clear", "count": 28}]}), "With this condition nobody could ever open: Made 12, Made 11.")
+            # A level on every song: nobody begins at it, and none is left to come to it with.
+            locks.remove()
+            every, level = [f"song:{n}" for n in range(1, 30)], {"rules": [{"type": "level", "value": 20}]}
+            game.save_settings(start_level=1)
+            self.assertEqual(refused(every, level), "With this condition nobody could ever open: Made 1, Made 2, Made 3 and 26 more.")
+            self.assertEqual(locks.save(every[1:], level), 28)
+            game.save_settings(start_level=99)
+            self.assertEqual(locks.save(every, level), 29)
+            # A lock of something the server does not have any more names nothing.
+            locks.remove()
+            inst.put("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, changed_at, changed_by) VALUES ('song', 99, 'any', ?, 1, 1, '')", [('[{"type": "record", "what": "clear", "song": 13}]',)])
+            self.assertEqual(locks.save(["song:13"], nobody), 1)
+
     def test_an_end_that_is_already_past(self):
         with Server() as inst:
             nobody, gone, soon = {"rules": [{"type": "nobody"}]}, int(time.time()) - 60, int(time.time()) + 3600

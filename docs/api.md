@@ -1722,7 +1722,7 @@ Refusals:
 - `400 bad_alone`: nobody or given beside another rule, with all.
 - `400 bad_two_prices`: Two prices (max, q) with all: the game asks for one.
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
-- `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself.
+- `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself; or a lock with which something could never be opened any more, as two songs that ask for each other: its words name up to three such things and how many more there are.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
 - `400 bad_time_over`: until is already past.
@@ -1755,7 +1755,7 @@ Refusals:
 - `400 bad_alone`: nobody or given beside another rule, with all.
 - `400 bad_two_prices`: Two prices (max, q) with all: the game asks for one.
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
-- `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself.
+- `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself; or a lock with which something could never be opened any more, as two songs that ask for each other: its words name up to three such things and how many more there are.
 - `400 bad_time`: A time that is none.
 - `400 bad_time_order`: until is not after from.
 - `400 bad_time_over`: until is already past.

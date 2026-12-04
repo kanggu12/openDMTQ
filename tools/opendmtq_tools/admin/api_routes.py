@@ -108,7 +108,7 @@ LOCK_BAD = [(400, "bad_target", "No target, more than 5,000, or one that is no s
             (400, "bad_no_chart", "The server has fewer songs of that kind than the rule asks for."),
             (400, "bad_alone", "nobody or given beside another rule, with all."), (400, "bad_two_prices", "Two prices (max, q) with all: the game asks for one."),
             (400, "bad_quest_gone", "No such quest; bad_song_gone and bad_achievement_gone likewise."),
-            (400, "bad_own_condition", "A play that nothing but what is locked could be, as a song locked until it is cleared itself."),
+            (400, "bad_own_condition", "A play that nothing but what is locked could be, as a song locked until it is cleared itself; or a lock with which something could never be opened any more, as two songs that ask for each other: its words name up to three such things and how many more there are."),
             (400, "bad_time", "A time that is none."), (400, "bad_time_order", "until is not after from."), (400, "bad_time_over", "until is already past.")]
 QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "No such result of a play; a value outside its range is bad_ and what was asked (bad_score, bad_count)."),
              (400, "bad_no_chart", "The server has fewer songs of that kind than the goal asks for."),

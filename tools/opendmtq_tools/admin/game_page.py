@@ -915,7 +915,8 @@ PRICE_FIELDS = {"bad_amount": "price"}
 
 
 def own_asked(form):
-    """The field of a lock's form that asks for a play of what is to be locked: the song picked, which songs, or how many."""
+    """The field of a lock's form that asks for what nobody could do: the song picked, which songs, or how many; the quest or the level where no
+    play is asked for."""
     kinds = [kind for kind in ("record", "plays") if kind in form.getlist("rule")]
     wanted = targets_of(form)
     for kind in kinds:
@@ -924,7 +925,12 @@ def own_asked(form):
             return f"{kind}_on"
         if on == "song" and (("song", int(song) if song.isdigit() else 0) in wanted or any(of == "chart" for of, _ in wanted)):
             return f"{kind}_song"
-    return {"record": "record_count", "plays": "plays"}[kinds[0]] if kinds else ""
+    # Another song that is picked, which this lock would close for good or that asks for this one.
+    for kind in kinds:
+        if form.get(f"{kind}_on") == "song":
+            return f"{kind}_song"
+    rules = form.getlist("rule")
+    return {"record": "record_count", "plays": "plays"}[kinds[0]] if kinds else next((kind for kind in ("quest", "level") if kind in rules), "")
 
 
 def wrong_of(e, fields, form):
@@ -933,7 +939,7 @@ def wrong_of(e, fields, form):
     # A lock has two times: the day a song opens, and how long the lock holds.
     if e.code == "bad_time" and field == "date" and "date" not in form.getlist("rule"):
         field = "time_until"
-    # A lock that only a play of what it closes would open: at what is asked to be played.
+    # A lock that only a play of what it closes would open, or that leaves something without a way: at what it asks for.
     if e.code == "bad_own_condition":
         field = own_asked(form)
     return {"field": field, "words": core.plain(e.words)}
