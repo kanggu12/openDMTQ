@@ -8,7 +8,7 @@
 #
 # Usage: tests/signin/pages.sh [scene ...]   (none: every scene. SHOTS=folder keeps the pictures; LANGS=ko,en; VIEWS=1280,360; SCALE=2;
 #                                           HEIGHT=860;
-#                                           NAME_PREFIX, TAG, SUBNET (default: Docker's choice); KEEP=1 leaves the two services
+#                                           NAME_PREFIX, TAG, VERSION, SUBNET (default: Docker's choice); KEEP=1 leaves the two services
 #                                           up; NO_BUILD=1 uses the images opendmtq-server:$TAG and opendmtq-tools:$TAG as they
 #                                           are; BROWSER_IMAGE as tests/ui/run.sh's)
 set -euo pipefail
@@ -25,6 +25,8 @@ SERVER=opendmtq-server:$TAG
 BROWSER_IMAGE=${BROWSER_IMAGE:-zenika/alpine-chrome:with-puppeteer}
 WORK=$(mktemp -d)
 SHOTS=${SHOTS:-$WORK/shots}
+# The version the pages say: the repository's own (its chart has it), or VERSION's.
+VERSION=${VERSION:-$(sed -n 's/^version: *"\{0,1\}\([0-9.]*\).*/\1/p' "$ROOT/deploy/helm/opendmtq/Chart.yaml")}
 
 cleanup() {
   docker rm -f -v "$ADMIN" "$SITE" "$NAME_PREFIX-browser" >/dev/null 2>&1 || true
@@ -55,7 +57,7 @@ chmod a+rwx "$SHOTS" "$WORK/state" "$WORK/content"
 # The admin service with the made-up services; its install is a temporary one inside. It has a version, as a release's
 # does: the bar has it by the name, beside every page's entry.
 docker run -d --name "$ADMIN" --network "$NET" --ip "$ADMIN_IP" --cpus 2 --memory 1g -e PYTHONDONTWRITEBYTECODE=1 \
-  -e OPENDMTQ_NO_FIREWALL=1 -e OPENDMTQ_VERSION=0.13.0 -v "$ROOT/tests:/repo/tests:ro" -v "$ROOT/tools:/repo/tools:ro" -v "$ROOT/server:/repo/server:ro" \
+  -e OPENDMTQ_NO_FIREWALL=1 -e OPENDMTQ_VERSION="$VERSION" -v "$ROOT/tests:/repo/tests:ro" -v "$ROOT/tools:/repo/tools:ro" -v "$ROOT/server:/repo/server:ro" \
   --entrypoint python3 "$TOOLS" /repo/tests/signin/stand.py 8000 >/dev/null
 
 # The site, as it starts: this tree's pages, with stand.php beside them to keep a moment's services.
