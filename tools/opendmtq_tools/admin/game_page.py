@@ -9,6 +9,7 @@ import datetime
 import functools
 import json
 import time
+import zlib
 
 from flask import Response, abort, flash, redirect, render_template, request, send_file, url_for
 from markupsafe import escape
@@ -55,6 +56,10 @@ class Now:
         self.locks = locks.read(con)
 
     @functools.cached_property
+    def once_ready(self):
+        return quests.once_ready(self.con)
+
+    @functools.cached_property
     def mails(self):
         return mails.read(self.con)
 
@@ -66,6 +71,23 @@ class Now:
     def open(self):
         """For how many players each of the locks is open: {(kind, number): that}."""
         return dict(zip(self.locks, self.everyone.open_for([(lock, *target) for target, lock in self.locks.items()]))) if self.locks else {}
+
+    @functools.cached_property
+    def lost(self):
+        """What nobody can open any more, but for what is locked so on purpose: {(kind, number)}."""
+        found = locks.without_way(self.con, self.known, self.locks, locks.going_on(self.known.quests)) if self.locks else ()
+        return {one for one in found if not locks.meant(self.locks[one])}
+
+    def versions(self, all_of=True):
+        """What each thing of the page is now, for a change of it that is sent from here: {"song:4": its lock's version, "quest:3", "mail:2",
+        "place:weekly"}, and "locks" of everything that is locked. all_of: the locks alone without it."""
+        out = {f"{kind}:{target}": locks.version_of(lock) for (kind, target), lock in self.locks.items()}
+        out["locks"] = locks.version_of_all(self.locks)
+        if all_of:
+            out.update({f"quest:{q['id']}": quests.version_of(q) for q in self.quests})
+            out.update({f"mail:{m['id']}": mails.version_of(m, self.pictures.get(m["id"])) for m in self.mails})
+            out.update({f"place:{place}": quests.version_of_place(stand["rule"], stand["all"]) for place, stand in self.lines.items()})
+        return out
 
     @functools.cached_property
     def did(self):
@@ -83,6 +105,11 @@ class Now:
         for mail, guid, at in self.con.execute("SELECT mail_id, guid, opened_at FROM PlayerMail").fetchall():
             out.setdefault(mail, {})[guid] = at
         return out
+
+    def is_open(self, kind, target):
+        """Whether something is open to everybody, now and later: a gift of it gives nothing."""
+        lock = self.locks.get((kind, target))
+        return lock is None or (lock["until_at"] is not None and lock["until_at"] <= self.time)
 
     def pic(self, song):
         return picture(self.listed[song])
@@ -124,9 +151,13 @@ def chart_words(k, chart, title=True):
     return f"{k.titles.get(song, '')} {words}" if title else words
 
 
-def days_of(a, b):
-    """A quest's days as the game writes them: "26. 11. 30 ~ 26. 12. 06"."""
-    one = [time.strftime("%y. %m. %d", time.localtime(x)) for x in (a, b - 1)]
+def days_of(round_, q=None):
+    """A quest's days as the game writes them, "26. 11. 30 ~ 26. 12. 06": its round's first and the last that is whole (the day before
+    the next round's), or the quest's own where they are fewer."""
+    last = datetime.datetime.combine(datetime.date.fromtimestamp(round_["until"]) - datetime.timedelta(1), datetime.time(12)).timestamp()
+    if q:
+        round_, last = {"from": max(round_["from"], q["from_at"] or 0)}, min(last, (q["until_at"] or last + 1) - 1)
+    one = [time.strftime("%y. %m. %d", time.localtime(x)) for x in (round_["from"], last)]
     return tp("goals.game_days", days=" ~ ".join(one))
 
 
@@ -137,6 +168,30 @@ def day_words(at, hour=True, years=True):
     year = "" if d.tm_year == time.localtime().tm_year or not years else tp("goals.year", n=d.tm_year)
     words = tp("goals.day", month=d.tm_mon if core.lang() == "ko" else months[d.tm_mon - 1][:3], day=d.tm_mday, year=year).strip()
     return f"{words} {time.strftime('%H:%M', d)}" if hour else words
+
+
+def round_after(k, place, n):
+    """The round of a place that is n after the one that is on, by the calendar; None for a place whose quests are done once."""
+    rule, now = k.lines[place]["rule"], k.lines[place]["round"]
+    start = now and datetime.datetime.fromtimestamp(now["from"]) + datetime.timedelta((7 if rule["each"] == "week" else 1) * n)
+    # (An hour into it: a clock that was put forward meanwhile does not bring the round before.)
+    return now and quest_rules.round_of(rule, int(start.timestamp()) + 3600)
+
+
+def form_days(form, k, q, place):
+    """The days the game will write at a quest, from the turn its form has it at: the next one, the last of its line, where it is, or its own days."""
+    if not k.lines[place]["round"] or q["who"] != "all":
+        return ""
+    if q["from_at"] or q["until_at"]:
+        at = max(q["from_at"] or k.time, k.time)
+        round_ = quest_rules.round_of(k.lines[place]["rule"], at)
+        return days_of(round_, q) if not q["until_at"] or q["until_at"] > at else ""
+    mine = int(form["quest"]) if form.get("quest", "").isdigit() else 0
+    line = [one["id"] for one in shown_line(k, place)]
+    others = [n for n in line if n != mine]
+    turn = form.get("turn", "next")
+    n = line.index(mine) if turn == "stay" and mine in line else len(others) if turn == "last" else min(1, len(others))
+    return days_of(round_after(k, place, n))
 
 
 def quest_shown(k, q, place, days=""):
@@ -182,7 +237,8 @@ def offer(ready, rule):
 
 def quest_values(k, q):
     """A quest as its form has it: each field's name with its value, for the sheet to be filled with."""
-    out = {"quest": q["id"], "own": not q["set"], "place": q["place"], "gift": [g["type"] for g in q["gifts"]], "who": q["who"], "player": q["players"], "level": q["level"] or 20, "turn": "stay"}
+    out = {"quest": q["id"], "own": not q["set"], "place": q["place"], "gift": [g["type"] for g in q["gifts"]], "who": q["who"], "player": q["players"], "level": q["level"] or 20, "turn": "stay",
+           "only": only_by(k, [q["id"]], "goals.only_by_quest") if q["id"] in k.known.quests else {}}
     for i, g in enumerate(q["goals"]):
         out.update({f"what_{i}": g["what"], f"count_{i}": g.get("count", 1), f"line_{i}": g.get("line", ""), f"signature_{i}": g.get("signature", ""), f"song_{i}": g.get("song", ""),
                     f"different_{i}": "1" if g.get("different") else "", f"stars_{i}": g.get("stars", "")})
@@ -224,6 +280,43 @@ def who_said(k, row):
     return tp("goals.to_gone") if not there else k.called[there[0]] if len(there) == 1 else tp("goals.to_some", n=len(there))
 
 
+def shown_line(k, place):
+    """The quests of a place's line that are for everybody now, in the order they come: from the one that is on where each has its round."""
+    stand = k.lines[place]
+    line = [q for q in stand["line"] if q["who"] == "all" and quest_rules.is_time(q, k.time)]
+    at = next((i for i, q in enumerate(line) if q["id"] == stand["turn"]), 0) if stand["round"] else 0
+    return line[at:] + line[:at]
+
+
+def only_by(k, mine, words):
+    """What nobody could open without these quests (their numbers): for the question before they go, its names and the choice to unlock
+    it ({more, tick}, {} for nothing). words: the line's key."""
+    found = [(one["kind"], one["id"]) for one in locks.opens(k.con, k.known, k.locks, k.known.quests, set(mine)) if one["only"]] if k.locks and mine else []
+    if not found:
+        return {}
+    names = [" ".join(x for x in (one["name"], one["chart"]) if x) for one in (thing(k, *target) for target in found[:3])]
+    said = ", ".join(names) if len(found) <= 3 else tp("goals.names_more", names=", ".join(names), n=len(found) - 3)
+    songs = all(kind == "song" for kind, _ in found)
+    return {"more": tp(words, names=said), "tick": tp("goals.free_song" if songs and len(found) == 1 else "goals.free_songs" if songs else "goals.free_those")}
+
+
+def freed(mine):
+    """The same things as a change takes them: [(kind, number)], asked before the quests are gone."""
+    with db() as con:
+        known, there = goals.Known(con), locks.read(con)
+        return [(one["kind"], one["id"]) for one in locks.opens(con, known, there, known.quests, set(mine)) if one["only"]]
+
+
+def free(targets):
+    """Their locks off with the quests that opened them, and the words that say it. (They are not locked again: nothing would open them.)"""
+    if not targets:
+        return ""
+    with db() as con:
+        what = said_things(Now(con), targets)
+    locks.remove([{"kind": kind, "id": target} for kind, target in targets])
+    return " " + t("goals.did_free", what=what)
+
+
 def place_view(k, place):
     """One of the three places: the quest that is on and how far the players are with it, or the ready-made one that a press on its
     switch puts there; and its line for the sheet."""
@@ -233,13 +326,17 @@ def place_view(k, place):
     on = [q for q in stand["all"] if q["on"]]
     bad = [q for q in on if q not in stand["line"]]
     line = [q for q in stand["line"] if q["who"] == "all" and quest_rules.is_time(q, k.time)]
-    sets = [{"key": one["key"], "name": own(one["name"]), "fact": set_fact(one["key"]), "on": one["on"], "why": one["why"]} for one in k.sets if one["place"] == place]
+    sets = [{"key": one["key"], "name": own(one["name"]), "fact": set_fact(one["key"]), "on": one["on"], "why": one["why"],
+             # (Another line that is put in takes the one that is in out.)
+             "only": only_by(k, [q["id"] for q in on if (q["set"] == one["key"] if one["on"] else q["set"] not in ("", one["key"]))], "goals.only_by_place")} for one in k.sets if one["place"] == place]
     # Without a line: the ready-made one, as it would stand there.
     shown = line or set_rows(sets[0]["key"])
     out = {"key": place, "heading": heading(place), "short": own(about["name"]), "on": bool(on), "rule": rule_said(rule), "each": rule["each"], "day": rule["day"],
            "hour": f"{rule['hour']:02d}:00", "sets": sets, "offer": offer(sets[0], rule), "trouble": "", "bad_values": {}, "id": 0, "done": 0, "of": len(k.players), "said": "", "next": "",
            # Nobody can be below a level that everybody begins at: no licence is left to get, and what decides it is the level new players begin with.
-           "start_level": game.settings(k.con)["start_level"] if not on and sets[0]["why"] == "level" and not stand["all"] else None}
+           "start_level": game.settings(k.con)["start_level"] if not on and sets[0]["why"] == "level" and not stand["all"] else None,
+           # What turning it off would close, or a ready-made line that is taken out of it.
+           "only": only_by(k, [one["id"] for one in on], "goals.only_by_place") if on else {}}
     at = next((i for i, q in enumerate(shown) if q["id"] == stand["turn"]), 0)
     # One after the other: where each player is, and the quest most of them are at.
     where = {}
@@ -252,7 +349,7 @@ def place_view(k, place):
     q = shown[at]
     if bad:
         out.update(trouble=trouble_of(k, bad[0]), bad_values=quest_values(k, bad[0]))
-    out["open"] = quest_shown(k, q, place, days_of(round_["from"], round_["until"]) if round_ else "")
+    out["open"] = quest_shown(k, q, place, days_of(round_, q) if round_ else "")
     out.update({"level": q["level"] or 10, "name": out["open"]["name"], "gift": gift_words(k, q["gifts"][0], True) if q["gifts"] else "", "values": quest_values(k, q)})
     if line:
         out["id"] = q["id"]
@@ -263,7 +360,10 @@ def place_view(k, place):
     elif line:
         out["done"] = len(where.get(at, []))
         out["said"] = tp("goals.now_at", n=out["done"], all=out["of"])
-    out["line"] = [line_row(k, one, when, first, here) for one, when, first, here in turns(k, place, line, at, where)]
+    # The one that is on keeps its round: the others move behind it.
+    fixed = 1 if round_ else 0
+    out["line"] = [{**line_row(k, one, when, first, here), "moves": len(line) - fixed > 1, "up": i > fixed, "down": fixed <= i < len(line) - 1}
+                   for i, (one, when, first, here) in enumerate(turns(k, place, line, at, where))]
     # Beside the line: those for some players alone, those whose days are not now, and those that stand aside.
     out["line"] += [line_row(k, one, who_said(k, one) if one["who"] != "all" else days_said(one) if one not in bad else "", False, 0, one in bad) for one in on if one not in line]
     return out
@@ -287,7 +387,7 @@ def turns(k, place, line, at, where):
 def line_row(k, q, when, now, here, bad=False):
     """A quest's row in its place's line."""
     return {"id": q["id"], "when": when, "name": own(k.names["quests"][q["id"]]), "goals": goals_said(k, q), "gift": gift_words(k, q["gifts"][0], True) if q["gifts"] else "",
-            "own": not q["set"], "now": now, "here": here, "bad": bad, "values": quest_values(k, q)}
+            "mark": "" if q["set"] else tp("goals.ready_changed") if q["id"] in k.once_ready else tp("goals.own"), "now": now, "here": here, "bad": bad, "values": quest_values(k, q)}
 
 
 def days_said(q):
@@ -359,14 +459,12 @@ def quest_look(form, k):
     (tongue) is the game's here: an owner writes the other one too."""
     q, place = quest_form(form, k), form.get("place") if form.get("place") in PLACES else "weekly"
     tongue = form.get("tongue") if form.get("tongue") in ("ko", "en") else core.lang()
-    round_ = k.lines[place]["round"]
     with core.acting_as(tongue, None):
-        # It comes next: the round after this one.
-        days = days_of(round_["until"], 2 * round_["until"] - round_["from"]) if round_ else ""
+        days = form_days(form, k, q, place)
         shown = quest_shown(k, q, place, days)
     words = quest_rules.quest_words({**q, "words": {}}, k.names)["name"]
     # Whether its page in the game has the room for the text over its goals: for the one written, or for a line of it.
-    room = quest_rules.detail(len(q["goals"]), bool(round_), quest_rules.quest_words(q, k.names)["text"] if any(q["words"]["text"].values()) else {"ko": "."})["text"]
+    room = quest_rules.detail(len(q["goals"]), bool(days), quest_rules.quest_words(q, k.names)["text"] if any(q["words"]["text"].values()) else {"ko": "."})["text"]
     return {**shown, "lang": tongue, "lines": [own(quest_rules.goal_line(g, k.names)) for g in q["goals"]], "names": words, "wrong": quest_wrong(form, k, q),
             "room": "" if room else tp("goals.text_no_room", n=len(q["goals"]))}
 
@@ -414,8 +512,22 @@ def mail_view(k, m):
     people = [p for p in k.players if quest_rules.for_player(m, p["id"])]
     state = mails.state_of(m, k.time)
     return {"id": m["id"], "line": own(words.get("line", {})).replace("{server}", core.server_name()), "text": mail_text(k, m), "picture": k.pictures.get(m["id"]), "who": who_said(k, m),
-            "gift": gift_words(k, m["gift"]) if m["gift"] else "", "waits": day_words(m["show_at"]) if state == "later" else "", "over": state == "over", "when": day_words(m["show_at"]),
-            "opened": sum(p["id"] in opened for p in people), "of": len(people)}
+            "gift": gift_words(k, m["gift"]) if m["gift"] else "", "waits": day_words(m["show_at"]) if state == "later" else "", "when": day_words(m["show_at"]),
+            # Taken back, or not sent at all: it stays in the list, dim, until it is taken out of it.
+            "back": state in ("taken_back", "not_sent"), "state": {"over": tp("goals.mail_over"), "taken_back": tp("goals.mail_taken"), "not_sent": tp("goals.mail_unsent")}.get(state, ""), "over": state == "over",
+            "values": mail_values(k, m) if state == "later" else None, "opened": sum(p["id"] in opened for p in people), "of": len(people)}
+
+
+def mail_values(k, m):
+    """A mail that is planned as its form has it."""
+    gift, pic = m["gift"], k.pictures.get(m["id"])
+    out = {"mail": m["id"], "own": True, "who": m["who"], "player": m["players"], "gift": gift["type"] if gift else "", "toast": "1" if m["notice"] else "", "when": "at",
+           "at": time.strftime("%Y-%m-%dT%H:%M", time.localtime(m["show_at"])), "days": (m["until_at"] - m["show_at"]) // 86400 if m["until_at"] else mails.DAYS,
+           "picture_kept": "1" if pic else "", "picture_at": url_for("game_mail_picture", number=m["id"], v=pic["digest"]) if pic else "",
+           **{f"{part}_{code}": (m["words"].get(part) or {}).get(code, "") for part in ("line", "text") for code in ("ko", "en")}}
+    if gift:
+        out[f"gift_{gift['type']}"] = gift["value"]
+    return out
 
 
 def who_when(people, at):
@@ -462,7 +574,8 @@ def lock_groups(k):
             key = (kind, json.dumps(lock["rules"]), lock["mode"], lock["from_at"], lock["until_at"])
             groups.setdefault(key, []).append((lock, kind, target, one))
     out = []
-    for n, ((kind, *_), rows) in enumerate(sorted(groups.items(), key=lambda g: (locks.KINDS.index(g[0][0]), -len(g[1])))):
+    # What nobody can open is the first to see.
+    for (kind, *rest), rows in sorted(groups.items(), key=lambda g: (not any((kind, target) in k.lost for _, kind, target, _ in g[1]), locks.KINDS.index(g[0][0]), -len(g[1]))):
         lock, first = rows[0][0], rows[0][3]
         short, small = plain(shortest(k, lock))
         targets, things = [(kind, target) for _, kind, target, _ in rows], [one for *_, one in rows]
@@ -470,16 +583,22 @@ def lock_groups(k):
         of = {song_of(k, *target) for target in targets}
         # Of them all, as the sheet says it before they are locked.
         open_for = k.everyone.open_for_all([(lock, *target) for lock, target in zip((row[0] for row in rows), targets)])
-        out.append({"id": n + 1, "kind": kind, "pic": first["pic"], "word": short, "small": small, "many": len(rows), "line": line_of(k, lock),
+        # Its number is its condition's own: what is open in a list stays open, and nothing else opens in the place of one that went.
+        out.append({"id": zlib.crc32(repr((kind, *rest)).encode()), "ask": tp("goals.unlock_ask", what=n_things(targets)) if len(targets) > 1 else tp("goals.unlock_ask_one", name=things[0]["name"]),
+                    "kind": kind, "pic": first["pic"], "word": short, "small": small, "many": len(rows), "line": line_of(k, lock),
                     "what": things_said(kind, [one["name"] for one in things]), "open": open_for, "of": len(k.players), "things": things,
                     "said": said_of(k, lock, targets, open_for), "bar": said_of(k, lock, targets, None) is None, "values": lock_values(lock, of.pop() if len(of) == 1 else 0),
-                    "lost": quest_lost(k, lock)})
+                    "lost": lost_said(k, lock) if any(target in k.lost for target in targets) else ""})
     return out
 
 
-def quest_lost(k, lock):
-    """Whether one of a lock's conditions is a quest that was deleted."""
-    return any(r["type"] == "quest" and r["value"] not in k.known.quests for r in lock["rules"])
+def lost_said(k, lock):
+    """Why nobody can open what has this lock, for the page to say beside it."""
+    if lock["rules"] and all(rule["type"] == "given" for rule in lock["rules"]):
+        return tp("goals.lost_gift")
+    if len(lock["rules"]) == 1 and lock["rules"][0]["type"] == "quest":
+        return tp("goals.lost_quest" if lock["rules"][0]["value"] in k.known.quests else "goals.lost_quest_gone")
+    return tp("goals.lost")
 
 
 def gone_locks(k):
@@ -494,7 +613,8 @@ def said_of(k, lock, targets, open_for):
     rules = lock["rules"] or [{"type": "nobody"}]
     if all(r["type"] in ("max", "q") for r in rules):
         keys = {f"{kind}:{target}" for kind, target in targets}
-        return tp("goals.bought", n=sum(how == "paid" for of in k.everyone.part("open").values() for key, (_, how) in of.items() if key in keys))
+        n = sum(how == "paid" for of in k.everyone.part("open").values() for key, (_, how) in of.items() if key in keys)
+        return tp("goals.bought", n=n) if n else tp("goals.bought_none")
     if len(rules) == 1 and rules[0]["type"] == "date" and rules[0]["value"] > k.time:
         return tp("goals.in_days", n=max(1, round((rules[0]["value"] - k.time) / 86400)))
     return None if open_for is None else tp("goals.open_for", n=open_for, all=len(k.players))
@@ -532,7 +652,9 @@ def shortest(k, lock):
 
 def line_of(k, lock):
     """A lock's condition on one line, as the owner reads it: "레벨 20", "레벨 30 또는 MAX POINT 20,000"."""
-    lines = [own(conditions.rule_words(r, None, k.names, k.time)["line"]) for r in lock["rules"] or [{"type": "nobody"}]]
+    # (That a deleted quest opens it no more is said beside the line, with everything else nobody can open.)
+    lines = [tp("goals.quest_gone") if r["type"] == "quest" and r["value"] not in k.known.quests else own(conditions.rule_words(r, None, k.names, k.time)["line"])
+             for r in lock["rules"] or [{"type": "nobody"}]]
     # Within a sentence the next one begins small, but for what is written in capitals (ALL COMBO).
     lines[1:] = [x[:1].lower() + x[1:] if x[1:2].islower() else x for x in lines[1:]]
     line = (tp("goals.and") if lock["mode"] == "all" else tp("goals.or")).join(lines)
@@ -542,16 +664,24 @@ def line_of(k, lock):
 
 
 def things_said(kind, names):
-    """Songs, charts or items in a few words: the first one's name, and how many more there are."""
+    """Songs, charts or items in a few words: the first one's name, and how many more there are; of charts that are all one song's, its name
+    and how many."""
     if len(names) == 1:
         return names[0]
+    if kind == "chart" and len(set(names)) == 1:
+        return tp("goals.charts_of_one", name=names[0], n=len(names))
     n = len(names) - 1
     return {"song": tp("goals.songs_more", name=names[0], n=n), "chart": tp("goals.charts_more", name=names[0], n=n), "item": tp("goals.items_more", name=names[0], n=n)}[kind]
 
 
 def locks_said(k):
     """How much is locked: "곡 7개, 차트 3개, 아이템 2개"."""
-    n = {of: sum(1 for kind, target in k.locks if kind == of and k.known.target(kind, target)) for of in locks.KINDS}
+    return n_things([(kind, target) for kind, target in k.locks if k.known.target(kind, target)])
+
+
+def n_things(targets):
+    """How many songs, charts and items: "곡 7개, 차트 3개, 아이템 2개"."""
+    n = {of: sum(1 for kind, _ in targets if kind == of) for of in locks.KINDS}
     parts = [tp("goals.n_songs", n=n["song"])] * bool(n["song"]) + [tp("goals.n_charts", n=n["chart"])] * bool(n["chart"]) + [tp("goals.n_items", n=n["item"])] * bool(n["item"])
     return ", ".join(parts)
 
@@ -627,12 +757,12 @@ def lock_look(form, k):
     lock = lock_form(form, k, song_of(k, *shown[0]))
     if targets:
         seen = locks.preview(lock_sent(lock), [{"kind": kind, "id": target} for kind, target in targets])
-        says, open_for, lock = own(seen["says"]), seen["open"], {**lock, "rules": seen["lock"]["rules"]}
+        says, open_for, lock = own(seen["says"]), seen["open"], {**lock, "rules": seen["lock"]["rules"], "lost": seen["closed_for_good"]}
     else:
         says, open_for = own(conditions.lock_sentence(lock, k.names, k.time, "say")), 0
     short, small = plain(shortest(k, lock))
     return {"pic": things[0]["pic"] if things[0] else "", "word": short, "small": small, "many": len(targets), "says": says, "open": open_for, "of": len(k.players),
-            "what": things_said(shown[0][0], [x["name"] for x in things if x]), "said": tp("goals.open_now", n=open_for, all=len(k.players))}
+            "what": things_said(shown[0][0], [x["name"] for x in things if x]), "said": tp("goals.open_now", n=open_for, all=len(k.players)), "lost": lost_said(k, lock) if lock.get("lost") else ""}
 
 
 def lock_view(k):
@@ -650,7 +780,7 @@ def lock_view(k):
 
 def songs_to_pick(k):
     """The songs to pick one from, by title: for a record or plays on one of them, a goal, a gift."""
-    return sorted(({"id": n, "title": title, "artist": (k.listed[n].get("artist_name") or "").strip(), "pic": k.pic(n)} for n, title in k.titles.items()
+    return sorted(({"id": n, "title": title, "artist": (k.listed[n].get("artist_name") or "").strip(), "pic": k.pic(n), "open": k.is_open("song", n)} for n, title in k.titles.items()
                    if n in k.known.playable["songs"]), key=lambda one: one["title"].lower())
 
 
@@ -665,19 +795,21 @@ def for_songs(listed):
     for s in listed:
         one = served.get(s["song_id"])
         genre = (one.get("genre") or "").strip() if one else ""
-        s.update(genre=genre, pic=picture(one) if one else "", lock=None, closed=0)
+        s.update(genre=genre, pic=picture(one) if one else "", lock=None, closed=0, paid=0)
         s["words"] = " ".join(x for x in ("hidden" if s["hidden"] else "", "added" if s["added"] else "", f"g-{genres.index(genre) + 1}" if genre else "") if x)
     try:
+        priced = [one["song"] for one in locks.prices() if one["price"]] if listed else []
         with db() as con:
             k = Now(con)
             for s in listed:
+                s["paid"] = priced.count(s["song_id"])
                 target = ("song", s["song_id"])
                 lock = k.locks.get(target)
                 s["closed"] = sum(1 for kind, chart in k.locks if kind == "chart" and k.charts.get(chart, (0,))[0] == s["song_id"])
                 if lock:
                     s["words"] += " locked"
-                    s["lock"] = {"line": line_of(k, lock), "said": said_of(k, lock, [target], k.open[target]), "values": lock_values(lock, s["song_id"]), "lost": quest_lost(k, lock)}
-            return {"k": lock_view(k), "look": lock_look(Form({"rule": "nobody"}), k)} if k.titles else None
+                    s["lock"] = {"line": line_of(k, lock), "said": said_of(k, lock, [target], k.open[target]), "values": lock_values(lock, s["song_id"]), "lost": lost_said(k, lock) if target in k.lost else ""}
+            return {"k": lock_view(k), "versions": k.versions(False), "look": lock_look(Form({"rule": "nobody"}), k)} if k.titles else None
     except core.DB_ERRORS:
         return None
 
@@ -703,6 +835,8 @@ def charts_view(k, songs):
             lock = k.locks[("chart", closed[0])] if len(here) == 1 and closed else None
             cells.append({"signature": signature, "kept": lock_values(lock, songs[0]) if lock else None, "name": names[str(signature)], "n": len(here), "closed": len(closed), "said": said,
                           "stars": "" if not stars else f"{stars[0]}" if stars[0] == stars[-1] else f"{stars[0]}~{stars[-1]}",
+                          # Each chart's price as it is now, and whether it is one set here.
+                          "prices": " ".join(f"{chart}:{p['price']}:{p['currency']}:{int(p['own'])}" if p else f"{chart}:0:max:0" for chart, p in ((chart, prices.get(chart)) for _, chart in here)),
                           "targets": " ".join(f"chart:{chart}" for _, chart in here), "charts": " ".join(f"{chart}:{n}" for n, chart in here)})
         rows.append({"name": f"{line - 1} LINE", "cells": cells})
     title = k.titles[songs[0]] if len(songs) == 1 else tp("songs.charts_of_n", n=len(songs))
@@ -735,26 +869,40 @@ def gear_view(k):
     for kind, items in game.catalog()["gear"].items():
         if kind in game.GEAR_SLOTS and items:
             rows = [(int(i), k.locks.get(("item", int(i)))) for i, _ in items]
-            out.append({"name": t(game.KIND_WORDS[kind]), "items": [{"id": i, "name": own(k.known.items[i]), "lock": line_of(k, lock) if lock else "",
+            out.append({"name": t(game.KIND_WORDS[kind]), "items": [{"id": i, "name": own(k.known.items[i]), "open": k.is_open("item", i), "lock": line_of(k, lock) if lock else "",
                                                                      "kept": lock_values(lock) if lock else None} for i, lock in rows]})
     return out
 
 
 def view(k):
     """Everything the Game page and its sheets show."""
-    sent = sorted((m for m in k.mails if not m["withdrawn_at"] and not m["set"]), key=lambda m: -m["show_at"])
+    written = sorted((m for m in k.mails if not m["set"]), key=lambda m: -m["show_at"])
+    sent = [m for m in written if not m["withdrawn_at"]]
     places, welcome = [place_view(k, p) for p in PLACES], welcome_view(k)
     old = old_apps(k) if any(p["on"] for p in places) or sent or k.locks or welcome["on"] else []
     three = {"what": "clear", "count": 3}
     draft = {"goals": [{**three, "says": own(quest_rules.goal_line(three, k.names))}], "name": quest_rules.quest_words({"goals": [three], "words": {}}, k.names)["name"],
              "one": own(quest_rules.goal_line({"what": "clear"}, k.names))}
     needs = mail_needs(k)
-    return {**needs, "places": places, "mails": [mail_view(k, m) for m in sent[:MAILS_SHOWN]], "mails_all": len(sent), "welcome": welcome, "locks": lock_groups(k), "gone": gone_locks(k),
+    return {**needs, "places": places, "mails": [mail_view(k, m) for m in written[:MAILS_SHOWN]], "mails_out": sum(m["show_at"] <= k.time for m in sent), "mails_wait": sum(m["show_at"] > k.time for m in sent), "welcome": welcome, "locks": lock_groups(k), "gone": gone_locks(k),
             "locks_said": locks_said(k), "old": old, "pics": [s["pic"] for s in needs["songs"]], "days": week_days(), "draft": draft,
-            "later": time.strftime("%Y-%m-%d", time.localtime(k.time + 8 * 86400))}
+            "later": time.strftime("%Y-%m-%d", time.localtime(k.time + 8 * 86400)), "versions": k.versions()}
 
 
 # ------------------------------------------------------------------------------------------------------- a player's page
+
+def two_columns(v, p):
+    """The cards of a player's page in two columns that end together: [[key], [key]]. What each takes is known by what is in it (as the
+    page draws it at a laptop's width); what is closed for the player is first, and each column keeps the cards' order."""
+    tall = {"locks": 90 + 60 * min(5, len(v["closed"])) + (48 if v["closed"] else 0),
+            "quests": 132 + sum(92 + 28 * len(q["goals"]) + (28 if q["done"] else 0) for q in v["now"]) + (44 if v["finished"] else 0) if v["now"] or v["finished"] else 0,
+            "mails": 90 + (74 + 84 * min(4, len(v["mails"])) if v["mails"] else 0),
+            "currency": 464 + (48 if p["state"]["unlimited"] else 0), "level": 362, "name": 267, "items": 112 + 47 * sum(bool(kind["items"]) for kind in p["gear"]), "ban": 260 if p["ban"] else 359}
+    keys = [key for key, height in tall.items() if height]
+    gap, whole = 14, sum(tall[key] + 14 for key in keys)
+    best = min((n for n in range(1, 1 << len(keys), 2)), key=lambda n: abs(2 * sum(tall[key] + gap for i, key in enumerate(keys) if n >> i & 1) - whole))
+    return [[key for i, key in enumerate(keys) if (best >> i & 1) == side] for side in (1, 0)]
+
 
 # Why something is open for a player, or closed for them alone.
 HOW = {"paid": "goals.how_paid", "bought": "goals.how_paid", "quest": "goals.how_quest", "mail": "goals.how_mail", "given": "goals.how_given", "hand": "goals.how_hand"}
@@ -772,6 +920,7 @@ def for_player(pid, name):
             if what:
                 left = one["left"][0] if one["left"] else None
                 rows.append({**what, "closed": one["state"] == "closed", "locked": one["locked"], "hand": one["hand"],
+                             "lost": one["state"] == "closed" and not one["hand"] and (one["kind"], one["id"]) in k.lost,
                              "says": (tp("goals.how_closed") if one["hand"] else own(left["says"])) if left else tp(HOW.get(one["how"], "goals.open")),
                              # A bar where something is counted (a level, plays) and not there yet: a day or a quest is there or not,
                              # and who has what a price asks has no way to go.
@@ -831,7 +980,7 @@ def game_page():
     with db() as con:
         k = Now(con)
         shown = {"v": view(k), "k": lock_view(k), "look": quest_look(Form(DRAFT), k), "lock": lock_look(Form({"rule": "nobody"}), k)}
-    return render_template("game.html", **shown, wrong=taken_wrong())
+    return render_template("game.html", **shown, wrong=taken_wrong(), undo=taken_undo())
 
 
 @app.route(BASE + "/game/quests/look", methods=["POST"])
@@ -946,7 +1095,9 @@ def wrong_of(e, fields, form):
     # A lock that only a play of what it closes would open, or that leaves something without a way: at what it asks for.
     if e.code == "bad_own_condition":
         field = own_asked(form)
-    return {"field": field, "words": core.plain(e.words)}
+    words = core.plain(e.words)
+    # The form has what was written in it: the same press again keeps it all the same.
+    return {"field": field, "words": f"{words} {tp('goals.again_keeps')}" if e.code == "changed_meanwhile" and (form.get("quest") or form.get("mail") or form.get("target")) else words}
 
 
 def taken_wrong():
@@ -954,11 +1105,26 @@ def taken_wrong():
     return signin_forms.taken("game_wrong")
 
 
+def seen_of(form, what):
+    """The version the page had of what a form changes (Now.versions(): its names), "" for what was not there; None for a form that does not
+    say, which changes it whatever it is now."""
+    said = dict(one.partition(" ")[::2] for one in form.getlist("seen"))
+    return said.get(what, "") if said else None
+
+
+def as_targets(form, targets):
+    """Songs, charts and items as locks.py takes them: each with the version of its lock that the page had."""
+    return [{"kind": kind, "id": target, "if_version": seen_of(form, f"{kind}:{target}")} for kind, target in targets]
+
+
 def done(work, form_id="", fields=None):
-    """A change made, and back to the page it was asked from: the Game page, the Songs page or a player's. form_id, fields: the sheet's form
-    that asked, and the field each refusal is about; what any other button is refused is the page's own message."""
+    """A change made, and back to the page it was asked from, which says what work() did (its words; None for what the page says in another
+    way): the Game page, the Songs page or a player's. form_id, fields: the sheet's form that asked, and the field each refusal is about;
+    what any other button is refused is the page's own message."""
     try:
-        work(request.form)
+        words = work(request.form)
+        if words:
+            flash(words, "ok")
     except Refused as e:
         if form_id and signin_forms.in_place():
             signin_forms.keep("game_wrong", {"form": form_id, **wrong_of(e, fields, request.form)})
@@ -973,27 +1139,68 @@ def done(work, form_id="", fields=None):
 @app.route(BASE + "/game/places/<place>", methods=["POST"])
 def game_place(place):
     def work(form):
+        seen = seen_of(form, f"place:{place}")
         if form.get("on"):
-            quests.switch_place(place, form["on"] == "on")
-        else:
-            quests.set_place(place, each=form.get("each") or None, day=form.get("day") or None, hour=form.get("hour", "")[:2] or None)
+            with db() as con:
+                mine = [q["id"] for q in quests.read(con) if q["place"] == place and q["on"]] if form.get("free") else []
+            alone = freed(mine)
+            quests.switch_place(place, form["on"] == "on", seen)
+            return t("goals.did_place_on" if form["on"] == "on" else "goals.did_place_off", place=heading(place)) + free(alone)
+        quests.set_place(place, each=form.get("each") or None, day=form.get("day") or None, hour=form.get("hour", "")[:2] or None, if_version=seen)
+        return t("goals.did_rule")
     return done(work, f"rule-{place}", {})
+
+
+@app.route(BASE + "/game/places/<place>/order", methods=["POST"])
+def game_order(place):
+    """A quest moved along its place's line: move is its number and by how many, as 12:-1 for one earlier."""
+    def work(form):
+        number, _, by = form.get("move", "").partition(":")
+        quests.place_or_refuse(place)
+        with db() as con:
+            k = Now(con)
+            ids, every, first = [q["id"] for q in shown_line(k, place)], [q["id"] for q in k.lines[place]["all"]], 1 if k.lines[place]["round"] else 0
+        at = ids.index(int(number)) if number.isdigit() and int(number) in ids else None
+        if at is None or not by.lstrip("-").isdigit():
+            raise Refused(404, "quest_not_found", t("goals.no_quest"))
+        # The quest of the round that is on stays before the others.
+        to = min(len(ids) - 1, max(first, at + int(by)))
+        if at < first or to == at:
+            return None
+        ids.insert(to, ids.pop(at))
+        # The line goes round: it is kept from the same quest on as before. What takes no turn keeps its place among them.
+        start = ids.index(next(n for n in every if n in ids))
+        line = iter(ids[start:] + ids[:start])
+        quests.order(place, [next(line) if n in ids else n for n in every])
+        return t("goals.did_order")
+    return done(work)
 
 
 @app.route(BASE + "/game/sets/<key>", methods=["POST"])
 def game_set(key):
-    return done(lambda form: quests.switch_set(key, form.get("on") == "on"))
+    def work(form):
+        on, alone = form.get("on") == "on", []
+        if form.get("free") and key in conditions.book()["sets"]:
+            with db() as con:
+                place = conditions.book()["sets"][key]["place"]
+                # The line that goes out: this one, or the one whose place it takes.
+                alone = freed([q["id"] for q in quests.read(con) if q["place"] == place and q["on"] and (q["set"] not in ("", key) if on else q["set"] == key)])
+        quests.switch_set(key, on)
+        return t("goals.did_set_in" if on else "goals.did_set_out", name=own(conditions.book()["sets"][key]["name"])) + free(alone)
+    return done(work)
 
 
 def save_quest(form):
     """A quest made or changed from its form, and where in its place's line it stands."""
     number = int(form["quest"]) if form.get("quest", "").isdigit() else None
-    if form.get("action") == "off":
-        quests.save(number, {"on": False})
-        return
-    if form.get("action") == "delete":
-        quests.delete(number)
-        return
+    seen = {} if number is None else {"if_version": seen_of(form, f"quest:{number}")}
+    if form.get("action") in ("off", "delete"):
+        alone = freed([number]) if form.get("free") else []
+        if form["action"] == "off":
+            quests.save(number, {"on": False, **seen})
+        else:
+            quests.delete(number, **seen)
+        return t("goals.did_quest_out" if form["action"] == "off" else "goals.did_quest_gone") + free(alone)
     place, turn = form.get("place", "weekly"), form.get("turn")
     with db() as con:
         k = Now(con)
@@ -1002,7 +1209,7 @@ def save_quest(form):
     if wrong:
         raise Refused(400, "bad_part", escape(wrong["words"]), field=wrong["field"])
     stand = k.lines[place] if place in k.lines else None
-    sent = {"on": True, "place": place, "words": q["words"], "goals": q["goals"], "gifts": q["gifts"], "who": q["who"], "players": q["players"]}
+    sent = {"on": True, "place": place, "words": q["words"], "goals": q["goals"], "gifts": q["gifts"], "who": q["who"], "players": q["players"], **seen}
     # Left where it is, it keeps the days it has.
     if turn != "stay":
         sent.update({"from": q["from_at"], "until": q["until_at"]})
@@ -1013,6 +1220,7 @@ def save_quest(form):
         now = stand["turn"] if stand["turn"] in line else next((one["id"] for one in stand["line"] if one["id"] in line), None)
         at = line.index(now) + 1 if now is not None else 0
         quests.order(place, line[:at] + [kept["id"]] + line[at:])
+    return t("goals.did_quest_new" if number is None else "goals.did_quest", name=own(kept["name"]))
 
 
 @app.route(BASE + "/game/quests", methods=["POST"])
@@ -1021,20 +1229,34 @@ def game_quests():
 
 
 def send_mail(form):
-    """A mail written from its form, or one taken back."""
-    if form.get("action") == "back":
-        mails.withdraw(int(form["mail"]) if form.get("mail", "").isdigit() else 0)
-        return
+    """A mail written from its form; one that is planned changed, or not sent; one taken back, or out of the list."""
+    number = int(form["mail"]) if form.get("mail", "").isdigit() else 0
+    seen = seen_of(form, f"mail:{number}")
+    if form.get("action") in ("back", "stop"):
+        mails.withdraw(number, seen)
+        return t("goals.did_mail_back" if form["action"] == "back" else "goals.did_mail_stop")
+    if form.get("action") == "remove":
+        mails.remove(number, seen)
+        return t("goals.did_mail_gone")
     kind, much = form.get("gift", ""), "".join(c for c in form.get("gift_" + form.get("gift", ""), "") if c.isdigit())
     chosen = request.files.get("picture")
-    mails.send({"line": {code: form.get(f"line_{code}", "") for code in ("ko", "en")}, "text": {code: form.get(f"text_{code}", "") for code in ("ko", "en")},
-                "gift": {"type": kind, "value": much} if kind else None, "picture": chosen.read() if chosen and chosen.filename else None, "who": form.get("who") or "all", "players": form.getlist("player"),
+    written = {"line": {code: form.get(f"line_{code}", "") for code in ("ko", "en")}, "text": {code: form.get(f"text_{code}", "") for code in ("ko", "en")},
+                "gift": {"type": kind, "value": much} if kind else None, "who": form.get("who") or "all", "players": form.getlist("player"),
                 # One for new players waits for whoever comes: it stays until it is taken back.
                 "days": None if form.get("who") == "new" else "".join(c for c in form.get("days", "") if c.isdigit()),
-                "from": form.get("at") if form.get("when") == "at" else None, "notice": form.get("toast") == "1"})
+                "from": form.get("at") if form.get("when") == "at" else None, "notice": form.get("toast") == "1"}
+    # The picture of one that is changed stays, unless it was taken out or another is chosen.
+    if not (number and form.get("picture_kept")) or (chosen and chosen.filename):
+        written["picture"] = chosen.read() if chosen and chosen.filename else None
+    sent = mails.change(number, {**written, "if_version": seen}) if number else mails.send(written)
     # One's own words in the place of the ready-made welcome: new players get one of them.
     if form.get("welcome"):
         mails.switch_set("welcome", False)
+    if form.get("who") == "new":
+        return t("goals.did_mail_new")
+    if form.get("when") == "at":
+        return t("goals.did_mail_later", when=day_words(goals.moment(form.get("at"))))
+    return t("goals.did_mail", n=sent["to"])
 
 
 @app.route(BASE + "/game/mails", methods=["POST"])
@@ -1044,20 +1266,70 @@ def game_mails():
 
 @app.route(BASE + "/game/welcome", methods=["POST"])
 def game_welcome():
-    return done(lambda form: mails.switch_set("welcome", form.get("on") == "on"))
+    def work(form):
+        mails.switch_set("welcome", form.get("on") == "on")
+        return t("goals.did_welcome_on" if form.get("on") == "on" else "goals.did_welcome_off")
+    return done(work)
+
+
+def said_things(k, targets):
+    """Songs, charts and items as a sentence names them: the one by its name, several by how many."""
+    one = thing(k, *targets[0]) if len(targets) == 1 else None
+    return " ".join(x for x in (one["name"], one["chart"]) if x) if one else n_things(targets)
+
+
+def unlock(targets, form):
+    """The locks off these things, or off everything (None), as the form's page had them. What they had is kept for the page's next look,
+    whose key puts it back."""
+    with db() as con:
+        k = Now(con)
+    there = [target for target in k.locks if targets is None or target in targets]
+    if not there:
+        return t("goals.did_nothing_locked")
+    locks.remove(*((None, seen_of(form, "locks")) if targets is None else (as_targets(form, targets),)))
+    had, known = {}, [target for target in there if k.known.target(*target)]
+    for target in known:
+        had.setdefault(json.dumps(lock_sent({part: k.locks[target][part] for part in ("rules", "mode", "keep_played", "from_at", "until_at")})), []).append(target)
+    if known:
+        words = t("goals.did_unlock_one" if len(known) == 1 else "goals.did_unlock", what=said_things(k, known))
+        signin_forms.keep("game_undo", {"words": core.plain(words), "locks": json.dumps([[targets, json.loads(lock)] for lock, targets in had.items()], separators=(",", ":"))})
+        return None
+    return t("goals.did_gone")
+
+
+def lock_again(form):
+    """What was unlocked, locked as it was: the locks come back as undone() gave them to the page, and are kept as any sent one is."""
+    had, now, again = goals.load(form.get("locks"), []), time.time(), []
+    for targets, lock in had if isinstance(had, list) else []:
+        # One whose time is over meanwhile would lock nothing.
+        if lock.get("until") and lock["until"] <= now:
+            continue
+        # (What somebody else locked meanwhile stays as they have it.)
+        locks.save([{"kind": kind, "id": target, "if_version": ""} for kind, target in targets], lock)
+        again += [tuple(target) for target in targets]
+    if not again:
+        return t("goals.did_nothing_again")
+    with db() as con:
+        return t("goals.did_lock_again_one" if len(again) == 1 else "goals.did_lock_again", what=said_things(Now(con), again))
+
+
+def taken_undo():
+    """What the last unlock took off, for its key that puts it back; None for nothing."""
+    return signin_forms.taken("game_undo")
 
 
 def save_locks(form):
-    """What is ticked locked by the form's condition, or open again; or everything open."""
+    """What is ticked locked by the form's condition, or unlocked; everything unlocked; or what was unlocked locked again."""
     if form.get("action") == "open-all":
-        locks.remove()
-        return
-    targets = [{"kind": kind, "id": target} for kind, target in targets_of(form)]
+        return unlock(None, form)
+    if form.get("action") == "again":
+        return lock_again(form)
+    targets = as_targets(form, targets_of(form))
     if form.get("action") == "open":
-        locks.remove(targets)
-        return
+        return unlock(targets_of(form), form)
     with db() as con:
         k = Now(con)
+    was = any(target in k.locks for target in targets_of(form))
     # A record or plays asked on the thing's own song are another rule for each song.
     here, groups = any(form.get(f"{kind}_on") == "this" for kind in ("record", "plays") if kind in form.getlist("rule")), {}
     for one in targets:
@@ -1065,6 +1337,8 @@ def save_locks(form):
     for song, some in groups.items() or [(0, [])]:
         lock = lock_form(form, k, song)
         locks.save(some, lock_sent(lock))
+    all_of = targets_of(form)
+    return t("goals.did_lock_changed" if was else "goals.did_lock_one" if len(all_of) == 1 else "goals.did_lock", what=said_things(k, all_of))
 
 
 @app.route(BASE + "/game/charts/look", methods=["POST"])
@@ -1080,8 +1354,11 @@ def game_charts_look():
 @app.route(BASE + "/game/prices", methods=["POST"])
 def game_prices():
     """What a play of the charts ticked costs, or the client's own price again."""
-    return done(lambda form: locks.set_price([n for kind, n in targets_of(form) if kind == "chart"], None if form.get("action") == "own" else "".join(c for c in form.get("price", "") if c.isdigit())),
-                "price-panel", PRICE_FIELDS)
+    def work(form):
+        own_price = form.get("action") == "own"
+        n = locks.set_price([n for kind, n in targets_of(form) if kind == "chart"], None if own_price else "".join(c for c in form.get("price", "") if c.isdigit()))
+        return t("goals.did_price_own" if own_price else "goals.did_price", n=n)
+    return done(work, "price-panel", PRICE_FIELDS)
 
 
 @app.route(BASE + "/game/locks", methods=["POST"])

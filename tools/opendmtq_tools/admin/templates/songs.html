@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ t('songs.title') }}{% endblock %}
 {% from "settings_macros.html" import icon, sprite with context %}
-{% from "goals_macros.html" import goals_sprite, jacket, number, form_wrong with context %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{% endblock %}
+{% from "goals_macros.html" import game_face, undone, goals_sprite, jacket, number, form_wrong with context %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{{ game_face() }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='goals.js') }}" defer></script>{% endblock %}
 {% block body %}
 {{ sprite() }}{{ goals_sprite() }}
@@ -60,20 +60,20 @@
   </div>
   <p class="empty" id="no-match" role="status" hidden>{{ t('search.nomatch') }}</p>
   <div class="table-scroll" id="songs-scroll"><table class="data sortable song-table">
-    <thead><tr><th class="pick">{% if locks %}<label class="tick-box"><input type="checkbox" data-pick-all aria-label="{{ t('songs.pick_all') }}"></label>{% endif %}</th><th class="rank" data-sort="num">#</th><th data-sort="text">{{ t('songs.th_title') }}</th><th class="song-plays" data-sort="num">{{ t('songs.th_plays') }}</th>{% if locks %}<th class="song-state" data-sort="text">{{ t('goals.opens_with') }}</th>{% endif %}<th class="song-charts" data-sort="num">{{ t('songs.th_charts') }}</th><th></th></tr></thead>
+    <thead><tr><th class="pick">{% if locks %}<label class="tick-box"><input type="checkbox" data-pick-all aria-label="{{ t('songs.pick_all') }}"></label>{% endif %}</th><th class="rank" data-sort="num">#</th><th data-sort="text">{{ t('songs.th_title') }}</th><th class="song-plays" data-sort="num">{{ t('songs.th_plays') }}</th>{% if locks %}<th class="song-state" data-sort="text">{{ t('goals.locks') }}</th>{% endif %}<th class="song-charts" data-sort="num">{{ t('songs.th_charts') }}</th><th></th></tr></thead>
     <tbody id="songs">
     {% for s in songs %}
       {# The search finds what the row shows: its title and artist (data-k), and its number in the # column whole (data-n). #}
       {# A part the page changes in place (data-region, admin.js): the row, after Hide, Show or Remove, or what opens it. #}
       <tr id="song-{{ s.song_id }}" data-region data-k="{{ (s.title ~ ' ' ~ s.artist)|lower }}" data-n="{{ s.song_id }}" data-is="{{ s.words }}"{% if s.hidden %} class="dim"{% endif %}>
-        <td class="pick">{% if locks %}<label class="tick-box"><input type="checkbox" name="target" value="song:{{ s.song_id }}" aria-label="{{ s.title }}"></label>{% endif %}</td>
+        <td class="pick">{% if locks %}<label class="tick-box"><input type="checkbox" name="target" value="song:{{ s.song_id }}" aria-label="{{ s.title }}"{% if s.lock %} data-closed{% endif %}></label>{% endif %}</td>
         <td class="rank">{{ s.song_id }}</td>
         <td class="primary" data-v="{{ s.title|lower }}"><span class="jacket-cell">{{ jacket(s.pic, closed=s.lock) }}<span class="song-names"><span><a href="{{ public_url }}/opendmtq/song.php?id={{ s.song_id }}">{{ s.title }}</a>{% if s.added %} <span class="mark new">{{ t('songs.added') }}</span>{% endif %}{% if s.hidden %} <span class="mark off">{{ t('songs.hidden') }}</span>{% endif %}</span><span class="song-artist">{{ s.artist }}</span></span></span></td>
         {# The last 30 days' plays with a bar against the most played song's, and when it was last played at all. #}
         <td class="song-plays" data-v="{{ s.plays }}">{% if s.plays or s.last %}<span class="plays-cell"><span class="plays-n">{{ s.plays }}</span><span class="plays-bar"><i style="width: {{ '%.1f'|format(100 * s.share) }}%"></i></span>{% if s.last %}<span class="runtime">{{ t('songs.last', ago=s.last) }}</span>{% endif %}</span>{% else %}<span class="plays-none">-</span>{% endif %}</td>
         {# What opens it, which is the button that changes it. #}
-        {% if locks %}<td class="song-state" data-v="{{ s.lock.line if s.lock else '' }}"><button type="button" class="state-key{% if s.lock %} locked{% endif %}" data-sheet="lock-sheet" data-targets="song:{{ s.song_id }}" data-name="{{ s.title }}"{% if s.lock %} data-values="{{ s.lock['values']|tojson|forceescape }}"{% endif %}>{% if s.lock %}{{ icon('lock') }}<span><b{% if s.lock.lost %} class="no-way"{% endif %}>{{ s.lock.line }}</b><span>{{ s.lock.said }}</span></span>{% else %}{{ icon('unlock') }}<span>{{ t('goals.open') }}</span>{% endif %}</button></td>{% endif %}
-        <td class="song-charts" data-v="{{ s.charts }}">{% if locks %}<button type="button" class="state-key charts" data-sheet="charts-sheet" data-songs="{{ s.song_id }}" aria-label="{{ t('songs.charts_of', title=s.title) }}"><b>{{ s.charts }}</b>{% if s.closed %}<span class="closed-n">{{ icon('lock') }}{{ s.closed }}</span>{% endif %}</button>{% else %}{{ s.charts }}{% endif %}</td>
+        {% if locks %}<td class="song-state" data-v="{{ s.lock.line if s.lock else '' }}"><button type="button" class="state-key{% if s.lock %} locked{% endif %}" data-sheet="lock-sheet" data-targets="song:{{ s.song_id }}" aria-label="{{ tp('goals.lock_of', name=s.title) }}: {{ s.lock.line if s.lock else t('goals.open') }}"{% if s.lock %} data-values="{{ s.lock['values']|tojson|forceescape }}"{% endif %}>{% if s.lock %}{{ icon('lock') }}<span><b>{{ s.lock.line }}</b><span{% if s.lock.lost %} class="no-way" title="{{ s.lock.lost }}"{% endif %}>{{ t('goals.no_way') if s.lock.lost else s.lock.said }}</span></span>{% else %}{{ icon('unlock') }}<span>{{ t('goals.open') }}</span>{% endif %}</button></td>{% endif %}
+        <td class="song-charts" data-v="{{ s.charts }}">{% if locks %}<button type="button" class="state-key charts" data-sheet="charts-sheet" data-songs="{{ s.song_id }}" aria-label="{{ t('songs.charts_of', title=s.title) }}"><span><b>{{ t('songs.n_charts', n=s.charts) }}</b>{% if s.closed or s.paid %}<span class="chart-facts">{% if s.closed %}<span class="closed-n">{{ icon('lock') }}{{ t('songs.closed_n', n=s.closed) }}</span>{% endif %}{% if s.paid %}<span>{{ t('songs.paid_n', n=s.paid) }}</span>{% endif %}</span>{% endif %}</span></button>{% else %}{{ s.charts }}{% endif %}</td>
         {# Hide or Show last, so it sits at the row's end in every row, as the last button of
            every other admin list does; an added song's Remove comes before it. #}
         <td class="actions"><div class="btns">
@@ -90,29 +90,30 @@
 </section>
 {% if songs and locks %}
 <div class="pick-bar" role="region" aria-label="{{ t('songs.picked_bar') }}" data-pick-bar hidden>
-  <p><b data-picked="{{ tp('songs.picked', n='{n}') }}" data-one="{{ tp('songs.picked', n=1) }}"></b><button type="button" class="linkish" data-pick-none>{{ t('songs.pick_none') }}</button></p>
-  <form method="post" action="{{ url_for('game_locks') }}" data-inplace data-with-picks><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="songs"><button class="btn" name="action" value="open">{{ t('goals.unlock') }}</button></form>
-  <button type="button" class="btn" data-sheet="charts-sheet" data-songs="picks">{{ t('songs.th_charts') }}</button>
+  <p><b data-picked="{{ tp('songs.picked', n='{n}') }}" data-one="{{ tp('songs.picked', n=1) }}" data-nothing="{{ tp('songs.pick') }}"></b><button type="button" class="linkish" data-pick-none>{{ t('songs.pick_none') }}</button></p>
+  <form method="post" action="{{ url_for('game_locks') }}" data-inplace data-seen data-with-picks><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="songs"><button class="btn" name="action" value="open" data-of-closed>{{ t('goals.unlock') }}</button></form>
+  <button type="button" class="btn" data-sheet="charts-sheet" data-songs="picks" data-of-any>{{ t('songs.th_charts') }}</button>
   <button type="button" class="btn btn-primary" data-sheet="lock-sheet" data-of-picks>{{ t('goals.lock') }}</button>
 </div>
 {% endif %}
 </div>
 {% if songs and locks %}
-{{ form_wrong(wrong) }}
+{{ form_wrong(wrong) }}{{ undone(undo, 'songs') }}
+<div id="seen" data-region data-of="{{ locks.versions|tojson|forceescape }}" hidden></div>
 {# The charts of a song, or of all that are ticked: filled as it is opened (charts_look.html). #}
 <dialog class="sheet" id="charts-sheet" aria-labelledby="charts-sheet-title" data-own data-picks data-charts="{{ url_for('game_charts_look') }}">
   <div class="sheet-head"><h2 id="charts-sheet-title">{{ t('songs.th_charts') }}</h2><button type="button" class="sheet-close" data-close aria-label="{{ t('set.close') }}">{{ icon('close') }}</button></div>
   <div class="sheet-body" id="charts-look"></div>
   {# What a play of those ticked costs: over the foot, once its button there is pressed. #}
-  <form method="post" action="{{ url_for('game_prices') }}" class="price-panel" id="price-panel" data-inplace data-with-picks novalidate hidden>
+  <form method="post" action="{{ url_for('game_prices') }}" class="price-panel" id="price-panel" data-inplace data-with-picks data-written data-prices-here novalidate hidden>
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="songs">
     {{ number('price', t('songs.price_field'), 350, 0, 99999999, (0, 200, 350, 500), 50, 'MAX POINT') }}
-    <div class="btn-line"><button class="btn" name="action" value="set">{{ t('goals.lock_save') }}</button><button class="linkish" name="action" value="own">{{ t('songs.price_own') }}</button></div>
+    <div class="btn-line"><button class="btn btn-primary" name="action" value="set">{{ t('goals.lock_save') }}</button><button class="linkish" name="action" value="own">{{ t('songs.price_own') }}</button></div>
   </form>
-  <div class="sheet-foot"><span class="picked-n" data-picked="{{ tp('songs.charts_picked', n='{n}') }}" data-one="{{ tp('songs.charts_picked', n=1) }}">{{ t('songs.charts_picked', n=0) }}</span><span class="grow"></span>
+  <div class="sheet-foot"><span class="picked-n" data-picked="{{ tp('songs.charts_picked', n='{n}') }}" data-one="{{ tp('songs.charts_picked', n=1) }}" data-nothing="{{ tp('songs.charts_pick') }}">{{ t('songs.charts_pick') }}</span><span class="grow"></span>
     <button type="button" class="btn" data-price aria-expanded="false" aria-controls="price-panel" data-of-picks disabled>{{ t('songs.price') }}</button>
-    <form method="post" action="{{ url_for('game_locks') }}" data-inplace data-with-picks><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="songs"><button class="btn" name="action" value="open" data-of-picks disabled>{{ t('goals.unlock') }}</button></form>
-    <button type="button" class="btn btn-primary" data-sheet="lock-sheet" data-of-picks disabled>{{ t('goals.lock') }}</button></div>
+    <form method="post" action="{{ url_for('game_locks') }}" data-inplace data-seen data-with-picks><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="songs"><button class="btn" name="action" value="open" data-of-closed disabled>{{ t('goals.unlock') }}</button></form>
+    <button type="button" class="btn btn-primary" data-main data-sheet="lock-sheet" data-of-picks disabled>{{ t('goals.lock') }}</button></div>
 </dialog>
 {% with page = 'songs', k = locks.k, lock = locks.look %}{% include "lock_sheet.html" %}{% endwith %}
 {% endif %}

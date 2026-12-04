@@ -75,6 +75,17 @@ class Pages(unittest.TestCase):
         with admin.core.db() as con:
             return game_page.Now(con)
 
+    def values(self, number):
+        """A quest as its form is filled in with it."""
+        with admin.core.db() as con:
+            k = game_page.Now(con)
+            return game_page.quest_values(k, k.known.quests[number])
+
+    def seen(self, page, *names):
+        """What the page has of these things, as its script sends it with a change of them."""
+        had = json.loads(html.unescape(re.search(r'id="seen"[^>]*data-of="([^"]*)"', page).group(1)))
+        return [f"{name} {had.get(name, '')}" for name in names]
+
     def quest(self, number):
         return next(q for place in quests.listed()["places"] for q in place["quests"] if q["id"] == number)
 
@@ -161,7 +172,7 @@ class Pages(unittest.TestCase):
                           json.dumps([{"type": "chart", "value": 21}, {"type": "exp", "value": 50}]), 1893423600, 1893596400, 1)])
         k = self.now()
         for q in k.quests:
-            form = self.filled(game_page.quest_values(k, q))
+            form = self.filled(self.values(q["id"]))
             again = game_page.quest_form(form, k)
             for part in ("goals", "who", "players"):
                 self.assertEqual(again[part], q[part], (q["id"], part))
@@ -177,7 +188,7 @@ class Pages(unittest.TestCase):
         # Sent back as it was, the owner's own is the same quest.
         own = k.known.quests[max(q["id"] for q in k.quests if not q["set"])]
         before = self.quest(own["id"])
-        self.send("/game/quests", **{name: value for name, value in game_page.quest_values(k, own).items() if name != "own"})
+        self.send("/game/quests", **{name: value for name, value in self.values(own["id"]).items() if name != "own"})
         self.assertEqual(self.quest(own["id"]), before)
 
     def test_a_quest_made_and_put_after_the_one_that_is_on(self):
@@ -202,7 +213,7 @@ class Pages(unittest.TestCase):
         self.send("/game/quests", place="weekly", what_0="clear", who="all", turn="days", **{"from": "2030-12-10", "until": "2030-12-12"})
         made = self.place("weekly")["quests"][0]
         self.assertEqual([time.strftime("%Y-%m-%d %H:%M", time.localtime(made[at])) for at in ("from", "until")], ["2030-12-10 00:00", "2030-12-13 00:00"])
-        values = game_page.quest_values(self.now(), self.now().known.quests[made["id"]])
+        values = self.values(made["id"])
         self.assertEqual((values["from"], values["until"]), ("2030-12-10", "2030-12-12"))
 
     def test_what_a_quest_is_refused_for_stands_at_its_field(self):
@@ -267,6 +278,54 @@ class Pages(unittest.TestCase):
         self.assertIn(f"{need - 1} / {need}" if len(goals_of) == 1 else f"{int(100 * (need - 1) / need / len(goals_of))}%", page)
         self.assertEqual(self.page("/game/quests/999/people").strip(), "")
 
+    def test_a_quest_moved_along_its_line(self):
+        for n in (1, 2, 3):
+            self.send("/game/quests", place="weekly", what_0="clear", count_0=str(n), name_en=f"Number {n}", turn="last")
+        self.send("/game/places/weekly", on="on")
+        shown = lambda: [q["id"] for q in game_page.shown_line(self.now(), "weekly")]
+        first, second, third = shown()
+        self.assertIn("The order is saved", self.send("/game/places/weekly/order", move=f"{third}:-1"))
+        self.assertEqual(shown(), [first, third, second])
+        # The one that is on stays before the others; past an end there is nothing to move.
+        for move in (f"{third}:-1", f"{first}:1", f"{second}:1"):
+            self.send("/game/places/weekly/order", move=move)
+        self.assertEqual(shown(), [first, third, second])
+        self.assertIn("There is no such quest", self.send("/game/places/weekly/order", move="999:1"))
+
+    def test_what_only_a_quest_opens_goes_with_it_where_it_is_asked_for(self):
+        by = lambda *numbers: [{"type": "quest", "value": number} for number in numbers]
+        for how, send, free, kept in [
+                ("deleted", lambda n, **more: self.send("/game/quests", quest=str(n), action="delete", **more), "yes", [8]),
+                ("deleted, left", lambda n, **more: self.send("/game/quests", quest=str(n), action="delete", **more), "", [5, 6, 7, 8]),
+                ("taken out", lambda n, **more: self.send("/game/quests", quest=str(n), action="off", **more), "yes", [8]),
+                ("its place turned off", lambda n, **more: self.send("/game/places/weekly", on="off", **more), "yes", [8])]:
+            with self.subTest(how):
+                locks.remove(None)
+                number = quests.save(None, {"place": "weekly", "goals": [{"what": "clear"}]})["id"]
+                locks.save(["song:5", "song:6", "song:7"], {"rules": by(number)})
+                # One with another way to open it is nobody's to lose.
+                locks.save(["song:8"], {"rules": [*by(number), {"type": "level", "value": 20}], "mode": "any"})
+                page = html.unescape(self.page("/game"))
+                self.assertIn("Only this quest opens: Made 5, Made 6, Made 7", html.unescape(page))
+                self.assertIn('data-ask-more="Only these quests open: Made 5, Made 6, Made 7"', page)
+                said = html.unescape(send(number, **({"free": free} if free else {})))
+                self.assertEqual([i["id"] for i in locks.listed()["items"]], kept)
+                if free:
+                    self.assertIn("Unlocked 3 songs too.", said)
+                    self.assertNotIn("Nothing opens it", self.page("/game"))
+                else:
+                    # Left locked it is a fault on the Game page, on its song and on a player's page.
+                    for path in ("/game", "/songs", "/players/1"):
+                        self.assertIn("Nothing opens it", self.page(path), path)
+                    self.assertIn("its quest was deleted", self.page("/game"))
+                for q in self.place("weekly")["quests"]:
+                    quests.delete(q["id"])
+
+    def test_more_names_than_a_question_has_room_for(self):
+        number = quests.save(None, {"place": "weekly", "goals": [{"what": "clear"}]})["id"]
+        locks.save([f"song:{n}" for n in range(1, 8)], {"rules": [{"type": "quest", "value": number}]})
+        self.assertIn('data-ask-more="Only these quests open: Made 1, Made 2, Made 3 and 4 more"', self.page("/game"))
+
     # ------------------------------------------------------------------------------------------------ mails
 
     def test_a_mail_with_a_gift_and_a_picture(self):
@@ -304,6 +363,31 @@ class Pages(unittest.TestCase):
                 found = self.wrong(self.send("/game/mails", quiet=True, **{**good, **changed}))
                 self.assertEqual((found[0], found[1]), ("mail-form", field))
                 self.assertIn(words, found[2])
+        self.assertEqual(mails.listed()["items"], [])
+
+    def test_a_planned_mail_is_changed_then_not_sent_and_off_the_list(self):
+        at = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 5 * DAY))
+        self.send("/game/mails", line_en="Dawn", line_ko="", text_en="", text_ko="", gift="max", gift_max="500", who="some", player=["1", "3"], days="14", when="at", at=at,
+                  picture=(io.BytesIO(base64.b64decode(admin_db.PNG)), "dawn.png"))
+        mail, = mails.listed()["items"]
+        values = next(json.loads(html.unescape(one)) for one in re.findall(r'data-values="([^"]*)"', self.page("/game")) if '&#34;mail&#34;' in one or '"mail"' in html.unescape(one))
+        self.assertEqual([values[part] for part in ("mail", "line_en", "line_ko", "gift", "gift_max", "who", "player", "days", "when", "at", "picture_kept")],
+                         [mail["id"], "Dawn", "", "max", 500, "some", [1, 3], 14, "at", at, "1"])
+        # Sent back with other words: the same mail, its picture as it was.
+        form = {name: value if isinstance(value, list) else str(value) for name, value in values.items() if name not in ("own", "picture_at")}
+        self.send("/game/mails", **{**form, "line_en": "Dusk", "player": ["1", "3"]})
+        changed, = mails.listed()["items"]
+        self.assertEqual((changed["id"], changed["line"]["en"], changed["picture"], changed["gift"], changed["from"], changed["state"]),
+                         (mail["id"], "Dusk", mail["picture"], mail["gift"], mail["from"], "later"))
+        # Its picture taken out, and a file that is none refused at its field.
+        self.assertEqual(self.wrong(self.send("/game/mails", quiet=True, **{**form, "player": ["1"], "picture": (io.BytesIO(b"words"), "notes.png")}))[1], "picture")
+        self.send("/game/mails", **{**form, "player": ["1"], "picture_kept": ""})
+        self.assertIsNone(mails.listed()["items"][0]["picture"])
+        # Not sent: it stays in the list and says so, then goes from it; the card has what was sent alone.
+        self.assertIn("Not sent", self.send("/game/mails", mail=str(mail["id"]), action="stop"))
+        self.assertEqual(mails.listed()["items"][0]["state"], "not_sent")
+        self.assertNotIn('class="mails"', self.page("/game"))
+        self.send("/game/mails", mail=str(mail["id"]), action="remove")
         self.assertEqual(mails.listed()["items"], [])
 
     def test_who_a_mail_was_for_after_they_are_deleted(self):
@@ -400,11 +484,67 @@ class Pages(unittest.TestCase):
                 self.assertEqual(json.loads(html.unescape(re.search(r'data-look-wrong="([^"]*)"', self.send("/game/locks/look", **sent)).group(1)))["field"], field)
         self.assertEqual(len(locks.listed()["items"]), 1)
 
+    def test_what_was_unlocked_is_locked_again_by_its_line(self):
+        locks.save(["song:1", "song:2"], {"rules": [{"type": "max", "value": 700}], "keep_played": True})
+        locks.save(["chart:21"], {"rules": [{"type": "level", "value": 20}]})
+        had = [(i["kind"], i["id"], i["rules"], i["keep_played"]) for i in locks.listed()["items"]]
+        page = self.send("/game/locks", action="open-all")
+        self.assertEqual(locks.listed()["items"], [])
+        kept = html.unescape(re.search(r'data-undo.*?name="locks" value="([^"]*)"', page, re.S).group(1))
+        # It is said once: the page's next look has no such line.
+        self.assertNotIn("data-undo", re.sub(r"<script[\s\S]*?</script>", "", self.page("/game")))
+        self.send("/game/locks", action="again", locks=kept)
+        self.assertEqual([(i["kind"], i["id"], i["rules"], i["keep_played"]) for i in locks.listed()["items"]], had)
+        # What somebody locked meanwhile stays as they have it, and what is no such list locks nothing.
+        self.send("/game/locks", action="open-all")
+        locks.save(["song:1"], {"rules": [{"type": "level", "value": 9}]})
+        self.send("/game/locks", action="again", locks=kept)
+        self.assertEqual(next(i["rules"] for i in locks.listed()["items"] if i["id"] == 1), [{"type": "level", "value": 9}])
+        self.send("/game/locks", action="again", locks="nothing")
+
+    def test_what_another_admin_changed_is_not_written_over_unseen(self):
+        number = str(quests.save(None, {"place": "weekly", "goals": [{"what": "clear"}], "words": {"name": {"en": "Before"}}})["id"])
+        mail = str(mails.send({"line": {"en": "Later"}, "from": int(time.time()) + DAY})["id"])
+        locks.save(["song:1"], {"rules": [{"type": "level", "value": 20}]})
+        page = self.page("/game")
+        quests.save(int(number), {"words": {"name": {"en": "Theirs"}}})
+        quests.set_place("weekly", hour="7")
+        mails.change(int(mail), {"line": {"en": "Theirs"}})
+        locks.save(["song:1"], {"rules": [{"type": "level", "value": 30}]})
+        quest = {"quest": number, "place": "weekly", "what_0": "clear", "count_0": "1", "who": "all", "turn": "stay", "name_en": "Mine"}
+        theirs = {"/game/quests": ("quest-form", quest, f"quest:{number}", lambda: self.quest(int(number))["name"]["en"]),
+                  "/game/mails": ("mail-form", {"mail": mail, "line_en": "Mine", "who": "all", "days": "7", "when": "at", "at": time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + DAY))}, f"mail:{mail}", lambda: mails.listed()["items"][0]["line"]["en"]),
+                  "/game/locks": ("lock-form", {"action": "lock", "target": "song:1", "rule": "level", "level": "40"}, "song:1", lambda: locks.listed()["items"][0]["rules"][0]["value"])}
+        for path, (form, fields, name, now) in theirs.items():
+            with self.subTest(path):
+                had = now()
+                answer = self.send(path, quiet=True, seen=self.seen(page, name), **fields)
+                self.assertEqual(self.wrong(answer), (form, "", "Another admin changed this meanwhile, so it was left as it is. Press again to keep yours."))
+                self.assertEqual(now(), had)
+                # With what the answer's page has of it, the second press keeps it.
+                self.send(path, quiet=True, seen=self.seen(answer, name), **fields)
+                self.assertIn(now(), ("Mine", 40))
+        # What goes asks the same: a quest deleted, a place turned off, everything unlocked.
+        for path, fields, name in [("/game/quests", {"quest": number, "action": "delete"}, f"quest:{number}"), ("/game/places/weekly", {"on": "off"}, "place:weekly"),
+                                   ("/game/locks", {"action": "open-all"}, "locks"), ("/game/mails", {"mail": mail, "action": "stop"}, f"mail:{mail}")]:
+            with self.subTest(path, gone=True):
+                self.assertIn("Another admin changed this meanwhile", html.unescape(self.send(path, seen=self.seen(page, name), **fields)))
+        self.assertTrue(self.quest(int(number))["on"])
+        self.assertEqual((len(locks.listed()["items"]), mails.listed()["items"][0]["state"]), (1, "later"))
+
+    def test_a_gift_that_everybody_has_says_so(self):
+        locks.save(["song:5", "item:30001"], {"rules": [{"type": "given"}]})
+        page = self.page("/game")
+        songs = dict(re.findall(r'<li role="option" tabindex="-1" data-id="(\d+)"(.*?)</li>', page, re.S))
+        self.assertIn("Open to everybody", songs["6"])
+        self.assertNotIn("Open to everybody", songs["5"])
+        self.assertRegex(page, r'<option value="30001">[^<·]*</option>')
+
     def test_a_lock_as_it_is_filled_in(self):
         self.server.put("UPDATE PlayerState SET exp = ? WHERE guid = 1", [(admin.game.level_exp(50),)])
         look = self.send("/game/locks/look", target="song:2", rule="level", level="20")
         self.assertIn("LV.20", look)
-        self.assertIn("Open now for 1 of 5 players", re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", look)))
+        self.assertIn("Once locked, 1 of 5 players can still open it", re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", look)))
 
     def test_a_songs_charts_and_what_a_play_costs(self):
         locks.save([{"kind": "chart", "id": 10}], {"rules": [{"type": "level", "value": 20}], "mode": "any"})
@@ -458,7 +598,7 @@ class Pages(unittest.TestCase):
             self.assertIn('class="no-way"', shown)
             # Its sheet has it still, to keep and not to choose.
             self.assertIn(f'<option value="{number}" hidden>A deleted quest</option>', shown)
-            self.assertIn('<label class="pick-tile" data-had hidden><input type="checkbox" name="rule" value="quest"', shown)
+            self.assertIn('<label class="pick-tile" data-had="quests-all" hidden><input type="checkbox" name="rule" value="quest"', shown)
         # A level beside it, as the sheet sends it, and a song of another lock that was removed.
         form = self.filled(game_page.lock_values(locks.listed()["items"][0] | {"from_at": None, "until_at": None}, 5))
         self.send("/game/locks", action="lock", target="song:5", **{**form, "rule": ["quest", "level"], "level": "20"})

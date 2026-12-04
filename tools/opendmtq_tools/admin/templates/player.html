@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ p.name }}{% endblock %}
 {% from "settings_macros.html" import icon, sprite, head with context %}
-{% from "goals_macros.html" import goals_sprite, place_pic, quest_bar, jacket, how_far, form_wrong, songs_all with context %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{% endblock %}
+{% from "goals_macros.html" import goals_sprite, game_face, place_pic, quest_bar, jacket, how_far, form_wrong, songs_all with context %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{{ game_face() }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='goals.js') }}" defer></script>{% endblock %}
 {% block body %}
 {{ sprite() }}{{ goals_sprite() }}
@@ -33,22 +33,22 @@
 {% macro theirs(one) %}<li data-k="{{ (one.name ~ ' ' ~ one.chart)|lower }}" data-is="{{ 'free' if one.free else 'closed' if one.closed else 'opened' }}">
     {% if one.pic %}{{ jacket(one.pic, closed=one.closed) }}{% else %}<span class="gj plate{% if one.closed %} closed{% endif %}">{{ icon('item') }}</span>{% endif %}
     <span class="theirs-text"><b>{{ one.name }}{% if one.chart %} <span class="chart-tag {{ one.sig }}">{{ one.chart }}</span>{% endif %}</b>
-      <span class="theirs-says">{% if one.have is not none and one.have is defined %}<span class="share-bar" aria-hidden="true"><i style="width: {{ (100 * one.have / one.need)|round(1) }}%"></i></span>{% endif %}<span>{{ one.says }}{% if one.more %} {{ t('goals.left_more', n=one.more) }}{% endif %}</span></span></span>
+      <span class="theirs-says">{% if one.have is not none and one.have is defined %}<span class="share-bar" aria-hidden="true"><i style="width: {{ (100 * one.have / one.need)|round(1) }}%"></i></span>{% endif %}<span{% if one.lost %} class="no-way"{% endif %}>{{ one.says }}{% if one.lost %} · {{ t('goals.no_way') }}{% endif %}{% if one.more %} {{ t('goals.left_more', n=one.more) }}{% endif %}</span></span></span>
     <span class="btns">{% if one.hand and one.locked %}<button class="linkish" name="action" value="rule" formaction="{{ url_for('player_locks_action', pid=p.id, seen=p.seen, target=one.target) }}">{{ t('goals.by_rule') }}</button>{% endif %}
       <button class="btn btn-sm" name="action" value="{{ 'closed' if not one.closed else 'open' if one.locked else 'rule' }}" formaction="{{ url_for('player_locks_action', pid=p.id, seen=p.seen, target=one.target) }}" aria-label="{{ one.name }} {{ one.chart }}: {{ t('goals.open_theirs') if one.closed else t('goals.lock') }}">{{ t('goals.open_theirs') if one.closed else t('goals.lock') }}</button></span>
   </li>{% endmacro %}
-{# Two columns of cards, each its own stack (the page's gap between its cards), so that a short card leaves no hole beside a tall one:
-   on the left what is closed for them and how far they are from it, opened by a press, and what the game's top bar shows; on the right
-   their quests as the game's QUEST has them, their mails, the items and the ban. One column on a phone, in that order. #}
+{# The cards that change something for the player, each in the one of two columns that game_page.two_columns() gives it, so that both end
+   together: what is closed for them and how far they are from it, opened by a press; their quests as the game's QUEST has them; their
+   mails; what the game's top bar shows; the items, the ban and the name. One column on a phone. #}
 {% macro all_locks() %}<a class="tile-more" href="#player-locks-sheet" data-sheet="player-locks-sheet">{{ t('goals.locks_all') }}{{ icon('next') }}</a>{% endmacro %}
-<div class="game-grid">
-<div class="game-col">
+{% set card_locks %}
   <section class="card goal-card" id="player-locks" data-region aria-labelledby="their-locks-title">
     <header class="goal-head"><h2 id="their-locks-title">{{ t('goals.locks') }}</h2><p class="set-state">{{ t('goals.closed_n', n=v.closed|length) if v.closed else t('goals.locks_none') }}</p>{% if not v.closed %}{{ all_locks() }}{% endif %}</header>
     {% if v.closed %}<form method="post" action="{{ url_for('player_locks_action', pid=p.id, seen=p.seen) }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><ul class="theirs">{% for one in v.closed[:5] %}{{ theirs(one) }}{% endfor %}</ul></form>{% endif %}
     {% if v.closed %}<div class="goal-foot">{{ all_locks() }}</div>{% endif %}
   </section>
-
+{% endset %}
+{% set card_currency %}
   {# The two currencies as the game's top bar shows them, each with its own form: a figure, then set, add or take. #}
   <section class="card" id="game-currency" data-region aria-labelledby="currency-title">
     <h2 id="currency-title">{{ t('game.currency') }}</h2>
@@ -76,7 +76,8 @@
       <div class="btn-line"><button class="btn btn-sm" name="action" value="{{ 'unlimited-off' if s.own_unlimited else 'unlimited-on' }}">{{ t('btn.turn_off') if s.own_unlimited else t('btn.turn_on') }}</button></div>
     </form>
   </section>
-
+{% endset %}
+{% set card_level %}
   {# The level and its gauge as the game draws them: the share of the way from this level's start to the next one's. #}
   <section class="card" id="game-level" data-region aria-labelledby="level-title">
     <h2 id="level-title">{{ t('game.level') }}</h2>
@@ -99,8 +100,8 @@
       <button class="btn" name="action" value="exp">{{ t('game.set_exp') }}</button>
     </form>
   </section>
-</div>
-<div class="game-col">
+{% endset %}
+{% set card_quests %}
   {% if v.now or v.finished %}
   <section class="card goal-card" id="player-quests" data-region aria-labelledby="their-quests-title">
     <header class="goal-head"><h2 id="their-quests-title">{{ t('goals.quests') }}</h2></header>
@@ -114,6 +115,8 @@
     {% if v.finished %}<details class="who-did"><summary><span>{{ t('goals.finished', n=v.finished|length) }}</span>{{ icon('down') }}</summary><ul class="people one">{% for one in v.finished %}<li><b>{{ one.name }}</b><span>{{ one.at }}</span></li>{% endfor %}</ul></details>{% endif %}
   </section>
   {% endif %}
+{% endset %}
+{% set card_mails %}
   <section class="card goal-card" id="player-mails" data-region aria-labelledby="their-mails-title">
     <header class="goal-head"><h2 id="their-mails-title">{{ t('goals.mails') }}</h2>{% if not v.mails %}<p class="set-state">{{ t('goals.mails_none') }}</p><a class="btn" href="#mail-sheet" data-sheet="mail-sheet">{{ t('goals.mail_new') }}</a>{% endif %}</header>
     {% if v.mails %}<div class="gs mail-screen"><ul class="mails">
@@ -121,7 +124,8 @@
     </ul></div>{% if v.mails|length > 4 %}<button type="button" class="linkish" data-show-rest>{{ t('goals.line_more', n=v.mails|length - 4) }}</button>{% endif %}{% endif %}
     {% if v.mails %}<div class="goal-foot"><a class="btn" href="#mail-sheet" data-sheet="mail-sheet">{{ t('goals.mail_new') }}</a></div>{% endif %}
   </section>
-
+{% endset %}
+{% set card_items %}
   {# The items a player equips, kind by kind, each with the way to give or take it. One form for all of them: each button
      names its item. #}
   <section class="card" id="game-items" data-region aria-labelledby="items-title">
@@ -148,7 +152,8 @@
     </form>
     {% endif %}
   </section>
-
+{% endset %}
+{% set card_ban %}
   {# A ban: what holds now and the way to lift it, or the form. The game shows the reason to the player. #}
   <section class="card game-ban" id="game-ban" data-region aria-labelledby="ban-title">
     <h2 id="ban-title">{{ t('game.ban') }}</h2>
@@ -170,8 +175,30 @@
     </form>
     {% endif %}
   </section>
-</div>
-</div>
+{% endset %}
+{% set card_name %}
+{# The name, which the Players page's More changes too, and the game state back to a new player's. #}
+<section class="card player-name-card" id="game-player" data-region aria-labelledby="name-title">
+  <h2 id="name-title">{{ t('game.name') }}</h2>
+  <form method="post" action="{{ url_for('player_action', pid=p.id, seen=p.seen) }}" class="inline-form rename" data-inplace>
+    {# Back to this page afterwards, not to the list (players.player_action). #}
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="player">
+    <input class="input input-sm" name="name" value="{{ p.nickname }}" placeholder="{{ tp('player.fallback', id=p.id) }}" maxlength="20" aria-label="{{ tp('players.name_of', id=p.id) }}">
+    <button class="btn btn-sm" name="action" value="rename">{{ t('players.rename') }}</button>
+  </form>
+  <h3>{{ t('game.reset') }}</h3>
+  <p class="lead">{{ t('game.reset_lead') }}</p>
+  <form method="post" action="{{ url_for('player_game_action', pid=p.id, seen=p.seen) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="btn-line"><button class="btn btn-sm btn-danger" name="action" value="reset" data-ask="{{ tp('game.confirm_reset', who=p.name) }}" data-yes="{{ tp('game.reset_button') }}">{{ t('game.reset_button') }}</button></div>
+  </form>
+</section>
+{% endset %}
+{% set cards = {'locks': card_locks, 'currency': card_currency, 'level': card_level, 'quests': card_quests, 'mails': card_mails, 'items': card_items, 'ban': card_ban, 'name': card_name} %}
+<div class="game-grid">
+{% for column in columns %}<div class="game-col">
+{% for key in column %}{{ cards[key] }}{% endfor %}</div>
+{% endfor %}</div>
 
 {# What the player bought in the game, newest first, with what was paid: none while their currency was unlimited. #}
 <section class="card" id="game-purchases" data-region aria-labelledby="purchases-title">
@@ -208,23 +235,6 @@
   {% endif %}
 </section>
 
-{# The name, which the Players page's More changes too, and the game state back to a new player's. #}
-<section class="card player-name-card" id="game-player" data-region aria-labelledby="name-title">
-  <h2 id="name-title">{{ t('game.name') }}</h2>
-  <form method="post" action="{{ url_for('player_action', pid=p.id, seen=p.seen) }}" class="inline-form rename" data-inplace>
-    {# Back to this page afterwards, not to the list (players.player_action). #}
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="player">
-    <input class="input input-sm" name="name" value="{{ p.nickname }}" placeholder="{{ tp('player.fallback', id=p.id) }}" maxlength="20" aria-label="{{ tp('players.name_of', id=p.id) }}">
-    <button class="btn btn-sm" name="action" value="rename">{{ t('players.rename') }}</button>
-  </form>
-  <h3>{{ t('game.reset') }}</h3>
-  <p class="lead">{{ t('game.reset_lead') }}</p>
-  <form method="post" action="{{ url_for('player_game_action', pid=p.id, seen=p.seen) }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="btn-line"><button class="btn btn-sm btn-danger" name="action" value="reset" data-ask="{{ tp('game.confirm_reset', who=p.name) }}" data-yes="{{ tp('game.reset_button') }}">{{ t('game.reset_button') }}</button></div>
-  </form>
-</section>
-
 {{ form_wrong(wrong) }}
 {# Everything that is locked, as it stands for this player, and the songs that are not: searched, opened and locked for them alone. #}
 <dialog class="sheet" id="player-locks-sheet" aria-labelledby="player-locks-sheet-title" data-own>
@@ -235,7 +245,7 @@
       <div class="chips" role="radiogroup" aria-label="{{ t('songs.which') }}">{% for key, words in [('closed', t('songs.which_locked')), ('opened', t('goals.open')), ('free', t('goals.no_lock'))] %}<label><input type="radio" name="which" value="{{ key }}" data-is{% if key == ('closed' if v.closed else 'opened' if v.opened else 'free') %} checked{% endif %}><span>{{ words }}</span></label>{% endfor %}</div>
       <span id="their-count" class="set-state" data-of="{shown}"></span>
     </div>
-    <p class="empty" id="their-none" role="status" hidden>{{ t('search.nomatch') }}</p>
+    <p class="empty" id="their-none" role="status" hidden data-of="{{ {'closed': tp('goals.none_closed'), 'opened': tp('goals.none_opened'), 'free': tp('goals.none_free')}|tojson|forceescape }}" data-words="{{ tp('search.nomatch') }}">{{ t('search.nomatch') }}</p>
     <form method="post" action="{{ url_for('player_locks_action', pid=p.id, seen=p.seen) }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><ul class="theirs" id="their-locks" data-region>{% for one in v.closed + v.opened + v.free %}{{ theirs(one) }}{% endfor %}</ul></form>
   </div>
 </dialog>

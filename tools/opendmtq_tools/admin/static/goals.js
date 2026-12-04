@@ -7,8 +7,17 @@
   const digits = text => Number(String(text).replace(/\D/g, '')) || 0;
   const commas = n => n.toLocaleString('en-US');
 
+  // ---- what the page had of a thing goes with each change of it (data-seen on its form): changed meanwhile by somebody else, it is left as it
+  // is, and the page has the new state and says so
+  document.addEventListener('formdata', e => {
+    const form = e.target, at = document.getElementById('seen'), sent = e.formData;
+    if (!at || form.dataset.seen === undefined) return;
+    const all = JSON.parse(at.dataset.of), of = kind => sent.getAll(kind).filter(Boolean).map(n => `${kind}:${n}`);
+    const named = [...sent.getAll('target').flatMap(box => box.split(' ')), ...of('quest'), ...of('mail'), form.dataset.seen];
+    for (const name of new Set(named)) if (name) sent.append('seen', `${name} ${all[name] || ''}`);
+  });
+
   // ---- the sheets without steps
-  let opener = null;
   const tab = (sheet, key) => {
     // The place's tab and its page; the first one where none is asked for.
     const tabs = $$('[data-tab-key]', sheet);
@@ -21,7 +30,6 @@
     for (const page of $$('[data-tab-page]', sheet)) page.hidden = page.dataset.tabPage !== now.dataset.tabKey;
   };
   const open = (sheet, from) => {
-    opener = from;
     const at = from && from.dataset.tab;
     tab(sheet, at);
     // A mail or a lock of the list: open, and in sight.
@@ -32,7 +40,7 @@
     if (from && from.dataset.songs && sheet.dataset.charts) charts(sheet, from.dataset.songs === 'picks' ? ticked(from.closest('[data-picks]')) : [`song:${from.dataset.songs}`]);
     // Over another sheet: that one stays open behind it, and is there again once this one closes.
     sheet.classList.toggle('over', !!$('dialog.sheet[open]'));
-    if (!sheet.open) sheet.showModal();
+    sheetsUp.show(sheet, from);
     // A list that begins narrowed (what is locked for a player): as its keys say.
     for (const search of $$('input[type=search][data-narrow]', sheet)) search.dispatchEvent(new Event('input'));
     if (fold) fold.scrollIntoView({ block: 'nearest' });
@@ -52,10 +60,7 @@
     open(sheet, a);
   }, true);
   for (const sheet of $$('dialog.sheet[data-own]')) {
-    $('[data-close]', sheet).addEventListener('click', () => sheet.close());
-    sheet.addEventListener('close', () => { if (opener && opener.isConnected) opener.focus(); });
-    // A press on the dark beside it closes it, as Esc does.
-    sheet.addEventListener('click', e => { if (e.target === sheet && e.clientX < sheet.getBoundingClientRect().left) sheet.close(); });
+    $('[data-close]', sheet).addEventListener('click', () => sheetsUp.leave(sheet));
     for (const b of $$('[data-tab-key]', sheet)) b.addEventListener('click', () => { tab(sheet, b.dataset.tabKey); $('.sheet-body', sheet).scrollTop = 0; });
     // The arrow keys go along the tabs.
     sheet.addEventListener('keydown', e => {
@@ -77,9 +82,51 @@
     if (sheet && refused(form)) told(form, refused(form));
     else if (sheet && 'closeAfter' in form.dataset) sheet.close();
     pressed();
+    // A quest that was moved keeps the keyboard's place, at its own key.
+    if (form && 'moves' in form.dataset && moved) {
+      const keys = $$(`[name=move][value^="${CSS.escape(moved[0])}:"]`), key = keys.find(b => b.value === moved.join(':') && !b.disabled) || keys.find(b => !b.disabled);
+      if (key) key.focus({ preventScroll: true });
+      moved = null;
+    }
+    // A list that came anew stands where it stood.
+    if (!form || !refused(form)) for (const [sheet, at] of stood) if (sheet.open) $('.sheet-body', sheet).scrollTop = at;
   });
+  let moved = null, stood = [];
+  document.addEventListener('submit', () => { stood = $$('dialog.sheet[open]').filter(sheet => $('.sheet-body', sheet)).map(sheet => [sheet, $('.sheet-body', sheet).scrollTop]); }, true);
+  document.addEventListener('click', e => { const b = e.target.closest('[name=move]'); if (b) moved = b.value.split(':'); }, true);
   let folds = [];
   document.addEventListener('submit', () => { folds = $$('[data-fold][open]').map(one => one.dataset.fold); }, true);
+
+  // ---- what was unlocked, and the key that locks it again: at the page's foot for as long as the page is there, in an open sheet's foot
+  // while that is over it
+  const undos = document.createElement('div');
+  undos.className = 'undo-bars';
+  const undoHere = () => {
+    const sheet = sheetsUp.top(), foot = sheet && ($('.sheet-foot', sheet));
+    let into = undos;
+    if (sheet) {
+      into = $('.sheet-undo', sheet) || Object.assign(document.createElement('div'), { className: 'sheet-undo' });
+      if (!into.isConnected) { if (foot) foot.before(into); else sheet.append(into); }
+    } else if (!undos.isConnected) document.body.append(undos);
+    for (const one of $$('form[data-undo]')) if (one.parentElement !== into) into.append(one);
+    for (const old of $$('.sheet-undo')) if (!old.childElementCount) old.remove();
+    document.body.classList.toggle('undoing', undos.isConnected && undos.childElementCount > 0);
+  };
+  for (const sheet of $$('dialog.sheet')) sheet.addEventListener('close', () => setTimeout(undoHere));
+  document.addEventListener('odq:swapped', e => {
+    const { form, doc } = e.detail || {};
+    // Locked again: its line is done with. (Refused: it stays, and the page says why.)
+    if (form && 'undo' in form.dataset && !$('.flash.bad[data-said]', doc)) form.remove();
+    for (const one of doc ? $$('form[data-undo]', doc) : []) document.body.append(document.importNode(one, true));
+    setTimeout(() => {
+      undoHere();
+      // Unlocked in a sheet, its group is gone from there with the key that was pressed: the keyboard goes on at the one that undoes it.
+      const sheet = sheetsUp.top(), key = sheet && $('.sheet-undo form:last-child [value=again]', sheet);
+      if (key && form && !form.isConnected && !('undo' in form.dataset)) key.focus({ preventScroll: true });
+    });
+  });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-undo-out]'); if (b) { b.closest('form').remove(); undoHere(); } });
+  undoHere();
 
   // Enter in a field does what the sheet's main button does, not the first one the form has.
   document.addEventListener('keydown', e => {
@@ -128,6 +175,38 @@
     $('a', rest[0]).focus({ preventScroll: true });
   });
 
+  // ---- a quest moved along its line with the mouse: where it is let go it stays, sent as its keys send it
+  let held = null;
+  const rows = list => $$(':scope > li[draggable]', list);
+  document.addEventListener('dragstart', e => {
+    const li = e.target.closest && e.target.closest('.turns > li[draggable]');
+    if (!li) return;
+    held = { li, list: li.parentElement, at: rows(li.parentElement).indexOf(li), next: li.nextElementSibling };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', '');
+    requestAnimationFrame(() => li.classList.add('held'));
+  });
+  document.addEventListener('dragover', e => {
+    const li = held && e.target.closest && e.target.closest('.turns > li[draggable]');
+    if (!held || !e.target.closest || !held.list.contains(e.target)) return;
+    e.preventDefault();
+    if (!li || li === held.li) return;
+    const box = li.getBoundingClientRect();
+    li[e.clientY < box.top + box.height / 2 ? 'before' : 'after'](held.li);
+  });
+  document.addEventListener('drop', e => { if (held && held.list.contains(e.target)) { e.preventDefault(); held.done = true; } });
+  document.addEventListener('dragend', () => {
+    if (!held) return;
+    const { li, list, at, next, done } = held, by = rows(list).indexOf(li) - at;
+    held = null;
+    li.classList.remove('held');
+    if (!done || !by) { if (next) next.before(li); else list.append(li); return; }
+    const form = li.closest('form'), key = Object.assign(document.createElement('button'), { name: 'move', value: `${li.dataset.quest}:${by}`, hidden: true });
+    form.append(key);
+    form.requestSubmit(key);
+    key.remove();
+  });
+
   // ---- numbers: the keys at each side, the ones often wanted, the thousands parted as they are typed
   const setNumber = (field, n) => {
     const value = Math.min(Number(field.dataset.high), Math.max(Number(field.dataset.low), n));
@@ -166,7 +245,10 @@
     const li = id && all && $(`li[data-id="${CSS.escape(String(id))}"]`, all.content);
     const now = $('.song-now', field);
     $('input[type=hidden]', field).value = li ? id : '';
-    now.textContent = li ? $('b', li).textContent : now.dataset.none;
+    now.textContent = li ? '' : now.dataset.none;
+    if (li) now.append($('b', li).cloneNode(true));
+    // A gift of what everybody has gives nothing: said beside it.
+    if (li && $('.for-all', li) && field.matches('.of-gift')) now.append($('.for-all', li).cloneNode(true));
     if (li && $('img', li)) {
       const img = document.createElement('img');
       img.src = $('img', li).getAttribute('src');
@@ -212,7 +294,9 @@
     const search = $('input[type=search]', list);
     search.addEventListener('input', () => { const q = search.value.trim().toLowerCase(); for (const one of $$('li', list)) one.hidden = !!q && !one.dataset.k.includes(q); });
     search.focus({ preventScroll: true });
-    list.scrollIntoView({ block: 'nearest' });
+    // Over what stands under the field; upward where the window ends under it.
+    const box = list.getBoundingClientRect(), body = field.closest('.sheet-body, .sheet-split') || document.documentElement, room = body.getBoundingClientRect();
+    if (box.bottom > room.bottom && key.getBoundingClientRect().top - room.top > box.height + 8) list.classList.add('up'); else list.scrollIntoView({ block: 'nearest' });
   });
   document.addEventListener('keydown', e => {
     const list = e.target.closest && e.target.closest('.song-list');
@@ -227,14 +311,20 @@
   document.addEventListener('input', e => {
     if (!e.target.matches('[data-filter]')) return;
     const q = e.target.value.trim().toLowerCase();
-    for (const one of $$(e.target.dataset.filter)) one.hidden = !!q && !one.dataset.k.includes(q);
+    // (Those picked stay in sight, before the ones that are found.)
+    for (const one of $$(e.target.dataset.filter)) {
+      const on = $('input', one).checked;
+      one.hidden = !!q && !on && !one.dataset.k.includes(q);
+      one.classList.toggle('first', !!q && on);
+    }
   });
-  document.addEventListener('change', e => {
-    if (!e.target.matches('.player-boxes input')) return;
-    const step = e.target.closest('.step, form'), n = $$('.player-boxes input:checked', step).length, says = $('[data-count]', step);
+  const counted = form => {
+    const says = $('[data-count]', form);
+    if (!says) return;
+    const n = $$('.player-boxes input:checked', form).length;
     if (!says.dataset.none) says.dataset.none = says.textContent;
     says.textContent = n ? says.dataset.count.replace('{n}', n) : says.dataset.none;
-  });
+  };
 
   // ---- a form's parts that go with what is chosen in it (the sheets with steps have admin.js's own for this)
   const chosen = (form, name) => $$(`[name="${CSS.escape(name)}"]`, form).filter(f => !['radio', 'checkbox'].includes(f.type) || f.checked).map(f => f.value);
@@ -271,7 +361,7 @@
   for (const now of $$('[data-now]')) {
     const sheet = now.closest('dialog');
     now.addEventListener('click', () => { const go = $('.go-inline button', sheet); go.form.requestSubmit(go); });
-    sheet.addEventListener('odq:step', e => { now.hidden = !!e.detail.page.dataset.go; });
+    sheet.addEventListener('odq:step', e => { now.hidden = !!e.detail.page.dataset.go || 'noneHere' in now.dataset; });
     document.addEventListener('odq:swapped', e => {
       const form = e.detail && e.detail.form;
       if (sheet.open && form && sheet.contains(form) && !refused(form)) sheet.close();
@@ -311,37 +401,34 @@
     else if (boxes.some(b => b !== nobody && b.checked)) nobody.checked = false;
     else nobody.checked = true;
     follow(e.target.form);
-    // The field that came with it is seen, above the sheet's foot.
-    const part = e.target.checked && $(`[data-show="rule=${e.target.value}"]`, e.target.form);
-    if (part && e.isTrusted) part.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+  // The field that came with what was chosen is seen, above the sheet's foot.
+  document.addEventListener('change', e => {
+    const part = e.isTrusted && e.target.checked && e.target.closest('dialog form[data-seen]') && $(`[data-show="${CSS.escape(e.target.name)}=${CSS.escape(e.target.value)}"]`, e.target.form);
+    if (part) requestAnimationFrame(() => { if (part.checkVisibility()) part.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
   });
   // What the sheet is for now: the songs, charts or items ticked, or the one whose button was pressed.
   // (A box may stand for several: the charts of a LINE and difficulty of all the songs ticked.)
   const ticked = from => $$('input[name=target]:checked', from).flatMap(b => b.value.split(' '));
-  // The one thing ticked, by its name on its tile.
-  const named = from => {
-    const one = $('input[name=target]:checked', from.closest('[data-picks]') || document);
-    return one ? one.getAttribute('aria-label') || $('b', one.parentElement).textContent : '';
-  };
   // Its condition, where it is locked: the button's own, or that of the one thing ticked.
   const kept = from => {
-    const boxes = 'ofPicks' in from.dataset ? $$('input[name=target]:checked', from.closest('[data-picks]')) : [];
-    if (boxes.length !== 1) return from.dataset.values;
-    const row = boxes[0].closest('tr');
-    return boxes[0].dataset.values || (row && $('.state-key', row).dataset.values);
+    if (!('ofPicks' in from.dataset)) return from.dataset.values;
+    // (Of several, where all have the same one.)
+    const all = $$('input[name=target]:checked', from.closest('[data-picks]')).map(b => b.dataset.values || (b.closest('tr') && $('.song-state .state-key', b.closest('tr')).dataset.values) || '');
+    return all.every(one => one === all[0]) && all[0] || undefined;
   };
   const aim = (sheet, targets, from) => {
     const form = $('form', sheet), here = $('[data-targets-here]', form), kind = targets[0].split(':')[0];
     here.replaceChildren(...targets.map(t => Object.assign(document.createElement('input'), { type: 'hidden', name: 'target', value: t })));
-    const title = $('[data-title]', sheet);
-    title.textContent = targets.length > 1 ? title.dataset[kind].replace('{n}', targets.length) : (from.dataset.name || named(from));
     for (const part of $$('[data-for]', form)) {
       const fits = part.dataset.for.split(' ').includes(kind), box = part.matches('input') ? part : $('input', part);
       (part.matches('input') ? part.closest('label') : part).hidden = !fits;
       box.disabled = !fits;
       if (!fits && part.name === 'rule') part.checked = false;
     }
-    const now = kept(from);
+    const now = kept(from), title = $('[data-title]', sheet);
+    // (Which one it is stands with its picture.)
+    title.textContent = now ? title.dataset.change : targets.length > 1 ? title.dataset[kind].replace('{n}', commas(targets.length)) : title.dataset.one;
     fill(form, now ? JSON.parse(now) : {});
     for (const field of $$('.song-field', form)) {
       const other = targets.includes(`song:${$('input[type=hidden]', field).value}`) && $$('li:not([data-gone])', $('#songs-all').content).find(li => !targets.includes(`song:${li.dataset.id}`));
@@ -356,11 +443,13 @@
 
   // ---- a form filled with what something has now, or back to what it begins with
   const fill = (form, values) => {
+    // What it is chosen from, as the page has it now: a quest made since it was loaded, an item that is locked by now.
+    for (const list of $$('select[data-options]', form)) list.innerHTML = $(`#${list.dataset.options}`).innerHTML;
     form.reset();
     // What was said of the form before.
     for (const f of $$('[aria-invalid]', form)) unmark(f);
     for (const says of $$(':scope .form-says', form.closest('dialog'))) says.remove();
-    for (const f of $$('[data-of-values]', form)) f.value = values[f.name] ?? '';
+    for (const f of $$('[data-of-values]', form)) { f.value = values[f.name] ?? ''; if (f.dataset.named) f.dataset.name = values[f.dataset.named] || ''; }
     const list = $('[data-goals]', form);
     if (list) {
       const many = Object.keys(values).filter(k => k.startsWith('what_')).length || 1;
@@ -379,8 +468,8 @@
       // (One a list does not have any more: its first, as the look of it has it.)
       if (f.tagName === 'SELECT' && f.selectedIndex < 0) f.selectedIndex = 0;
     }
-    // What only a form that has it already shows.
-    for (const tile of $$('[data-had]', form)) tile.hidden = !$('input', tile).checked;
+    // What needs something to choose, and is there without it only in a form that has it already.
+    for (const tile of $$('[data-had]', form)) tile.hidden = !$('input', tile).checked && !(tile.dataset.had && $('option:not([hidden])', document.getElementById(tile.dataset.had).content));
     // A gift the form has a row for only where there is one, by its name; and the parts folded in, open where they say something.
     for (const part of $$('[data-with]', form)) {
       part.hidden = ![].concat(values.gift || []).includes(part.dataset.with);
@@ -400,8 +489,21 @@
     // A new one from a place's own sheet: for that place.
     if ('here' in from.dataset) values.place = $('[data-tab-key][aria-selected=true]', from.closest('dialog')).dataset.tabKey;
     // What is only there for a new one, for the owner's own, or for one of a ready-made line.
-    const kind = !values.quest ? 'new' : values.own ? 'own' : 'ready';
-    for (const part of $$('[data-if]', sheet)) part.hidden = !part.dataset.if.split(' ').includes(kind);
+    const kind = !values.quest && !values.mail ? 'new' : values.own ? 'own' : 'ready';
+    for (const part of $$('[data-if]', sheet)) { part.hidden = !part.dataset.if.split(' ').includes(kind); part.toggleAttribute('data-none-here', part.hidden); }
+    // One that is there is saved, a new one sent: the last step's own word.
+    for (const step of $$('[data-go-change]', sheet)) {
+      step.dataset.goNew = step.dataset.goNew || step.dataset.go;
+      step.dataset.go = values.mail ? step.dataset.goChange : step.dataset.goNew;
+      $('.go-inline button', step).textContent = step.dataset.go;
+    }
+    // What only this quest opens is in the question before it goes; taken out of its line it asks for that alone.
+    const only = values.only || {};
+    for (const b of $$('[data-only]', sheet)) {
+      b.dataset.askMore = only.more || '';
+      b.dataset.askTick = only.tick || '';
+      if (b.dataset.only) { if (only.more) b.dataset.ask = b.dataset.only; else delete b.dataset.ask; }
+    }
     fill(form, values);
   };
 
@@ -443,6 +545,7 @@
       if (!form || !form.closest('dialog.sheet')) return;
       if (form.closest('[data-own]')) follow(form);
       room(form);
+      counted(form);
       different(form);
       if (form.dataset.look) look(form);
       if ('mail' in form.dataset) mail(form);
@@ -453,26 +556,38 @@
   const shown = new WeakMap();
   const pictured = (form, letter) => {
     const input = form.elements.picture, box = input.closest('.pic-field'), file = input.files[0] || null, small = $('img', box), large = $('[data-letter-pic]', letter);
-    if (shown.get(form) === file) return;
-    shown.set(form, file);
-    if (small.src) URL.revokeObjectURL(small.src);
+    // The one it has already, where none was chosen in its place.
+    const kept = form.elements.picture_kept, had = (!file && kept && kept.value && form.elements.picture_at.value) || '';
+    if (shown.get(form) === (file || had)) return;
+    shown.set(form, file || had);
+    $('.field-error', box)?.remove();
+    if (small.src.startsWith('blob:')) URL.revokeObjectURL(small.src);
     unmark(input);
     for (const img of [small, large]) img.removeAttribute('src');
-    const there = !!file;
+    const there = !!(file || had);
     for (const part of [letter, small, $('[data-pic-out]', box)]) part.hidden = !there;
     $('.pem-box > .ico', box).toggleAttribute('hidden', there);
-    $('.what b', box).textContent = there ? file.name : $('.what b', box).dataset.none;
+    $('.what b', box).textContent = file ? file.name : had ? $('.what b', box).dataset.there : $('.what b', box).dataset.none;
     $('.act', box).textContent = $('.act', box).dataset[there ? 'some' : 'none'];
     if (!there) return;
-    small.src = large.src = URL.createObjectURL(file);
+    small.src = large.src = file ? URL.createObjectURL(file) : had;
     // Not a picture: said at once, and nothing stands in the letter.
-    small.onerror = () => { letter.hidden = small.hidden = true; $('.pem-box > .ico', box).removeAttribute('hidden'); told(form, { field: 'picture', words: input.dataset.unread }, true); };
+    small.onerror = () => {
+      input.value = '';
+      pictured(form, letter);
+      const at = $('.pem-box', box), says = Object.assign(document.createElement('span'), { className: 'field-error', id: 'mail-pic-error', textContent: input.dataset.unread });
+      says.setAttribute('role', 'alert');
+      at.after(says);
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', says.id);
+    };
   };
   document.addEventListener('click', e => {
     const out = e.target.closest('[data-pic-out]');
     if (!out) return;
-    const input = $('input[type=file]', out.parentElement);
+    const input = $('input[type=file]', out.parentElement), kept = input.form.elements.picture_kept;
     input.value = '';
+    if (kept) kept.value = '';
     input.dispatchEvent(new Event('change', { bubbles: true }));
     input.focus();
   });
@@ -491,7 +606,7 @@
     const much = gift && form.elements[`gift_${gift}`], field = much && much.closest('.song-field');
     $('.gm-pic', stage).replaceChildren($('svg', tile || $('[name=gift][value=""]', form).closest('.pick-tile')).cloneNode(true));
     box.hidden = !gift;
-    const gives = !gift ? '' : field ? $('.song-now', field).textContent : much.matches('select') ? much.selectedOptions[0].textContent
+    const gives = !gift ? '' : 'named' in much.dataset ? much.dataset.name : field ? $('.song-now b', field)?.textContent || $('.song-now', field).textContent : much.matches('select') ? much.selectedOptions[0].textContent
       : box.dataset[tongue].replace('{n}', much.value).replace('{of}', $('span', tile).textContent);
     $('span', box).textContent = gives;
     // The list's line and the window's words: the text, or without one the line again and what the mail gives.
@@ -512,10 +627,20 @@
   const pressed = () => {
     for (const of of $$('[data-picks]')) {
       const boxes = $$('input[name=target]:checked', of), n = ticked(of).length, bar = $('[data-pick-bar]', of);
-      for (const says of $$('[data-picked]', of)) says.textContent = n === 1 && says.dataset.one || says.dataset.picked.replace('{n}', commas(n));
-      for (const b of $$('[data-of-picks]', of)) b.disabled = !n;
-      // The bar at the window's foot comes with the first tick, and leaves the page's last rows their room.
-      if (bar) { bar.hidden = !n; of.classList.toggle('picking', !!n); document.body.classList.toggle('picking', !!n); }
+      for (const says of $$('[data-picked]', of)) says.textContent = !n && says.dataset.nothing || n === 1 && says.dataset.one || says.dataset.picked.replace('{n}', commas(n));
+      for (const b of $$('[data-of-picks], [data-of-any]', of)) b.disabled = !n;
+      // Unlocked is only what is locked.
+      for (const b of $$('[data-of-closed]', of)) b.disabled = !boxes.some(one => 'closed' in one.dataset);
+      // The bar at the window's foot comes with the first tick, or is there from the start where the page was opened to lock songs
+      // (data-asked), and leaves the page's last rows their room.
+      if (bar) {
+        const on = n > 0 || 'asked' in bar.dataset;
+        bar.hidden = !on;
+        $('[data-pick-none]', bar).hidden = !n;
+        for (const at of [of, document.body]) at.classList.toggle('picking', on);
+        // The bar's is the page's one main key meanwhile.
+        for (const main of $$('.btn-primary, [data-main-later]')) if (!main.closest('dialog, .pick-bar')) { main.classList.toggle('btn-primary', !on); main.toggleAttribute('data-main-later', on); }
+      }
       // The box at the list's head: all that is shown, some of it, or none.
       const every = $$('[data-pick-all]', of);
       if (!every.length) continue;
@@ -528,7 +653,8 @@
   };
   document.addEventListener('change', e => {
     if (e.target.matches('[data-pick-all]')) { for (const b of $$('input[name=target]', e.target.closest('[data-picks]'))) if (b.getClientRects().length) b.checked = e.target.checked; pressed(); }
-    if (e.target.name === 'target') pressed();
+    if (e.target.name === 'target' && $('[data-prices-here]:not([hidden])')?.closest('dialog').contains(e.target)) priced(e.target.closest('dialog'));
+    if (e.target.name === 'target') { last = e.target.value; pressed(); }
     // From how many stars: each box stands for its charts of as many and more.
     if (e.target.name === 'stars') {
       for (const b of $$('[data-charts-of]', e.target.closest('dialog'))) {
@@ -541,8 +667,34 @@
       pressed();
     }
   });
+  // ---- by the keyboard: the arrows go along the ticks, and the bar of what is ticked comes right after them
+  let last = '';
+  const lastTick = of => $$('input[name=target]', of).find(b => b.value === last && b.getClientRects().length);
+  // Once its sheet is done with there is nothing ticked and no bar: back on the row it was for.
+  sheetsUp.home = () => $$('[data-picks]').map(lastTick).find(Boolean);
+  document.addEventListener('keydown', e => {
+    const bar = $('[data-pick-bar]');
+    if (!bar || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const of = bar.closest('[data-picks]'), tick = e.target.matches('input[name=target]') && of.contains(e.target) ? e.target : null;
+    const keys = $$('button', bar).filter(b => !b.disabled && b.getClientRects().length);
+    const go = el => { if (el) { e.preventDefault(); el.focus(); el.scrollIntoView({ block: 'nearest' }); } };
+    if (tick && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      const ticks = $$('input[name=target]', of).filter(b => b.getClientRects().length);
+      go(ticks[ticks.indexOf(tick) + (e.key === 'ArrowDown' ? 1 : -1)]);
+    } else if (e.key === 'Tab' && !bar.hidden && keys.length) {
+      if (tick && !e.shiftKey && ticked(of).length) { last = tick.value; go(keys[0]); }
+      else if (e.target === keys[0] && e.shiftKey) go(lastTick(of));
+      else if (e.target === keys[keys.length - 1] && !e.shiftKey) {
+        // On with the row after the tick it came from.
+        const tick = lastTick(of), row = tick && tick.closest('tr');
+        go(row && $$('a[href], button', row).find(b => b.getClientRects().length));
+      }
+    }
+  });
   const clear = of => { for (const b of $$('input[name=target]:checked', of)) b.checked = false; pressed(); };
   document.addEventListener('click', e => { const b = e.target.closest('[data-pick-none]'); if (b) clear(b.closest('[data-picks]')); });
+  // A sheet of things to tick opens with none of them ticked.
+  for (const sheet of $$('dialog[data-picks]')) sheet.addEventListener('close', () => clear(sheet));
   document.addEventListener('odq:narrowed', pressed);
   // A change of all that is ticked, sent without a sheet of its own: what is ticked goes along.
   document.addEventListener('submit', e => {
@@ -555,16 +707,34 @@
     const b = $('[data-price]', sheet), panel = document.getElementById(b.getAttribute('aria-controls'));
     b.setAttribute('aria-expanded', on ? 'true' : 'false');
     panel.hidden = !on;
-    if (on) $('.input', panel).focus();
+    // While the price is what is being changed, its own Save is the sheet's main button.
+    $('[data-main]', sheet).classList.toggle('btn-primary', !on);
+    if (on) { priced(sheet); $('.input', panel).focus(); }
+  };
+  // What a play of the charts ticked costs now: in the field where they all cost the same, else as the field's example.
+  const priced = sheet => {
+    const panel = $('[data-prices-here]', sheet), field = $('[name=price]', panel);
+    const all = $$('input[name=target]:checked', sheet).flatMap(b => (b.dataset.prices || '').split(' ').filter(Boolean).map(one => one.split(':')));
+    const max = all.filter(one => one[2] === 'max').map(one => Number(one[1])).sort((a, b) => a - b), same = max.length === all.length && max[0] === max[max.length - 1];
+    field.value = same && max.length ? commas(max[0]) : '';
+    field.placeholder = same || !max.length ? '' : `${commas(max[0])}~${commas(max[max.length - 1])}`;
+    often(field);
+    // The game's own price: where one of them has another.
+    $('[value=own]', panel).hidden = !all.some(one => one[3] === '1');
+    sheetsUp.clean(panel);
   };
   document.addEventListener('click', e => { const b = e.target.closest('[data-price]'); if (b) price(b.closest('dialog'), b.getAttribute('aria-expanded') !== 'true'); });
   // Done with them: nothing is ticked any more.
   document.addEventListener('odq:swapped', e => {
     const form = e.detail && e.detail.form;
     if (!form || refused(form) || !(form.closest('#lock-sheet') || 'withPicks' in form.dataset)) return;
+    for (const bar of $$('[data-pick-bar]')) delete bar.dataset.asked;
     for (const of of $$('[data-picks]')) clear(of);
     const open = $('dialog[data-charts][open]');
-    if (open) { price(open, false); charts(open, open.songs); }
+    if (!open) return;
+    price(open, false);
+    // Its charts came anew: the keyboard is back at the one that was ticked last.
+    charts(open, open.songs).then(() => { if (!open.contains(document.activeElement)) (lastTick(open) || $('.sheet-close', open)).focus({ preventScroll: true }); });
   });
 
   // ---- the charts of a song, or of those ticked, as the sheet opens
@@ -579,5 +749,11 @@
     $('h2', sheet).textContent = $('[data-sheet-title]', into).dataset.sheetTitle;
     pressed();
   };
+  // Come to lock songs: the list's bar is there at once and says what to do.
+  const asked = location.hash === '#songs-list' && $('[data-pick-bar]');
+  if (asked) asked.dataset.asked = '';
+  // The address without the list's name once the browser is there: a sheet that closes goes back in its history, which would go to the
+  // list anew and take the keyboard from its row.
+  if (asked) addEventListener('load', () => setTimeout(() => history.replaceState(history.state, '', location.pathname + location.search)));
   pressed();
 })();

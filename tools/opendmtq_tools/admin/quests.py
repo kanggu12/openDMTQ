@@ -205,6 +205,11 @@ def save(number, sent):
             pos, own = (was["pos"] if quest["place"] == was["place"] else last), any(quest[k] != was[k] for k in ("words", "goals", "gifts", "place", "level"))
             tx.execute("""UPDATE Quest SET place = ?, pos = ?, set_key = ?, is_on = ?, words = ?, goals = ?, gifts = ?, who = ?, since_guid = ?, players = ?, level = ?,
                           from_at = ?, until_at = ?, changed_at = ? WHERE id = ?""", (quest["place"], pos, "" if own else was["set"], int(quest["on"]), *texts(quest), now, number))
+            if own and was["set"]:
+                # That it was a ready-made one: the pages call it changed, and not made.
+                notes = line_notes(tx, was["place"])
+                notes.setdefault(was["set"], {}).setdefault("own", []).append(number)
+                tx.execute("INSERT INTO GameSetting (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", (f"quest_sets_{was['place']}", json.dumps(notes)))
             return number
 
         kept = con.write("quests", work)
@@ -231,9 +236,10 @@ def delete(number, if_version=None):
 
 
 def order(place, ids):
-    """Puts a place's line in this order: every quest of it, each once."""
+    """Puts a place's line in this order: every quest of it, each once. The quest of the round that is on stays the round's."""
     place_or_refuse(place)
     wanted = [game.whole(i) for i in ids] if isinstance(ids, list) else []
+    known = goals.Known()
 
     def work(tx):
         there = [q["id"] for q in read(tx) if q["place"] == place]
@@ -243,8 +249,13 @@ def order(place, ids):
             if wrong:
                 raise Refused(409, "stale", t(words, ids=", ".join("?" if n is None else str(n) for n in dict.fromkeys(wrong))))
         if wanted != there:
+            stand = lines(tx, known)[place]
             for pos, number in enumerate(wanted):
                 tx.execute("UPDATE Quest SET pos = ? WHERE id = ?", (pos, number))
+            if stand["turn"]:
+                # As the game server keeps it once somebody plays in the round (quests.php).
+                turn = {"number": stand["round"]["number"], "quest": stand["turn"], "pos": wanted.index(stand["turn"])}
+                tx.execute("INSERT INTO GameSetting (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", (f"quest_turn_{place}", json.dumps(turn)))
         return wanted != there
 
     with db() as con:
@@ -309,6 +320,11 @@ def line_notes(con, place):
     were made here), was (which were on as it was turned off) and each (the place's rule as another line took its turn)."""
     kept = con.execute("SELECT value FROM GameSetting WHERE name = ?", (f"quest_sets_{place}",)).fetchone()
     return goals.load(kept[0] if kept else "", {})
+
+
+def once_ready(con):
+    """The ready-made quests that the owner changed, by their numbers: they are of no line any more."""
+    return {number for place in conditions.book()["places"] for note in line_notes(con, place).values() if isinstance(note, dict) for number in note.get("own", [])}
 
 
 def sets_view(con, stand):

@@ -578,7 +578,8 @@ def player_page(pid):
         return redirect(url_for("players_page"))
     # What is locked, the quests and the mails as they stand for them (game_page.py, which builds on this module).
     from . import game_page
-    return render_template("player.html", p=view, ends=BAN_ENDS, top=LEVEL_TOP, most=POINTS_MAX, exp_max=EXP_MAX, v=game_page.for_player(pid, view["name"]), wrong=game_page.taken_wrong())
+    theirs = game_page.for_player(pid, view["name"])
+    return render_template("player.html", p=view, ends=BAN_ENDS, top=LEVEL_TOP, most=POINTS_MAX, exp_max=EXP_MAX, v=theirs, columns=game_page.two_columns(theirs, view), wrong=game_page.taken_wrong())
 
 
 @app.route(BASE + "/players/<int:pid>/game", methods=["POST"])

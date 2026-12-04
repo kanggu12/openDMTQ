@@ -4,33 +4,38 @@
    quest's and a mail's steps stands what the player will see of it, as it is now (data-look: goals.js asks the server for it as
    the form changes). #}
 {% from "settings_macros.html" import icon, head, foot, steps with context %}
-{% from "goals_macros.html" import place_pic, quest_bar, quest_open, mail_open, jacket, share, switch, number, keys, tile, song_field, stars, item_field, whom with context %}
+{% from "goals_macros.html" import asks, place_pic, quest_bar, quest_open, mail_open, jacket, share, switch, number, keys, tile, song_field, stars, item_field, whom with context %}
 
 {# ---- the quests of a place, in their order #}
 <dialog class="sheet" id="quests-sheet" aria-labelledby="quests-sheet-title" data-own>
   {{ head('quests-sheet', t('goals.quests')) }}
-  <div class="place-tabs" role="tablist" aria-label="{{ t('goals.quests') }}">{% for p in v.places %}<button type="button" role="tab" id="tab-{{ p.key }}" data-tab-key="{{ p.key }}" aria-controls="line-{{ p.key }}">{{ place_pic(p.key, p.level) }}<span>{{ p.short }}<i class="lamp {{ 'bad' if p.trouble else 'on' if p.on else 'off' }}"></i></span></button>{% endfor %}</div>
+  <div class="place-tabs" role="tablist" aria-label="{{ t('goals.quests') }}">{% for p in v.places %}<button type="button" role="tab" id="tab-{{ p.key }}" data-tab-key="{{ p.key }}" aria-controls="line-{{ p.key }}">{{ place_pic(p.key, p.level) }}<span>{{ p.short }}<i class="lamp {{ 'bad' if p.trouble else 'on' if p.on else 'off' }}" id="lamp-{{ p.key }}" data-region></i></span></button>{% endfor %}</div>
   <div class="sheet-body">
     {% for p in v.places %}
     <section class="line-of{% if not p.on %} off{% endif %}" role="tabpanel" id="line-{{ p.key }}" data-tab-page="{{ p.key }}" data-region aria-labelledby="tab-{{ p.key }}" hidden>
-      <div class="line-top"><p><b>{{ p.heading }}</b><span>{% if p.start_level %}{{ t('goals.start_level', n=p.start_level) }}{% else %}{{ p.rule }}{% endif %}</span></p>{% if p.start_level %}<a class="btn btn-sm" href="{{ url_for('players_page') }}#game">{{ t('set.change') }}</a>{% else %}{{ switch('on', t('goals.place_switch', place=p.heading), p.on, url_for('game_place', place=p.key)) }}{% endif %}</div>
+      <div class="line-top"><p><b>{{ p.heading }}</b><span>{% if p.start_level %}{{ t('goals.start_level', n=p.start_level) }}{% elif p.each != 'done' %}{{ p.rule }}{% endif %}</span></p>{% if p.start_level %}<a class="btn btn-sm" href="{{ url_for('players_page') }}#game">{{ t('set.change') }}</a>{% else %}{{ switch('on', t('goals.place_switch', place=p.heading), p.on, url_for('game_place', place=p.key), seen='place:' ~ p.key, only=p.only, question=tp('goals.place_off_ask', place=p.heading), yes=tp('goals.turn_off')) }}{% endif %}</div>
       <div class="gs">{{ quest_open(p.open) }}</div>
       {% if p.trouble %}<p class="line-now"><span class="place-bad"><span class="lamp bad"></span>{{ p.trouble }}</span><button type="button" class="btn btn-sm" data-sheet="quest-sheet" data-title="{{ t('goals.quest_change') }}" data-values="{{ p.bad_values|tojson|forceescape }}">{{ t('goals.fix') }}</button></p>{% endif %}
       {# How far the players are with it, which opens to who and when. #}
-      {% if p.id %}<details class="who-did"><summary>{{ share(p.done, p.of, p.said) }}{{ icon('down') }}</summary><ul class="people" data-people="{{ url_for('game_quest_people', number=p.id) }}"></ul></details>{% endif %}
+      {% if p.id and p.of %}<details class="who-did"><summary>{{ share(p.done, p.of, p.said) }}{{ icon('down') }}</summary><ul class="people" data-people="{{ url_for('game_quest_people', number=p.id) }}"></ul></details>{% endif %}
       {% if p.line %}
       <h3 class="group-title">{{ t('goals.line') }}</h3>
+      {# Each can be moved along the line, by its keys or with the mouse, and stays where it is put. What takes no turn (for some players
+         alone, or not in the game now) has no keys. A last row that would only be hidden behind "1 more" is there. #}
+      <form method="post" action="{{ url_for('game_order', place=p.key) }}" data-inplace data-moves><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% set most = 12 if p.line|length > 13 else 13 %}
       <ol class="turns">
         {% for q in p.line %}
-        <li{% if q.now or q.bad %} class="{{ 'bad' if q.bad else 'now' }}"{% endif %}{% if loop.index > 12 %} hidden data-rest{% endif %}><a href="#quest-sheet" data-sheet="quest-sheet" data-title="{{ t('goals.quest_change') }}" data-values="{{ q['values']|tojson|forceescape }}"><span class="line-when">{{ q.when }}</span><span class="line-name"><b>{{ q.name }}{% if q.own %} <span class="own-mark">{{ t('goals.own') }}</span>{% endif %}</b><span>{{ q.goals }}</span></span><span class="line-gift">{{ q.gift }}</span></a></li>
+        <li{% if q.now or q.bad %} class="{{ 'bad' if q.bad else 'now' }}"{% endif %}{% if loop.index > most %} hidden data-rest{% endif %}{% if q.moves %} draggable="true" data-quest="{{ q.id }}"{% endif %}><a draggable="false" href="#quest-sheet" data-sheet="quest-sheet" data-title="{{ t('goals.quest_change') }}" data-values="{{ q['values']|tojson|forceescape }}"><span class="line-when">{{ q.when }}</span><span class="line-name"><b>{{ q.name }}{% if q.mark %} <span class="own-mark">{{ q.mark }}</span>{% endif %}</b><span>{{ q.goals }}</span></span><span class="line-gift">{{ q.gift }}</span></a>{% if q.moves %}<span class="turn-keys"><button name="move" value="{{ q.id }}:-1" aria-label="{{ tp('goals.move_up', name=q.name) }}"{% if not q.up %} disabled{% endif %}>{{ icon('up') }}</button><button name="move" value="{{ q.id }}:1" aria-label="{{ tp('goals.move_down', name=q.name) }}"{% if not q.down %} disabled{% endif %}>{{ icon('down') }}</button></span>{% endif %}</li>
         {% endfor %}
       </ol>
-      {% if p.line|length > 12 %}<button type="button" class="linkish" data-show-rest>{{ t('goals.line_more', n=p.line|length - 12) }}</button>{% endif %}
+      {% if p.line|length > most %}<button type="button" class="linkish" data-show-rest>{{ t('goals.line_more', n=p.line|length - most) }}</button>{% endif %}
+      </form>
       {% endif %}
       <h3 class="group-title">{{ t('goals.sets') }}</h3>
-      <ul class="sets">{% for s in p.sets %}<li class="ready"><span class="ready-text"><b>{{ s.name }}</b><span>{{ s.fact }}</span></span>{% if not s.why %}{{ switch('on', s.name, s.on, url_for('game_set', key=s.key)) }}{% endif %}</li>{% endfor %}</ul>
+      <ul class="sets">{% for s in p.sets %}<li class="ready"><span class="ready-text"><b>{{ s.name }}</b><span>{{ s.fact }}</span></span>{% if not s.why %}<form method="post" action="{{ url_for('game_set', key=s.key) }}" data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-sm" name="on" value="{{ 'off' if s.on else 'on' }}" aria-label="{{ s.name }}: {{ t('goals.set_out') if s.on else t('goals.set_in') }}"{{ asks(s.only, tp('goals.set_out_ask') if s.on else tp('goals.set_swap_ask'), tp('goals.set_out') if s.on else tp('goals.set_in')) }}>{{ t('goals.set_out') if s.on else t('goals.set_in') }}</button></form>{% endif %}</li>{% endfor %}</ul>
       {# When the next one comes: the rule as it reads, changed in place. (Levels come as they are reached.) #}
-      {% if p.key != 'level' %}<details class="more-settings"><summary>{{ t('goals.rule') }}{{ icon('down') }}</summary><form method="post" action="{{ url_for('game_place', place=p.key) }}" id="rule-{{ p.key }}" class="fields" data-inplace>
+      {% if p.key != 'level' %}<details class="more-settings"><summary>{{ t('goals.rule') }}{{ icon('down') }}</summary><form method="post" action="{{ url_for('game_place', place=p.key) }}" id="rule-{{ p.key }}" class="fields" data-inplace data-written data-seen="place:{{ p.key }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         {{ keys('each', t('goals.rule'), [('week', t('goals.each_week')), ('day', t('goals.each_day')), ('done', t('goals.each_done'))], p.each) }}
         <div class="field-pair"{% if p.each == 'done' %} hidden{% endif %} data-show="each=week,day"><label class="field grow"{% if p.each != 'week' %} hidden{% endif %} data-show="each=week">{{ t('goals.rule_day') }}<select class="input" name="day">{% for d in v.days %}<option value="{{ loop.index }}"{% if loop.index == p.day %} selected{% endif %}>{{ d }}</option>{% endfor %}</select></label><label class="field port">{{ t('goals.rule_hour') }}<input class="input" type="time" name="hour" value="{{ p.hour }}"></label></div>
@@ -63,16 +68,16 @@
   <div class="give-much" data-show="gift={{ kind }}"{% if not on %} hidden{% endif %}>{% if body %}{{ body }}{% else %}{{ number('gift_' ~ kind, words, value, 1, 99999999, chips, step, quiet=True) }}{% endif %}</div></div>{% endmacro %}
 
 {# ---- a quest made or changed, in four steps #}
-<dialog class="sheet wide" id="quest-sheet" aria-labelledby="quest-sheet-title">
+<dialog class="sheet wide" id="quest-sheet" aria-labelledby="quest-sheet-title" data-fresh>
   {{ head('quest-sheet', t('goals.quest_new')) }}
-  {{ steps([('goals', t('goals.step_goals')), ('gifts', t('goals.step_gifts')), ('words', t('goals.step_words')), ('who', t('goals.step_who'))]) }}
+  {{ steps([('goals', t('goals.step_goals')), ('gifts', t('goals.step_gifts')), ('words', t('goals.step_words')), ('who', t('goals.step_who'))], keys=True) }}
   <div class="sheet-split">
     {# What the player will see: the game's own row and what it opens. #}
     <div class="scene" aria-label="{{ t('goals.look') }}">
       <div class="gs"><p class="gs-name" aria-hidden="true">QUEST</p><div id="quest-look">{% include "quest_look.html" %}</div></div>
     </div>
     <div class="sheet-body">
-      <form method="post" action="{{ url_for('game_quests') }}" id="quest-form" data-flow-form="*" data-look="{{ url_for('game_quest_look') }}" data-look-into="quest-look" data-inplace novalidate>
+      <form method="post" action="{{ url_for('game_quests') }}" id="quest-form" data-flow-form="*" data-look="{{ url_for('game_quest_look') }}" data-look-into="quest-look" data-inplace data-written data-seen novalidate>
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="quest" value="" data-of-values>
         <fieldset class="step" data-page="goals" data-path="*">
           <legend class="step-title">{{ t('goals.goals_title') }}</legend>
@@ -85,7 +90,7 @@
             {{ gift('max', 'coins', 'MAX POINT', True, 3000, (500, 1000, 3000, 5000), 500) }}
             {{ gift('q', 'q', 'Q POINT', False, 20, (5, 20, 50), 5) }}
             {{ gift('exp', 'exp', 'EXP', False, 500, (100, 500, 1000), 100) }}
-            {{ gift('song', 'song', t('goals.gift_song'), False, body=song_field('gift_song', t('goals.gift_song'), v.locked_songs[0] if v.locked_songs else v.songs[0])) }}
+            {{ gift('song', 'song', t('goals.gift_song'), False, body=song_field('gift_song', t('goals.gift_song'), v.locked_songs[0] if v.locked_songs else v.songs[0], gift=True)) }}
             {{ gift('item', 'item', t('goals.gift_item'), False, body=item_field('gift_item', v.gear)) }}
             {# A chart, given through the API: kept as it is, or taken out. #}
             <div class="give" data-with="chart" hidden><label class="give-name"><input type="checkbox" name="gift" value="chart"><span class="tile-ico">{{ icon('song') }}</span><b data-with-name></b><span class="track" aria-hidden="true"></span></label><input type="hidden" name="gift_chart" value="" data-of-values></div>
@@ -116,8 +121,8 @@
   </div>
   <div class="sheet-foot"><button type="button" class="btn" data-back>{{ t('set.back') }}</button>
     {# One there is: the owner's own can be deleted, one of a ready-made line taken out of it. #}
-    <button type="submit" form="quest-form" class="linkish" name="action" value="delete" formnovalidate data-if="own" data-ask="{{ tp('goals.quest_delete_ask') }}" data-yes="{{ tp('goals.quest_delete') }}" hidden>{{ t('goals.quest_delete') }}</button>
-    <button type="submit" form="quest-form" class="linkish" name="action" value="off" formnovalidate data-if="ready" hidden>{{ t('goals.quest_off') }}</button>
+    <button type="submit" form="quest-form" class="linkish" name="action" value="delete" formnovalidate data-if="own" data-only data-ask="{{ tp('goals.quest_delete_ask') }}" data-yes="{{ tp('goals.quest_delete') }}" hidden>{{ t('goals.quest_delete') }}</button>
+    <button type="submit" form="quest-form" class="linkish" name="action" value="off" formnovalidate data-if="ready" data-only="{{ tp('goals.quest_off_ask') }}" data-yes="{{ tp('goals.set_out') }}" hidden>{{ t('goals.quest_off') }}</button>
     <span class="grow"></span><button type="button" class="btn" data-now>{{ t('goals.quest_save') }}</button><button type="button" class="btn btn-primary" data-next>{{ t('set.next') }}</button></div>
 </dialog>
 
@@ -129,7 +134,7 @@
   {{ head('welcome-sheet', t('goals.welcome')) }}
   <div class="sheet-body" id="welcome-all" data-region>
     <div class="line-top"><p><b>{{ t('goals.to_new') }}</b><span>{{ t('goals.who_new_mail') }}</span></p>{{ switch('on', t('goals.welcome'), v.welcome.on, url_for('game_welcome')) }}</div>
-    <div class="gs mail-scene">{{ mail_open(v.welcome.line, v.welcome.text, v.welcome.gift) }}</div>
+    <div class="gs mail-scene{% if not v.welcome.on %} off{% endif %}">{{ mail_open(v.welcome.line, v.welcome.text, v.welcome.gift) }}</div>
     {% if v.welcome.of %}<details class="who-did"><summary>{{ share(v.welcome.opened, v.welcome.of, t('goals.mail_opened', n=v.welcome.opened, all=v.welcome.of)) }}{{ icon('down') }}</summary><ul class="people" data-people="{{ url_for('game_mail_people', number=v.welcome.id) }}"></ul></details>{% endif %}
   </div>
   <div class="sheet-foot"><span class="grow"></span><button type="button" class="btn" data-sheet="mail-sheet" data-title="{{ t('goals.welcome') }}" data-values="{{ v.welcome['values']|tojson|forceescape }}">{{ t('goals.welcome_own') }}</button></div>
@@ -140,15 +145,19 @@
   {{ head('mails-sheet', t('goals.mails')) }}
   <div class="sheet-body" id="mails-all" data-region>
     {% for m in v.mails %}
-    <details class="fold" name="mails" id="mail-{{ m.id }}" data-fold="mail-{{ m.id }}">
-      <summary><span class="gm-pic" aria-hidden="true">{{ icon('gift' if m.gift else 'mail') }}</span><span class="row-text"><b>{{ m.line }}</b><span>{{ m.when }} · {{ m.who }}</span></span><span class="mail-when">{% if m.waits %}{{ t('goals.mail_waits') }}{% elif m.of %}{{ t('goals.mail_count', n=m.opened, all=m.of) }}{% else %}{{ t('goals.mail_nobody') }}{% endif %}{% if m.over %}<br>{{ t('goals.mail_over') }}{% endif %}</span>{{ icon('down') }}</summary>
+    <details class="fold{% if m.back %} back{% endif %}" id="mail-{{ m.id }}" data-fold="mail-{{ m.id }}">
+      <summary><span class="gm-pic" aria-hidden="true">{{ icon('gift' if m.gift else 'mail') }}</span><span class="row-text"><b>{{ m.line }}</b><span>{{ m.when }} · {{ m.who }}</span></span><span class="mail-when">{% if m.waits %}{{ t('goals.mail_waits') }}{% elif m.of %}{{ t('goals.mail_count', n=m.opened, all=m.of) }}{% elif not m.back %}{{ t('goals.mail_nobody') }}{% endif %}{% if m.state %}{% if m.of %}<br>{% endif %}{{ m.state }}{% endif %}</span>{{ icon('down') }}</summary>
       <div class="fold-in">
         <div class="gs"><div class="gw"><p class="gw-text">{{ m.text }}</p><div class="gw-keys"><span class="gk">{{ t('goals.game_ok') }}</span></div></div></div>
         {% if m.gift %}<p class="fold-gift">{{ icon('gift') }}{{ m.gift }}</p>{% endif %}
         {% if m.picture %}<figure class="fold-pic"><figcaption>{{ t('goals.mail_site') }}</figcaption><img src="{{ url_for('game_mail_picture', number=m.id, v=m.picture.digest) }}" width="{{ m.picture.width }}" height="{{ m.picture.height }}" alt="" loading="lazy"></figure>{% endif %}
-        {% if m.of and not m.waits %}<ul class="people" data-people="{{ url_for('game_mail_people', number=m.id) }}"></ul>{% endif %}
-        {% if m.waits %}<form method="post" action="{{ url_for('game_mails') }}" data-inplace class="btn-line"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mail" value="{{ m.id }}"><button class="btn btn-sm" name="action" value="back">{{ t('goals.mail_cancel') }}</button></form>
-        {% elif not m.over and (m.opened < m.of or not m.of) %}<form method="post" action="{{ url_for('game_mails') }}" data-inplace class="btn-line"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mail" value="{{ m.id }}"><button class="btn btn-sm" name="action" value="back">{{ t('goals.mail_back', n=m.of - m.opened) if m.of else t('goals.mail_stop') }}</button></form>{% endif %}
+        {% if m.of and not m.waits and (m.opened or not m.back) %}<ul class="people" data-people="{{ url_for('game_mail_people', number=m.id) }}"></ul>{% endif %}
+        {# One that is planned can be changed, or not sent; one that is out taken back from who has not opened it; one that was, taken out of the list. #}
+        {% if m.waits or m.back or (not m.over and (m.opened < m.of or not m.of)) %}<form method="post" action="{{ url_for('game_mails') }}" data-inplace data-seen class="btn-line"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mail" value="{{ m.id }}">
+          {% if m.waits %}<button type="button" class="btn btn-sm" data-sheet="mail-sheet" data-title="{{ t('goals.mail_change') }}" data-values="{{ m['values']|tojson|forceescape }}">{{ t('set.change') }}</button><button class="btn btn-sm" name="action" value="stop" data-ask="{{ tp('goals.mail_cancel_ask') }}" data-yes="{{ tp('goals.mail_cancel') }}">{{ t('goals.mail_cancel') }}</button>
+          {% elif m.back %}<button class="btn btn-sm" name="action" value="remove" data-ask="{{ tp('goals.mail_out_ask') }}" data-yes="{{ tp('goals.quest_delete') }}">{{ t('goals.mail_out') }}</button>
+          {% else %}<button class="btn btn-sm" name="action" value="back" data-ask="{{ tp('goals.mail_back_ask', n=m.of - m.opened) if m.of else tp('goals.mail_stop_ask') }}" data-yes="{{ tp('goals.mail_back_yes') if m.of else tp('goals.mail_stop') }}">{{ t('goals.mail_back', n=m.of - m.opened) if m.of else t('goals.mail_stop') }}</button>{% endif %}
+        </form>{% endif %}
       </div>
     </details>
     {% endfor %}
@@ -160,24 +169,26 @@
 <dialog class="sheet" id="locks-sheet" aria-labelledby="locks-sheet-title" data-own>
   {{ head('locks-sheet', t('goals.locks')) }}
   <div class="sheet-body" id="locks-all" data-region>
+    {% if not v.locks and not v.gone %}<div class="all-open"><span class="tile-ico" aria-hidden="true">{{ icon('unlock') }}</span><p>{{ t('goals.all_open') }}</p></div>{% endif %}
     {% for g in v.locks %}
-    <details class="fold" name="locks" id="lock-{{ g.id }}" data-fold="lock-{{ g.id }}">
-      <summary>{% if g.pic %}{{ jacket(g.pic) }}{% else %}<span class="gj closed plate">{{ icon('item') }}</span>{% endif %}<span class="row-text"><b{% if g.lost %} class="no-way"{% endif %}>{{ g.line }}</b><span>{{ g.what }}</span></span><span class="mail-when">{{ g.said }}</span>{{ icon('down') }}</summary>
+    <details class="fold" id="lock-{{ g.id }}" data-fold="lock-{{ g.id }}">
+      <summary>{% if g.pic %}{{ jacket(g.pic) }}{% else %}<span class="gj closed plate">{{ icon('item') }}</span>{% endif %}<span class="row-text"><b>{{ g.line }}</b><span>{{ g.what }}</span></span><span class="mail-when{% if g.lost %} no-way{% endif %}">{{ t('goals.no_way') if g.lost else g.said }}</span>{{ icon('down') }}</summary>
       <div class="fold-in">
+        {% if g.lost %}<p class="lost-why"><span class="lamp bad"></span>{{ g.lost }}</p>{% endif %}
         <ul class="lock-list">{% for one in g.things %}<li>{% if one.pic %}<img src="{{ one.pic }}" alt="" loading="lazy">{% else %}<span class="gj-none" aria-hidden="true">{{ icon('item') }}</span>{% endif %}<b>{{ one.name }}</b>{% if one.chart %}<span class="chart-tag {{ one.sig }}">{{ one.chart }}</span>{% endif %}</li>{% endfor %}</ul>
-        <form method="post" action="{{ url_for('game_locks') }}" data-inplace class="btn-line"><input type="hidden" name="csrf" value="{{ csrf }}">{% for one in g.things %}<input type="hidden" name="target" value="{{ one.target }}">{% endfor %}<button type="button" class="btn btn-sm" data-sheet="lock-sheet" data-targets="{{ g.things|map(attribute='target')|join(' ') }}" data-name="{{ g.things[0].name }}" data-values="{{ g['values']|tojson|forceescape }}">{{ t('goals.lock_change') }}</button><button class="btn btn-sm" name="action" value="open">{{ t('goals.unlock') }}</button></form>
+        <form method="post" action="{{ url_for('game_locks') }}" data-inplace data-seen class="btn-line"><input type="hidden" name="csrf" value="{{ csrf }}">{% for one in g.things %}<input type="hidden" name="target" value="{{ one.target }}">{% endfor %}<button type="button" class="btn btn-sm" data-sheet="lock-sheet" data-targets="{{ g.things|map(attribute='target')|join(' ') }}" data-values="{{ g['values']|tojson|forceescape }}">{{ t('goals.lock_change') }}</button><button class="btn btn-sm" name="action" value="open" data-ask="{{ g.ask }}" data-yes="{{ tp('goals.unlock') }}">{{ t('goals.unlock') }}</button></form>
       </div>
     </details>
     {% endfor %}
     {# Locks on what is not here any more. #}
     {% if v.gone %}
-    <details class="fold" name="locks" data-fold="lock-gone">
+    <details class="fold" data-fold="lock-gone">
       <summary><span class="gj closed plate">{{ icon('song') }}</span><span class="row-text"><b>{{ t('goals.gone') }}</b><span>{{ v.gone[0].name }}{% if v.gone|length > 1 %} +{{ v.gone|length - 1 }}{% endif %}</span></span>{{ icon('down') }}</summary>
-      <div class="fold-in"><form method="post" action="{{ url_for('game_locks') }}" data-inplace class="btn-line"><input type="hidden" name="csrf" value="{{ csrf }}">{% for one in v.gone %}<input type="hidden" name="target" value="{{ one.target }}">{% endfor %}<button class="btn btn-sm" name="action" value="open">{{ t('goals.gone_off') }}</button></form></div>
+      <div class="fold-in"><form method="post" action="{{ url_for('game_locks') }}" data-inplace data-seen class="btn-line"><input type="hidden" name="csrf" value="{{ csrf }}">{% for one in v.gone %}<input type="hidden" name="target" value="{{ one.target }}">{% endfor %}<button class="btn btn-sm" name="action" value="open">{{ t('goals.gone_off') }}</button></form></div>
     </details>
     {% endif %}
   </div>
-  <div class="sheet-foot">{% if v.locks %}<form method="post" action="{{ url_for('game_locks') }}" data-inplace data-ask="{{ tp('goals.unlock_all_ask', what=v.locks_said) }}" data-yes="{{ tp('goals.unlock_all') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn" name="action" value="open-all">{{ t('goals.unlock_all') }}</button></form>{% endif %}<span class="grow"></span><a class="btn btn-primary" href="{{ url_for('songs_page') }}#songs-list">{{ t('goals.lock_songs') }}</a></div>
+  <div class="sheet-foot"><form method="post" action="{{ url_for('game_locks') }}" id="locks-off" data-region{% if not v.locks %} hidden{% endif %} data-inplace data-seen="locks" data-ask="{{ tp('goals.unlock_all_ask', what=v.locks_said) }}" data-yes="{{ tp('goals.unlock_all') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn" name="action" value="open-all">{{ t('goals.unlock_all') }}</button></form><span class="grow"></span><a class="btn btn-primary" href="{{ url_for('songs_page') }}#songs-list">{{ t('goals.lock_songs') }}</a></div>
 </dialog>
 
 {# ---- the items to lock, by kind, as the game's shop has them #}
@@ -186,10 +197,10 @@
   <div class="sheet-body" id="items-all" data-region>
     {% for kind in v.gear %}
     <h3 class="group-title">{{ kind.name }}</h3>
-    <div class="item-tiles">{% for i in kind['items'] %}<label class="item-tile{% if i.lock %} locked{% endif %}"><input type="checkbox" name="target" value="item:{{ i.id }}"{% if i.kept %} data-values="{{ i.kept|tojson|forceescape }}"{% endif %}><b>{{ i.name }}</b><span>{% if i.lock %}{{ icon('lock') }}{{ i.lock }}{% else %}{{ t('goals.open') }}{% endif %}</span></label>{% endfor %}</div>
+    <div class="item-tiles">{% for i in kind['items'] %}<label class="item-tile{% if i.lock %} locked{% endif %}"><input type="checkbox" name="target" value="item:{{ i.id }}"{% if i.kept %} data-closed data-values="{{ i.kept|tojson|forceescape }}"{% endif %}><b>{{ i.name }}</b><span>{% if i.lock %}{{ icon('lock') }}{{ i.lock }}{% else %}{{ t('goals.open') }}{% endif %}</span></label>{% endfor %}</div>
     {% endfor %}
   </div>
-  <div class="sheet-foot"><span class="picked-n" data-picked="{{ tp('goals.items_picked', n='{n}') }}" data-one="{{ tp('goals.items_picked', n=1) }}">{{ t('goals.items_picked', n=0) }}</span><span class="grow"></span><button type="button" class="btn btn-primary" data-sheet="lock-sheet" data-of-picks disabled>{{ t('goals.lock') }}</button></div>
+  <div class="sheet-foot"><span class="picked-n" data-picked="{{ tp('goals.items_picked', n='{n}') }}" data-one="{{ tp('goals.items_picked', n=1) }}" data-nothing="{{ tp('goals.items_pick') }}">{{ t('goals.items_pick') }}</span><span class="grow"></span><button type="button" class="btn btn-primary" data-sheet="lock-sheet" data-of-picks disabled>{{ t('goals.lock') }}</button></div>
 </dialog>
 {% include "lock_sheet.html" %}
 {# A goal added to a quest (N: its number). #}

@@ -97,22 +97,29 @@ the list with its picture and who opened it, until it is removed from there.
 - **Game** has the three places of the QUEST screen, the mails and what is locked, by what opens it. A place's switch turns it off, and on
   again with the quests it had on.
 - **A place** opens as its line: the quest that is on as the game shows it, who did it and how far the others are, and the quests
-  after it with their days, in an order that can be changed.
+  after it with their days. Two keys at each of them, or the mouse, move it earlier or later; the one that is on stays.
 - **A quest** takes up to four steps: its goals, its rewards, its words, whose it is and when. It can be saved at each of them: it then
   has a name from its goals, the place's usual reward, and comes after the quest that is on.
-- **A mail** takes three: its words and its picture, its gift, whom it is for and how long.
+- **A mail** takes three: its words and its picture, its gift, whom it is for and how long. One with a time to come can be changed in the
+  same form until it goes out. One that was taken back, or not sent, stays in the list until it is deleted there.
+- **What is locked** stands in groups, by what opens it. A lock that nothing opens any more is marked on its group, on its song and on a
+  player's page; a press leads to it.
 
 <img src="images/admin-quest.jpg" width="900" alt="A quest being made: its four steps at the top, at the left the game's QUEST screen with the quest as it is so far, at the right what finishes it, how many, in which LINE, difficulty and stars">
 
 - **Songs** says at each song what opens it and for how many players it is open. Songs are ticked one by one, or all that a search, a genre
   or the key **Locked** leaves; then **Lock** asks what opens them, **Charts** takes their charts by LINE, difficulty and stars, with what a
   play of them costs, and **Unlock** takes their locks away. The sheet has the jacket and the window as the game will show them, and for how
-  many players it would be open now.
+  many players it would be open now. The list says how many of a song's charts are locked and how many have a price.
 
 <img src="images/admin-lock.jpg" width="900" alt="Two songs being locked on the Songs page: the jacket with LV.20 on it and the game's window saying Opens at level 20, open now for 14 of 16 players, then the ten conditions with Level chosen, the level, and that it stays open for players with a record on it">
 
 - **A player's page** has what is locked for them and how far they are with it, each with the button that unlocks it for them alone; their
   quests, goal by goal; their mails, and one to them alone.
+
+A sheet with something written in it asks once before it closes. Unlocking a group, taking a mail back, deleting a quest and turning a
+place off ask first; where a quest alone opens something, the question names it and can unlock it in the same step. After an unlock
+**Undo** locks the same things again as they were, until the page is left.
 
 Who saves a lock, a quest or a mail that another admin changed or deleted in the meantime is told so, and nothing is changed.
 

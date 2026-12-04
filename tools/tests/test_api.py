@@ -3057,6 +3057,7 @@ PAGE_ACTIONS = {
     "game_place": ["quests_place", "quests_change", "quests_set"],
     "game_set": ["quests_set"],
     "game_quests": ["quests_add", "quests_change", "quests_delete", "quests_order"],
+    "game_order": ["quests_order"],
     "game_quest_look": "a quest as the game will show it while its form is filled in: the answer to one that is made has the same (shown)",
     "game_quest_people": ["quests_done"],
     "game_mails": ["mails_send", "mails_change"],

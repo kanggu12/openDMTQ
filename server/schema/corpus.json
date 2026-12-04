@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "93d41781",
+ "commit": "a5f1c0c0",
  "dialects": [
   "mysql",
   "mariadb",
@@ -3134,9 +3134,11 @@
    "where": [
     "tools/opendmtq_tools/admin/game.py:537",
     "tools/opendmtq_tools/admin/goals.py:315",
+    "tools/opendmtq_tools/admin/quests.py:212",
     "tools/opendmtq_tools/admin/quests.py:258",
-    "tools/opendmtq_tools/admin/quests.py:350",
-    "tools/opendmtq_tools/admin/quests.py:402"
+    "tools/opendmtq_tools/admin/quests.py:269",
+    "tools/opendmtq_tools/admin/quests.py:366",
+    "tools/opendmtq_tools/admin/quests.py:418"
    ]
   },
   {
@@ -3154,7 +3156,7 @@
    "mariadb": "SELECT guid, quest_id, round, done_at FROM PlayerQuest",
    "pgsql": "SELECT guid, quest_id, round, done_at FROM \"PlayerQuest\"",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:74"
+    "tools/opendmtq_tools/admin/game_page.py:96"
    ]
   },
   {
@@ -3163,7 +3165,7 @@
    "mariadb": "SELECT mail_id, guid, opened_at FROM PlayerMail",
    "pgsql": "SELECT mail_id, guid, opened_at FROM \"PlayerMail\"",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:83"
+    "tools/opendmtq_tools/admin/game_page.py:105"
    ]
   },
   {
@@ -3172,7 +3174,7 @@
    "mariadb": "SELECT (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END), d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at",
    "pgsql": "SELECT odq_int(m.guid), d.app FROM \"PlayerDevice\" d JOIN \"Member\" m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:719"
+    "tools/opendmtq_tools/admin/game_page.py:853"
    ]
   },
   {
@@ -3181,7 +3183,7 @@
    "mariadb": "SELECT guid, counts, done_at FROM PlayerQuest WHERE quest_id = ? AND round = ?",
    "pgsql": "SELECT guid, counts, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND round = ?",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:888"
+    "tools/opendmtq_tools/admin/game_page.py:1037"
    ]
   },
   {
@@ -3291,8 +3293,8 @@
    "pgsql": "SELECT value FROM \"GameSetting\" WHERE name = ?",
    "where": [
     "tools/opendmtq_tools/admin/goals.py:313",
-    "tools/opendmtq_tools/admin/quests.py:310",
-    "tools/opendmtq_tools/admin/quests.py:405"
+    "tools/opendmtq_tools/admin/quests.py:321",
+    "tools/opendmtq_tools/admin/quests.py:421"
    ]
   },
   {
@@ -3988,7 +3990,7 @@
    "mariadb": "DELETE FROM PlayerQuest WHERE quest_id = ? AND done_at IS NULL",
    "pgsql": "DELETE FROM \"PlayerQuest\" WHERE quest_id = ? AND done_at IS NULL",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:225"
+    "tools/opendmtq_tools/admin/quests.py:230"
    ]
   },
   {
@@ -3997,7 +3999,7 @@
    "mariadb": "DELETE FROM Quest WHERE id = ?",
    "pgsql": "DELETE FROM \"Quest\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:226"
+    "tools/opendmtq_tools/admin/quests.py:231"
    ]
   },
   {
@@ -4006,7 +4008,7 @@
    "mariadb": "UPDATE Quest SET pos = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET pos = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:247"
+    "tools/opendmtq_tools/admin/quests.py:254"
    ]
   },
   {
@@ -4015,7 +4017,7 @@
    "mariadb": "DELETE FROM GameSetting WHERE name = ?",
    "pgsql": "DELETE FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:259"
+    "tools/opendmtq_tools/admin/quests.py:270"
    ]
   },
   {
@@ -4024,7 +4026,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND set_key = ? AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE place = ? AND set_key = ? AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:346"
+    "tools/opendmtq_tools/admin/quests.py:362"
    ]
   },
   {
@@ -4033,8 +4035,8 @@
    "mariadb": "UPDATE Quest SET is_on = 1, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET is_on = 1, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:365",
-    "tools/opendmtq_tools/admin/quests.py:409"
+    "tools/opendmtq_tools/admin/quests.py:381",
+    "tools/opendmtq_tools/admin/quests.py:425"
    ]
   },
   {
@@ -4043,7 +4045,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE place = ? AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:403"
+    "tools/opendmtq_tools/admin/quests.py:419"
    ]
   },
   {
@@ -4052,7 +4054,7 @@
    "mariadb": "SELECT quest_id, round, counts, done_at FROM PlayerQuest WHERE guid = ?",
    "pgsql": "SELECT quest_id, round, counts, done_at FROM \"PlayerQuest\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:429"
+    "tools/opendmtq_tools/admin/quests.py:445"
    ]
   },
   {
@@ -4061,7 +4063,7 @@
    "mariadb": "SELECT guid, round, done_at FROM PlayerQuest WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT ?",
    "pgsql": "SELECT guid, round, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:451"
+    "tools/opendmtq_tools/admin/quests.py:467"
    ]
   },
   {

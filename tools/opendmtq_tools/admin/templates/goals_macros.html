@@ -37,6 +37,12 @@
     <symbol id="set-ico-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
   </svg>{% endmacro %}
 
+{# The face of the game's own headings, asked for with the page: it is there from the first paint on, in a sheet as well. #}
+{% macro game_face() %}<link rel="preload" href="/opendmtq/fonts/dmtq-wide-800.woff2" as="font" type="font/woff2" crossorigin>{% endmacro %}
+{# What was just unlocked, with the key that locks it again (goals.js keeps it at the page's foot, or at an open sheet's).
+   undo: {words, locks: what they had, as the key sends it back}; page: the page asked from. #}
+{% macro undone(undo, page='game') %}{% if undo %}<form method="post" action="{{ url_for('game_locks') }}" class="undo-bar" data-undo data-inplace><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="{{ page }}"><input type="hidden" name="locks" value="{{ undo.locks }}">
+  <p role="status">{{ icon('unlock') }}<span>{{ undo.words }}</span></p><button class="btn btn-sm" name="action" value="again">{{ t('goals.undo') }}</button><button type="button" class="undo-out" data-undo-out aria-label="{{ t('set.close') }}">{{ icon('close') }}</button></form>{% endif %}{% endmacro %}
 {# A place's picture: the week's calendar leaf, the game's coin, the level's plate. #}
 {% macro place_pic(place, level='') %}<span class="gq-pic {{ {'weekly': 'week', 'game': 'coin', 'level': 'level'}[place] }}"{% if place == 'level' %} data-lv="{{ level }}"{% endif %} aria-hidden="true"></span>{% endmacro %}
 {# A quest's bar: its name and what it gives. #}
@@ -66,9 +72,11 @@
 {# How far somebody is with something: its bar and its count at a line's end, or the check once it is done. #}
 {% macro how_far(have, need, words) %}<span class="how-far{% if have >= need %} all-done{% endif %}"><span class="share-bar" aria-hidden="true"><i style="width: {{ (100 * have / need)|round(1) }}%"></i></span><span class="far-n">{{ words }}</span>{% if have >= need %}{{ icon('check') }}{% endif %}</span>{% endmacro %}
 {# A switch that is sent as it is pressed. #}
-{% macro switch(name, label, on, action, extra=(), small=True) %}<form method="post" action="{{ action }}" class="flip" data-inplace>
+{# The question before something goes that alone opens songs: their names, and the choice to unlock them. only: game_page.only_by(). #}
+{% macro asks(only, question, yes) %}{% if only.more %} data-ask="{{ question }}" data-yes="{{ yes }}" data-ask-more="{{ only.more }}" data-ask-tick="{{ only.tick }}"{% endif %}{% endmacro %}
+{% macro switch(name, label, on, action, extra=(), small=True, seen='', only={}, question='', yes='') %}<form method="post" action="{{ action }}" class="flip" data-inplace{% if seen %} data-seen="{{ seen }}"{% endif %}>
     <input type="hidden" name="csrf" value="{{ csrf }}">{% for k, v in extra %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
-    <button class="flip-key{% if on %} on{% endif %}" name="{{ name }}" value="{{ 'off' if on else 'on' }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}" aria-label="{{ label }}"><i aria-hidden="true"></i></button>
+    <button class="flip-key{% if on %} on{% endif %}" name="{{ name }}" value="{{ 'off' if on else 'on' }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}" aria-label="{{ label }}"{% if on %}{{ asks(only, question, yes) }}{% endif %}><i aria-hidden="true"></i></button>
   </form>{% endmacro %}
 {# A number with a key each side, and a few that are often wanted. #}
 {% macro number(name, label, value, low, high, chips=(), step=1, unit='', wide=False, quiet=False) %}<div class="field amount{% if wide %} wide{% endif %}"><span class="{{ 'unseen' if quiet else 'field-name' }}">{{ label }}</span>
@@ -78,20 +86,24 @@
 {# A pick among a few, side by side (settings_macros.html: seg) with no words over it but for a screen reader. #}
 {% macro keys(name, label, choices, chosen, cls='') %}<div class="seg{% if cls %} {{ cls }}{% endif %}" role="radiogroup" aria-label="{{ label }}">{% for v, w in choices %}<label{% if w is mapping and w.cls %} class="{{ w.cls }}"{% endif %}{% if w is mapping and w.of %} data-if="{{ w.of }}"{% endif %}{% if w is mapping and w.fits %} data-for="{{ w.fits }}"{% endif %}><input type="radio" name="{{ name }}" value="{{ v }}"{% if v == chosen %} checked{% endif %}><span>{{ w.words if w is mapping else w }}</span></label>{% endfor %}</div>{% endmacro %}
 {# A thing's kind to choose, small: its mark and its name; several may be chosen where they are boxes. only: what it is offered
-   for, where the sheet is for songs, charts or items. #}
-{% macro tile(type, name, value, mark, words, on=False, only='', had=False) %}<label class="pick-tile"{% if had %} data-had hidden{% endif %}><input type="{{ type }}" name="{{ name }}" value="{{ value }}"{% if on %} checked{% endif %}{% if only %} data-for="{{ only }}"{% endif %}>{{ icon(mark) }}<span>{{ words }}</span></label>{% endmacro %}
+   for, where the sheet is for songs, charts or items. had: there only in a form that has it already, or while the list named `of` has
+   something to choose (some: it has). #}
+{% macro tile(type, name, value, mark, words, on=False, only='', had=False, of='', some=False) %}<label class="pick-tile"{% if had %} data-had="{{ of }}"{% if not some %} hidden{% endif %}{% endif %}><input type="{{ type }}" name="{{ name }}" value="{{ value }}"{% if on %} checked{% endif %}{% if only %} data-for="{{ only }}"{% endif %}>{{ icon(mark) }}<span>{{ words }}</span></label>{% endmacro %}
 {# A song to pick: what is picked, as its jacket and title; a press opens the songs to search. #}
-{% macro song_field(name, label, song=None, empty='') %}<div class="field song-field" data-song-field><span class="field-name">{{ label }}</span>
+{% macro song_field(name, label, song=None, empty='', gift=False) %}<div class="field song-field{% if gift %} of-gift{% endif %}" data-song-field><span class="field-name">{{ label }}</span>
   <input type="hidden" name="{{ name }}" value="{{ song.id if song else '' }}">
-  <button type="button" class="song-key" aria-haspopup="listbox" aria-expanded="false"><span class="song-now" data-none="{{ empty }}">{% if song %}<img src="{{ song.pic }}" alt="">{{ song.title }}{% else %}{{ empty }}{% endif %}</span>{{ icon('down') }}</button>
+  <button type="button" class="song-key" aria-haspopup="listbox" aria-expanded="false"><span class="song-now" data-none="{{ empty }}">{% if song %}<img src="{{ song.pic }}" alt=""><b>{{ song.title }}</b>{% if gift and song.open %}<i class="for-all">{{ t('goals.open_all') }}</i>{% endif %}{% else %}{{ empty }}{% endif %}</span>{{ icon('down') }}</button>
 </div>{% endmacro %}
 {# From how many stars a chart counts. #}
 {% macro stars(name) %}<label class="field">{{ t('goals.stars') }}<select class="input" name="{{ name }}"><option value="">{{ t('goals.every') }}</option>{% for n in range(2, 11) %}<option value="{{ n }}">{{ t('goals.stars_from', n=n) }}</option>{% endfor %}</select></label>{% endmacro %}
 {# The songs to pick one from, put under the field one is picked for (goals.js): once each, however many fields there are. gone: those that
    only what is kept already still names. #}
-{% macro songs_all(songs, gone=[]) %}<template id="songs-all"><div class="song-list"><input class="input" type="search" placeholder="{{ t('goals.song_search') }}" aria-label="{{ t('goals.song_search') }}"><ul role="listbox" aria-label="{{ t('goals.song') }}">{% for s in songs %}<li role="option" tabindex="-1" data-id="{{ s.id }}" data-k="{{ (s.title ~ ' ' ~ s.artist)|lower }}"><img src="{{ s.pic }}" alt="" loading="lazy"><b>{{ s.title }}</b><span>{{ s.artist }}</span></li>{% endfor %}{% for s in gone %}<li role="option" tabindex="-1" data-id="{{ s.id }}" data-gone data-k="{{ s.title|lower }}">{% if s.pic %}<img src="{{ s.pic }}" alt="" loading="lazy">{% else %}<span class="gj-none">{{ icon('song') }}</span>{% endif %}<b>{{ s.title }}</b></li>{% endfor %}</ul></div></template>{% endmacro %}
+{% macro songs_all(songs, gone=[]) %}<template id="songs-all" data-region><div class="song-list"><input class="input" type="search" placeholder="{{ t('goals.song_search') }}" aria-label="{{ t('goals.song_search') }}"><ul role="listbox" aria-label="{{ t('goals.song') }}">{% for s in songs %}<li role="option" tabindex="-1" data-id="{{ s.id }}" data-k="{{ (s.title ~ ' ' ~ s.artist)|lower }}"><img src="{{ s.pic }}" alt="" loading="lazy"><b>{{ s.title }}</b><span>{{ s.artist }}</span>{% if s.open %}<i class="for-all">{{ t('goals.open_all') }}</i>{% endif %}</li>{% endfor %}{% for s in gone %}<li role="option" tabindex="-1" data-id="{{ s.id }}" data-gone data-k="{{ s.title|lower }}">{% if s.pic %}<img src="{{ s.pic }}" alt="" loading="lazy">{% else %}<span class="gj-none">{{ icon('song') }}</span>{% endif %}<b>{{ s.title }}</b></li>{% endfor %}</ul></div></template>{% endmacro %}
 {# An item to pick, by kind. #}
-{% macro item_field(name, gear) %}<label class="field">{{ t('goals.gift_item') }}<select class="input" name="{{ name }}">{% for kind in gear %}<optgroup label="{{ kind.name }}">{% for i in kind['items'] %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>{% endmacro %}
+{% macro items_of(gear) %}{% for kind in gear %}<optgroup label="{{ kind.name }}">{% for i in kind['items'] %}<option value="{{ i.id }}">{{ i.name }}{% if i.open %} · {{ t('goals.open_all') }}{% endif %}</option>{% endfor %}</optgroup>{% endfor %}{% endmacro %}
+{% macro item_field(name, gear) %}<label class="field">{{ t('goals.gift_item') }}<select class="input" name="{{ name }}" data-options="items-all-of">{{ items_of(gear) }}</select></label>{% endmacro %}
+{# The same as the page's own list, which changes with what is locked: a form takes it as it opens (goals.js). #}
+{% macro items_list(gear) %}<template id="items-all-of" data-region>{{ items_of(gear) }}</template>{% endmacro %}
 {# The players something is for: everybody, the new ones, or those picked by name. #}
 {% macro whom(p, players, new_words='') %}<div class="picks whom">
   <label class="pick-card"><input type="radio" name="who" value="all" checked><span class="tile-ico">{{ icon('men') }}</span><b>{{ t('goals.who_all') }}</b><span>{{ t('goals.who_all_n', n=players|length) }}</span></label>

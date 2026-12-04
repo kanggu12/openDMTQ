@@ -53,8 +53,9 @@
 /* The mesh alone behind a list: in the gaps between its rows the screen's two panes would be specks. */
 .quest-places, .mail-screen, .line-of .gs, .lock-scene { background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0.8px, transparent 1.2px) 0 0 / 5px 5px, linear-gradient(180deg, #1d1f21 0, #131415 100%); }
 /* The three places, each a row of the game's QUEST screen with its switch where the row has room, and under it what it does here. */
-.quest-places { display: grid; gap: 10px; margin: 0; list-style: none; }
-.place { position: relative; padding: 10px 12px 12px; background: linear-gradient(180deg, #242526, #1c1c1d); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.55); }
+/* (As tall as the mails beside them leave it: what its rows have over stands above each place's last line.) */
+.quest-places { flex: 1 0 auto; display: grid; gap: 10px; margin: 0; list-style: none; }
+.place { position: relative; display: flex; flex-direction: column; padding: 10px 12px 12px; background: linear-gradient(180deg, #242526, #1c1c1d); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.55); }
 .place-open { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto auto; gap: 4px 14px; align-items: center; color: inherit; text-decoration: none; }
 .place-open > .gq-pic { grid-row: 1 / -1; }
 /* The place's name leaves the switch its room. */
@@ -62,7 +63,7 @@
 .place-open:hover .gq-bar, .place-open:focus-visible .gq-bar { box-shadow: inset 0 0 0 1px #6b6c72, 0 1px 0 #54555a; }
 .place-open:focus-visible { outline: 2px solid var(--chalk); outline-offset: 2px; }
 .place > .flip { position: absolute; top: 10px; right: 12px; }
-.place-facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 20px; margin: 8px 0 0 70px; font-size: var(--t-sm); line-height: 1.4; color: var(--ash); }
+.place-facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 20px; margin: auto 0 0 70px; padding-top: 8px; font-size: var(--t-sm); line-height: 1.4; color: var(--ash); }
 .place-facts .share { flex: 1 1 200px; }
 .place-bad { display: flex; flex: 1 1 100%; align-items: flex-start; gap: 8px; color: #ffc4cb; }
 .place-bad > span:nth-child(2) { flex: 0 1 auto; min-width: 0; }
@@ -87,9 +88,13 @@
   .gs .gq-bar { gap: 8px; padding-left: 8px; }
 }
 
-/* The last mails, as the game's MESSAGE has them; before the first, the window the ready-made one opens. */
-.mail-screen { flex: 1 0 auto; display: grid; align-content: center; padding: 12px; }
-.mail-screen:has(.mails) { flex: 0 0 auto; }
+/* The face of the game's own headings, asked for with the page. They wait for it: the pages' other faces are left out for good where they are
+   not there within a moment of the first text (style.css), and these stand in a sheet that opens later. */
+@font-face { font-family: "DMTQ Game"; font-weight: 800; font-display: block; src: url(/opendmtq/fonts/dmtq-wide-800.woff2) format("woff2"); }
+.scene .gs-name, .purse-mark { font-family: "DMTQ Game", var(--wide); }
+
+/* The last mails, as the game's MESSAGE has them. */
+.mail-screen { display: grid; align-content: center; padding: 12px; }
 .mails { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .mail-open { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px; color: inherit; text-decoration: none; background: #1d1d1e; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .mail-open:hover { background: #262728; }
@@ -97,7 +102,18 @@
 .row-text { display: grid; gap: 2px; min-width: 0; }
 .row-text b { font-size: var(--t-md); font-weight: 600; line-height: 1.35; color: #ececee; overflow-wrap: anywhere; }
 .row-text > span { font-size: var(--t-sm); line-height: 1.35; color: #a8a9ae; overflow-wrap: anywhere; }
-.row-text b.no-way, .state-key b.no-way { color: #ffc4cb; }
+/* What nobody can open: a fault, in its colour, wherever its lock is. */
+.no-way, .lock-group > span.no-way { color: #ffb3bd; font-weight: 600; }
+.no-way > .lamp { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+.lock-group > span.no-way { margin-top: 5px; }
+.lost-why { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: var(--t-md); color: #ffb3bd; }
+/* A mail that was taken back or not sent. */
+.fold.back > summary { opacity: 0.62; }
+.fold.back[open] > summary, .fold.back > summary:hover { opacity: 1; }
+/* A song in a list of gifts that everybody has. */
+.for-all { flex: none; font-size: var(--t-xs); font-style: normal; font-weight: 600; color: var(--ash); }
+.song-list .for-all { display: none; }
+.of-gift .song-list .for-all { display: block; grid-column: 3; grid-row: 1 / span 2; align-self: center; }
 .mail-open .mail-when { grid-column: 2; font-size: var(--t-sm); color: #a8a9ae; }
 /* Something ready to be switched on: what it is, its switch. */
 .ready { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; padding: 8px 14px; background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
@@ -107,10 +123,21 @@
 .ready-text a { justify-self: start; padding-block: 3px; margin-block: -3px; color: inherit; text-decoration: none; }
 .ready-text a:hover b { text-decoration: underline; text-underline-offset: 3px; }
 
+/* The mail that is ready, and the window it opens in the game while few others are sent: the rest of the card's height is the screen's. */
+.welcome { display: flex; flex-direction: column; }
+.welcome:has(.mail-screen) { flex: 1 0 auto; }
+.welcome .mail-screen { flex: 1 0 auto; }
+.welcome.off .mail-screen > *, .mail-scene.off > * { opacity: 0.42; }
+.welcome.off .ready-text b { color: var(--chalk); }
+
 /* What is locked, by what opens it. */
 .lock-groups { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 16px; margin: 0; padding: 0; list-style: none; }
+/* Beside each other, the jackets, the conditions, the songs and what they come to stand on one line each, whichever of them has two. */
+.lock-groups:not(.plain) { row-gap: 3px; margin-bottom: -15px; }
+.lock-groups:not(.plain) > li { display: grid; grid-row: span 4; grid-template-rows: subgrid; margin-bottom: 15px; }
+.lock-group > :last-child { align-self: end; }
 .lock-groups.plain { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
-.lock-group { display: grid; gap: 3px; min-width: 0; color: inherit; text-decoration: none; }
+.lock-group { display: grid; grid-row: span 4; grid-template-rows: subgrid; gap: 3px; min-width: 0; color: inherit; text-decoration: none; }
 .lock-group > b { margin-top: 8px; font-size: var(--t-md); font-weight: 600; line-height: 1.35; color: #fff; overflow-wrap: anywhere; }
 .lock-group > span:not(.pile, .share) { font-size: var(--t-sm); line-height: 1.4; color: var(--ash); overflow-wrap: anywhere; }
 .lock-group:hover > b { text-decoration: underline; text-underline-offset: 3px; }
@@ -163,7 +190,17 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
   .sheet-split .site-letter { display: none; }
 }
 
+@media (max-height: 560px) {
+  .sheet-split { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .sheet-split .sheet-body { overflow: visible; }
+  .scene { max-height: none; overflow: visible; }
+}
 .scene .none { color: #96979d; }
+/* A field that comes with a choice is brought into view with some room around it. */
+.sheet [data-show] { scroll-margin: 14px 0; }
+/* A sheet of locks without one. */
+.all-open { display: flex; align-items: center; gap: 14px; }
+.all-open p { margin: 0; font-size: var(--t-md); font-weight: 600; color: #fff; }
 /* A mail's gift, under the window it comes with. */
 .scene-gift { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 16px 0 0; font-size: var(--t-md); font-weight: 600; color: #ffda7f; }
 .scene-gift[hidden] { display: none; }
@@ -174,7 +211,7 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
 /* What is said under a field of its sheet. */
 .field-hint { font-size: var(--t-sm); font-weight: 400; line-height: 1.4; color: var(--ash); }
 /* A refusal about no field of it, over the sheet's buttons. */
-.sheet > .form-says { flex: none; margin: 0 24px 12px; }
+.sheet > .form-says, .sheet-form > .form-says { flex: none; margin: 0 24px 12px; }
 .scene-gift .ico { width: 20px; height: 20px; }
 /* The letter on the players' site, under the game's window: its own panel, its line over its picture and its words. */
 .site-letter { display: grid; gap: 10px; margin: 18px 0 0; padding: 14px 16px 16px; color: var(--chalk); background: linear-gradient(180deg, #232a32, #1b2128); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 12px rgba(0, 0, 0, 0.5); }
@@ -218,10 +255,22 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
 .who-did .people { margin: 6px 0 0; }
 /* The quests in their order: the day each comes on a line down the left. */
 .turns { display: grid; margin: 0; padding: 0; list-style: none; }
-.turns li { position: relative; }
+.turns li { position: relative; display: flex; align-items: center; }
+.turns li > a { flex: 1 1 auto; min-width: 0; }
+.turns li[hidden] { display: none; }
+.turns li[draggable] { cursor: grab; }
+.turns li.held { opacity: 0.45; background: #262d35; }
+/* Earlier and later, one key over the other at the row's end. */
+.turn-keys { flex: none; display: grid; gap: 2px; margin: 4px 0 4px 10px; }
+.turn-keys button { display: grid; place-items: center; width: 34px; height: 25px; padding: 0; border: 0; color: var(--chalk); cursor: pointer; background: linear-gradient(180deg, #39424d 0%, #2c333c 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.turn-keys button:hover { color: #fff; background: linear-gradient(180deg, #46505d 0%, #363e48 100%); }
+.turn-keys button:focus-visible { outline: 2px solid var(--chalk); outline-offset: 1px; z-index: 1; }
+.turn-keys button:disabled { color: #56616d; background: rgba(255, 255, 255, 0.03); box-shadow: none; cursor: default; }
+.turn-keys .ico { width: 15px; height: 15px; stroke-width: 2.4; }
+@media (pointer: coarse) { .turn-keys button { width: 42px; height: 30px; } }
 .turns a { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 9px 10px 9px 0; color: inherit; text-decoration: none; }
-.turns li + li a { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
-.turns a:hover { background: rgba(255, 255, 255, 0.04); }
+.turns li + li { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.turns li:hover { background: rgba(255, 255, 255, 0.04); }
 .turns a:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
 .line-when { position: relative; padding: 2px 0 0 20px; font-size: var(--t-sm); line-height: 1.4; color: var(--ash); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* The line and its stops. */
@@ -262,13 +311,19 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
 .pick-tile:has(input:checked) span { color: #fff; }
 .pick-tile:has(input:checked)::after { content: ""; position: absolute; top: 0; right: 0; width: 22px; height: 22px; background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232a1700' stroke-width='3.4' stroke-linecap='square'%3E%3Cpath d='M6 12.500l4 4 8-9'/%3E%3C/svg%3E") no-repeat 9px 3px / 10px 10px; clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .pick-tile:has(input:focus-visible) { outline: 2px solid var(--chalk); outline-offset: -5px; }
-@media (max-width: 520px) { .pick-tiles.rows-of-five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 520px) {
+  .pick-tiles.rows-of-five { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  /* Its mark beside its name: ten of them are five low rows. */
+  .rows-of-five .pick-tile { grid-template-columns: 22px minmax(0, 1fr); align-items: center; justify-items: start; gap: 10px; min-height: 46px; padding: 6px 10px; text-align: left; }
+}
 
 /* A number with its keys, and those that are often wanted. */
 .amount-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .stepper { display: inline-flex; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6); }
 .stepper .input { width: 78px; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper .input[data-long] { width: 112px; }
+/* Its frame lies over the key beside it. */
+.stepper .input:focus { position: relative; z-index: 1; }
 .stepper button { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); padding: 0; border: 0; color: var(--chalk); cursor: pointer; background: linear-gradient(180deg, #39424d 0%, #2c333c 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.1), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
 .stepper button:hover { color: #fff; background: linear-gradient(180deg, #46505d 0%, #363e48 100%); }
 .stepper button:focus-visible, .often button:focus-visible { outline: 2px solid var(--chalk); outline-offset: -3px; }
@@ -313,13 +368,17 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
 
 /* A song to pick, as its jacket and title; the songs to search under it. */
 .song-field { position: relative; }
-.song-key { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: var(--ctl); padding: 4px 12px 4px 5px; border: 0; font: 600 var(--t-md)/1.3 var(--text-face); text-align: left; color: #fff; cursor: pointer; background: #0b0f13; box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.6), inset -1px -1px 0 rgba(255, 255, 255, 0.05); }
-.song-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: 0; }
+.song-key { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: var(--ctl); padding: 4px 12px 4px 5px; border: 0; font: 600 var(--t-md)/1.3 var(--text-face); text-align: left; color: #fff; cursor: pointer; background: linear-gradient(180deg, #39424d 0%, #2c333c 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.song-key:hover { background: linear-gradient(180deg, #434d59 0%, #343c46 100%); }
+.song-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .song-key .ico { flex: none; width: 16px; height: 16px; color: var(--ash); stroke-width: 2.2; }
 .song-now { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 34px; padding-left: 8px; }
 .song-now:has(img) { padding-left: 0; }
+.song-now b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .song-now img, .song-list img { width: 54px; height: 34px; object-fit: cover; }
-.song-list { margin-top: 6px; padding: 8px; background: #161b21; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+/* The songs, over what stands under the field. */
+.song-list { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; min-width: min(270px, 100%); padding: 8px; background: #12171c; box-shadow: inset 0 0 0 1px var(--seam), inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 30px rgba(0, 0, 0, 0.55); }
+.song-list.up { top: auto; bottom: calc(var(--ctl) + 4px); }
 .song-list ul { display: grid; max-height: 264px; margin: 8px 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .song-list li { display: grid; grid-template-columns: 54px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 5px 6px; font-weight: 400; cursor: pointer; }
 .song-list li:hover, .song-list li:focus-visible, .song-list li[aria-selected="true"] { background: #262d35; outline: none; }
@@ -357,6 +416,7 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
 .player-picks { display: grid; gap: 8px; }
 .player-boxes { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; overflow-y: auto; }
 .player-boxes label { position: relative; cursor: pointer; }
+.player-boxes label.first { order: -1; }
 .player-boxes input { position: absolute; opacity: 0; pointer-events: none; }
 .player-boxes span { display: grid; place-items: center; min-height: 34px; padding: 0 12px; font-size: var(--t-sm); font-weight: 600; color: var(--chalk); background: #262d35; box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.07), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
 .player-boxes span:hover { color: #fff; background: #313943; }
@@ -385,8 +445,8 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
 .fold-in > * + * { margin-top: 12px; }
 .fold-gift { display: flex; align-items: center; gap: 10px; margin-bottom: 0; font-size: var(--t-md); font-weight: 600; color: #fff; }
 .fold-gift .ico { width: 20px; height: 20px; color: var(--ash); }
-.fold-pic { display: grid; gap: 6px; justify-items: start; margin: 0; }
-.fold-pic img { display: block; width: auto; max-width: 100%; height: auto; max-height: 220px; }
+.fold-in > .fold-pic { display: grid; gap: 8px; margin: 18px 0 0; }
+.fold-pic img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; background: #0c0f12; }
 .people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin-bottom: 0; padding: 0; list-style: none; }
 .people li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: var(--t-sm); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .people b { min-width: 0; font-weight: 600; color: #fff; overflow-wrap: anywhere; }
@@ -429,7 +489,9 @@ dialog.sheet.wide { width: min(1000px, 100vw); }
 /* What a lock will look like, at the top of its sheet: the jacket, and what the game says at a press on it. */
 .lock-look { display: grid; gap: 12px; margin-bottom: 24px; }
 .lock-scene { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px; }
-.lock-scene .pile { padding-top: 8px; }
+/* (Room for the edges of those under it, where there are several.) */
+.lock-scene .pile { padding-top: 0; }
+.lock-scene .pile.many { padding-top: 8px; }
 .lock-scene .gw { background: linear-gradient(180deg, #1d1e1f 0 18px, #32333a 18px, #2c2d33 100%); }
 .lock-scene .gw::before { height: 18px; }
 .lock-scene .gw-text { min-height: 76px; padding: 12px 14px; font-size: var(--t-sm); }
@@ -496,18 +558,20 @@ table.song-table tr:has(input[name=target]:checked) { background: rgba(255, 255,
 .song-names a { justify-self: start; padding-block: 5px; margin-block: -5px; }
 .song-artist { font-size: var(--t-sm); font-weight: 400; line-height: 1.35; color: var(--ash); overflow-wrap: anywhere; }
 table.song-table .song-state { width: 250px; }
-table.song-table .song-charts { width: 108px; }
+table.song-table .song-charts { width: 136px; }
 .tick-all { display: none; }
-/* What opens it, as the button that changes it: quiet while it is open. */
-.state-key { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 10px; border: 0; font: 400 var(--t-sm)/1.35 var(--text-face); text-align: left; color: var(--ash); cursor: pointer; background: none; }
+/* What opens it, as the key that changes it. */
+.state-key { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 10px; border: 0; font: 400 var(--t-sm)/1.35 var(--text-face); text-align: left; color: #c3ccd5; cursor: pointer; background: linear-gradient(180deg, #2f3741 0%, #262d35 100%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
 .state-key .ico { flex: none; width: 17px; height: 17px; stroke-width: 2; }
 .state-key > span { display: grid; gap: 1px; min-width: 0; }
 .state-key b { font-size: var(--t-md); font-weight: 600; color: #fff; overflow-wrap: anywhere; }
-.state-key:hover { color: #fff; background: rgba(255, 255, 255, 0.07); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.42); }
+.state-key:hover { color: #fff; background: linear-gradient(180deg, #3b4450 0%, #2e353e 100%); }
 .state-key:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
 .state-key.locked .ico { color: var(--accent); }
-.state-key.charts { justify-content: flex-start; width: auto; min-width: 60px; white-space: nowrap; }
-.state-key.charts b { font: 700 var(--t-lg)/1 var(--display); color: var(--chalk); overflow-wrap: normal; }
+.state-key.charts { justify-content: flex-start; white-space: nowrap; }
+.state-key.charts b { font-size: var(--t-sm); font-variant-numeric: tabular-nums; color: var(--chalk); overflow-wrap: normal; }
+/* Of its charts: how many are locked, how many cost something a play. */
+.chart-facts { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
 .state-key .closed-n { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .state-key .closed-n .ico { width: 13px; height: 13px; color: var(--accent); stroke-width: 2.4; }
 table.song-table tr.dim .gj { opacity: 0.5; }
@@ -521,6 +585,31 @@ table.song-table tr.dim .gj { opacity: 0.5; }
 body.picking { padding-bottom: 84px; }
 /* While it is there, its Lock is the page's one main button. */
 body.picking .upload .btn-primary { color: var(--chalk); background: linear-gradient(180deg, #39424d 0%, #2c333c 100%); }
+
+/* What was just unlocked and the key that locks it again: at the window's foot, over the bar of what is ticked while that is there; in a
+   sheet that is open over the page, over the sheet's own foot. */
+.undo-bars { position: fixed; z-index: 29; left: 50%; bottom: 18px; display: grid; gap: 8px; width: min(760px, calc(100vw - 24px)); transform: translateX(-50%); }
+.undo-bars:empty { display: none; }
+body.picking .undo-bars { bottom: 96px; }
+.undo-bar { display: flex; align-items: center; gap: 12px; margin: 0; padding: 9px 8px 9px 18px; background: linear-gradient(180deg, #232a32 0%, #1b2128 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 14px 40px rgba(0, 0, 0, 0.6); }
+.undo-bar p { display: flex; flex: 1 1 auto; align-items: center; gap: 12px; min-width: 0; margin: 0; font-size: var(--t-md); line-height: 1.4; color: #fff; overflow-wrap: anywhere; }
+.undo-bar p > span { min-width: 0; }
+.undo-bar p .ico { flex: none; width: 18px; height: 18px; color: var(--ok); }
+.undo-bar .btn { flex: none; }
+.undo-out { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; color: var(--ash); background: none; cursor: pointer; }
+.undo-out:hover { color: #fff; }
+.undo-out:focus-visible { outline: 2px solid var(--chalk); outline-offset: -2px; }
+.undo-out .ico { width: 16px; height: 16px; }
+.sheet-undo { flex: none; display: grid; max-height: 30%; overflow-y: auto; }
+.sheet-undo .undo-bar { padding: 8px 14px 8px 24px; background: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+body.undoing { padding-bottom: 92px; }
+body.undoing.picking { padding-bottom: 170px; }
+@media (max-width: 700px) {
+  .undo-bars { bottom: 10px; }
+  body.picking .undo-bars { bottom: 134px; }
+  .undo-bar { gap: 8px; padding-left: 14px; }
+  body.undoing.picking { padding-bottom: 206px; }
+}
 
 /* The charts of a song: a line for each LINE, a column for each difficulty. */
 .chart-grid { display: grid; grid-template-columns: 62px repeat(var(--cols), minmax(0, 1fr)); gap: 8px; align-items: center; }
@@ -547,25 +636,30 @@ body.picking .upload .btn-primary { color: var(--chalk); background: linear-grad
 .price-panel .amount { flex: 1 1 300px; }
 .price-panel .btn-line { align-items: center; gap: 14px; margin: 0; }
 
-@media (max-width: 1100px) { table.song-table .song-state { width: 200px; } table.song-table .song-plays { display: none; } }
+@media (max-width: 1100px) { table.song-table .song-state { width: 226px; } table.song-table .song-plays { display: none; } }
+/* Its number goes before a title has to break within a word. */
+@media (max-width: 900px) { table.song-table .song-state { width: 200px; } table.song-table .rank { display: none; } }
 /* A phone: the box, the jacket and the title on the first line with Hide at its end; what opens it and its charts under them. */
 @media (max-width: 700px) {
   .song-tools input.search[type=search] { flex: 1 1 100%; max-width: none; }
   .song-tools .genre { flex: 1 1 100%; margin: 0; }
   .chips { flex: 1 1 100%; }
-  table.song-table tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 10px 0; }
+  table.song-table tr { display: grid; grid-template-columns: 30px minmax(0, 1fr) 12px 68px; gap: 4px 8px; align-items: center; padding: 10px 0; }
   table.song-table td { display: block; padding: 0; }
   table.song-table td::before { content: none; }
   table.song-table td.rank, table.song-table td.song-plays { display: none; }
   table.song-table td.pick { grid-column: 1; grid-row: 1; width: auto; }
-  .tick-box { width: 34px; justify-items: start; }
+  .tick-box { width: 30px; justify-items: start; }
   .tick-all { flex: 1 1 100%; display: flex; align-items: center; font-size: var(--t-sm); font-weight: 600; color: var(--ash); cursor: pointer; }
-  table.song-table td.primary { grid-column: 2; grid-row: 1; }
+  table.song-table td.primary { grid-column: 2 / span 2; grid-row: 1; }
   .jacket-cell { grid-template-columns: 60px minmax(0, 1fr); gap: 10px; }
   table.song-table td.song-state { grid-column: 2; grid-row: 2; width: auto; }
-  table.song-table td.song-charts { grid-column: 3; grid-row: 2; width: auto; justify-self: end; }
-  table.song-table td.actions { grid-column: 3; grid-row: 1; padding: 0; }
-  table.song-table .state-key { padding: 4px 8px; background: rgba(255, 255, 255, 0.04); }
+  table.song-table td.song-charts { grid-column: 3 / span 2; grid-row: 2; width: auto; }
+  table.song-table td.actions .btn { width: 100%; padding-inline: 4px; }
+  table.song-table td.actions { grid-column: 4; grid-row: 1; padding: 0; }
+  /* The two keys of a row are one height. */
+  table.song-table :is(td.song-state, td.song-charts) { align-self: stretch; display: flex; align-items: stretch; }
+  table.song-table .state-key { gap: 8px; padding: 4px 8px; }
   .pick-bar { bottom: 10px; flex-wrap: wrap; gap: 8px; padding: 12px; }
   .pick-bar p { flex: 1 1 100%; justify-content: space-between; }
   .pick-bar > .btn, .pick-bar > form { flex: 1 1 0; }
@@ -581,7 +675,10 @@ body.picking .upload .btn-primary { color: var(--chalk); background: linear-grad
   #charts-sheet .sheet-foot .grow { display: none; }
   #charts-sheet .sheet-foot > .btn, #charts-sheet .sheet-foot > form { flex: 1 1 0; min-width: 0; margin: 0; }
   #charts-sheet .sheet-foot .btn { width: 100%; padding-inline: 6px; }
-  .price-panel { padding-inline: 18px; }
+}
+@media (max-width: 520px) {
+  .price-panel, .sheet-undo .undo-bar { padding-left: 18px; }
+  .price-panel { padding-right: 18px; }
   .price-panel .btn-line { flex: 1 1 100%; }
   .price-panel .btn-line .btn { flex: 1 1 auto; }
 }

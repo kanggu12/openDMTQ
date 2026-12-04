@@ -1039,9 +1039,11 @@ table.data-parts .runtime { font-weight: 400; }
 
 /* The cards of the game's state: two columns where they fit, the currency and the level on top, the ban and the items under
    them; one column below that. */
-.game-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
-/* Each column its own stack of cards, the page's gap between them: a short card leaves no hole beside a tall one. */
-.game-col { display: grid; gap: var(--gap); align-content: start; min-width: 0; }
+.game-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+/* Each column its own stack of cards, the page's gap between them; the few pixels one is shorter by are its last card's. */
+.game-col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.game-col > .card { margin: 0; }
+.game-col > .card:last-child { flex: 1 0 auto; }
 @media (max-width: 980px) { .game-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* A currency as the game's top bar has it: its mark, its name and the figure, then its form; the two apart by the card's
@@ -1104,7 +1106,6 @@ table.data-parts .runtime { font-weight: 400; }
 table.purchases td.r { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* The name and the reset, the page's last card: the reset's heading as the card's second part. */
 .player-name-card h3 { margin-top: 22px; }
-.player-name-card .inline-form { max-width: 460px; }
 
 /* ------------------------------------------------------------------ the Players page's game card and bans */
 /* The server's own game settings: the switch for every player, then what new players start with, three figures and Save. */

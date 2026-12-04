@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ t('goals.title') }}{% endblock %}
 {% from "settings_macros.html" import icon, sprite with context %}
-{% from "goals_macros.html" import goals_sprite, place_pic, quest_bar, jacket, share, switch, form_wrong with context %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{% endblock %}
+{% from "goals_macros.html" import goals_sprite, game_face, undone, place_pic, quest_bar, jacket, share, switch, form_wrong with context %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{{ game_face() }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='goals.js') }}" defer></script>{% endblock %}
 {% block body %}
 {{ sprite() }}{{ goals_sprite() }}
@@ -33,8 +33,8 @@
           <span class="gq-place">{{ p.heading }}</span>
           {{ quest_bar(p.name, p.gift) }}
         </a>
-        {% if not p.start_level %}{{ switch('on', t('goals.place_switch', place=p.heading), p.on, url_for('game_place', place=p.key)) }}{% endif %}
-        <p class="place-facts">{% if p.trouble %}<span class="place-bad"><span class="lamp bad"></span><span>{{ p.trouble }}</span><a class="linkish" href="#quest-sheet" data-sheet="quest-sheet" data-title="{{ t('goals.quest_change') }}" data-values="{{ p.bad_values|tojson|forceescape }}">{{ t('goals.fix') }}</a></span>{% endif %}{% if p.on %}{{ share(p.done, p.of, p.said) }}{% elif p.start_level %}<span>{{ t('goals.start_level', n=p.start_level) }}</span><a class="linkish" href="{{ url_for('players_page') }}#game">{{ t('set.change') }}</a>{% else %}<span>{{ p.offer }}</span>{% endif %}{% if p.on and p.next %}<span>{{ p.next }}</span>{% endif %}</p>
+        {% if not p.start_level %}{{ switch('on', t('goals.place_switch', place=p.heading), p.on, url_for('game_place', place=p.key), seen='place:' ~ p.key, only=p.only, question=tp('goals.place_off_ask', place=p.heading), yes=tp('goals.turn_off')) }}{% endif %}
+        <p class="place-facts">{% if p.trouble %}<span class="place-bad"><span class="lamp bad"></span><span>{{ p.trouble }}</span><a class="linkish" href="#quest-sheet" data-sheet="quest-sheet" data-title="{{ t('goals.quest_change') }}" data-values="{{ p.bad_values|tojson|forceescape }}">{{ t('goals.fix') }}</a></span>{% endif %}{% if p.on %}{% if p.of %}{{ share(p.done, p.of, p.said) }}{% endif %}{% elif p.start_level %}<span>{{ t('goals.start_level', n=p.start_level) }}</span><a class="linkish" href="{{ url_for('players_page') }}#game">{{ t('set.change') }}</a>{% else %}<span>{{ p.offer }}</span>{% endif %}{% if p.on and p.next %}<span>{{ p.next }}</span>{% endif %}</p>
       </li>
       {% endfor %}
     </ul>
@@ -42,11 +42,12 @@
   </section>
 
   <section class="card goal-card" id="game-mails" data-region aria-labelledby="mails-title">
-    <header class="goal-head"><h2 id="mails-title">{{ t('goals.mails') }}</h2><p class="set-state">{{ t('goals.mails_sent', n=v.mails_all) if v.mails else t('goals.mails_none') }}</p></header>
+    <header class="goal-head"><h2 id="mails-title">{{ t('goals.mails') }}</h2><p class="set-state">{{ t('goals.mails_sent', n=v.mails_out) if v.mails_out else t('goals.mails_wait', n=v.mails_wait) if v.mails_wait else t('goals.mails_none') }}</p></header>
+    {% set out = v.mails|rejectattr('back')|list %}
+    {% if out %}
     <div class="gs mail-screen">
-      {% if v.mails %}
       <ul class="mails">
-        {% for m in v.mails[:4] %}
+        {% for m in out[:4] %}
         <li><a class="mail-open" href="#mails-sheet" data-sheet="mails-sheet" data-tab="mail-{{ m.id }}">
           <span class="gm-pic" aria-hidden="true">{{ icon('gift' if m.gift else 'mail') }}</span>
           <span class="row-text"><b>{{ m.line }}</b><span>{{ m.who }}{% if m.gift %} · {{ m.gift }}{% endif %}</span></span>
@@ -54,13 +55,13 @@
         </a></li>
         {% endfor %}
       </ul>
-      {% else %}
-      {# Before the first one: the window a mail opens in the game, with the words of the one that is ready. #}
-      <div class="gw" aria-hidden="true"><p class="gw-text">{{ v.welcome.text }}</p><div class="gw-keys"><span class="gk">{{ t('goals.game_ok') }}</span></div></div>
-      {% endif %}
     </div>
-    {# The one that is ready: to each new player, once. #}
+    {% endif %}
+    {# The one that is ready: to each new player, once; with few mails sent, as the game opens it. Dim while it is off. #}
+    <div class="welcome{% if not v.welcome.on %} off{% endif %}">
     <div class="ready"><span class="ready-text"><a href="#welcome-sheet" data-sheet="welcome-sheet"><b>{{ t('goals.welcome') }}</b></a><span>{{ t('goals.welcome_who', gift=v.welcome.gift) }}</span></span>{{ switch('on', t('goals.welcome'), v.welcome.on, url_for('game_welcome')) }}</div>
+    {% if out|length < 3 %}<div class="gs mail-screen" aria-hidden="true"><div class="gw"><p class="gw-text">{{ v.welcome.text }}</p><div class="gw-keys"><span class="gk">{{ t('goals.game_ok') }}</span></div></div></div>{% endif %}
+    </div>
     <div class="goal-foot"><a class="btn btn-primary" href="#mail-sheet" data-sheet="mail-sheet">{{ t('goals.mail_new') }}</a>{% if v.mails %}<a class="tile-more" href="#mails-sheet" data-sheet="mails-sheet">{{ t('goals.mails_all') }}{{ icon('next') }}</a>{% endif %}</div>
   </section>
 
@@ -72,7 +73,7 @@
       {% for g in v.locks[:6] %}
       <li><a class="lock-group" href="#locks-sheet" data-sheet="locks-sheet" data-tab="lock-{{ g.id }}">
         <span class="pile{% if g.many > 1 %} many{% endif %}">{% if g.pic %}{{ jacket(g.pic, g.word, g.small) }}{% else %}<span class="gj closed plate">{{ icon('item') }}<span class="gj-word{% if g.small %} small{% endif %}">{{ g.word }}</span></span>{% endif %}</span>
-        <b>{{ g.line }}</b><span>{{ g.what }}</span>{% if g.bar %}{{ share(g.open, g.of, g.said) }}{% else %}<span class="share">{{ g.said }}</span>{% endif %}
+        <b>{{ g.line }}</b><span>{{ g.what }}</span>{% if g.lost %}<span class="no-way"><i class="lamp bad"></i>{{ t('goals.no_way') }}</span>{% elif g.bar %}{{ share(g.open, g.of, g.said) }}{% else %}<span class="share">{{ g.said }}</span>{% endif %}
       </a></li>
       {% endfor %}
     </ul>
@@ -82,6 +83,8 @@
     <div class="goal-foot"><a class="btn" href="{{ url_for('songs_page') }}#songs-list">{{ t('goals.lock_songs') }}</a><a class="btn" href="#items-sheet" data-sheet="items-sheet">{{ t('goals.lock_items') }}</a>{% if v.locks %}<a class="tile-more" href="#locks-sheet" data-sheet="locks-sheet">{{ t('goals.locks_all') }}{{ icon('next') }}</a>{% endif %}</div>
   </section>
 </div>
-{{ form_wrong(wrong) }}
+{{ form_wrong(wrong) }}{{ undone(undo) }}
+{# What each thing is as this page has it, for a change of it (goals.js). #}
+<div id="seen" data-region data-of="{{ v.versions|tojson|forceescape }}" hidden></div>
 {% include "goals_sheets.html" %}
 {% endblock %}

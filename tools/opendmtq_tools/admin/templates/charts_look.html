@@ -7,6 +7,6 @@
 <div class="chart-grid" style="--cols: {{ c.signatures|length }}">
   <span></span>{% for s in c.signatures %}<span class="chart-tag sig{{ s.n }}">{{ s.name }}</span>{% endfor %}
   {% for line in c.lines %}<b class="chart-of">{{ line.name }}</b>{% for one in line.cells %}
-  {% if one.charts %}<label class="chart-tile sig{{ one.signature }}{% if one.closed == one.n %} locked{% endif %}"><input type="checkbox" name="target" value="{{ one.targets }}" data-charts-of="{{ one.charts }}" aria-label="{{ line.name }} {{ one.name }}"{% if one.kept %} data-values="{{ one.kept|tojson|forceescape }}"{% endif %}>
+  {% if one.charts %}<label class="chart-tile sig{{ one.signature }}{% if one.closed == one.n %} locked{% endif %}"><input type="checkbox" name="target" value="{{ one.targets }}" data-charts-of="{{ one.charts }}" aria-label="{{ line.name }} {{ one.name }}" data-prices="{{ one.prices }}"{% if one.closed %} data-closed{% endif %}{% if one.kept %} data-values="{{ one.kept|tojson|forceescape }}"{% endif %}>
     <b>{{ one.stars }}</b><span class="chart-state">{% if one.closed %}{{ icon('lock') }}{{ one.said }}{% else %}{{ one.said or t('goals.open') }}{% endif %}</span></label>{% else %}<span class="chart-tile none" aria-hidden="true"></span>{% endif %}{% endfor %}{% endfor %}
 </div>

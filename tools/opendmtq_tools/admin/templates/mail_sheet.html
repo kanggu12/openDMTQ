@@ -1,10 +1,11 @@
 {# A mail written in three steps, the game's own list line and window beside them as it is written (goals.js). The Game page's; on a
    player's page for that player alone (v.to). v: songs, gear, players, locked_songs, soon (game_page.mail_needs()). #}
 {% from "settings_macros.html" import icon, head, foot, steps with context %}
-{% from "goals_macros.html" import number, keys, tile, song_field, item_field, whom with context %}
-<dialog class="sheet wide" id="mail-sheet" aria-labelledby="mail-sheet-title">
+{% from "goals_macros.html" import number, keys, tile, song_field, item_field, items_list, whom with context %}
+{{ items_list(v.gear) }}
+<dialog class="sheet wide" id="mail-sheet" aria-labelledby="mail-sheet-title" data-fresh>
   {{ head('mail-sheet', t('goals.mail_to', who=v.to.name) if v.to else t('goals.mail_new')) }}
-  {{ steps([('words', t('goals.step_words')), ('gift', t('goals.step_gift')), ('send', t('goals.step_send'))]) }}
+  {{ steps([('words', t('goals.step_words')), ('gift', t('goals.step_gift')), ('send', t('goals.step_send'))], keys=True) }}
   <div class="sheet-split">
     <div class="scene" aria-label="{{ t('goals.look') }}">
       <div class="gs"><p class="gs-name mail" aria-hidden="true">MESSAGE</p>
@@ -16,8 +17,10 @@
       </div>
     </div>
     <div class="sheet-body">
-      <form method="post" action="{{ url_for('game_mails') }}" id="mail-form" data-flow-form="*" data-inplace data-mail novalidate>
+      <form method="post" action="{{ url_for('game_mails') }}" id="mail-form" data-flow-form="*" data-inplace data-written data-seen data-mail novalidate>
         <input type="hidden" name="csrf" value="{{ csrf }}">{% if v.to %}<input type="hidden" name="page" value="player:{{ v.to.id }}"><input type="hidden" name="who" value="some"><input type="hidden" name="player" value="{{ v.to.id }}">{% else %}<input type="hidden" name="welcome" value="" data-of-values>{% endif %}
+        {# One that is planned, changed: its number, and the picture it has. #}
+        <input type="hidden" name="mail" value="" data-of-values><input type="hidden" name="picture_kept" value="" data-of-values><input type="hidden" name="picture_at" value="" data-of-values>
         <fieldset class="step" data-page="words" data-path="*">
           <legend class="step-title">{{ t('goals.mail_title') }}</legend>
           {{ keys('tongue', t('goals.tongue'), [('ko', '한국어'), ('en', 'English')], lang) }}
@@ -28,19 +31,19 @@
           </div>
           {% endfor %}
           <div class="field pic-field"><span class="field-name" id="mail-pic-name">{{ t('goals.mail_pic') }}</span>
-            <label class="pem-box"><input type="file" name="picture" accept="image/png,image/jpeg,image/webp,image/gif" aria-labelledby="mail-pic-name" data-unread="{{ tp('goals.picture_read') }}">{{ icon('picture') }}<img alt="" hidden><span class="what"><b data-none="PNG, JPEG, WebP, GIF">PNG, JPEG, WebP, GIF</b></span><span class="act" data-none="{{ t('drop.choose') }}" data-some="{{ t('drop.change') }}">{{ t('drop.choose') }}</span></label>
+            <label class="pem-box"><input type="file" name="picture" accept="image/png,image/jpeg,image/webp,image/gif" aria-labelledby="mail-pic-name" data-unread="{{ tp('goals.picture_read') }}">{{ icon('picture') }}<img alt="" hidden><span class="what"><b data-none="PNG, JPEG, WebP, GIF" data-there="{{ t('goals.mail_pic_had') }}">PNG, JPEG, WebP, GIF</b></span><span class="act" data-none="{{ t('drop.choose') }}" data-some="{{ t('drop.change') }}">{{ t('drop.choose') }}</span></label>
             <button type="button" class="linkish" data-pic-out hidden>{{ t('goals.mail_pic_out') }}</button></div>
         </fieldset>
         <fieldset class="step" data-page="gift" data-path="*">
           <legend class="step-title">{{ t('goals.gift_title') }}</legend>
-          <div class="pick-tiles five">{% for key, mark, words in [('', 'mail', t('goals.gift_none')), ('max', 'coins', 'MAX POINT'), ('q', 'q', 'Q POINT'), ('exp', 'exp', 'EXP'), ('song', 'song', t('goals.gift_song')), ('item', 'item', t('goals.gift_item'))] %}{{ tile('radio', 'gift', key, mark, words, key == '') }}{% endfor %}</div>
+          <div class="pick-tiles five">{% for key, mark, words in [('', 'mail', t('goals.gift_none')), ('max', 'coins', 'MAX POINT'), ('q', 'q', 'Q POINT'), ('exp', 'exp', 'EXP'), ('song', 'song', t('goals.gift_song')), ('item', 'item', t('goals.gift_item'))] %}{{ tile('radio', 'gift', key, mark, words, key == '') }}{% endfor %}{# (A chart, given through the API: kept as it is, or another gift in its place.) #}{{ tile('radio', 'gift', 'chart', 'song', t('songs.th_charts'), had=True) }}</div><input type="hidden" name="gift_chart" value="" data-of-values data-named="chart_name">
           <div data-show="gift=max" hidden>{{ number('gift_max', 'MAX POINT', 3000, 1, 99999999, (1000, 3000, 5000, 10000), 500) }}</div>
           <div data-show="gift=q" hidden>{{ number('gift_q', 'Q POINT', 20, 1, 99999999, (5, 20, 50), 5) }}</div>
           <div data-show="gift=exp" hidden>{{ number('gift_exp', 'EXP', 500, 1, 130408, (100, 500, 1000), 100) }}</div>
-          <div data-show="gift=song" hidden>{{ song_field('gift_song', t('goals.gift_song'), v.locked_songs[0] if v.locked_songs else v.songs[0]) }}</div>
+          <div data-show="gift=song" hidden>{{ song_field('gift_song', t('goals.gift_song'), v.locked_songs[0] if v.locked_songs else v.songs[0], gift=True) }}</div>
           <div data-show="gift=item" hidden>{{ item_field('gift_item', v.gear) }}</div>
         </fieldset>
-        <fieldset class="step" data-page="send" data-path="*" data-go="{{ t('goals.mail_send') }}" data-close-after>
+        <fieldset class="step" data-page="send" data-path="*" data-go="{{ t('goals.mail_send') }}" data-go-change="{{ t('goals.quest_save') }}" data-close-after>
           <legend class="step-title">{{ t('goals.send_when') if v.to else t('goals.send_title') }}</legend>
           {% if not v.to %}{{ whom('mail', v.players, t('goals.who_new_mail')) }}{% endif %}
           <div class="field"><span class="field-name">{{ t('goals.mail_when') }}</span>{{ keys('when', t('goals.mail_when'), [('now', t('goals.now')), ('at', t('goals.at'))], 'now') }}</div>
@@ -53,5 +56,5 @@
       </form>
     </div>
   </div>
-  {{ foot() }}
+  <div class="sheet-foot"><button type="button" class="btn" data-back>{{ t('set.back') }}</button><span class="grow"></span><button type="button" class="btn" data-now data-if="own" hidden>{{ t('goals.quest_save') }}</button><button type="button" class="btn btn-primary" data-next>{{ t('set.next') }}</button></div>
 </dialog>
