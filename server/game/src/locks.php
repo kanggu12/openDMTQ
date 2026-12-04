@@ -69,57 +69,72 @@ function odq_lock_names(): array
 /* What is closed for a player now, "song:187" => odq_lock_judge()'s answer: every lock of theirs judged once a request, the player read once for all. */
 function odq_closed(int $guid): array
 {
+    $closed = [];
+    foreach (['chart', 'item', 'song'] as $kind) {
+        foreach (odq_closed_of($guid, $kind) as $id => $judged) {
+            $closed["$kind:$id"] = $judged;
+        }
+    }
+    return $closed;
+}
+
+/* The same of one kind alone, by number ([187 => its judgement, ...]): the items of a player need no song's lock judged, nor what it asks read. */
+function odq_closed_of(int $guid, string $kind): array
+{
     if ($guid <= 0 || !odq_locks_for($guid)) {
         return [];
     }
-    return OdqOnce::get("closed:$guid", static function () use ($guid): array {
+    return OdqOnce::get("closed:$guid:$kind", static function () use ($guid, $kind): array {
         $facts = odq_facts_now($guid);
         $charts = odq_song_index()['charts'];
         $closed = [];
-        foreach (odq_locks_for($guid) as $target => $lock) {
-            $judged = odq_lock_judge($lock, $lock['kind'], $lock['target'], $facts, $charts);
+        foreach (odq_locks_for($guid) as $lock) {
+            $judged = $lock['kind'] === $kind ? odq_lock_judge($lock, $kind, $lock['target'], $facts, $charts) : null;
             if ($judged !== null) {
-                $closed[$target] = $judged;
+                $closed[$lock['target']] = $judged;
             }
         }
         return $closed;
     });
 }
 
-/* Whether one thing ("song:187") is closed for a player now. Its lock is judged alone, unless all of them were for this request. */
+/* Whether one thing ("song:187") is closed for a player now. Its lock is judged alone, unless all of its kind were for this request. */
 function odq_is_closed(int $guid, string $target): bool
 {
     $lock = $guid > 0 ? odq_locks_for($guid)[$target] ?? null : null;
     if ($lock === null) {
         return false;
     }
-    return OdqOnce::has("closed:$guid") ? isset(odq_closed($guid)[$target])
+    return OdqOnce::has("closed:$guid:{$lock['kind']}") ? isset(odq_closed_of($guid, $lock['kind'])[$lock['target']])
         : odq_lock_judge($lock, $lock['kind'], $lock['target'], odq_facts_now($guid), odq_song_index()['charts']) !== null;
 }
 
-/* What is known of a player and what is closed for them, read anew from here on: after a play ($play: it settled nothing by name), a purchase, a gift. */
-function odq_forget_player(int $guid, bool $play = false): void
+/*
+ * What is known of a player and what is closed for them, read anew from here on: after a play ($play: it settled nothing by name), a purchase, a
+ * gift. $best: after a play, their best row on its chart as it is now, with 'played' (how many plays of theirs count, all charts together) and
+ * 'took' (whether this one does): their other rows are as they were read unless another phone of theirs had a play counted meanwhile.
+ */
+function odq_forget_player(int $guid, bool $play = false, ?array $best = null): void
 {
-    OdqOnce::forget("closed:$guid");
-    $open = $play && OdqOnce::has("facts:$guid") ? odq_facts_now($guid)->known('open') : null;
+    $facts = OdqOnce::has("facts:$guid") ? odq_facts_now($guid) : null;
+    $known = [];
+    if ($play && $facts?->known('open') !== null) {
+        $known['open'] = $facts->known('open');
+    }
+    $bests = $best === null ? null : $facts?->known('bests');
+    if ($bests !== null && array_sum($bests['plays']) + (int)$best['took'] === (int)$best['played']) {
+        $new = odq_bests_of([$best]);
+        $known['bests'] = ['records' => $new['records'] + $bests['records'], 'plays' => $new['plays'] + $bests['plays'], 'clears' => $new['clears'] + $bests['clears']];
+    }
+    foreach (['song', 'chart', 'item'] as $kind) {
+        OdqOnce::forget("closed:$guid:$kind");
+    }
     OdqOnce::forget("facts:$guid");
     OdqOnce::forget("achievements:$guid");
-    if ($open !== null) {
-        OdqOnce::get("facts:$guid", static fn (): OdqFacts => odq_facts($guid, null, ['open' => $open]));
+    OdqOnce::forget("state:$guid");
+    if ($known) {
+        OdqOnce::put("facts:$guid", odq_facts($guid, null, $known));
     }
-}
-
-/* What is closed for a player of one kind, by number: [187 => its judgement, ...]. */
-function odq_closed_of(int $guid, string $kind): array
-{
-    $out = [];
-    foreach (odq_closed($guid) as $target => $judged) {
-        [$of, $id] = explode(':', $target, 2);
-        if ($of === $kind) {
-            $out[(int)$id] = $judged;
-        }
-    }
-    return $out;
 }
 
 /* Whether a player cannot play a chart now: the chart or its song is closed for them. */

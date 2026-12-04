@@ -150,11 +150,14 @@ function odq_account_known(int $guid): ?bool
 /*
  * A player's game state: ['mpoint', 'qpoint', 'exp', 'level', 'own_unlimited' (their own switch), 'unlimited' (theirs or the
  * server's), 'kept' (a row of theirs exists)]. Without a row, the server's start values. $db: a handle in a transaction,
- * which then reads what it has written.
+ * which then reads what it has written; without one it is read once a request, and again once something of it changed.
  */
 function odq_player_state(int $guid, ?OdqDb $db = null): array
 {
-    $db = $db ?? odq_db();
+    if ($db === null && !odq_db()->inTransaction()) {
+        return OdqOnce::get("state:$guid", static fn (): array => odq_player_state($guid, odq_db()));
+    }
+    $db ??= odq_db();
     $settings = odq_game_settings();
     // A read that fails outside a transaction is no row of theirs (the start values); inside one it goes up (odq_try_rows()).
     $row = (odq_try_rows($db, 'SELECT mpoint, qpoint, exp, unlimited FROM PlayerState WHERE guid = :g', [':g' => $guid]) ?? [])[0] ?? null;
@@ -184,11 +187,12 @@ function odq_shown_points(array $state): array
 
 /*
  * Changes a player's kept state by amounts (each may be negative), within the game's ranges, inside the caller's
- * transaction on $db: a player without a row gets one from the server's start values first. Returns the state after.
+ * transaction on $db: a player without a row gets one from the server's start values first. Returns the state after. $before: the
+ * state as this transaction has read it.
  */
-function odq_state_add(OdqDb $db, int $guid, int $mpoint, int $qpoint, int $exp): array
+function odq_state_add(OdqDb $db, int $guid, int $mpoint, int $qpoint, int $exp, ?array $before = null): array
 {
-    $before = odq_player_state($guid, $db);
+    $before ??= odq_player_state($guid, $db);
     $after = [
         'mpoint' => odq_clamp($before['mpoint'] + $mpoint, 0, OPENDMTQ_POINTS_MAX),
         'qpoint' => odq_clamp($before['qpoint'] + $qpoint, 0, OPENDMTQ_POINTS_MAX),
@@ -199,7 +203,10 @@ function odq_state_add(OdqDb $db, int $guid, int $mpoint, int $qpoint, int $exp)
               ON CONFLICT (guid) DO UPDATE SET mpoint = excluded.mpoint, qpoint = excluded.qpoint, exp = excluded.exp,
               changed_at = excluded.changed_at',
         [':g' => $guid, ':m' => $after['mpoint'], ':q' => $after['qpoint'], ':e' => $after['exp'], ':now' => time()]);
-    return odq_player_state($guid, $db);
+    // Read again by whoever asks outside this transaction.
+    OdqOnce::forget("state:$guid");
+    // As the row has it now: the player's guard is this transaction's, and nothing else of the state moved.
+    return ['level' => odq_level_of($after['exp']), 'kept' => true] + $after + $before;
 }
 
 /* ------------------------------------------------------------------------------------------------------------- items */

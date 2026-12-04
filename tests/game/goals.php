@@ -874,5 +874,42 @@ foreach (['Mail', 'PlayerMail'] as $table) {
     $db->run("DELETE FROM $table");
 }
 
+// ------------------------------------------------------------------ GAME-369: the bests a save keeps
+
+/* A play of a player's on a chart as a save writes it (its best row alone), and the row as the save reads it back for what is judged after it. */
+function counted(int $guid, int $chart, int $score): array
+{
+    global $db;
+    $db->run("UPDATE Play SET plays = plays + 1, clears = clears + 1, score = $score WHERE user_id = $guid AND pattern_id = $chart");
+    return $db->row('SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted,
+        (SELECT SUM(plays) FROM Play WHERE user_id = :g) AS played FROM Play WHERE pattern_id = :p AND user_id = :g', [':p' => $chart, ':g' => $guid]) + ['took' => 1];
+}
+/* What the rules read of a player's bests, each list by the chart's number. */
+function bests(OdqFacts $facts): array
+{
+    $bests = $facts->get('bests');
+    foreach ($bests as &$list) {
+        ksort($list);
+    }
+    return $bests;
+}
+$db->run('DELETE FROM Play WHERE user_id = 9573');
+foreach ([1, 10, 19] as $chart) {
+    save(9573, $chart, start(9573, $chart));
+}
+OdqOnce::forget();
+$before = bests(odq_facts_now(9573));
+odq_forget_player(9573, true, counted(9573, 10, 777));
+$kept = odq_facts_now(9573)->known('bests') !== null;
+check('GAME-369 after a play the rules have the new best beside the others, which are not read again', $kept && bests(odq_facts_now(9573)) === bests(odq_facts(9573))
+    && bests(odq_facts_now(9573)) !== $before && count($before['records']) === 3, [$before, $kept, bests(odq_facts_now(9573)), bests(odq_facts(9573))]);
+// The other phone's play on another chart is in the database before this one's save.
+counted(9573, 19, 555);
+odq_forget_player(9573, true, counted(9573, 10, 888));
+$kept = odq_facts_now(9573)->known('bests') !== null;
+check('GAME-369 another phone of theirs had a play counted meanwhile: all of them are read again', !$kept && bests(odq_facts_now(9573)) === bests(odq_facts(9573))
+    && bests(odq_facts_now(9573))['records'][19][2] === 555, [$kept, bests(odq_facts_now(9573)), bests(odq_facts(9573))]);
+OdqOnce::forget();
+
 echo $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);

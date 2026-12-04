@@ -29,7 +29,8 @@ function odq_goal_book(): array
 }
 
 /*
- * What is known of one player, each part read when a rule first asks for it and kept for the rules after it:
+ * What is known of one player, each part read when a rule first asks for it and kept for the rules after it (the reader is handed
+ * these facts too, for a part made of another):
  *   player        ['level', 'mpoint', 'qpoint', 'unlimited']
  *   records       [[chart, grade, score, accuracy in tenths of a percent, all combo, perfect play], ...], their best of each chart
  *   plays         [chart => how often they played it]
@@ -40,7 +41,7 @@ function odq_goal_book(): array
  */
 final class OdqFacts
 {
-    /* @param array<string,mixed> $known parts known already; $read: fn (string $part): mixed, for the others */
+    /* @param array<string,mixed> $known parts known already; $read: fn (string $part, OdqFacts $facts): mixed, for the others */
     public function __construct(private array $known, private ?Closure $read = null)
     {
     }
@@ -49,7 +50,7 @@ final class OdqFacts
     {
         // array_key_exists: a part that was read and is empty is not read again.
         if (!array_key_exists($part, $this->known)) {
-            $this->known[$part] = $this->read === null ? [] : ($this->read)($part);
+            $this->known[$part] = $this->read === null ? [] : ($this->read)($part, $this);
         }
         return $this->known[$part];
     }

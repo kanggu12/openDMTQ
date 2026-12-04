@@ -514,6 +514,7 @@ function odq_game_save_play(array $p)
     // What is closed for the player before this play, to tell what it opens (locks.php), and whether its chart is: such a play is
     // kept only when it was open as the play started (its token says so, below).
     $closed_before = odq_closed($guid);
+    $shut = $closed_before !== [];
     $closed = odq_chart_closed($guid, $pattern);
     // The places' lines, with the turn of a round first met kept: before the player's transaction, as it is everybody's.
     odq_quest_lines();
@@ -522,7 +523,7 @@ function odq_game_save_play(array $p)
     // currency), waiting out other writers (SQLite's busy timeout, a lock's wait elsewhere). The work runs again whole on a
     // deadlock, so what it found comes back as its result, never through a variable of the request.
     try {
-        $kept = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p, $play_mpoint, $play_exp, $closed, $longest) {
+        $kept = odq_db()->write("player:$guid", function (OdqDb $db) use ($guid, $pattern, $total, $grade, $allCombo, $perfect, $ratio, $keys, $p, $play_mpoint, $play_exp, $closed, $longest, $shut) {
             // Whether it is the play this sign-in started (its token, the save's last parameter: signin.php), not paid for yet: only
             // that one earns. A save of no play started, or of one paid for already, is kept as a play and earns nothing; on a chart
             // that is closed for the player it is not kept either.
@@ -573,12 +574,16 @@ function odq_game_save_play(array $p)
             $before = odq_player_state($guid, $db);
             // The play is not kept without what it earned: a failure here throws, and the client offers to retry, which sends the
             // same result again.
-            $after = $took ? odq_state_add($db, $guid, $play_mpoint, 0, $play_exp) : $before;
+            $after = $took ? odq_state_add($db, $guid, $play_mpoint, 0, $play_exp, $before) : $before;
             // The player's quests this play counts for, and what one it finishes gives (quests.php); the figures above are the play's
             // own. A play that earns nothing counts for none. Its longest combo is at most its notes, as any game can send any.
             $quests = $took ? odq_quests_play($db, $guid, $before['level'], [$pattern, $grade, $total, $ratio, $allCombo, $perfect, $longest])
                 : ['complete' => odq_quest_places([]), 'going' => odq_quest_places([])];
-            return [$first, $record, [$before, $after], $took, $quests];
+            // What is judged after the play asks for their bests again: this row as it is now, and whether another play of theirs was counted
+            // since they were read (locks.php's odq_forget_player()), in place of all of them.
+            $best = $shut ? $db->row('SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted,
+                                      (SELECT SUM(plays) FROM Play WHERE user_id = :g) AS played FROM Play WHERE pattern_id = :p AND user_id = :g', [':p' => $pattern, ':g' => $guid]) : null;
+            return [$first, $record, [$before, $after], $took, $quests, $best === null ? null : $best + ['took' => $took ? 1 : 0]];
         });
     } catch (Throwable $e) {
         // Kept only when the best row was written and the commit worked; otherwise nothing of it.
@@ -591,9 +596,9 @@ function odq_game_save_play(array $p)
         OdqMetrics::save('refused');
         return odq_error('SVC.05008', 'OpenDMTQ: this chart is closed for this player; the result is not stored');
     }
-    [$first, $record, $earned, $took, $quests] = $kept;
+    [$first, $record, $earned, $took, $quests, $best] = $kept;
     // Their bests and figures are others now; what is settled for them by name only where a quest gave something.
-    odq_forget_player($guid, !array_filter($quests['complete']));
+    odq_forget_player($guid, !array_filter($quests['complete']), $best);
     // The achievements it earned, kept with their date; then what it opened, which an achievement can be the reason for.
     $achievements = odq_new_achievements($guid, $had);
     // The result screen's own messages come before its notice: the rank a new best rose to, a new level's, as long as two of the others,

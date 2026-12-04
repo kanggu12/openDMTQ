@@ -78,10 +78,11 @@ function odq_stored_achievements($guid)
     return $stored;
 }
 
-/* The statement for a player's best rows as the achievements count them (:g, the guid): from Play_held alone. */
-function odq_held_best_sql(): string
+/* The statement for a player's best rows as the achievements count them (:g, the guid): from Play_held alone. $marked: those with ALL COMBO or PERFECT PLAY alone. */
+function odq_held_best_sql(bool $marked = false): string
 {
-    return 'SELECT pattern_id, ' . odq_sql_score('score') . ' AS score, grade, isAllCombo, isPerfectPlay FROM Play WHERE user_id = :g';
+    return 'SELECT pattern_id, ' . odq_sql_score('score') . ' AS score, grade, isAllCombo, isPerfectPlay FROM Play WHERE user_id = :g'
+        . ($marked ? " AND (isAllCombo = 'Y' OR isPerfectPlay = 'Y')" : '');
 }
 
 /* The statement for a player's clears counted chart by chart (:g, the guid): from PlayLog_clears alone, in its order. */
@@ -94,22 +95,27 @@ function odq_held_clears_sql(): string
  * The achievements a player has: those stored, and those their records give by the rules above, from three quick reads:
  * what is stored, their best scores (Play) and their clears counted chart by chart (PlayLog, grouped). That is all a
  * save needs, before it and after it, to tell what it earned, so it reads no more. A stored one is held whatever the
- * records give now, so it is never named as new again. Returns [their ids, in the game's order; what dating them
+ * records give now, so it is never named as new again, and the records are read only for those that are not stored: of
+ * somebody who has played for long, hardly any. Returns [their ids, in the game's order; what dating them
  * needs]: 'stored' (odq_stored_achievements()), and 'combo' and 'perfect', the charts whose best row holds the
- * flag (pattern id => true; a save sets a flag once and never clears it).
+ * flag (pattern id => true; a save sets a flag once and never clears it), empty where those are stored.
  */
 function odq_achievements_held($guid)
 {
     // What is stored: held for good, with the date it was earned.
     $stored = odq_stored_achievements($guid);
+    // The types of those that are not.
+    $open = array_flip(array_column(array_diff_key(OPENDMTQ_ACHIEVEMENTS, $stored), 0));
     // What each chart is: its line and its difficulty.
     $charts = odq_chart_kinds();
     // Their best scores: the lines they cleared, the charts with ALL COMBO or PERFECT PLAY, and their total.
     $cleared_lines = $combo = $perfect = [];
     $total = 0;
     $db = odq_db();
+    // Every best row while a line or a step of the TOTAL SCORE is to come, else those with a flag that is to come, if any.
+    $all = isset($open['LINE']) || isset($open['TOTAL_SCORE']);
     // A database that cannot be read gives none of these.
-    foreach (odq_try_rows($db, odq_held_best_sql(), [':g' => (int)$guid]) ?? [] as $row) {
+    foreach ($all || isset($open['ALL_COMBO']) || isset($open['PERFECT']) ? odq_try_rows($db, odq_held_best_sql(!$all), [':g' => (int)$guid]) ?? [] : [] as $row) {
         $pattern = (int)$row['pattern_id'];
         // The TOTAL SCORE: every chart's best, capped as the rankings cap it.
         $total += (int)$row['score'];
@@ -125,9 +131,9 @@ function odq_achievements_held($guid)
             $cleared_lines[$charts[$pattern][0]] = true;
         }
     }
-    // Their clears by difficulty, from every play the log has.
+    // Their clears by difficulty, from every play the log has, while one of their counts is to come.
     $clears = [];
-    foreach (odq_try_rows($db, odq_held_clears_sql(), [':g' => (int)$guid]) ?? [] as $row) {
+    foreach (isset($open['SIGNATURE']) ? odq_try_rows($db, odq_held_clears_sql(), [':g' => (int)$guid]) ?? [] : [] as $row) {
         // The chart's difficulty; a chart the list does not know counts as none.
         $signature = $charts[(int)$row['pattern_id']][1] ?? -1;
         $clears[$signature] = ($clears[$signature] ?? 0) + (int)$row['n'];

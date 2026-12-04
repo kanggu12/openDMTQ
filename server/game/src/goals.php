@@ -85,33 +85,22 @@ function odq_goal_names(bool $quests = false): array
 function odq_facts(int $guid, ?OdqDb $db = null, array $known = []): OdqFacts
 {
     $db ??= odq_db();
-    $bests = null;
-    $read = static function (string $part) use ($guid, $db, &$bests, &$read): mixed {
+    $read = static function (string $part, OdqFacts $facts) use ($guid, $db): mixed {
         switch ($part) {
             case 'player':
-                return odq_player_state($guid, $db);
+                return odq_player_state($guid, $db->inTransaction() ? $db : null);
+            case 'bests':
+                return odq_bests_of(odq_try_rows($db, 'SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g',
+                    [':g' => $guid]) ?? []);
             case 'records':
             case 'plays':
             case 'clears':
-                $bests ??= odq_try_rows($db, 'SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g',
-                    [':g' => $guid]) ?? [];
-                $out = [];
-                foreach ($bests as $row) {
-                    if ($part !== 'records') {
-                        $out[(int)$row['pattern_id']] = (int)$row[$part];
-                    } elseif ($row['counted'] === null) {
-                        $out[] = [(int)$row['pattern_id'], (string)$row['grade'], (int)$row['score'], (int)$row['judgement'],
-                                  $row['isAllCombo'] === 'Y', $row['isPerfectPlay'] === 'Y'];
-                    } elseif (odq_json_row($row['counted'])) {
-                        // Their best is of a play no START began (game.php's odq_best_counted()): the best of the others.
-                        $out[] = [(int)$row['pattern_id'], ...odq_json_row($row['counted'])];
-                    }
-                }
-                return $out;
+                return $facts->get('bests')[$part];
             case 'achievements':
                 // By the plays that count: the stored ones they earned, and those they give now.
                 $stored = odq_try_rows($db, 'SELECT achievement_id FROM AchievementDate WHERE user_id = :g AND counted = 1', [':g' => $guid]) ?? [];
-                return array_fill_keys(array_map('intval', array_column($stored, 'achievement_id')), true) + odq_achievements_counted($read('records'), $read('clears'), $read('player'));
+                return array_fill_keys(array_map('intval', array_column($stored, 'achievement_id')), true)
+                    + odq_achievements_counted($facts->get('records'), $facts->get('clears'), $facts->get('player'));
             case 'quests':
                 $done = odq_try_rows($db, 'SELECT DISTINCT quest_id FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL', [':g' => $guid]) ?? [];
                 return array_fill_keys(array_map('intval', array_column($done, 'quest_id')), true);
@@ -131,6 +120,24 @@ function odq_facts(int $guid, ?OdqDb $db = null, array $known = []): OdqFacts
         return [];
     };
     return new OdqFacts(['now' => time()] + $known, $read);
+}
+
+/* A player's best rows as the rules read them: their 'records', and how often each chart was played ('plays') and cleared ('clears'), all by the chart. */
+function odq_bests_of(array $rows): array
+{
+    $records = $plays = $clears = [];
+    foreach ($rows as $row) {
+        $chart = (int)$row['pattern_id'];
+        $plays[$chart] = (int)$row['plays'];
+        $clears[$chart] = (int)$row['clears'];
+        if ($row['counted'] === null) {
+            $records[$chart] = [$chart, (string)$row['grade'], (int)$row['score'], (int)$row['judgement'], $row['isAllCombo'] === 'Y', $row['isPerfectPlay'] === 'Y'];
+        } elseif ($counted = odq_json_row($row['counted'])) {
+            // Their best is of a play no START began (game.php's odq_best_counted()): the best of the others.
+            $records[$chart] = [$chart, ...$counted];
+        }
+    }
+    return ['records' => $records, 'plays' => $plays, 'clears' => $clears];
 }
 
 /* The same outside a transaction, once a request: what one rule asked for is there for the next one. */
