@@ -606,6 +606,54 @@ int main() {
         std::snprintf(what, sizeof what, "a minute at 44.1 kHz made %zu frames at 48 kHz, and %zu a ten-thousandth faster (want 288 less)", plain, fast);
         check(plain - fast >= 286 && plain - fast <= 290, what);
     }
+    // At the output's own rate too (a device Windows mixes at 44,100 Hz, the game's rate): the very samples until a sound is to go
+    // by faster, then the tone that much higher and clean, and no step from the one into the other or back.
+    {
+        const int rate = 44100;
+        char what[400];
+        // `frames` of `in` made from `at` on, a period of 5 ms at a time.
+        const auto go_on = [](Resampler& r, const std::vector<float>& in, std::size_t& at, std::size_t frames, std::vector<float>& out) {
+            std::vector<float> period(220 * kChannels);
+            for (std::size_t done = 0; done < frames; done += 220) {
+                const std::size_t n = r.run(period.data(), 220, [&](float* dst, std::size_t most) {
+                    const std::size_t k = std::min(most, in.size() / kChannels - at);
+                    std::memcpy(dst, in.data() + at * kChannels, k * kChannels * sizeof(float));
+                    at += k;
+                    return k;
+                });
+                out.insert(out.end(), period.begin(), period.begin() + static_cast<std::ptrdiff_t>(n * kChannels));
+            }
+        };
+        for (const double freq : {1000.0, 15000.0, 19000.0}) {
+            Resampler r(rate, rate);
+            r.hurry(0.003);
+            std::size_t at = 0;
+            std::vector<float> out;
+            go_on(r, tone(freq, rate, 2.0, 0.5), at, static_cast<std::size_t>(rate), out);
+            const double clean = snr_db(out, freq * 1.003, rate, 0.5);
+            std::snprintf(what, sizeof what, "44100 Hz into 44100 Hz 3 thousandths faster, a %.0f Hz tone: %.1f dB above the rest (want 80)", freq, clean);
+            check(clean >= 80, what);
+        }
+        Resampler r(rate, rate);
+        const double freq = 441;
+        const std::vector<float> in = tone(freq, rate, 6.0, 0.5);
+        std::size_t at = 0;
+        std::vector<float> out;
+        go_on(r, in, at, 22000, out);
+        const bool same = std::equal(out.begin(), out.end(), in.begin());
+        r.hurry(0.003);
+        go_on(r, in, at, 44000, out);
+        const std::size_t faster = at;
+        r.hurry(0);
+        go_on(r, in, at, 44000, out);
+        // Each sample of a tone follows from the two before it; one that does not is a step.
+        double most = 0;
+        for (std::size_t i = 2; i < out.size() / kChannels; ++i)
+            most = std::max(most, std::fabs(static_cast<double>(out[i * 2]) - 2 * std::cos(2 * kPi * freq / rate) * static_cast<double>(out[(i - 1) * 2]) + static_cast<double>(out[(i - 2) * 2])));
+        std::snprintf(what, sizeof what, "44100 Hz into 44100 Hz: the very samples, then %zu of them in the time of 44000 at 3 thousandths faster (want 44132 and the filter's reach), the "
+                      "furthest a sample was from what the two before it say %.6f (want under 0.0003; a step of a thousandth is 0.0005)", faster - 22000, most);
+        check(same && faster - 22000 >= 44130 && faster - 22000 <= 44170 && most < 0.0003, what);
+    }
 
     // The sound's time without a device (mixer.h, KeptTime): periods of 7 ms slept through by a timer that ends only every
     // 15.6 ms take as long as they play, not a tick each; after a second away nothing is caught up with.

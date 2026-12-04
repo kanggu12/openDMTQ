@@ -844,8 +844,9 @@ and the judging go by the computer's. The two are apart by some tens of milliont
 too busy for the sound leaves the music behind by that moment for the rest of the song. The game itself looks at this only
 when the two are 100 ms apart, and then puts the music elsewhere at once, which is heard. The player compares the music's
 place with the song's time once a frame and has the mixer play the game's sound a hair faster or slower until they agree
-(`music_follow.h`): three parts in a thousand at the most, 5 cents, and towards that by a hundredth of a cent a period, which
-no ear follows. On Windows, over a song of two minutes, the music stayed within 0.3 ms of the song's clock from the
+(`music_follow.h`): three parts in a thousand at the most, 5 cents, and towards that by 3 cents a second, which no ear
+follows. A device Windows mixes at 44.1 kHz, the game's own rate, gets the game's samples as they are, until the first such
+change of speed; from there on the same filter makes them, flat to 20 kHz and without a step. On Windows, over a song of two minutes, the music stayed within 0.3 ms of the song's clock from the
 first seconds on; 30 ms lost at once are made up in some 20 seconds. The game's own look at 100 ms works on the PC too,
 for what is further off than that.
 

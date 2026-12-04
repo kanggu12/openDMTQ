@@ -45,11 +45,10 @@ double bessel_i0(double x) {
 }  // namespace
 
 Resampler::Resampler(int in_rate, int out_rate)
-    : in_rate_(in_rate > 0 ? in_rate : out_rate), out_rate_(out_rate), copy_(in_rate_ == out_rate_),
-      step_(static_cast<double>(in_rate_) / out_rate_) {
-    if (copy_) return;
-    // The cutoff, relative to the input's Nyquist frequency: below the output's when the output is the lower rate.
-    double cutoff = std::min(1.0, static_cast<double>(out_rate_) / in_rate_) * kRolloff;
+    : in_rate_(in_rate > 0 ? in_rate : out_rate), out_rate_(out_rate), step_(static_cast<double>(in_rate_) / out_rate_) {
+    // The cutoff, relative to the input's Nyquist frequency: below the output's when the output is the lower rate. At the same
+    // rate nothing is cut off: there the filter is the input's own frame wherever an output frame falls on one.
+    double cutoff = in_rate_ == out_rate_ ? 1.0 : std::min(1.0, static_cast<double>(out_rate_) / in_rate_) * kRolloff;
     // The filter's half-length in input frames: its zero crossings are 1/cutoff frames apart.
     half_ = static_cast<std::size_t>(std::ceil(kZeros / cutoff));
     std::size_t taps = 2 * half_;
@@ -78,7 +77,6 @@ Resampler::Resampler(int in_rate, int out_rate)
 }
 
 void Resampler::reset() {
-    if (copy_) return;
     // Silence before the first input frame, as far back as the filter reaches; the first output frame is the first
     // input frame's instant.
     in_.assign((half_ - 1) * kChannels, 0.0f);
@@ -87,6 +85,11 @@ void Resampler::reset() {
 
 void Resampler::make(float* out) const {
     std::size_t i = static_cast<std::size_t>(pos_);
+    if (copies()) {
+        out[0] = in_[i * kChannels];
+        out[1] = in_[i * kChannels + 1];
+        return;
+    }
     // Where the output frame falls between input frames i and i + 1, as a row of the table and the way to the next.
     double ph = (pos_ - static_cast<double>(i)) * kPhases;
     std::size_t p = std::min(static_cast<std::size_t>(ph), kPhases - 1);
@@ -283,7 +286,7 @@ void Stream::mix_into(float* out, std::size_t frames, std::chrono::steady_clock:
         if (!primed_) {
             if (!fed_) return;
             const std::size_t need = (frames * static_cast<std::size_t>(rate_) + static_cast<std::size_t>(out_rate_) - 1) / static_cast<std::size_t>(out_rate_);
-            const std::size_t reach = rate_ == out_rate_ ? 0 : resampler_.reach() + 1;
+            const std::size_t reach = resampler_.reach() ? resampler_.reach() + 1 : 0;
             if (size_ < need + reach && size_ < capacity_ && ++waits_ < 2) return;
             primed_ = true;
             start = true;

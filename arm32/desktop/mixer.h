@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -49,7 +50,10 @@ std::string list_devices();
 // Turns stereo frames at one rate into stereo frames at another with a windowed-sinc filter: a Kaiser window over 32
 // zero crossings each side of the centre, the cutoff a little below the lower rate's Nyquist frequency so that what is
 // above it (the images of upsampling, what downsampling would fold back) is gone; the filter comes from a table of 256
-// phases, between which it is interpolated. The same rate in and out is a copy.
+// phases, between which it is interpolated. The same rate in and out is a copy, sample for sample, for as long as the input
+// does not go by faster or slower (hurry): from there on the output falls between the input's frames, and the filter, with
+// nothing cut off then (flat to 20 kHz at 44,100 Hz), makes what is there. Where it falls on a frame the filter is that frame,
+// so a sound goes from the one into the other without a step.
 class Resampler {
 public:
     Resampler(int in_rate, int out_rate);
@@ -61,20 +65,21 @@ public:
     std::size_t run(float* out, std::size_t frames, Pull&& pull);
     // Starts over, as when the stream is flushed: no input kept.
     void reset();
-    // Makes the input go by faster by this part of it (0.001: a thousandth), or slower below 0 (set_hurry). Sounds of the
-    // output's own rate are copied and stay as they are.
+    // Makes the input go by faster by this part of it (0.001: a thousandth), or slower below 0 (set_hurry).
     void hurry(double part) { step_ = static_cast<double>(in_rate_) / out_rate_ * (1 + part); }
-    // How far ahead of an output frame the filter reaches, in input frames: what must be in before it can be made.
-    std::size_t reach() const { return half_; }
+    // How far ahead of an output frame the filter reaches, in input frames: what must be in before it can be made. Nothing for
+    // a sound that is copied.
+    std::size_t reach() const { return copies() ? 0 : half_; }
 
 private:
+    // Whether the next output frames are input frames as they are: one for one, and the next one right on one.
+    bool copies() const { return step_ == 1 && pos_ == std::floor(pos_); }
     // Makes the output frame at `pos_` from the input in `in_`.
     void make(float* out) const;
     // Drops the input frames in `in_` the filter no longer reaches.
     void trim();
 
     int in_rate_, out_rate_;
-    bool copy_;
     // Input frames per output frame.
     double step_;
     // Taps each side of the centre, in input frames, and the table: (kPhases + 1) rows of 2 * half_ taps.
@@ -394,19 +399,10 @@ std::unique_ptr<Output> open_wasapi(int rate);
 template <class Pull>
 std::size_t Resampler::run(float* out, std::size_t frames, Pull&& pull) {
     if (frames == 0) return 0;
-    if (copy_) {
-        // The same rate: the input as it is.
-        std::size_t made = 0;
-        while (made < frames) {
-            std::size_t got = pull(out + made * kChannels, frames - made);
-            if (got == 0) break;
-            made += got;
-        }
-        return made;
-    }
     // The input all of them need, and no more: what is taken early waits here, which the game would hear as delay.
-    // The filter reaches `half_` frames past each output frame's position.
-    std::size_t need = static_cast<std::size_t>(pos_ + static_cast<double>(frames - 1) * step_) + half_ + 1;
+    // The filter reaches `half_` frames past each output frame's position; a copy needs the frame itself.
+    const std::size_t ahead = reach();
+    std::size_t need = static_cast<std::size_t>(pos_ + static_cast<double>(frames - 1) * step_) + ahead + 1;
     std::size_t have = in_.size() / kChannels;
     if (have < need) {
         in_.resize(need * kChannels);
@@ -419,7 +415,7 @@ std::size_t Resampler::run(float* out, std::size_t frames, Pull&& pull) {
     }
     // As many as the input allows; the rest come next time, from the same place.
     std::size_t made = 0;
-    while (made < frames && static_cast<std::size_t>(pos_) + half_ + 1 <= have) {
+    while (made < frames && static_cast<std::size_t>(pos_) + ahead + 1 <= have) {
         make(out + made * kChannels);
         pos_ += step_;
         ++made;
