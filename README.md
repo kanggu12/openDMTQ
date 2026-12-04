@@ -121,9 +121,9 @@ own page with their plays, records and account. On a phone, it is where players 
 A Windows installer from the server's site, set up for that server, which runs on Linux under Wine too. Its launcher
 signs in, tests the way to the server step by step, and keeps the game and itself up to date from the server, with
 releases the project signed. The game runs at the display's full refresh rate, 160 and 180 Hz laptop panels included
-(up to 1000 frames a second with VSync off), and plays with a touch screen, the mouse or the keyboard (the keys you
-choose for each lane); a bar over the game has its sound, minimise, full screen and quit
-([the PC client](docs/windows-player.md)).
+(up to 1000 frames a second with VSync off) with its pictures and videos redrawn at twice the size and more, and plays
+with a touch screen, the mouse or the keyboard (the keys you choose for each lane); a bar over the game has its sound, its
+picture and colours, minimise, full screen and quit ([the PC client](docs/windows-player.md)).
 
 <p align="center">
   <img src="docs/images/client-play.png" alt="The launcher's PLAY page signed in on 192.168.1.10:8791: the server's address at its head with the signed-in player and My page on the site, the ready check and the last game side by side, My records under them, and PLAY" width="100%">
