@@ -66,6 +66,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - When the server's answer to START was lost on its way, RETRY and CLOSE took no tap and the game had to be ended, in both
   versions of the client. RETRY now begins the song. An updated server builds the app again, and both fixes work in phones
   once they have it.
+- When the game ends by an error it sends no report to anybody.
 - On Windows a setting changed in the PC client and one changed in the running game in the same moment could lose each other,
   and a game that started in that moment could have the settings of a new install.
 - `OpenDMTQ-cmd.exe --set` beside a running game put back the volumes and the equaliser that were set in the game's Sound

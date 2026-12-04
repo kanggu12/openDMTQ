@@ -576,6 +576,15 @@ IL2CPP_EDITS = [
                   (0xB4BFDC, bytes.fromhex("0000a0e3 0110a0e3 0020a0e3 30f908eb 60039fe5 60139fe5 00008fe0 000091e7"),
                    _close_spinner(0xB4BFDC, 0xCD253C, 0xCC0000))],
     }),
+    # When the game ends by an error it sends no report to anybody. At its start it says what becomes of such a report: 1 sends it,
+    # 2 keeps it as a file in the app's own folder, over the last one. The number is the call's fourth argument (mov r3); the game
+    # ends after either.
+    ("the game sends no report when it ends by an error", {
+        "1.3.4": [(0x9C3310, bytes.fromhex("0500a0e1 0130a0e3 0c108de5 0810a0e1 10908de5 8a480eeb"),
+                   bytes.fromhex("0500a0e1 0230a0e3 0c108de5 0810a0e1 10908de5 8a480eeb"))],
+        "1.3.5": [(0xB384A8, bytes.fromhex("0500a0e1 0130a0e3 0c108de5 0810a0e1 10908de5 068809eb"),
+                   bytes.fromhex("0500a0e1 0230a0e3 0c108de5 0810a0e1 10908de5 068809eb"))],
+    }),
 ] + goal_edits.GOAL_EDITS
 
 

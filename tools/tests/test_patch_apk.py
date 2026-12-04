@@ -794,6 +794,15 @@ class CodeEditTest(unittest.TestCase):
             self.assertEqual([i for i, w in enumerate(before) if after[i] != w], [1], version)
             self.assertEqual((before[1], after[1], after[2] >> 24), (0xE3550005, 0xE3550009, 0x1A), version)
 
+    def test_the_game_sends_no_report_when_it_ends_by_an_error(self):
+        # One word of each version changes: what becomes of a report (mov r3, #n), from "send it" (1) to "keep it as a file" (2), as
+        # the fourth argument of the call that follows.
+        for version, parts in dict(patch_apk.IL2CPP_EDITS)["the game sends no report when it ends by an error"].items():
+            (_, old, new), = parts
+            before, after = arm_words(old), arm_words(new)
+            self.assertEqual([i for i, w in enumerate(before) if after[i] != w], [1], version)
+            self.assertEqual((before[1], after[1], after[-1] >> 24), (0xE3A03001, 0xE3A03002, 0xEB), version)
+
     def test_the_pause_button_waits_until_the_song_runs(self):
         # The button's method in both versions, run word by word: the scene (r0), what is loaded for it, the part that plays, its state.
         SCENE, SONG, LOADED, PLAYER = 0x4000, 0x5000, 0x6000, 0x7000
