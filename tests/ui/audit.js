@@ -3120,6 +3120,219 @@ async function replayFlows(contexts) {
   await phone.close();
 }
 
+// The picture made better on the live page (picture.js, LIVE-81..89). The browser here has no graphics card: as it is, it has to
+// show the video as ever and offer nothing. Told that its processor is one (the flag that asks for a real one taken off, as
+// much time as it wants), it draws, and what it draws is held against the video itself, in every state a viewer can bring it
+// to. The recording's own pictures change all over with every one of them, so that a wrong one cannot pass.
+async function pictureFlows(contexts) {
+  const page = await contexts.signed.newPage();
+  const errors = watch(page, `${P}/live.php`);
+  const asked = [];
+  page.on('request', r => { if (/\/picture\.js/.test(r.url())) asked.push(r.url()); });
+  await page.setViewport({ width: 1280, height: 800 });
+  await page.goto(`${P}/live.php`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#past-list .past');
+  const key = await page.$$eval('#past-list .past', links => links.map(a => a.getAttribute('href')).filter(Boolean).pop().replace(/^.*r=/, ''));
+  const open = async () => {
+    await page.goto(`${P}/live.php?r=${key}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => video.readyState > 2 && video.currentTime > 0.3, { timeout: 20000 });
+  };
+  await page.evaluate(() => localStorage.removeItem('opendmtq.picture'));
+  check('LIVE-81 without a video playing, nothing is fetched for its picture', asked.length === 0);
+
+  // As this browser is: no graphics card.
+  await open();
+  await page.waitForFunction(() => pictureAsked, { timeout: 8000 });
+  await pause(1500);
+  const plain = await page.evaluate(() => ({ canvas: el('live-canvas').hidden, key: picBox.getClientRects().length, plays: !video.paused, real: !!document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }) }));
+  check('LIVE-81 without a graphics card the video is as ever, with nothing to choose', plain.real || (plain.canvas && !plain.key && plain.plays), JSON.stringify(plain));
+
+  // From here on, a processor passes for one. (The canvas keeps what is drawn on it, for this check to read.)
+  await page.evaluateOnNewDocument(() => {
+    const own = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, how) {
+      return own.call(this, type, how && how.failIfMajorPerformanceCaveat ? { ...how, failIfMajorPerformanceCaveat: false, preserveDrawingBuffer: true } : how);
+    };
+    // Its own time, or the little one a check gives it; begun with the lightest, which a processor can do.
+    let made;
+    Object.defineProperty(window, 'livePicture', { get: () => made, set: f => { f.patience = +sessionStorage.getItem('patience') || 1000; f.first = () => +sessionStorage.getItem('first') || 1; made = f; } });
+  });
+  // What is on the canvas against what the video has, both made small: how far apart a colour is on the average and for
+  // the whole picture together, of 255; and whether it lies exactly on the video, with one pixel for one of the screen's.
+  const look = () => page.evaluate(async () => {
+    const canvas = el('live-canvas'), small = (from, x, y, w, h) => {
+      const c = document.createElement('canvas');
+      c.width = 160; c.height = 90;
+      const to = c.getContext('2d', { willReadFrequently: true });
+      to.drawImage(from, x, y, w, h, 0, 0, 160, 90);
+      return to.getImageData(0, 0, 160, 90).data;
+    };
+    const is = { hidden: canvas.hidden, level: picture && picture.state.level, mode: picMode, paused: video.paused };
+    if (canvas.hidden) return is;
+    const [w, h] = picture.state.size, a = small(canvas, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h), b = small(video, 0, 0, video.videoWidth, video.videoHeight);
+    let apart = 0, sum = [0, 0, 0];
+    for (let i = 0; i < a.length; i++) if (i % 4 < 3) { apart += Math.abs(a[i] - b[i]); sum[i % 4] += a[i] - b[i]; }
+    const v = video.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+    return { ...is, apart: +(apart / (160 * 90 * 3)).toFixed(2), tint: Math.max(...sum.map(x => Math.abs(x) / (160 * 90))).toFixed(2),
+      over: Math.max(Math.abs(c.left - v.left), Math.abs(c.top - v.top), Math.abs(c.width - v.width), Math.abs(c.height - v.height)) < 0.1,
+      own: Math.abs(canvas.width - v.width * devicePixelRatio) < 1.01 && Math.abs(canvas.height - v.height * devicePixelRatio) < 1.01, shape: +(w / h).toFixed(2), size: `${w}x${h}` };
+  });
+  const right = s => !s.hidden && s.apart < 6 && s.tint < 1.5 && s.over && s.own;
+  const drawn = () => page.waitForFunction(() => picture && picture.state.level !== 'off' && !el('live-canvas').hidden, { timeout: 40000 }).then(() => true, () => false);
+  // The video stands still for a comparison: the two are read one after the other.
+  const still = async () => { await page.evaluate(() => video.pause()); await pause(700); };
+
+  await open();
+  check('LIVE-82 with one, the picture is drawn anew over the video', await drawn(), JSON.stringify(await look()));
+  await still();
+  let is = await look();
+  check('LIVE-82 the very picture the video has, in its colours, in the screen\'s own pixels', right(is), JSON.stringify(is));
+  check('LIVE-82 the standard of the three, without a choice made', is.mode === 'standard' && await visible(page, '#ctl-pic') && await page.$eval('#ctl-pic', e => e.getAttribute('aria-label')) === 'Picture enhancement: Standard');
+  check('LIVE-82 a press on the picture is still a press on the video', await page.evaluate(() => { const r = video.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === video; }));
+
+  // The line of three.
+  await page.mouse.move(600, 400);
+  await page.click('#ctl-pic');
+  await pause(300);
+  await page.screenshot({ path: path.join(OUT, 'shots', 'flows-replay-picture-1280.jpg'), type: 'jpeg', quality: 72 });
+  await noFindings(page, "the picture's line on a laptop");
+  check('LIVE-83 the key opens a line of three', (await page.$$eval('#pic-pick button', b => b.map(x => x.textContent))).join() === 'Off,Standard,Sharp' && await visible(page, '#pic-pick'));
+  await page.click('[data-pic=sharp]');
+  await pause(900);
+  is = await look();
+  check('LIVE-83 sharp while paused changes the picture that stands there', right(is) && is.mode === 'sharp', JSON.stringify(is));
+  await page.keyboard.press('Escape');
+  check('LIVE-83 Escape puts the line away', !(await visible(page, '#pic-pick')));
+  await page.click('#ctl-pic');
+  const t = await page.$eval('#live-video', e => e.getBoundingClientRect().top + 60);
+  await page.mouse.click(600, t);
+  await pause(500);
+  check('LIVE-83 a press beside it too, and does nothing else', !(await visible(page, '#pic-pick')) && await page.$eval('#live-video', e => e.paused));
+  await page.keyboard.press('KeyQ');
+  await pause(400);
+  is = await look();
+  check('LIVE-83 its key goes on to the next: off, and the video is as ever', is.hidden && is.mode === 'off' && await textOf(page, '#live-flash') === 'Picture enhancement: Off', JSON.stringify(is));
+  const before = asked.length;
+  await open();
+  await pause(1200);
+  check('LIVE-84 kept on the device: off, and nothing is fetched', (await look()).mode === 'off' && asked.length === before && await visible(page, '#ctl-pic'));
+  await page.keyboard.press('KeyQ');
+  check('LIVE-84 turned on again, it comes', await drawn() && asked.length === before + 1);
+
+  // What a viewer does with the video.
+  await still();
+  await page.evaluate(() => { video.currentTime = 40; });
+  await page.waitForFunction(() => !video.seeking && video.readyState > 2, { timeout: 15000 });
+  await pause(1500);
+  is = await look();
+  check('LIVE-85 another place while paused', right(is), JSON.stringify(is));
+  await page.setViewport({ width: 1000, height: 800 });
+  await pause(900);
+  is = await look();
+  check('LIVE-85 a narrower window while paused', right(is), JSON.stringify(is));
+  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 2 });
+  await pause(1200);
+  is = await look();
+  check('LIVE-85 a screen of twice as many pixels', right(is) && parseInt(is.size, 10) > 1400, JSON.stringify(is));
+  await page.setViewport({ width: 1280, height: 800 });
+  await page.evaluate(() => { video.playbackRate = 2; return video.play(); });
+  await pause(2500);
+  await still();
+  await page.evaluate(() => { video.playbackRate = 1; });
+  is = await look();
+  check('LIVE-85 played twice as fast', right(is), JSON.stringify(is));
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => document.fullscreenElement === stage, { timeout: 5000 }).catch(() => 0);
+  await pause(1200);
+  is = await look();
+  check('LIVE-85 the full screen, of another shape than the picture: all of it, in its own', right(is) && Math.abs(is.shape - 16 / 9) < 0.02, JSON.stringify(is));
+  await page.keyboard.press('KeyF');
+  await pause(900);
+  is = await look();
+  check('LIVE-85 and back', right(is), JSON.stringify(is));
+  const apart = await page.evaluate(async () => { try { await video.requestPictureInPicture(); } catch (e) { return String(e); } return ''; });
+  if (!apart) {
+    await pause(500);
+    check('LIVE-86 in a window of its own the video is as ever', (await look()).hidden);
+    await page.evaluate(() => document.exitPictureInPicture());
+    await pause(900);
+    is = await look();
+    check('LIVE-86 and drawn again when it is back', right(is), JSON.stringify(is));
+  }
+  // Another tab in front of it: nothing is drawn that nobody sees.
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); return video.play(); });
+  await pause(400);
+  const unseen = await page.evaluate(() => picture.state.drawn);
+  await pause(1200);
+  check('LIVE-86 nothing is drawn behind another tab', await page.evaluate(() => picture.state.drawn) === unseen);
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+  await still();
+  is = await look();
+  check('LIVE-86 and it is there when the tab is', right(is), JSON.stringify(is));
+
+  // The browser takes the graphics card away, and gives it back.
+  await page.evaluate(() => { window.card = el('live-canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); card.loseContext(); });
+  await pause(500);
+  check('LIVE-87 the graphics card taken away: the video as ever', (await look()).hidden);
+  await page.evaluate(() => card.restoreContext());
+  check('LIVE-87 given back: drawn again', await drawn());
+  await pause(500);
+  is = await look();
+  check('LIVE-87 and right', right(is), JSON.stringify(is));
+
+  // The details say what is really done.
+  await page.click('#ctl-stats');
+  await pause(300);
+  check('LIVE-88 the connection details say it, and the size it is brought to', new RegExp(`Picture enhancementStandard, ${is.size.replace('x', '×')}`).test(await textOf(page, '#live-stats')), await textOf(page, '#live-stats'));
+  // Every level, the networks too: what is right for one is right for all.
+  for (const [first, name] of [[2, 'quick'], [3, 'full']]) {
+    await page.evaluate(f => { sessionStorage.setItem('first', f); }, first);
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 2 });
+    await open();
+    const there = await page.waitForFunction(n => picture && picture.state.level === n, { timeout: 90000 }, name).then(() => true, () => false);
+    await still();
+    await pause(1500);
+    is = await look();
+    check(`LIVE-88 the picture is right with the networks (${name})`, there && right(is), JSON.stringify(is));
+  }
+  await page.setViewport({ width: 1280, height: 800 });
+
+  // Too slow a device: lighter, and then nothing, without a word. It plays on, and the choice stays what it was.
+  await page.evaluate(() => { sessionStorage.setItem('patience', '0.0001'); });
+  await open();
+  await page.waitForFunction(() => picture, { timeout: 10000 });
+  await pause(8000);
+  is = await look();
+  check('LIVE-89 too slow: the video as ever, and it plays on', is.hidden && !is.paused && is.mode === 'standard' && await page.$eval('#live-video', e => e.currentTime > 5), JSON.stringify(is));
+  await page.evaluate(() => { sessionStorage.removeItem('patience'); sessionStorage.removeItem('first'); localStorage.removeItem('opendmtq.picture'); });
+
+  // A browser told to save data: off until the viewer turns it on.
+  await page.evaluateOnNewDocument(() => { Object.defineProperty(Navigator.prototype, 'connection', { configurable: true, get: () => ({ saveData: true }) }); });
+  const then = asked.length;
+  await open();
+  await pause(1200);
+  check('LIVE-89 told to save data: off, nothing fetched, and there to turn on', (await look()).mode === 'off' && asked.length === then && await visible(page, '#ctl-pic'));
+  check('LIVE-89 no failed requests or script errors in all that', errors.length === 0, errors.slice(0, 5).join(' ; '));
+  await page.close();
+
+  // On a phone the line is as easy to reach, and on the picture.
+  const phone = await contexts.signed.newPage();
+  await phone.setViewport({ width: 360, height: 740, isMobile: true, hasTouch: true });
+  await phone.goto(`${P}/live.php?r=${key}`, { waitUntil: 'domcontentloaded' });
+  await phone.evaluate(() => { localStorage.setItem('opendmtq.picture', 'off'); });
+  await phone.reload({ waitUntil: 'domcontentloaded' });
+  await pause(2500);
+  await phone.evaluate(() => wake());
+  await phone.tap('#ctl-pic');
+  await pause(400);
+  const line = await phone.evaluate(() => { const a = picPick.getBoundingClientRect(), s = stage.getBoundingClientRect(); return { inside: a.left >= s.left && a.right <= s.right && a.top >= s.top, keys: [...picPick.querySelectorAll('button')].map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) }; });
+  await phone.screenshot({ path: path.join(OUT, 'shots', 'flows-replay-picture-360.jpg'), type: 'jpeg', quality: 72 });
+  await noFindings(phone, "the picture's line on a phone");
+  check('LIVE-83 on a phone the line lies on the picture, its keys wide enough for a finger', line.inside && line.keys.length === 3 && line.keys.every(([w, h]) => w >= 34 && h >= 34), JSON.stringify(line));
+  await phone.evaluate(() => { localStorage.removeItem('opendmtq.picture'); });
+  await phone.close();
+}
+
 // The owner's forms.
 // A name made of the characters HTML is written with, given by the owner's own rename on the Players page: every page
 // shows it as it is, escaped once (the live page said "Sena&#039;s &amp; ..." where t() escaped what h() had escaped
@@ -4299,6 +4512,7 @@ async function myPage(contexts) {
     await signInForms(contexts);
     await portalFlows(contexts);
     await replayFlows(contexts);
+    await pictureFlows(contexts);
     // Before the admin flows: their song hidden and shown again rebuilds the catalog from the stand-in game files, which
     // have none of the items run.sh's stand-in catalog gives a player's page.
     await gameFlows(contexts);
