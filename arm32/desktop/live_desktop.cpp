@@ -54,6 +54,7 @@ void desktop_live_paused(bool) {}
 
 #include "live_state.h"
 #include "live_notice.h"
+#include "live_picture.h"
 #include "mixer.h"
 
 #include <cstdlib>
@@ -83,6 +84,8 @@ void control_main() {
     const Nanos started = now_ns();
     Nanos next_poll = 0;
     bool was_on = false;
+    // Which broadcast the pictures are of.
+    Broadcasts broadcasts;
     // The number of the last notice shown (live_notice.h notice_of): each new one shows once, a repeat never.
     int last_notice = 0;
     // Asks in a row without an answer while on air, and whether the server was said to be gone (reach_notice).
@@ -96,6 +99,9 @@ void control_main() {
         const Nanos now = now_ns();
         const bool away = now - g_last_swap.load(std::memory_order_relaxed) > kAwayAfter;
         const bool want_now = g_on.load() && !away && !g_gave_up.load() && !g_paused.load();
+        // Its number before the pictures are wanted: the render thread reads it as it begins.
+        if (want_now) broadcasts.sending(now);
+        g_broadcast.store(broadcasts.number());
         if (g_want.load() != want_now) g_want.store(want_now);
         // Away from the screen: nothing to send. The next request goes out as soon as the game is back.
         if (away) {
@@ -152,6 +158,7 @@ void control_main() {
         }
         // Gone off: the stream's end once its last segments are out, and the top step for the next time.
         if (was_on && !state.on) g_link.end_stream();
+        broadcasts.answered(state.on);
         g_on.store(state.on);
         was_on = state.on;
         // A ban, as a newer server says it in every answer: its notice stays over the game for as long as the server

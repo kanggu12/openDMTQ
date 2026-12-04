@@ -17,9 +17,12 @@ using player::own_gl::gl;
 // made another size, and its colours always, which are half as wide and high as it.
 constexpr float kSharper = 0.5f, kSharperColours = 0.5f;
 // The most of the graphics card's time the pictures may take. A card that takes more for them gets the quick way, as it was
-// before there was a better one: the game's frames come first.
+// before there was a better one: the game's frames come first. For the broadcast it is in alone (g_last_broadcast): the card may
+// have been busy with something else. It stays when the capture starts over or has another context, so that a slow card tries
+// the better way once a broadcast.
 constexpr double kMostOfTheCard = 0.08;
 bool g_quick = false;
+int g_last_broadcast = 0;
 // The values between the two draws run over both ends (the kernel's lobes): written down with this much room around them.
 constexpr float kRoom = 0.125f;
 
@@ -186,6 +189,13 @@ bool PictureMaker::make() {
     return true;
 }
 
+void PictureMaker::judge_anew() {
+    timer.begin_anew();
+    looked_ms = 0;
+    looked = 0;
+    slow = 0;
+}
+
 // A texture with a framebuffer drawing into it. False when the driver will not.
 bool PicturePlanes::Target::make(int w, int h, GLenum format, GLenum filter) {
     const auto& g = gl();
@@ -204,8 +214,9 @@ bool PicturePlanes::Target::make(int w, int h, GLenum format, GLenum filter) {
     return g.glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 
-bool PicturePlanes::make(int source_width, int source_height, int width, int height, int fps) {
+bool PicturePlanes::make(int source_width, int source_height, int width, int height, int fps, int broadcast) {
     fps_ = fps;
+    broadcast_ = broadcast;
     source_width_ = source_width;
     source_height_ = source_height;
     bool ok = true;
@@ -233,6 +244,12 @@ void PicturePlanes::copy(GLuint from, int w, int h, const Target& to, GLenum fil
 
 void PicturePlanes::draw(PictureMaker& maker, GLuint frame) {
     const auto& g = gl();
+    // Another broadcast than the last picture's: the better way again, and the card judged by these pictures alone.
+    if (broadcast_ != g_last_broadcast) {
+        g_last_broadcast = broadcast_;
+        g_quick = false;
+        maker.judge_anew();
+    }
     const bool scaled = frame_.texture != 0, fine = scaled && !g_quick;
     if (fine) {
         // Not timed at all: not known to be quick enough.
@@ -290,7 +307,7 @@ void PicturePlanes::draw(PictureMaker& maker, GLuint frame) {
     maker.slow = each * fps_ / 1000 > kMostOfTheCard ? maker.slow + 1 : 0;
     if (maker.slow < 2) return;
     g_quick = true;
-    log("player: live: the graphics card takes %.2f ms for a picture, %d a second: made the quick way from now on", each, fps_);
+    log("player: live: the graphics card takes %.2f ms for a picture, %d a second: made the quick way for the rest of this broadcast", each, fps_);
 }
 
 void PicturePlanes::end() {

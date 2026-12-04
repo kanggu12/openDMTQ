@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 
 // The host's OpenGL ES, as src/gl_bridge.h has it; declared here alone, so that a check can do without the runtime.
 namespace arm32 {
@@ -161,6 +162,11 @@ struct Timer {
     void forget() {
         ms = longest = 0;
         swaps = 0;
+    }
+    // The same, and what is not read yet counts no more either: the next time is one of work begun after this.
+    void begin_anew() {
+        forget();
+        std::fill(std::begin(waits), std::end(waits), false);
     }
     void begin() {
         if (!query[0]) queries().gen(kRing, query);

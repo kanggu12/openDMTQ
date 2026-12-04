@@ -49,6 +49,7 @@ inline std::atomic<bool> g_enabled{false};  // a server address, not turned off
 inline std::atomic<Nanos> g_last_swap{0};   // when the game last swapped
 inline std::atomic<bool> g_want{false};     // pictures and sound are to be sent right now
 inline std::atomic<bool> g_on{false};       // the server has live view on for this player
+inline std::atomic<int> g_broadcast{0};     // which broadcast the pictures are of, set before they are wanted (live_picture.h)
 inline std::atomic<bool> g_gave_up{false};  // this PC cannot do it: the server is still asked, for notices
 inline std::atomic<bool> g_paused{false};   // the game is held still behind the player's menu: nothing is sent meanwhile
 inline std::atomic<bool> g_warm_due{false};  // the server has answered: the render thread makes the conversion's program (warm_up)

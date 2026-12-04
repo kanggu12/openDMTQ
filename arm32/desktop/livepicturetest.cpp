@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -30,19 +31,28 @@ void* driver(const char* name) {
     return p ? p : get ? get(name) : nullptr;
 }
 
-// What the maker hears the card took for a picture, in milliseconds. None at all: it makes them the better way, however slow
-// the computer is. Less than nothing: the card's own time.
+// What the card is to have taken for the next picture, in milliseconds. None at all: the maker makes them the better way, however
+// slow the computer is. Less than nothing: the card's own time.
 double g_card_ms = 0;
-// Between the maker and the driver: whether a picture's time is there yet, and the time.
+// Between the maker and the driver. Only a picture made the better way is timed: how many were, and the time of each by its query.
+int g_timed = 0;
+std::map<GLuint, double> g_given;
+void GL_APIENTRY time_begins(GLenum what, GLuint query) {
+    static const auto own = reinterpret_cast<PFNGLBEGINQUERYEXTPROC>(driver("glBeginQueryEXT"));
+    ++g_timed;
+    g_given[query] = g_card_ms;
+    own(what, query);
+}
+// Whether a picture's time is there yet, and the time.
 void GL_APIENTRY time_there(GLuint query, GLenum what, GLuint* there) {
     static const auto own = reinterpret_cast<PFNGLGETQUERYOBJECTUIVEXTPROC>(driver("glGetQueryObjectuivEXT"));
-    if (g_card_ms < 0) own(query, what, there);
+    if (g_given[query] < 0) own(query, what, there);
     else *there = 1;
 }
 void GL_APIENTRY time_taken(GLuint query, GLenum what, GLuint64* ns) {
     static const auto own = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(driver("glGetQueryObjectui64vEXT"));
-    if (g_card_ms < 0) own(query, what, ns);
-    else *ns = static_cast<GLuint64>(g_card_ms * 1e6);
+    if (g_given[query] < 0) own(query, what, ns);
+    else *ns = static_cast<GLuint64>(g_given[query] * 1e6);
 }
 
 }  // namespace
@@ -50,6 +60,7 @@ void GL_APIENTRY time_taken(GLuint query, GLenum what, GLuint64* ns) {
 // What the picture's making asks of the player.
 namespace arm32 {
 void* gl_proc(const char* name) {
+    if (!std::strcmp(name, "glBeginQueryEXT")) return reinterpret_cast<void*>(&time_begins);
     if (!std::strcmp(name, "glGetQueryObjectuivEXT")) return reinterpret_cast<void*>(&time_there);
     if (!std::strcmp(name, "glGetQueryObjectui64vEXT")) return reinterpret_cast<void*>(&time_taken);
     return driver(name);
@@ -65,6 +76,7 @@ void log(const char* format, ...) {
 
 namespace {
 
+using arm32::desktop_live::Broadcasts;
 using arm32::desktop_live::PictureMaker;
 using arm32::desktop_live::PicturePlanes;
 using Bytes = std::vector<std::uint8_t>;
@@ -206,7 +218,7 @@ Bytes made(PictureMaker& maker, const Bytes& rgba, int sw, int sh, int w, int h,
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     PicturePlanes planes;
     Bytes out(at(w, 0, h) * 3 / 2);
-    if (planes.make(sw, sh, w, h, 30)) {
+    if (planes.make(sw, sh, w, h, 30, 0)) {
         planes.draw(maker, framebuffer);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, planes.luma_framebuffer());
         glReadPixels(0, 0, w / 4, h, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
@@ -229,11 +241,10 @@ Bytes made(PictureMaker& maker, const Bytes& rgba, int sw, int sh, int w, int h,
     return out;
 }
 
-// A broadcast's first `most` pictures from a small frame, so many a second, with `took` the time heard at the nth: after how
-// many of them the maker goes over to the quick way, 0 if it does not. From there on the card has nothing to do, and the way is
-// to stay the quick one: less than 0 if it does not.
+// `most` pictures of this broadcast from a small frame, so many a second, with `took` the card's time for the nth: how many of
+// them were made the better way, from the first on. Less than 0 if one was after a quick one. `high`: the pictures' height.
 template <typename Took>
-int quick_after(PictureMaker& maker, int fps, int most, Took took) {
+int better(PictureMaker& maker, int broadcast, int fps, int most, Took took, int high = 72) {
     GLFN(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers);
     GLFN(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer);
     GLFN(PFNGLGENTEXTURESPROC, glGenTextures);
@@ -250,28 +261,54 @@ int quick_after(PictureMaker& maker, int fps, int most, Took took) {
     glGenFramebuffers(1, &framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-    // Nothing known of the card yet, as in a context that is new.
-    maker.timer = {};
-    maker.looked_ms = 0, maker.looked = 0, maker.slow = 0;
-    PicturePlanes::set_quick(false);
     PicturePlanes planes;
-    int after = 0;
-    if (planes.make(192, 108, 128, 72, fps)) {
+    int made = 0, last = 0;
+    if (planes.make(192, 108, high * 16 / 9, high, fps, broadcast)) {
         for (int n = 1; n <= most; ++n) {
-            g_card_ms = after ? 0 : took(n);
+            const int before = g_timed;
+            g_card_ms = took(n);
             planes.draw(maker, framebuffer);
-            if (!after && PicturePlanes::quick()) after = n;
+            if (g_timed != before) ++made, last = n;
             // The card done with them, as it is between a game's frames: its own times are there when they are asked for.
             if (n % 10 == 0) glFinish();
         }
     }
-    const bool stayed = !after || PicturePlanes::quick();
     planes.end();
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteTextures(1, &texture);
     g_card_ms = 0;
-    PicturePlanes::set_quick(false);
-    return stayed ? after : -after;
+    return made == last ? made : -made;
+}
+
+// Which broadcast it is, by the server's answers and the pictures that go out, a look a second.
+void broadcast_checks() {
+    Broadcasts which;
+    std::int64_t second = 1000;
+    const auto send = [&](int seconds) {
+        for (; seconds > 0; --seconds) which.sending(++second * 1000000000);
+        return which.number();
+    };
+    which.answered(false);
+    which.answered(true);
+    const int one = send(60);
+    // A server that does not answer says nothing, and the pictures go on being made; one that does says the same again.
+    which.answered(true);
+    const bool line = send(600) == one;
+    // The window minimised for four minutes, and for six, after which the server has closed the recording.
+    second += 240;
+    const bool pause = send(60) == one;
+    second += 360;
+    const int two = send(60);
+    // Turned off, and on again at once, or an hour later.
+    which.answered(false);
+    which.answered(true);
+    const int three = send(60);
+    which.answered(false);
+    second += 3600;
+    which.answered(true);
+    const int four = send(60);
+    check(line && pause, "a lost line and a pause are no new broadcast");
+    check(two == one + 1 && three == two + 1 && four == three + 1, "five minutes without a picture end one, and so does the server");
 }
 
 }  // namespace
@@ -374,25 +411,47 @@ int main(int argc, char** argv) {
         std::printf("     a picture takes %.3f ms\n", ms);
     }
 
-    // Which of the two a card gets: the quick one for good once the pictures take over 8 % of its time, and never below that.
+    // Which of the two a card gets: the quick one to the end of the broadcast once the pictures take over 8 % of its time, and never
+    // below that.
     struct Card {
         int fps;
         double ms;
         bool enough;
     };
+    int broadcast = 0;
     for (const Card& c : {Card{30, 2.6, true}, Card{30, 2.7, false}, Card{60, 1.3, true}, Card{60, 1.4, false}, Card{30, 100, false}}) {
-        const int after = quick_after(maker, c.fps, 300, [&c](int) { return c.ms; });
+        const int n = better(maker, ++broadcast, c.fps, 300, [&c](int) { return c.ms; });
         char said[192];
-        std::snprintf(said, sizeof said, "%.1f ms for a picture, %d a second: %s (%d)", c.ms, c.fps,
-                      c.enough ? "a card that has the time makes them the better way for good" : "one that has not goes over to the quick way, and stays", after);
+        std::snprintf(said, sizeof said, "%.1f ms for a picture, %d a second: %s (%d of 300 the better way)", c.ms, c.fps,
+                      c.enough ? "a card that has the time makes them the better way for good" : "one that has not goes over to the quick way, and stays", n);
         // Its times come 64 pictures late, and it is judged by twice thirty of them.
-        check(c.enough ? after == 0 : after > 0 && after <= 150, said);
+        check(c.enough ? n == 300 : n > 0 && n <= 150, said);
     }
     // One that takes long now and then, as with another program's work in between.
-    check(quick_after(maker, 30, 450, [](int n) { return n % 90 == 0 ? 100.0 : 0.5; }) == 0, "a picture that takes long now and then changes nothing");
+    check(better(maker, ++broadcast, 30, 450, [](int n) { return n % 90 == 0 ? 100.0 : 0.5; }) == 450, "a picture that takes long now and then changes nothing");
     // The card's own time, with none given: so many a second that no card could.
-    const int own = quick_after(maker, 1000000, 400, [](int) { return -1.0; });
-    check(own > 0, "what the card itself takes is what counts (after " + std::to_string(own) + " pictures)");
+    const int own = better(maker, ++broadcast, 1000000, 400, [](int) { return -1.0; });
+    check(own > 0 && own < 400, "what the card itself takes is what counts (" + std::to_string(own) + " of 400 the better way)");
+
+    // A broadcast is one try. The card busy with something else in the first: the next one has the better way from its first
+    // picture on, and the times that were not read yet are none of its own.
+    const auto weak = [](int) { return 2.7; };
+    const auto strong = [](int) { return 0.5; };
+    const int busy = better(maker, ++broadcast, 30, 300, weak), free = better(maker, ++broadcast, 30, 300, strong);
+    check(busy > 0 && busy <= 150 && free == 300,
+          "the next broadcast tries the better way again (" + std::to_string(busy) + ", then " + std::to_string(free) + " of 300)");
+    // A weak card in the next: as long as in the first, and no more in what is left of it.
+    const int again = better(maker, ++broadcast, 30, 300, weak);
+    check(again == busy, "a weak card goes over once in each broadcast (" + std::to_string(again) + " of 300 the better way)");
+    // The same one begun anew, as after a quality step or with another window: nothing is tried again, even by a card that has the
+    // time now.
+    const int anew = better(maker, broadcast, 30, 300, strong, 54);
+    check(anew == 0, "a broadcast that begins anew is the same one (" + std::to_string(anew) + " of 300 the better way)");
+    // And begun anew while the card is still being judged: the pictures before count.
+    const int first = better(maker, ++broadcast, 30, 100, weak), rest = better(maker, broadcast, 30, 300, weak, 54);
+    check(first == 100 && first + rest == busy, "nor does it take a weak card longer (" + std::to_string(first) + ", then " + std::to_string(rest) + " the better way)");
+
+    broadcast_checks();
     check(glGetError() == GL_NO_ERROR, "no error of OpenGL's");
     std::printf("%d checks\n%s\n", g_checks, g_failed ? "SOME CHECKS FAILED" : "ALL CHECKS PASSED");
     return g_failed ? 1 : 0;

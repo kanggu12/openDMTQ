@@ -284,7 +284,7 @@ bool begin_capture(Capture& c, EGLDisplay d, EGLContext context, EGLSurface s, i
     c.source_height = source_height;
     picture_size(source_width, source_height, step_height(step()), &c.width, &c.height);
     c.fps = step_fps(step());
-    bool ok = c.planes.make(source_width, source_height, c.width, c.height, c.fps);
+    bool ok = c.planes.make(source_width, source_height, c.width, c.height, c.fps, g_broadcast.load());
     // The programs, unless warm_up or a capture before made them in this context.
     if (ok) program_ns = make_conversion(context);
     ok = ok && g_conversion.context == context;
