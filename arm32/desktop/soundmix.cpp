@@ -175,6 +175,8 @@ enum DeviceCall { kOpenDevice, kCreateContext, kDeviceCallCount };
 const char* const kDeviceNames[kDeviceCallCount] = {"alcOpenDevice", "alcCreateContext"};
 gaddr g_device_original[kDeviceCallCount] = {};
 gaddr g_get_string = 0, g_get_integerv = 0;
+// The library's setting of the resampler a source is made with, 0 where it shares none out.
+gaddr g_default_resampler = 0;
 
 // A string of guest memory, up to its end or `max` bytes; "" where it cannot be read.
 std::string guest_text(gaddr at, std::uint32_t max = 256) {
@@ -217,10 +219,34 @@ std::string attributes_text(gaddr list) {
     return out.empty() ? "none" : out;
 }
 
+// The library's resampler for sounds at another rate than its own, from linear to cubic (openal_rate.h): its setting is a
+// word the library shares out by name and gives each source made from then on.
+void better_resampler() {
+    if (!g_default_resampler || !g().proc.mem.readable(g_default_resampler, 4)) return;
+    std::uint32_t& kind = *g().proc.mem.ptr<std::uint32_t>(g_default_resampler);
+    if (kind != audio::kLinearResampler) return;
+    kind = audio::kCubicResampler;
+    jvm::log("player: sound: the game's OpenAL resamples with its cubic filter (it had its linear one)");
+}
+
+// The device as it was opened, put to floats before its thread starts: only where every word checked is what the open of
+// that library leaves there; a library laid out otherwise keeps its 16-bit samples.
+bool float_device(gaddr device, const std::string& name) {
+    if (name != audio::kAudioTrackDevice) return false;
+    for (const audio::OpenAlDeviceWord& w : audio::kOpenedDevice) {
+        if (!g().proc.mem.readable(device + w.at, 4) || *g().proc.mem.ptr<std::uint32_t>(device + w.at) != w.value) return false;
+    }
+    *g().proc.mem.ptr<std::uint32_t>(device + audio::kSampleKindAt) = audio::kFloatSamples;
+    audio::g_openal_floats.store(true);
+    return true;
+}
+
 // alcOpenDevice(name): the game's own, said with the name it asked for and the device it got.
 std::uint64_t on_open_device(Thread& t) {
     const gaddr asked = t.arg(0);
     const gaddr device = static_cast<gaddr>(t.call(g_device_original[kOpenDevice], {asked}));
+    // The library has read its settings by now, and no source is made yet.
+    if (device) better_resampler();
     const std::string want = asked ? "\"" + guest_text(asked) + "\"" : "of its own choosing";
     if (device) jvm::log("player: sound: the game's OpenAL asked for the device %s and opened \"%s\"", want.c_str(), device_name(t, device).c_str());
     else jvm::log("player: sound: the game's OpenAL asked for the device %s and opened none", want.c_str());
@@ -254,7 +280,9 @@ std::uint64_t on_create_context(Thread& t) {
             *g().proc.mem.ptr<std::uint32_t>(copy + static_cast<gaddr>(given.size()) * 4) = 0;
         }
     }
+    const bool floats = float_device(device, name);
     const std::uint64_t context = t.call(g_device_original[kCreateContext], {device, copy ? copy : list});
+    if (floats) jvm::log("player: sound: the game's OpenAL mixes to 32-bit floats, its sums over full scale kept");
     if (copy) {
         jvm::log("player: sound: the game's OpenAL made a context on \"%s\" (attributes: %s), asked for %u Hz as on a phone (attributes: %s): "
                  "it mixes at %d Hz",
@@ -571,6 +599,7 @@ void soundmix_library_loaded(const std::string& name, gaddr handle) {
     }
     g_get_string = g().dlsym(handle, "alcGetString");
     g_get_integerv = g().dlsym(handle, "alcGetIntegerv");
+    g_default_resampler = g().dlsym(handle, "DefaultResampler");
     if (devices && g_get_string && g_get_integerv) {
         for (int i = 0; i < kDeviceCallCount; ++i) {
             g_device_original[i] = device_at[i];

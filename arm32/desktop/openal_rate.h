@@ -7,8 +7,16 @@
 // AudioTrack device, and at 22,050 Hz everything above 11 kHz of the game's 44.1 kHz samples was gone: the top octave
 // of every song. The player gives the game's context on that device the rate a phone mixes at, so the PC mixes as a
 // phone does and its own resampler takes the sound to the device's rate from there.
+//
+// What its AudioTrack device mixes to: 16-bit integers, which the device's open sets too, and which cut a sum louder than
+// full scale off at full scale (a song made as loud as it goes, with its key sounds on it). The library mixes in floats
+// and can write them as they are, and the player's mixer takes them: the device is put to floats before its thread
+// starts, and what is over full scale is held down where the whole is known (sound_mix.h, Limiter). Its resampler for
+// sounds at another rate than its own (the menus' music, at 48,000 Hz) is put from linear to its cubic one, the best it
+// has: the linear one takes some of the top away and puts a fold of it back as noise.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -20,6 +28,21 @@ constexpr std::uint32_t kAlcFrequency = 0x1007;
 constexpr std::uint32_t kPhoneOpenAlRate = 44100;
 // The name OpenAL Soft gives its AudioTrack device.
 inline const char* const kAudioTrackDevice = "Android Legacy";
+
+// The library's device as its AudioTrack output's open leaves it (OpenAL Soft 1.13's ALCdevice on 32-bit ARM): the words
+// of its rate, its blocks in hand, its channels and its samples' kind, and what they are then.
+struct OpenAlDeviceWord {
+    std::uint32_t at, value;
+};
+constexpr OpenAlDeviceWord kOpenedDevice[] = {{0x10, 22050}, {0x18, 1}, {0x1c, 0x1501}, {0x20, 0x1402}};
+// Where the samples' kind is, and the value that means 32-bit floats (alc.h's ALC_FLOAT_SOFT).
+constexpr std::uint32_t kSampleKindAt = 0x20, kFloatSamples = 0x1406;
+// The library's resamplers as its own setting numbers them.
+constexpr std::uint32_t kLinearResampler = 1, kCubicResampler = 2;
+
+// The next AudioTrack of OpenAL's is to carry floats: set before the device's thread starts, taken by that thread when it
+// asks for the smallest buffer (audio.cpp), which it does once, first.
+inline std::atomic<bool> g_openal_floats{false};
 
 // The attributes for the game's context on `device`, as pairs without the list's closing 0: on OpenAL's AudioTrack
 // device the game's own with the phone's rate in place of a rate it asked for (or after them when it asked for none);

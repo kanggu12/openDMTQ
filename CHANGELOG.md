@@ -37,6 +37,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   grade (in Korean, 등급).
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
+- The PC client's sound is cleaner where a song is loudest: what its notes add over full scale is held under it, where it was cut
+  off before, which buzzed. Sounds kept at a lower rate than the rest lose less of their top, and a volume or the equaliser
+  moved during a song makes no click ([the sound](docs/architecture.md#the-sound)).
 - The browser's Back, a phone's too, closes the sheet that is open on an admin page. Before, it left the page.
 - **Start a new season** on the Server page (`./opendmtq delete-data database`; before, **Players, scores and accounts**)
   deletes the players with their records and the site's accounts, and nothing the owner set up. Before, the chats' webhooks,

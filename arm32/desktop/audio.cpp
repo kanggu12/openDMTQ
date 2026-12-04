@@ -7,6 +7,7 @@
 // asked for: a write waits while it is full, which keeps the game's audio threads to the sound card's clock as on a
 // phone.
 #include "mixer.h"
+#include "openal_rate.h"
 #include "player.h"
 
 #include <algorithm>
@@ -69,6 +70,12 @@ public:
 
 Track& track(Call& c) { return c.self_as<Track>(); }
 
+// OpenAL's thread, whose AudioTrack carries floats though it is made for 16-bit samples (openal_rate.h): from its question
+// for the smallest buffer to the track it makes with the answer.
+thread_local bool t_floats = false;
+// A stereo frame of floats.
+constexpr jint kFloatFrame = 8;
+
 // Writes `bytes` bytes of the track's frames: all of them are taken, once the buffer has room for them.
 Value write(Call& c, const void* data, jint bytes) {
     Track& t = track(c);
@@ -101,7 +108,8 @@ void define_track() {
     // The smallest buffer: 20 ms, a desktop sound card's period.
     c.static_method("getMinBufferSize", "(III)I", [](Call& c) {
         if (c.i(0) <= 0) return Value::I(kErrorBadValue);
-        return Value::I(c.i(0) / 50 * frame_bytes(c.i(1), c.i(2)));
+        if (audio::g_openal_floats.exchange(false)) t_floats = true;
+        return Value::I(c.i(0) / 50 * (t_floats ? kFloatFrame : frame_bytes(c.i(1), c.i(2))));
     });
     // The mixer's rate, which a track at it plays without resampling.
     c.static_method("getNativeOutputSampleRate", "(I)I", [](Call&) { return Value::I(audio::Mixer::get().rate()); });
@@ -112,6 +120,12 @@ void define_track() {
         t.config = c.i(2);
         t.format = c.i(3);
         t.bytes_per_frame = frame_bytes(t.config, t.format);
+        // OpenAL's own, put to floats: AudioFormat's number for them.
+        if (t_floats) {
+            t_floats = false;
+            t.format = 4;
+            t.bytes_per_frame = kFloatFrame;
+        }
         std::size_t capacity = static_cast<std::size_t>(std::max<jint>(c.i(4), t.bytes_per_frame) / t.bytes_per_frame);
         std::string name = "AudioTrack " + std::to_string(++g_tracks);
         auto s = audio::Mixer::get().open(t.rate, channel_count(t.config), encoding_of(t.format), capacity, name);

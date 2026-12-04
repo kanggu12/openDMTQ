@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace player::audio {
 
@@ -77,13 +78,14 @@ struct Levels {
     EqBands bands() const { return preset_bands(eq, custom); }
 };
 
-// One biquad's coefficients (normalised: a0 is 1) and its two samples of state per channel.
+// One biquad's coefficients (normalised: a0 is 1) and its two samples of state per channel. Doubles: at 192 kHz a filter
+// at 120 Hz has its poles so near 1 that floats' rounding, fed back through them, is noise of its own.
 struct Biquad {
-    float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
     // Direct form I's past: x[n-1], x[n-2], y[n-1], y[n-2] for each of two channels.
-    float x1[2] = {}, x2[2] = {}, y1[2] = {}, y2[2] = {};
-    float run(int c, float x) {
-        const float y = b0 * x + b1 * x1[c] + b2 * x2[c] - a1 * y1[c] - a2 * y2[c];
+    double x1[2] = {}, x2[2] = {}, y1[2] = {}, y2[2] = {};
+    double run(int c, double x) {
+        const double y = b0 * x + b1 * x1[c] + b2 * x2[c] - a1 * y1[c] - a2 * y2[c];
         x2[c] = x1[c];
         x1[c] = x;
         y2[c] = y1[c];
@@ -118,11 +120,11 @@ inline Biquad shelf(double rate, double freq, double db, bool low) {
         a2 = (A + 1) - (A - 1) * cw - sa;
     }
     Biquad q;
-    q.b0 = static_cast<float>(b0 / a0);
-    q.b1 = static_cast<float>(b1 / a0);
-    q.b2 = static_cast<float>(b2 / a0);
-    q.a1 = static_cast<float>(a1 / a0);
-    q.a2 = static_cast<float>(a2 / a0);
+    q.b0 = b0 / a0;
+    q.b1 = b1 / a0;
+    q.b2 = b2 / a0;
+    q.a1 = a1 / a0;
+    q.a2 = a2 / a0;
     return q;
 }
 inline Biquad peak(double rate, double freq, double db, double octaves) {
@@ -132,11 +134,11 @@ inline Biquad peak(double rate, double freq, double db, double octaves) {
     const double alpha = sw * std::sinh(std::log(2.0) / 2.0 * octaves * w0 / sw);
     const double a0 = 1 + alpha / A;
     Biquad q;
-    q.b0 = static_cast<float>((1 + alpha * A) / a0);
-    q.b1 = static_cast<float>((-2 * cw) / a0);
-    q.b2 = static_cast<float>((1 - alpha * A) / a0);
-    q.a1 = static_cast<float>((-2 * cw) / a0);
-    q.a2 = static_cast<float>((1 - alpha / A) / a0);
+    q.b0 = (1 + alpha * A) / a0;
+    q.b1 = (-2 * cw) / a0;
+    q.b2 = (1 - alpha * A) / a0;
+    q.a1 = (-2 * cw) / a0;
+    q.a2 = (1 - alpha / A) / a0;
     return q;
 }
 
@@ -158,7 +160,7 @@ public:
         copy_coefficients(high_, high);
         // The most a band raises, taken off the whole first.
         const int most = std::max({0, b.low, b.mid, b.high});
-        pre_ = static_cast<float>(std::pow(10.0, -most / 20.0));
+        pre_ = std::pow(10.0, -most / 20.0);
         bands_ = b;
     }
     // Runs `frames` stereo frames in place.
@@ -166,17 +168,17 @@ public:
         if (flat_) return;
         for (std::size_t i = 0; i < frames; ++i) {
             for (int c = 0; c < 2; ++c) {
-                float x = stereo[i * 2 + static_cast<std::size_t>(c)] * pre_;
+                double x = static_cast<double>(stereo[i * 2 + static_cast<std::size_t>(c)]) * pre_;
                 x = low_.run(c, x);
                 x = mid_.run(c, x);
                 x = high_.run(c, x);
-                stereo[i * 2 + static_cast<std::size_t>(c)] = x;
+                stereo[i * 2 + static_cast<std::size_t>(c)] = static_cast<float>(x);
             }
         }
     }
     bool flat() const { return flat_; }
     EqBands bands() const { return bands_; }
-    float headroom() const { return pre_; }
+    float headroom() const { return static_cast<float>(pre_); }
 
 private:
     static void copy_coefficients(Biquad& to, const Biquad& from) {
@@ -187,9 +189,62 @@ private:
         to.a2 = from.a2;
     }
     bool flat_ = true;
-    float pre_ = 1;
+    double pre_ = 1;
     EqBands bands_;
     Biquad low_, mid_, high_;
+};
+
+// Holds a mix that is louder than full scale under it by turning it down around its peaks, where cutting the peaks off
+// (as a phone's mixer does) puts a buzz on them: many key sounds at once over a song made as loud as full scale allows,
+// a band raised, and the peaks between the samples of a loud song, which come out when it is brought to the device's
+// rate. The gain falls to what a peak needs over the millisecond before it, as far as that is within the frames given
+// (the mixer gives a period at a time, and waits for none after it: the limiter adds no delay), and comes back after it.
+// Frames that stay within full scale while nothing is held down pass as they are, bit for bit.
+class Limiter {
+public:
+    explicit Limiter(int rate) : fall_(static_cast<float>(1.0 / (kFallMs * rate / 1000.0))), back_(static_cast<float>(1.0 - std::exp(-1000.0 / (kBackMs * rate)))) {}
+    // Runs `frames` stereo frames in place; how many samples were over full scale.
+    std::size_t run(float* stereo, std::size_t frames) {
+        // The loudest of the two channels says the gain of both, so that the stereo picture stays where it was.
+        float most = 0;
+        for (std::size_t i = 0; i < frames * 2; ++i) most = std::max(most, std::fabs(stereo[i]));
+        if (most <= kFull && gain_ >= kWhole) {
+            gain_ = 1;
+            return 0;
+        }
+        std::size_t over = 0;
+        need_.resize(frames);
+        // Backwards: what each frame needs, and the way down to what comes after it.
+        float ahead = 1;
+        for (std::size_t i = frames; i-- > 0;) {
+            const float loud = std::max(std::fabs(stereo[i * 2]), std::fabs(stereo[i * 2 + 1]));
+            over += static_cast<std::size_t>(std::fabs(stereo[i * 2]) > 1.0f) + static_cast<std::size_t>(std::fabs(stereo[i * 2 + 1]) > 1.0f);
+            ahead = std::min({1.0f, ahead + fall_, loud > kFull ? kFull / loud : 1.0f});
+            need_[i] = ahead;
+        }
+        // Forwards: back up slowly, never above what is needed.
+        for (std::size_t i = 0; i < frames; ++i) {
+            gain_ = std::min(need_[i], gain_ + (1.0f - gain_) * back_);
+            stereo[i * 2] *= gain_;
+            stereo[i * 2 + 1] *= gain_;
+            least_ = std::min(least_, gain_);
+        }
+        return over;
+    }
+    // The least gain since the last look (1: nothing was held down).
+    float take_least() {
+        const float l = least_;
+        least_ = 1;
+        return l;
+    }
+
+private:
+    // Just under full scale, so that a device's integers do not step over it; a gain so near 1 that it is 1.
+    static constexpr float kFull = 0.9995f, kWhole = 0.99995f;
+    // The way down from full to nothing, and the time back up (to a third of the rest).
+    static constexpr double kFallMs = 2, kBackMs = 60;
+    float fall_, back_, gain_ = 1, least_ = 1;
+    std::vector<float> need_;
 };
 
 }  // namespace player::audio

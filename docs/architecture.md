@@ -776,6 +776,9 @@ change in either is the other's next time it looks.
   shelf at 120 Hz, a peak at 1 kHz an octave and a half wide and a high shelf at 6 kHz, each -12 to +12 dB. A raised
   band takes the same off the whole first, so the sound never clips where it was full; it costs about a microsecond of
   the mixer's 5 ms periods.
+
+  A volume and an equaliser that move go to their new place over 5 to 20 ms, frame by frame, so nothing clicks where a
+  control is moved or a panel sets one.
 - **The device:** Windows' default output, which the game follows when Windows changes it mid-game, or one chosen.
 - **Shared or Exclusive.** Shared plays alongside other programs' sound. Exclusive (WASAPI's exclusive mode) takes the
   device for the game alone and has the least delay, with buffers of the device's own period (3 ms on a device that
@@ -804,6 +807,13 @@ The game mixes its sound at 44.1 kHz, as on every phone. On a phone the game's O
 mixes at that rate. A PC has no OpenSL ES, and the game's other device would mix at 22.05 kHz, cutting everything above
 11 kHz: the player asks it for 44.1 kHz instead. Measured on a song under Wine: from 11 to 17 kHz within 2 dB of the
 song's own sample against its 1 to 4 kHz, where 0.10.0's was about 35 dB down.
+
+The game's songs are made as loud as they go, and the notes' sounds come on top: the sum goes over full scale hundreds of
+times in a song (394 to 1,830 samples a minute and a half in the songs measured, 5 dB over at the most). The game's own
+OpenAL cuts that off at 16 bits, a buzz 16 dB under the sound. On the PC it hands the player its sum whole, as 32-bit
+floats, and the mixer turns it down around each peak, with no delay of its own (`Limiter` in `sound_mix.h`): the same peak
+leaves 57 dB between the sound and its distortion, and sound that stays within full scale passes bit for bit. The game's sounds of another rate than 44.1 kHz (the menus' music, the notes' sounds of some older
+songs) go through OpenAL's cubic filter in place of its linear one, about 5 dB closer to the sound as it was made.
 
 ### The overlay
 

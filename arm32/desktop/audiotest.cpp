@@ -1,10 +1,13 @@
 // Tests of the desktop player's mixer (mixer.h), on the host alone: the resampler's accuracy (a tone in the band comes
 // out as the same tone with everything else far below it, a tone above the output's band does not fold back into it),
 // a stream's formats, its write waiting while the buffer is full and its underrun counter, the mix of two streams and
-// its clipping, and the null output keeping real time. Prints one line per check, then "ALL CHECKS PASSED".
+// what holds it under full scale, no step in the sound where a control moves, and the null output keeping real time.
+// Prints one line per check, then "ALL CHECKS PASSED".
 #include "mixer.h"
 #include "openal_rate.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -336,7 +339,7 @@ int main() {
         check(click.played() == 100, "after a stop, the next start waits a period again");
     }
 
-    // The mix: two streams add up, and a sum beyond full scale is held at it.
+    // The mix: two streams add up, and a sum beyond full scale is held under it.
     {
         // Shut until both streams play, so that they start in the same period.
         auto capture = std::make_unique<Capture>(48000, false);
@@ -356,13 +359,14 @@ int main() {
         for (int k = 0; k < 400 && (a->played() < 4800 || b->played() < 4800); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         std::vector<float> got = cap->taken();
         // Somewhere in the first half both quarters, in the second both loud ones.
-        std::size_t halves = 0, clipped = 0;
+        std::size_t halves = 0, clipped = 0, over = 0;
         for (std::size_t n = 0; n < got.size(); ++n) {
             if (got[n] == 0.5f) ++halves;
-            if (got[n] == 1.0f) ++clipped;
+            if (got[n] > 0.998f && got[n] <= 1.0f) ++clipped;
+            if (got[n] > 1.0f) ++over;
         }
-        std::snprintf(what, sizeof what, "two streams mixed: %zu samples at 0.25 + 0.25, %zu at 0.9 + 0.9 held at 1 (want 4800 each)", halves, clipped);
-        check(halves == 4800 && clipped == 4800, what);
+        std::snprintf(what, sizeof what, "two streams mixed: %zu samples at 0.25 + 0.25, %zu at 0.9 + 0.9 held at full scale (want 4800 each), %zu over it", halves, clipped, over);
+        check(halves == 4800 && clipped == 4800 && over == 0, what);
         mixer.close(a);
         mixer.close(b);
     }
@@ -389,10 +393,13 @@ int main() {
         auto capture = std::make_unique<Capture>(48000, false);
         Capture* cap = capture.get();
         Mixer mixer(std::move(capture));
-        auto fmod = mixer.open(48000, 2, Encoding::F32, 9600, "FMOD");
-        auto track = mixer.open(48000, 2, Encoding::F32, 9600, "AudioTrack 1");
+        auto fmod = mixer.open(48000, 2, Encoding::F32, 10800, "FMOD");
+        auto track = mixer.open(48000, 2, Encoding::F32, 10800, "AudioTrack 1");
         std::vector<float> half(4800 * kChannels, 0.5f), none(4800 * kChannels, 0.0f);
-        // Unity's stream at 0.5 in the first 4800 frames, the game's track at 0.5 in the next 4800.
+        // 25 ms of silence while the master goes to its new place (20 ms at the most), then Unity's stream at 0.5 for 4800
+        // frames, then the game's track at 0.5 for 4800.
+        fmod->write(none.data(), 1200);
+        track->write(none.data(), 1200);
         fmod->write(half.data(), 4800);
         fmod->write(none.data(), 4800);
         track->write(none.data(), 4800);
@@ -405,7 +412,7 @@ int main() {
         fmod->play();
         track->play();
         cap->open();
-        for (int k = 0; k < 400 && (fmod->played() < 9600 || track->played() < 9600); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        for (int k = 0; k < 400 && (fmod->played() < 10800 || track->played() < 10800); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         std::vector<float> got = cap->taken();
         // Master 50 % is 0.25 of amplitude; effects 50 % another 0.25 on Unity's stream: 0.5 x 0.25 x 0.25; the track
         // 0.5 x 0.25 (its music share is OpenAL's own, not the mixer's).
@@ -419,6 +426,82 @@ int main() {
         check(unity == 9600 && game == 9600, what);
         mixer.close(fmod);
         mixer.close(track);
+    }
+
+    // No step in the sound where a control moves: the master from full to 30 % and back, Unity's own share, the equaliser
+    // from flat to treble and back, while a tone plays. A step of the sound is what a click is: the most the tone itself
+    // goes between two frames is 2 pi f / rate of its height, so anything well over that came from the control.
+    {
+        auto capture = std::make_unique<Capture>(48000, false);
+        Capture* cap = capture.get();
+        Mixer mixer(std::move(capture));
+        auto fmod = mixer.open(48000, 2, Encoding::F32, 96000, "FMOD");
+        const std::vector<float> hum = tone(100, 48000, 2.0, 0.8);
+        fmod->write(hum.data(), 96000);
+        fmod->play();
+        cap->open();
+        Levels l;
+        const auto settle = [&](std::uint64_t frames) {
+            for (int k = 0; k < 2000 && fmod->played() < frames; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        };
+        // One control after another, each some 20 periods after the last, at whatever place of the tone it falls.
+        std::uint64_t at = 4800;
+        for (const int move : {0, 1, 2, 3, 4, 5}) {
+            settle(at);
+            if (move == 0) l.master = 30;
+            if (move == 1) l.master = 100;
+            if (move == 2) l.effects = 40;
+            if (move == 3) l.eq = EqPreset::kTreble;
+            if (move == 4) l.eq = EqPreset::kBass;
+            if (move == 5) l.eq = EqPreset::kFlat;
+            mixer.set_levels(l);
+            at += 4800;
+        }
+        settle(48000);
+        const std::vector<float> got = cap->taken();
+        double most = 0;
+        std::size_t n = 2, began = 0;
+        while (began < got.size() && got[began] == 0.0f) began += 2;
+        for (n = began + 2; n + 2 < got.size() && n < began + 2 * 40000; n += 2) most = std::max(most, static_cast<double>(std::fabs(got[n] - got[n - 2])));
+        // The tone's own steepest, and an equaliser's 6 dB on it.
+        const double own = 0.8 * 2 * kPi * 100 / 48000;
+        std::snprintf(what, sizeof what, "six moves of the controls over a tone: the most between two frames %.4f (the tone's own is %.4f, want 2.5 times that at most)", most, own);
+        check(n > began + 2 * 30000 && most < own * 2.5, what);
+        mixer.close(fmod);
+    }
+
+    // What holds a sum under full scale (sound_mix.h, Limiter): nothing done to what is within it; a sum half as much again
+    // comes out within it as the same tone, where cutting its tops off would leave a buzz 20 dB under it.
+    {
+        Limiter quiet(48000);
+        std::vector<float> full = tone(1000, 48000, 0.1, 0.999);
+        const std::vector<float> was = full;
+        std::size_t over = 0;
+        for (std::size_t at = 0; at + 240 * kChannels <= full.size(); at += 240 * kChannels) over += quiet.run(full.data() + at, 240);
+        check(full == was && over == 0, "a mix within full scale passes the limiter as it is, bit for bit");
+        Limiter held(48000);
+        std::vector<float> loud = tone(1000, 48000, 1.0, 1.5), cut = loud;
+        for (std::size_t at = 0; at + 240 * kChannels <= loud.size(); at += 240 * kChannels) over += held.run(loud.data() + at, 240);
+        for (float& v : cut) v = std::clamp(v, -1.0f, 1.0f);
+        float most = 0;
+        for (const float v : loud) most = std::max(most, std::fabs(v));
+        // The second half: the tone that fits it best against the rest (a tone's own frequency, so a plain projection).
+        const auto rest = [](const std::vector<float>& v) {
+            double a = 0, b = 0, power = 0;
+            const std::size_t from = 24000, to = 48000;
+            for (std::size_t n = from; n < to; ++n) {
+                a += v[n * 2] * std::sin(2 * kPi * 1000 * static_cast<double>(n) / 48000);
+                b += v[n * 2] * std::cos(2 * kPi * 1000 * static_cast<double>(n) / 48000);
+                power += static_cast<double>(v[n * 2]) * v[n * 2];
+            }
+            const double own = 2 * (a * a + b * b) / static_cast<double>(to - from);
+            return 10 * std::log10(std::max(power - own, 1e-30) / own);
+        };
+        std::snprintf(what, sizeof what, "a tone 3.5 dB over full scale: held at %.4f with %.1f dB of distortion (want 1 at most, -35 dB; cut off it is %.1f dB)",
+                      static_cast<double>(most), rest(loud), rest(cut));
+        check(over > 0 && most <= 1.0f && rest(loud) < -35, what);
+        std::snprintf(what, sizeof what, "and the gain it was held with: %.2f (want 0.67)", static_cast<double>(held.take_least()));
+        check(held.take_least() == 1.0f, what);
     }
 
     // The equaliser (sound_mix.h): flat passes the mix as it is; each preset lifts its band against the others by its

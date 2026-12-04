@@ -148,6 +148,9 @@ private:
     int waits_ = 0;
     float gain_[kChannels] = {1.0f, 1.0f};
     std::atomic<float> share_{1.0f};
+    // The gains the last period ended at: the next goes from them to the new ones frame by frame, as a step between two
+    // periods is a click. Negative: none yet, the first period starts at its own.
+    float ended_[kChannels] = {-1.0f, -1.0f};
     Resampler resampler_;
     // The mixer's scratch for this stream's frames.
     std::vector<float> scratch_;
@@ -240,6 +243,13 @@ private:
     std::size_t period_;
     // The game's volume as a gain on every sample (Options::volume, then set_levels).
     std::atomic<float> gain_;
+    // The gain the last period ended at, on the mixer's thread: a change goes over some periods, frame by frame.
+    float ended_;
+    // What holds a mix over full scale under it: the game's sum, before the broadcast takes it, then what the equaliser
+    // made of it. The samples the game's sum had over full scale, and the least gain they were held down with.
+    Limiter sum_, out_;
+    std::atomic<std::uint64_t> over_{0};
+    std::atomic<float> least_{1.0f};
     // The equaliser over the whole mix, on the mixer's thread; its bands as last set, picked up at a period's start.
     Equalizer eq_;
     std::mutex eq_lock_;

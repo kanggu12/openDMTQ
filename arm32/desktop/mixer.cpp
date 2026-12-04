@@ -222,7 +222,7 @@ void Stream::volume(float left, float right) {
 
 void Stream::mix_into(float* out, std::size_t frames) {
     std::size_t made;
-    float gain[kChannels];
+    float gain[kChannels], from[kChannels];
     {
         std::lock_guard<std::mutex> l(lock_);
         if (state_ != kPlaying) return;
@@ -255,6 +255,8 @@ void Stream::mix_into(float* out, std::size_t frames) {
         }
         gain[0] = gain_[0];
         gain[1] = gain_[1];
+        // A stream's first period starts at its gains, whatever it last ended at.
+        if (start) ended_[0] = ended_[1] = -1.0f;
     }
     // Room for the writer, which may be waiting.
     room_.notify_all();
@@ -262,10 +264,17 @@ void Stream::mix_into(float* out, std::size_t frames) {
     const float share = share_.load(std::memory_order_relaxed);
     gain[0] *= share;
     gain[1] *= share;
-    // Into the mix, the loudest of it kept for the trace.
+    for (int c = 0; c < kChannels; ++c) {
+        from[c] = ended_[c] < 0 ? gain[c] : ended_[c];
+        ended_[c] = gain[c];
+    }
+    // Into the mix, from the last period's gains to this one's, the loudest of it kept for the trace.
     float loudest = 0.0f;
+    const bool steady = from[0] == gain[0] && from[1] == gain[1];
     for (std::size_t k = 0; k < made; ++k) {
-        const float left = scratch_[k * kChannels] * gain[0], right = scratch_[k * kChannels + 1] * gain[1];
+        const float way = steady ? 1.0f : static_cast<float>(k + 1) / static_cast<float>(frames);
+        const float left = scratch_[k * kChannels] * (from[0] + (gain[0] - from[0]) * way);
+        const float right = scratch_[k * kChannels + 1] * (from[1] + (gain[1] - from[1]) * way);
         out[k * kChannels] += left;
         out[k * kChannels + 1] += right;
         loudest = std::max({loudest, std::fabs(left), std::fabs(right)});
@@ -319,7 +328,7 @@ Mixer::Mixer(std::unique_ptr<Output> output)
     : output_(std::move(output)), rate_(output_->rate()),
       period_(output_->period() ? output_->period() : static_cast<std::size_t>(rate_) * kPeriodMs / 1000),
       // The square of the share: amplitude falls faster than the slider, as loudness is heard.
-      gain_(percent_gain(options().volume)) {
+      gain_(percent_gain(options().volume)), ended_(gain_.load()), sum_(rate_), out_(rate_) {
     // The equaliser as the settings had it (set_levels before the mixer started keeps its own in levels()).
     const Levels start = levels();
     const EqBands bands = start.bands();
@@ -466,6 +475,9 @@ void Mixer::report() {
         for (const auto& s : streams_) line(*s, s->playing() ? "playing" : "not playing");
         for (const auto& s : closed_) line(*s, "closed");
     }
+    // What was louder than full scale and held under it.
+    say("audio: %llu samples over full scale held under it (down to %.1f dB)", static_cast<unsigned long long>(over_.load()),
+        20 * std::log10(static_cast<double>(std::max(least_.load(), 1e-6f))));
     // The equaliser's cost, where it ran.
     const std::uint64_t ran = eq_periods_.exchange(0), ns = eq_ns_.exchange(0);
     if (ran) {
@@ -630,30 +642,59 @@ void Mixer::run() {
     double level_sum = 0;
     float level_peak = 0;
     std::size_t level_frames = 0;
+    // The equaliser's change, the curve that goes beside the one that comes (a period's worth of it).
+    std::vector<float> before(period_ * kChannels);
     while (running_.load()) {
         std::fill(buf.begin(), buf.end(), 0.0f);
         {
             std::lock_guard<std::mutex> l(lock_);
             for (const auto& s : streams_) s->mix_into(buf.data(), period_);
         }
+        // More than full scale in the game's own sum: held down around its peaks.
+        if (const std::size_t over = sum_.run(buf.data(), period_)) over_.fetch_add(over, std::memory_order_relaxed);
+        if (const float least = sum_.take_least(); least < least_.load(std::memory_order_relaxed)) least_.store(least, std::memory_order_relaxed);
         // The broadcast takes the mix as the game made it, whatever the player's volume.
         if (MixTap tap = g_tap.load(std::memory_order_acquire)) tap(buf.data(), period_, rate_);
         // The equaliser as last set (the panel's change from this period on).
+        bool crossing = false;
+        Equalizer old_eq;
         if (eq_changed_.exchange(false, std::memory_order_acquire)) {
             std::lock_guard<std::mutex> g(eq_lock_);
-            eq_.set(rate_, eq_wanted_);
+            // The volume alone sets the same bands again: no change of the curve then.
+            const EqBands now = eq_.bands();
+            if (now.low != eq_wanted_.low || now.mid != eq_wanted_.mid || now.high != eq_wanted_.high) {
+                old_eq = eq_;
+                eq_.set(rate_, eq_wanted_);
+                crossing = true;
+            }
         }
-        if (!eq_.flat()) {
+        if (!eq_.flat() || crossing) {
             const Clock::time_point a = Clock::now();
+            if (crossing) before = buf;
             eq_.run(buf.data(), period_);
+            if (crossing) {
+                // From the old curve to the new one over this period: at once is a click.
+                old_eq.run(before.data(), period_);
+                for (std::size_t i = 0; i < period_ * kChannels; ++i) {
+                    const float way = static_cast<float>(i / kChannels + 1) / static_cast<float>(period_);
+                    buf[i] = before[i] + (buf[i] - before[i]) * way;
+                }
+            }
             eq_ns_ += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - a).count());
             ++eq_periods_;
         }
-        // The game's volume, then a sum louder than full scale held at full scale, as a phone's mixer holds it.
+        // The game's volume: a change goes towards the new one frame by frame, from nothing to full in 20 ms at the most.
         const float gain = gain_.load(std::memory_order_relaxed);
-        if (gain != 1.0f) {
+        if (gain != ended_) {
+            const float most = static_cast<float>(period_) / (0.02f * static_cast<float>(rate_));
+            const float to = ended_ + std::clamp(gain - ended_, -most, most);
+            for (std::size_t i = 0; i < period_ * kChannels; ++i) buf[i] *= ended_ + (to - ended_) * static_cast<float>(i / kChannels + 1) / static_cast<float>(period_);
+            ended_ = to;
+        } else if (gain != 1.0f) {
             for (float& v : buf) v *= gain;
         }
+        // What the equaliser raised over full scale, held down the same way; the clamp is for what no rule foresaw.
+        out_.run(buf.data(), period_);
         for (float& v : buf) v = std::clamp(v, -1.0f, 1.0f);
         // A check's trace of the level (PLAYER_TRACE_AUDIO=1): each second's RMS and peak of what goes out, in dBFS.
         if (trace_level) {
