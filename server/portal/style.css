@@ -2113,17 +2113,17 @@ html:not(.notice-closed) .site-notice ~ .stage { --bar-h: 0px; }
 .me-form .field input { padding-left: 44px; }
 .me-form .meta, .me-form .btn-line { margin: 0; }
 /* Their quests, the game's own QUEST screen (".gs" and ".gq" below) as the page's panel, with every quest open: side by side where
-   there is room, each as tall as the tallest, what several gifts are at its foot. */
+   there is room, each as tall as what is in it. */
 .gs.me-screen { padding: var(--pad); clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
 :is(.me-screen, .mail-list) > .gs-name { margin: 0 0 18px; font-size: 24px; }
-.me-quests { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 12px; }
-.me-quests .gq { grid-template-rows: auto 1fr; align-items: start; gap: 12px 14px; padding: 14px; }
+.me-quests { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); align-items: start; gap: 12px; }
+.me-quests .gq { align-items: start; gap: 12px 14px; padding: 14px; }
 .me-quests .gq + .gq { margin-top: 0; }
 .me-quests .gq-place { display: flex; justify-content: space-between; gap: 10px; font-size: var(--t-sm); }
 .me-quests .gq-place b { color: #8cf23d; }
 .me-quests .gq-bar { min-height: 44px; }
 .me-quests h3.gq-name { margin: 0; }
-.me-quests .gq-detail { grid-column: 1 / -1; align-self: stretch; display: flex; flex-direction: column; margin: 0; padding: 2px 0 0; background: none; box-shadow: none; }
+.me-quests .gq-detail { grid-column: 1 / -1; margin: 0; padding: 2px 0 0; background: none; box-shadow: none; }
 .me-quests .gq-detail .gq-days { margin-bottom: 12px; color: var(--ash); }
 /* A goal is its words, its count at the other end and the count drawn under both; lit in the page's colour once it is reached. */
 .me-quests .gq-goals { gap: 14px; margin-bottom: 2px; font-size: var(--t-md); color: #ececee; overflow-wrap: anywhere; }
@@ -2136,7 +2136,7 @@ html:not(.notice-closed) .site-notice ~ .stage { --bar-h: 0px; }
 /* One that waits for the player's level: there, and not lit. */
 .me-quests .waits :is(.gq-pic, .gq-bar) { filter: grayscale(0.85) brightness(0.72); }
 /* Everything a quest gives, when that is more than its bar has room for. */
-.gq-gives { display: flex; flex-wrap: wrap; gap: 6px; margin: auto 0 0; padding: 18px 0 0; list-style: none; }
+.gq-gives { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 18px 0 0; list-style: none; }
 .gq-gives li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0 10px 0 0; font-size: var(--t-sm); font-weight: 600; line-height: 1.3; color: #e9e4f7; background: linear-gradient(180deg, #43199d, #2a0f6c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
 .gq-gives li span { min-width: 0; padding: 5px 0; overflow-wrap: anywhere; }
 .gq-gives img { flex: none; align-self: stretch; width: 43px; min-height: 32px; object-fit: cover; }
@@ -2204,7 +2204,6 @@ html:not(.notice-closed) .site-notice ~ .stage { --bar-h: 0px; }
 }
 @media (max-width: 520px) {
   /* A quest's bar across the whole of it, under its picture and its place: beside the picture its name has a letter or two a line. */
-  .me-quests .gq { grid-template-rows: auto auto 1fr; }
   .me-quests .gq-main { display: contents; }
   .me-quests .gq-place { margin: 0; }
   .me-quests .gq-bar { grid-column: 1 / -1; }

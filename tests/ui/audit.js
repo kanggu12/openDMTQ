@@ -3988,6 +3988,11 @@ async function ownersGoals(contexts) {
   const meant = quests.now.map(q => `${q.name}: ${q.goals.map(g => `${g.have.toLocaleString('en')} / ${g.need.toLocaleString('en')}`).join(' ')}`);
   check('the quests are those the twin says, with how far each goal is', drawn.length > 0 && drawn.join() === meant.join(), `${drawn} / ${meant}`);
 
+  // Each as tall as what is in it: under its last line there is its edge, and none is drawn out to its neighbour's height.
+  const under = await me.$$eval('.me-quests .gq', gs => gs.map(g => Math.round(g.getBoundingClientRect().bottom - Math.max(...[...g.querySelectorAll('.gq-detail > *, .gq-gives li')].map(e => e.getBoundingClientRect().bottom)))));
+  const heights = await me.$$eval('.me-quests .gq', gs => gs.map(g => Math.round(g.getBoundingClientRect().height)));
+  check('each quest is as tall as what is in it', under.length > 1 && Math.max(...under) <= 24 && new Set(heights).size > 1, `${under} of ${heights}`);
+
   // The mailbox: the number of the unopened ones in the menu and on the tab; one without a gift is opened by being read.
   const number = async () => [await textOf(me, '.who-badge .count'), await textOf(me, '.tabs .count')].join();
   const unopened = (await asks(me, 'tab=mail')).mail.unopened;
