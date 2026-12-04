@@ -61,9 +61,20 @@ def lines(con, known, rows=None):
     return out
 
 
-def view(con, quest, known, done=None, rule=None, closed=None):
+def version_of(quest):
+    """What tells a quest from what it was before a change (goals.version())."""
+    return goals.version(*(quest[part] for part in ("place", "on", "words", "goals", "gifts", "who", "players", "level", "from_at", "until_at")))
+
+
+def version_of_place(rule, rows):
+    """The same of a place: when its next quest comes, and whether any of its quests (rows) is on."""
+    return goals.version(rule["each"], rule["day"], rule["hour"], any(q["on"] for q in rows))
+
+
+def view(con, quest, known, done=None, rule=None, closed=None, locked=None):
     """One quest as the pages and the API show it. done: how many players have finished it in the round that is on (or once, where it is
-    for good). shown: whether its place's dates and its text fit the game's own detail, with its goals (rule: its place's, read where it is not handed). can: whether it can be shown and done with this server's songs, but for those closed for good (closed: shut(), likewise); a quest that cannot stands aside."""
+    for good). shown: whether its place's dates and its text fit the game's own detail, with its goals (rule: its place's, read where it is not handed). can: whether it can be shown and done with this server's songs, but for those closed for good (closed: shut(), likewise); a quest that cannot stands aside. opens: what
+    it opens by the locks there are (locked: locks.read(), likewise)."""
     words = quest_rules.quest_words(quest, known.names)
     dates = (rule or rule_of(con, quest["place"])[0])["each"] != "done"
     return {"id": quest["id"], "place": quest["place"], "pos": quest["pos"], "set": quest["set"] or None, "on": quest["on"],
@@ -71,31 +82,34 @@ def view(con, quest, known, done=None, rule=None, closed=None):
             "goals": [{**goal, **({"different": True} if goal.get("different") else {}), "says": quest_rules.goal_line(goal, known.names)} for goal in quest["goals"] if isinstance(goal, dict)],
             "gifts": [known.gift(gift) for gift in quest["gifts"]], **goals.who_view(con, quest, known), "level": quest["level"],
             "from": quest["from_at"], "until": quest["until_at"], "shown": quest_rules.detail(len(quest["goals"]), dates, words["text"]),
-            "can": quest_rules.sound(quest, known.charts, known.fits, shut(con, known) if closed is None else closed), "done": done}
+            "can": quest_rules.sound(quest, known.charts, known.fits, shut(con, known) if closed is None else closed), "done": done,
+            "opens": locks.opens(con, known, locks.read(con) if locked is None else locked, {**known.quests, quest["id"]: quest}, {quest["id"]}), "version": version_of(quest)}
 
 
 def listed():
     """The three places with their lines and the ready-made ones: {places: [{place, name, each, day, hour, round: {from, until} or None,
-    now: the id of the quest everybody has now or None, quests: [...]}], sets: [{key, place, name, quests, on, why: None or why it is
+    now: the id of the quest everybody has now or None, quests: [...], opens: what all of them open, version}], sets: [{key, place, name, quests, on, why: None or why it is
     not offered, n}], players}."""
     with db() as con:
-        known = goals.Known(con)
+        known, locked = goals.Known(con), locks.read(con)
         stand = lines(con, known)
         players = len(goals.Everyone(con, known).players)
         done = {(r[0], r[1]): r[2] for r in con.execute("SELECT quest_id, round, COUNT(*) FROM PlayerQuest WHERE done_at IS NOT NULL GROUP BY quest_id, round").fetchall()}
         places = []
         for place, is_now in stand.items():
             around = is_now["round"]
-            here = [view(con, q, known, done.get((q["id"], around["id"] if around and q["who"] == "all" else 0), 0), is_now["rule"], is_now["shut"]) for q in is_now["all"]]
+            here = [view(con, q, known, done.get((q["id"], around["id"] if around and q["who"] == "all" else 0), 0), is_now["rule"], is_now["shut"], locked) for q in is_now["all"]]
             places.append({"place": place, "name": conditions.book()["places"][place]["name"], **is_now["rule"],
-                           "round": {"from": around["from"], "until": around["until"]} if around else None, "now": is_now["turn"], "quests": here})
+                           "round": {"from": around["from"], "until": around["until"]} if around else None, "now": is_now["turn"], "quests": here,
+                           "opens": locks.opens(con, known, locked, known.quests, {q["id"] for q in is_now["all"]}), "version": version_of_place(is_now["rule"], is_now["all"])})
         sets = sets_view(con, stand)
     return {"places": places, "sets": sets, "players": players}
 
 
-def one(con, number):
-    """The quest of this number, as read() has it, or Refused."""
+def one(con, number, if_version=None):
+    """The quest of this number, as read() has it, or Refused. if_version: the version whoever changes it saw, None where they do not say."""
     found = next((q for q in read(con) if q["id"] == number), None)
+    goals.meanwhile(if_version, version_of(found) if found else None)
     if found is None:
         raise Refused(404, "quest_not_found", t("goals.no_quest"))
     return found
@@ -172,13 +186,14 @@ def texts(quest):
 
 def save(number, sent):
     """Makes a quest (number None: at the end of its place's line, on unless it says otherwise) or changes one. What players have done
-    of it stays: a goal whose target changed goes on from its count, another goal in its place begins at 0. Returns the quest (view())."""
+    of it stays: a goal whose target changed goes on from its count, another goal in its place begins at 0. if_version, in what is sent: the
+    version of it that was seen. Returns the quest (view())."""
     sent = sent if isinstance(sent, dict) else {}
     with db() as con:
         known = goals.Known(con)
 
         def work(tx):
-            was = None if number is None else one(tx, number)
+            was = None if number is None else one(tx, number, sent.get("if_version"))
             quest, now = checked(tx, sent, known, was), int(time.time())
             line = [q for q in read(tx) if q["place"] == quest["place"] and q["id"] != number]
             if len(line) >= LINE_MOST:
@@ -195,18 +210,18 @@ def save(number, sent):
         kept = con.write("quests", work)
         quest = one(con, kept)
         out = view(con, quest, known)
-    changed("quests:add" if number is None else "quests:on" if set(sent) == {"on"} and quest["on"] else "quests:off" if set(sent) == {"on"} else "quests:change", out["name"]["en"])
+    changed("quests:add" if number is None else "quests:on" if set(sent) - {"if_version"} == {"on"} and quest["on"] else "quests:off" if set(sent) - {"if_version"} == {"on"} else "quests:change", out["name"]["en"])
     return out
 
 
-def delete(number):
+def delete(number, if_version=None):
     """A quest gone, with how far players were with it. Who has done it keeps what it gave and what a lock opens for it; for the others
-    such a lock says that it can no longer be opened that way."""
+    such a lock says that it can no longer be opened that way. if_version: the version of it that was seen."""
     with db() as con:
         known = goals.Known(con)
 
         def work(tx):
-            quest = one(tx, number)
+            quest = one(tx, number, if_version)
             tx.execute("DELETE FROM PlayerQuest WHERE quest_id = ? AND done_at IS NULL", (number,))
             tx.execute("DELETE FROM Quest WHERE id = ?", (number,))
             return quest
@@ -246,14 +261,20 @@ def keep_rule(tx, place, rule):
     return False
 
 
-def set_place(place, each=None, day=None, hour=None):
+def place_unchanged(tx, place, if_version):
+    """Refuses a change of a place that is not what whoever sends it saw (version_of_place(); None: they do not say)."""
+    goals.meanwhile(if_version, version_of_place(rule_of(tx, place)[0], [q for q in read(tx) if q["place"] == place]) if if_version is not None else None)
+
+
+def set_place(place, each=None, day=None, hour=None, if_version=None):
     """When a place's next quest comes: each day or each week (from this weekday, 1 is Monday, and this hour), or as the one before is
-    done. What is left out stays. Returns the rule after."""
+    done. What is left out stays. if_version: the version of the place that was seen. Returns the rule after."""
     place_or_refuse(place)
     if each not in (None, "day", "week", "done"):
         raise Refused(400, "bad_each", t("goals.bad_each"))
 
     def work(tx):
+        place_unchanged(tx, place, if_version)
         rule = dict(rule_of(tx, place)[0])
         if each is not None:
             rule["each"] = each
@@ -363,12 +384,13 @@ def switch_set(key, on):
         changed("quests:set-on" if on else "quests:set-off", ready["name"]["en"])
 
 
-def switch_place(place, on):
+def switch_place(place, on, if_version=None):
     """A place of the QUEST screen off, or on again with the quests it had on; with none yet, its first ready-made line. What players
-    did stays."""
+    did stays. if_version: the version of the place that was seen."""
     place_or_refuse(place)
 
     def work(tx):
+        place_unchanged(tx, place, if_version)
         every = [q for q in read(tx) if q["place"] == place]
         was = [q["id"] for q in every if q["on"]]
         # As it is already.

@@ -38,8 +38,50 @@ def targets_of(sent, known, must_be_there=True):
     return out
 
 
-def view(kind, target, lock, known, opened):
-    """One lock as the pages and the API show it. opened: for how many players it is open."""
+def version_of(lock):
+    """What tells a lock from what it was before a change (goals.version()); "" for none. Things locked together have the same."""
+    return goals.version(lock["mode"], lock["rules"], lock["keep_played"], lock["from_at"], lock["until_at"]) if lock else ""
+
+
+def unchanged(there, targets):
+    """Refuses a change of locks ({(kind, target): lock} as they are now) where one of the targets ([{kind, id, if_version}]) is not what
+    whoever sends it saw. One without if_version is changed whatever it is now."""
+    for one in targets if isinstance(targets, list) else []:
+        if isinstance(one, dict) and one.get("if_version") is not None:
+            goals.meanwhile(one["if_version"], version_of(there.get((one.get("kind"), game.whole(one.get("id"))))))
+
+
+def going_on(quests):
+    """Those of the quests ({id: quest}) that can still be done: on, and not over."""
+    now = int(time.time())
+    return {number: q for number, q in quests.items() if q["on"] and (q["until_at"] is None or now < q["until_at"])}
+
+
+def without_way(con, known, rows, quests):
+    """Which of these locks nobody can open with these quests, {(kind, target)}: closed for good as it goes on (goals.closed()), or waiting for a
+    gift that no quest and no mail gives. What is to open for nobody is in it too."""
+    out = set(goals.closed(con, known, rows, quests, ever=True))
+    waiting = {one for one, lock in rows.items() if lock["until_at"] is None and lock["rules"] and all(rule.get("type") == "given" for rule in lock["rules"])}
+    return out | (waiting - {(gift.get("type"), gift.get("value")) for q in quests.values() for gift in q["gifts"]} - goals.given_by_mails(con)) if waiting else out
+
+
+def meant(lock):
+    """Whether a lock is there to open for nobody: closed by whoever made it."""
+    return all(rule.get("type") == "nobody" for rule in lock["rules"])
+
+
+def opens(con, known, rows, quests, mine):
+    """What these quests (mine: their ids, of quests, {id: quest}) open, as a lock asks for one or as they give it: [{kind, id, name, only}].
+    only: nothing else opens it, so without them nobody could."""
+    now, given = int(time.time()), {(gift.get("type"), gift.get("value")) for number in mine for gift in quests[number]["gifts"]}
+    found = [one for one, lock in rows.items() if (lock["until_at"] is None or now < lock["until_at"]) and known.target(*one)
+             and (one in given or any(rule.get("type") == "quest" and rule.get("value") in mine for rule in lock["rules"]))]
+    alone = without_way(con, known, rows, {number: q for number, q in going_on(quests).items() if number not in mine}) if found else ()
+    return [{"kind": kind, "id": target, "name": known.target(kind, target), "only": (kind, target) in alone} for kind, target in found]
+
+
+def view(kind, target, lock, known, opened, lost):
+    """One lock as the pages and the API show it. opened: for how many players it is open; lost: whether nobody can open it any more."""
     names, now = known.names, int(time.time())
     words = conditions.rule_words((lock["rules"] or [{"type": "nobody"}])[0], None, names, now)
     return {"kind": kind, "id": target, "name": known.target(kind, target), "gone": known.target(kind, target) is None,
@@ -50,17 +92,25 @@ def view(kind, target, lock, known, opened):
             # Whether it is there now, by its own time.
             "on": (lock["from_at"] is None or now >= lock["from_at"]) and (lock["until_at"] is None or now < lock["until_at"]),
             "short": {lang: conditions.plain_short(text) for lang, text in words["short"].items()}, "line": conditions.lock_sentence(lock, names, now),
-            "says": conditions.lock_sentence(lock, names, now, "say"), "open": opened, "changed": lock["changed_at"], "by": lock["changed_by"]}
+            "says": conditions.lock_sentence(lock, names, now, "say"), "open": opened, "closed_for_good": lost, "version": version_of(lock),
+            "changed": lock["changed_at"], "by": lock["changed_by"]}
 
 
 def listed():
-    """Every lock there is, with its words and for how many players it is open: {items, players, counts: {song, chart, item}}."""
+    """Every lock there is, with its words and for how many players it is open: {items, players, counts: {song, chart, item}, version: of them
+    all}."""
     with db() as con:
         known, rows = goals.Known(con), read(con)
         everyone = goals.Everyone(con, known)
         opened = everyone.open_for([(lock, kind, target) for (kind, target), lock in rows.items()]) if rows else []
-    items = [view(kind, target, lock, known, n) for ((kind, target), lock), n in zip(rows.items(), opened)]
-    return {"items": items, "players": len(everyone.players), "counts": {kind: sum(i["kind"] == kind for i in items) for kind in KINDS}}
+        lost = without_way(con, known, rows, going_on(known.quests)) if rows else ()
+    items = [view(kind, target, lock, known, n, (kind, target) in lost and not meant(lock)) for ((kind, target), lock), n in zip(rows.items(), opened)]
+    return {"items": items, "players": len(everyone.players), "counts": {kind: sum(i["kind"] == kind for i in items) for kind in KINDS}, "version": version_of_all(rows)}
+
+
+def version_of_all(rows):
+    """The version of everything that is locked ({(kind, target): lock})."""
+    return goals.version([[*one, version_of(lock)] for one, lock in rows.items()])
 
 
 def checked(con, sent, wanted, known):
@@ -91,28 +141,27 @@ def closes_for_good(con, known, there, new):
     """What nobody could ever open any more by playing once these new locks ({(kind, target): lock}) are kept beside those there are, and
     still could before: [(kind, target)], what they are on first. What is to open for nobody is meant so, and not in it; what it was the only
     way to is."""
-    def nobody(lock):
-        return all(rule["type"] == "nobody" for rule in lock["rules"])
-    after = {one for one, lock in goals.closed(con, known, {**there, **new}, known.quests, ever=True).items() if not nobody(lock) and known.target(*one)}
+    after = {one for one, lock in goals.closed(con, known, {**there, **new}, known.quests, ever=True).items() if not meant(lock) and known.target(*one)}
     if not after:
         return []
-    before = {one for one, lock in goals.closed(con, known, there, known.quests, ever=True).items() if not nobody(lock)}
+    before = {one for one, lock in goals.closed(con, known, there, known.quests, ever=True).items() if not meant(lock)}
     return sorted(after - before, key=lambda one: (one not in new, KINDS.index(one[0]), one[1]))
 
 
 def preview(sent, targets):
-    """What a lock would say and for how many players it would be open, with nothing kept: {line, says, short, open: [each target's], players,
-    lock: its one shape}. One that cannot be kept is refused as save() refuses it."""
+    """What a lock would say and for how many players it would be open (all of the targets), with nothing kept: {line, says, short, open,
+    players, closed_for_good, lock: its one shape}. One that cannot be kept is refused as save() refuses it."""
     with db() as con:
         known = goals.Known(con)
         wanted = targets_of(targets, known)
         lock = checked(con, sent, wanted, known)
         everyone = goals.Everyone(con, known)
-        opened = everyone.open_for([(lock, kind, target) for kind, target in wanted])
+        opened = everyone.open_for_all([(lock, kind, target) for kind, target in wanted])
+        lost = not meant(lock) and bool(without_way(con, known, {**read(con), **dict.fromkeys(wanted, lock)}, going_on(known.quests)) & set(wanted))
     now = int(time.time())
     words = conditions.rule_words(lock["rules"][0], None, known.names, now)
     return {"line": conditions.lock_sentence(lock, known.names, now), "says": conditions.lock_sentence(lock, known.names, now, "say"), "short": {lang: conditions.plain_short(s) for lang, s in words["short"].items()},
-            "open": [{"kind": kind, "id": target, "open": n} for (kind, target), n in zip(wanted, opened)], "players": len(everyone.players),
+            "open": opened, "players": len(everyone.players), "closed_for_good": lost,
             "lock": {"mode": lock["mode"], "rules": lock["rules"], "keep_played": bool(lock["keep_played"]), "from": lock["from_at"], "until": lock["until_at"]}}
 
 
@@ -123,13 +172,15 @@ def said(targets, known):
 
 
 def save(targets, sent):
-    """Locks these things, or changes what opens them: the same for each, in one transaction. Returns how many."""
+    """Locks these things, or changes what opens them: the same for each, in one transaction. A target may say which version of its lock was seen
+    (unchanged()). Returns how many."""
     with db() as con:
         known = goals.Known(con)
         wanted = targets_of(targets, known)
         who, now = acting_who() or "", int(time.time())
 
         def work(tx):
+            unchanged(read(tx), targets)
             # Against the locks as they are now: two changes at once could close in two halves what neither closes alone.
             lock = checked(tx, sent, wanted, known)
             for kind, target in wanted:
@@ -145,15 +196,19 @@ def save(targets, sent):
     return len(wanted)
 
 
-def remove(targets=None):
-    """Takes the locks off these things, or off everything (targets None). Returns how many were there."""
+def remove(targets=None, if_version=None):
+    """Takes the locks off these things, each of which may say the version seen (unchanged()), or off everything (targets None; if_version: the
+    version of them all that was seen). Returns how many were there."""
     with db() as con:
         known = goals.Known()
         wanted = None if targets is None else targets_of(targets, known, must_be_there=False)
 
         def work(tx):
-            there = list(read(tx))
-            gone = there if wanted is None else [one for one in wanted if one in there]
+            there = read(tx)
+            unchanged(there, targets)
+            if wanted is None:
+                goals.meanwhile(if_version, version_of_all(there))
+            gone = list(there) if wanted is None else [one for one in wanted if one in there]
             if wanted is None:
                 tx.execute("DELETE FROM PlayLock")
             for kind, target in gone if wanted is not None else []:

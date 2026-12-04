@@ -200,6 +200,118 @@ class LocksTest(unittest.TestCase):
             self.assertEqual(e.sentence(), "The date it opens on is before the lock begins.")
             self.assertEqual(locks.save(["song:1"], on("2036-12-24 18:00", **{"from": "2036-12-01", "until": "2037-01-01"})), 1)
 
+    def test_one_number_for_what_is_locked_together(self):
+        with Server() as inst:
+            for guid in (1, 2, 3, 4):
+                inst.level(guid, 20 if guid < 3 else 5)
+            inst.level(5, 5)
+            # Player 4 has played song 2 and keeps it: each song has its own number, the two together the one both are open for.
+            inst.play(4, 20)
+            lock = {"rules": [{"type": "level", "value": 20}]}
+            self.assertEqual([locks.preview(lock, [one])["open"] for one in ("song:1", "song:2")], [2, 3])
+            self.assertEqual(locks.preview(lock, ["song:1", "song:2"])["open"], 2)
+            self.assertEqual(locks.preview({**lock, "keep_played": False}, ["song:2"])["open"], 2)
+            locks.save(["song:1", "song:2"], lock)
+            self.assertEqual([i["open"] for i in locks.listed()["items"]], [2, 3])
+
+    def test_a_lock_nobody_can_open(self):
+        with Server() as inst:
+            quest, other = (quests.save(None, {"goals": [{"what": "clear", "count": n}]})["id"] for n in (1, 2))
+            by = {"type": "quest", "value": quest}
+            locks.save(["song:1"], {"rules": [by]})
+            locks.save(["song:2"], {"rules": [by, {"type": "level", "value": 99}]})
+            locks.save(["song:3"], {"rules": [by, {"type": "level", "value": 99}], "mode": "all"})
+            locks.save(["song:4"], {"rules": [by], "until": "2036-01-01"})
+            locks.save(["song:5"], {"rules": [{"type": "nobody"}]})
+            # One that waits for a gift nobody gives: said before it is kept, and in the list.
+            self.assertTrue(locks.preview({"rules": [{"type": "given"}]}, ["song:6"])["closed_for_good"])
+            locks.save(["song:6"], {"rules": [{"type": "given"}]})
+
+            def lost():
+                return [i["id"] for i in locks.listed()["items"] if i["closed_for_good"]]
+            self.assertEqual(lost(), [6])
+            # A mail with a time to come gives it, until that is not sent any more.
+            mail = mails.send({"line": {"en": "Later"}, "gift": {"type": "song", "value": 6}, "from": int(time.time()) + 3600})["id"]
+            self.assertEqual((lost(), locks.preview({"rules": [{"type": "given"}]}, ["song:6"])["closed_for_good"]), ([], False))
+            mails.withdraw(mail)
+            self.assertEqual(lost(), [6])
+            # Off, over, deleted: the same. Closed on purpose, with an end, or with another way: not lost.
+            quests.save(other, {"gifts": [{"type": "song", "value": 6}]})
+            quests.save(quest, {"on": False})
+            self.assertEqual(lost(), [1, 3])
+            quests.save(quest, {"on": True})
+            self.assertEqual(lost(), [])
+            inst.put("UPDATE Quest SET until_at = 5 WHERE id = ?", [(quest,)])
+            self.assertEqual(lost(), [1, 3])
+            quests.delete(quest)
+            self.assertEqual(lost(), [1, 3])
+
+    def test_what_a_quest_opens(self):
+        with Server():
+            one, two = (quests.save(None, {"goals": [{"what": "clear", "count": n}], "gifts": gifts})["id"] for n, gifts in ((1, [{"type": "song", "value": 4}, {"type": "song", "value": 9}]), (2, [])))
+            locks.save(["song:1"], {"rules": [{"type": "quest", "value": one}]})
+            locks.save(["chart:20"], {"rules": [{"type": "quest", "value": one}, {"type": "level", "value": 20}]})
+            locks.save(["item:90001"], {"rules": [{"type": "quest", "value": one}, {"type": "quest", "value": two}]})
+            locks.save(["song:4"], {"rules": [{"type": "given"}]})
+            game_place = next(p for p in quests.listed()["places"] if p["place"] == "game")
+
+            def opens(of):
+                return [(i["kind"], i["id"], i["only"]) for i in of["opens"]]
+            first, second = game_place["quests"]
+            # By a lock that asks for it, and by its gift; song 9 is open to everybody.
+            self.assertEqual(opens(first), [("chart", 20, False), ("item", 90001, False), ("song", 1, True), ("song", 4, True)])
+            self.assertEqual(opens(second), [("item", 90001, False)])
+            self.assertEqual(first["opens"][0]["name"]["en"], "Made 2 2 LINE HARD")
+            # The place's quests together are the item's only way.
+            self.assertEqual(opens(game_place), [("chart", 20, False), ("item", 90001, True), ("song", 1, True), ("song", 4, True)])
+            self.assertEqual([p["opens"] for p in quests.listed()["places"] if p["place"] != "game"], [[], []])
+
+    def test_two_admins_at_once(self):
+        with Server():
+            level = {"rules": [{"type": "level", "value": 20}]}
+
+            def version(kind="song", number=1):
+                return next((i["version"] for i in locks.listed()["items"] if (i["kind"], i["id"]) == (kind, number)), "")
+
+            def target(seen, number=1):
+                return [{"kind": "song", "id": number, "if_version": seen}]
+            # Nothing was there as both looked; the second save would undo the first unseen.
+            self.assertEqual(locks.save(target(""), level), 1)
+            e = self.refused("changed_meanwhile", locks.save, target(""), {"rules": [{"type": "nobody"}]})
+            self.assertEqual((e.status, e.sentence()), (409, "Another admin changed this meanwhile, so it was left as it is."))
+            seen, everything = version(), locks.listed()["version"]
+            self.assertEqual(locks.save([*target(seen), "song:2"], {"rules": [{"type": "level", "value": 30}]}), 2)
+            self.refused("changed_meanwhile", locks.remove, target(seen))
+            self.refused("changed_meanwhile", locks.remove, None, everything)
+            self.assertEqual([i["rules"][0]["value"] for i in locks.listed()["items"]], [30, 30])
+            # What was locked together has one version; without one it goes as it always did.
+            self.assertEqual(version(), version("song", 2))
+            self.assertEqual((locks.remove(target(version())), locks.remove(None, locks.listed()["version"])), (1, 1))
+
+            quest = quests.save(None, {"goals": [{"what": "clear"}]})
+            after = quests.save(quest["id"], {"on": False, "if_version": quest["version"]})
+            self.refused("changed_meanwhile", quests.save, quest["id"], {"on": True, "if_version": quest["version"]})
+            self.refused("changed_meanwhile", quests.delete, quest["id"], quest["version"])
+            place = quests.listed()["places"][1]
+            quests.set_place("game", hour=7, if_version=place["version"])
+            self.refused("changed_meanwhile", quests.set_place, "game", None, None, 8, place["version"])
+            self.refused("changed_meanwhile", quests.switch_place, "game", True, place["version"])
+            quests.delete(quest["id"], after["version"])
+            # Deleted since: said so, where a number alone is none there is.
+            self.assertEqual(self.refused("changed_meanwhile", quests.save, quest["id"], {"on": True, "if_version": after["version"]}).sentence(), "Another admin deleted this meanwhile.")
+            self.refused("quest_not_found", quests.save, quest["id"], {"on": True})
+
+    def test_two_admins_at_one_mail(self):
+        with Server():
+            mail = mails.send({"line": {"en": "Later"}, "from": int(time.time()) + 3600})
+            changed = mails.change(mail["id"], {"notice": True, "if_version": mail["version"]})
+            self.refused("changed_meanwhile", mails.change, mail["id"], {"notice": False, "if_version": mail["version"]})
+            self.refused("changed_meanwhile", mails.withdraw, mail["id"], mail["version"])
+            mails.withdraw(mail["id"], changed["version"])
+            # Taken back by the one, it is not taken from the list by the other.
+            self.refused("changed_meanwhile", mails.remove, mail["id"], changed["version"])
+            mails.remove(mail["id"], mails.listed()["items"][0]["version"])
+            self.refused("changed_meanwhile", mails.remove, mail["id"], changed["version"])
 
     def test_a_lock_that_only_a_play_of_what_it_closes_would_open(self):
         with Server():

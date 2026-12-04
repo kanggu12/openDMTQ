@@ -117,6 +117,10 @@ class GameCommandTest(unittest.TestCase):
         listed = self.said("locks")
         self.assertRegex(listed, r"chart:120 +Made 12 2 LINE EASY +open for 0 of 5 +Opens once all of these are so\..*\(until 2037-01-01 00:00\)")
         self.assertIn("Locked: 3 songs, 1 chart, 1 item", self.said())
+        # What waits for a gift that nothing gives says so, as it is made and in the list.
+        self.assertIn("Open for 0 of 5 players now. Nothing opens it yet.", self.said("lock", "song:9", "--given"))
+        self.assertRegex(self.said("locks"), r"song:9 +Made 9 +open for 0 of 5, nothing opens it")
+        self.said("unlock", "song:9")
         # A title that several songs have words of, a price on an item, nothing that opens it: said, nothing kept.
         status, out = self.run_it("lock", "Made", "--level", "3")
         self.assertEqual((status, out.startswith("error 30 songs are named like Made: ")), (1, True))
@@ -164,6 +168,10 @@ class GameCommandTest(unittest.TestCase):
         self.assertIn("Gives: 2,000 MAX POINT + Made 4", made)
         number = admin_db.rows(self.inst.db, "SELECT id FROM Quest WHERE place = 'weekly'")[0][0]
         self.assertRegex(self.said("quests"), rf"{number} +now +Two things")
+        # What is not named stays, of its words as well.
+        self.said("quest", "change", str(number), "--text", "For all", "--name", "Two of them")
+        self.assertEqual(json.loads(admin_db.rows(self.inst.db, f"SELECT words FROM Quest WHERE id = {number}")[0][0]), {"name": {"en": "Two of them", "ko": "두 가지"}, "text": {"en": "For all"}})
+        self.said("quest", "change", str(number), "--name", "Two things")
         self.said("quest", "change", str(number), "--no-gift", "--new")
         self.assertEqual(admin_db.rows(self.inst.db, f"SELECT gifts, who, since_guid FROM Quest WHERE id = {number}"), [("[]", "new", 5)])
         self.assertEqual(self.said("quest", "off", str(number)), "ok Two things is off")

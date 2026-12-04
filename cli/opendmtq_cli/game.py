@@ -238,7 +238,9 @@ class Game:
         rows = []
         for lock in found["items"]:
             times = self.until(lock["from"], lock["until"])
-            rows.append([f"{lock['kind']}:{lock['id']}", lock["name"]["en"] if lock["name"] else "(gone)", f"open for {lock['open']} of {found['players']}",
+            # What no player can open any more says so where the number stands.
+            rows.append([f"{lock['kind']}:{lock['id']}", lock["name"]["en"] if lock["name"] else "(gone)",
+                         f"open for {lock['open']} of {found['players']}" + (", nothing opens it" if lock["closed_for_good"] else ""),
                          flat(lock["line"]["en"]) + (f" ({times})" if times else "")])
         self.table(rows)
         return 0
@@ -257,13 +259,12 @@ class Game:
             self.place.die("say what opens it: --level N, --max N, --q N, --record ..., --quest N, --achievement N, --plays N, --date ..., --given, or --nobody to keep it closed")
         body = {"targets": self.targets(args.what), "rules": rules, "mode": "all" if args.every else "any", "keep_played": not args.played_too}
         body.update({name: getattr(args, name) for name in ("from", "until") if getattr(args, name)})
-        seen = self.ask(("locks_preview", {}, body), *([] if args.look else [("locks_save", {}, body)]))[0]
-        n = len(seen["open"])
+        answers = self.ask(("locks_preview", {}, body), *([] if args.look else [("locks_save", {}, body)]))
+        seen = answers[0]
         self.place.say(seen["says"]["en"])
-        fewest, most = min(o["open"] for o in seen["open"]), max(o["open"] for o in seen["open"])
-        self.place.say(f"Open for {fewest if fewest == most else f'{fewest} to {most}'} of {db.counted(seen['players'], 'player', 'players')} now.")
+        self.place.say(f"Open for {seen['open']} of {db.counted(seen['players'], 'player', 'players')} now." + (" Nothing opens it yet." if seen["closed_for_good"] else ""))
         if not args.look:
-            self.place.ok(f"{db.counted(n, 'lock', 'locks')} kept")
+            self.place.ok(f"{db.counted(answers[1]['changed'], 'lock', 'locks')} kept")
         return 0
 
     def unlock(self, what, everything):
@@ -363,7 +364,12 @@ class Game:
 
     def quest_change(self, args):
         """game quest change."""
-        return self.quest_kept(self.ask(("quests_change", {"quest": args.quest}, self.quest_body(args)))[0]["quest"])
+        body = self.quest_body(args)
+        if "words" in body:
+            # Its name and text are sent together: what is not named of them goes along as it is.
+            there = next((q["words"] for place in self.ask(("quests_list",))[0]["places"] for q in place["quests"] if q["id"] == args.quest), {})
+            body["words"] = {part: {**there.get(part, {}), **body["words"].get(part, {})} for part in ("name", "text")}
+        return self.quest_kept(self.ask(("quests_change", {"quest": args.quest}, body))[0]["quest"])
 
     def quest_kept(self, quest):
         """A quest as it was kept."""

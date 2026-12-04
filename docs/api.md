@@ -1700,7 +1700,7 @@ Locks songs, charts or items, or changes what opens them. The same for every tar
 
 Body (JSON):
 
-- `targets` (list of [Target](#target)): What to lock, 1 to 5,000 of them.
+- `targets` (list of [LockTarget](#locktarget)): What to lock, 1 to 5,000 of them.
 - `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. What is given is open whatever the rules say: with any, nobody and given are left out beside another rule; with all, they are refused there.
 - `mode` (string, optional): Whether any one of the rules opens it or all of them together. any when left out. One of `any`, `all`.
 - `keep_played` (boolean, optional): Whether it stays open for those who have a record on it. True when left out.
@@ -1726,6 +1726,7 @@ Refusals:
 - `400 bad_time`: A time that is none.
 - `400 bad_until`: until is not after from, is already past, or is before the day of a date rule.
 - `400 bad_date`: The day of a date rule is not after from.
+- `409 changed_meanwhile`: It is not the version of if_version any more: changed or deleted since.
 
 #### `POST /game/locks/preview`
 
@@ -1733,7 +1734,7 @@ What a lock would say and for how many players it would be open, with nothing ke
 
 Body (JSON):
 
-- `targets` (list of [Target](#target)): What it would lock.
+- `targets` (list of [LockTarget](#locktarget)): What it would lock.
 - `rules` (list of [LockRule](#lockrule)): What opens it, 1 to 5 of them. What is given is open whatever the rules say: with any, nobody and given are left out beside another rule; with all, they are refused there.
 - `mode` (string, optional): Whether any one of the rules opens it or all of them together. any when left out. One of `any`, `all`.
 - `keep_played` (boolean, optional): Whether it stays open for those who have a record on it. True when left out.
@@ -1766,14 +1767,16 @@ Takes locks off.
 
 Body (JSON):
 
-- `targets` (list of [Target](#target), optional): What to unlock. Either this or all.
+- `targets` (list of [LockTarget](#locktarget), optional): What to unlock. Either this or all.
 - `all` (boolean, optional): True: everything.
+- `if_version` (string, optional): all: the version of the whole list. When given, nothing is unlocked if it is another one by now.
 
 Answer: `200` with [Changed](#changed).
 
 Refusals:
 
 - `400 bad_target`: Neither targets nor all, both, or a target that is none.
+- `409 changed_meanwhile`: It is not the version of if_version any more: changed or deleted since.
 
 #### `GET /game/choices`
 
@@ -1921,6 +1924,7 @@ Body (JSON):
 - `from` (integer or string, or null, optional): There from then; null: from the start.
 - `until` (integer or string, or null, optional): There until then; null: it stays.
 - `on` (boolean, optional): On or off.
+- `if_version` (string, optional): The version it had in the list. When given, nothing is changed if it is another one by now (409 changed_meanwhile).
 
 Answer: `200` with [QuestAnswer](#questanswer).
 
@@ -1944,20 +1948,23 @@ Refusals:
 - `400 bad_time`: A time that is none.
 - `400 bad_until`: until is not after from, or a new one is already past.
 - `400 line_full`: The other place has 200 quests.
+- `409 changed_meanwhile`: It is not the version of if_version any more: changed or deleted since.
 
 #### `DELETE /game/quests/{quest}`
 
-Deletes a quest, with how far players were with it. Who has done it keeps what it gave and what a lock opened for it. For the others such a lock says that it can no longer be opened that way (its quest_gone is true). No later quest gets its number.
+Deletes a quest, with how far players were with it. Who has done it keeps what it gave and what a lock opened for it. For the others such a lock says that it can no longer be opened that way (its quest_gone is true). No later quest gets its number. Its opens, in the list, says what that is.
 
 Parameters:
 
 - `quest` (path, integer): A quest's id, as the list of quests gives it.
+- `if_version` (query, string, optional): The version it had in the list. When given, nothing is changed if it is another one by now (409 changed_meanwhile).
 
 Answer: `200` with [Changed](#changed).
 
 Refusals:
 
 - `404 quest_not_found`: No such quest.
+- `409 changed_meanwhile`: It is not the version of if_version any more: changed or deleted since.
 
 #### `GET /game/quests/{quest}/done`
 
@@ -1987,12 +1994,14 @@ Body (JSON):
 - `each` (string, optional): Each day, each week, or as the one before is done. One of `day`, `week`, `done`.
 - `day` (integer, optional): week: 1 (Monday) to 7 (Sunday).
 - `hour` (integer, optional): day, week: 0 to 23.
+- `if_version` (string, optional): The version it had in the list. When given, nothing is changed if it is another one by now (409 changed_meanwhile).
 
 Answer: `200` with [QuestRule](#questrule).
 
 Refusals:
 
 - `404 place_not_found`: No such place.
+- `409 changed_meanwhile`: It is not the version of if_version any more: changed or deleted since.
 - `400 bad_body`: None of the four was sent.
 - `400 bad_day`: A day outside 1 to 7.
 - `400 bad_hour`: An hour outside 0 to 23.
@@ -4388,6 +4397,23 @@ Something that can be locked.
 - `kind` (string): What it is. One of `song`, `chart`, `item`.
 - `id` (integer): Its id: a song's, a chart's (the song list's pattern id), an item's.
 
+#### LockTarget
+
+Something to lock or to unlock.
+
+- `kind` (string): What it is. One of `song`, `chart`, `item`.
+- `id` (integer): Its id, as a Target has it.
+- `if_version` (string, optional): The version of the lock it had in the list, "" for none. When given, nothing is changed if it is another one by now (409 changed_meanwhile).
+
+#### Opened
+
+Something a quest opens, by a lock that asks for it or as its gift.
+
+- `kind` (string): What it is. One of `song`, `chart`, `item`.
+- `id` (integer): Its id.
+- `name` ([Words](#words)): Its name.
+- `only` (boolean): True when nothing else opens it: without the quest nobody could.
+
 #### LockRule
 
 One thing that opens a lock.
@@ -4431,6 +4457,8 @@ A lock on a song, a chart or an item.
 - `line` ([Words](#words)): What opens it, in a few words for a list.
 - `says` ([Words](#words)): What the game says of it as a player taps it.
 - `open` (integer): For how many players it is open now.
+- `closed_for_good` (boolean): True when nobody can open it any more: its rules ask for a quest that is off, over or deleted, or for a gift that no quest and no mail gives. False for one that is closed on purpose (nobody).
+- `version` (string): What tells it from what it was before a change, for if_version. Things locked together have the same.
 - `changed` (integer): When it was last changed (Unix time).
 - `by` (string): Who changed it: the admin, or the admin and their token's name.
 
@@ -4441,14 +4469,7 @@ What is locked.
 - `items` (list of [Lock](#lock)): Every lock.
 - `players` (integer): How many players the server has.
 - `counts` (object of integer): How many songs, charts and items are locked (song, chart, item).
-
-#### LockOpen
-
-For how many players something would be open.
-
-- `kind` (string): What it is. One of `song`, `chart`, `item`.
-- `id` (integer): Its id.
-- `open` (integer): For how many players it would be open now.
+- `version` (string): The version of them all, for if_version where all of them are unlocked.
 
 #### LockPreview
 
@@ -4457,8 +4478,9 @@ A lock as it would be, with nothing kept.
 - `line` ([Words](#words)): What opens it, in a few words for a list.
 - `says` ([Words](#words)): What the game would say of it.
 - `short` ([Words](#words)): What a closed jacket would show.
-- `open` (list of [LockOpen](#lockopen)): For how many players each target would be open now.
+- `open` (integer): For how many players all of the targets would be open now.
 - `players` (integer): How many players the server has.
+- `closed_for_good` (boolean): True when nobody could open it as it stands: it waits for a gift that no quest and no mail gives, or for a quest that is off or over.
 - `lock` ([LockRules](#lockrules)): The lock as it would be kept.
 
 #### Changed
@@ -4491,6 +4513,14 @@ Something that can be picked.
 - `id` (integer): Its id.
 - `name` ([Words](#words)): Its name in the game.
 
+#### ChoiceItem
+
+An item that can be picked.
+
+- `id` (integer): Its id.
+- `name` ([Words](#words)): Its name in the game.
+- `open` (boolean): True when it is open to everybody: without a lock, now and later.
+
 #### ChoiceChart
 
 A chart that can be picked.
@@ -4499,6 +4529,7 @@ A chart that can be picked.
 - `line` (integer): Its LINE as a rule has it: 3 (2 LINE), 4 (3 LINE), 5 (4 LINE).
 - `signature` (integer): Its difficulty as a rule has it: 0 (EASY), 1 (NORMAL), 2 (HARD), 3 (EXPERT).
 - `stars` (integer): Its stars.
+- `open` (boolean): True when it is open to everybody: without a lock on it and on its song, now and later.
 
 #### ChoiceSong
 
@@ -4507,6 +4538,7 @@ A song that can be picked.
 - `id` (integer): Its id.
 - `title` (string): Its title.
 - `hidden` (boolean): True when it is hidden from the game's song list: it can be locked, not asked for or given.
+- `open` (boolean): True when it is open to everybody: without a lock, now and later. A gift of it gives nothing then.
 - `charts` (list of [ChoiceChart](#choicechart)): Its charts.
 
 #### GameChoices
@@ -4514,7 +4546,7 @@ A song that can be picked.
 What can be locked, asked for and given.
 
 - `songs` (list of [ChoiceSong](#choicesong)): The songs, by title.
-- `items` (list of [Choice](#choice)): The items a player equips.
+- `items` (list of [ChoiceItem](#choiceitem)): The items a player equips.
 - `achievements` (list of [Choice](#choice)): The achievements this server gives.
 - `seen_players` (integer): How many players were in the game in the last 30 days.
 - `new_app_players` (integer): How many of them with an app that shows locks' words, quests and mails.
@@ -4608,6 +4640,8 @@ A quest.
 - `shown` ([QuestShown](#questshown)): What fits the game's own detail of it, over its goals.
 - `can` (boolean): False while this server's songs cannot finish it: it stands aside and the next one is shown.
 - `done` (integer, or null): How many players have done it: in the round that is on, or once, where it is for good.
+- `opens` (list of [Opened](#opened)): What it opens by the locks there are.
+- `version` (string): What tells it from what it was before a change, for if_version.
 
 #### QuestShown
 
@@ -4635,6 +4669,8 @@ A place of the QUEST screen and its line.
 - `round` ([QuestRound](#questround), or null): The round that is on; null with done.
 - `now` (integer, or null): The id of the quest everybody has in it; null with none, and with done, where each player has their own.
 - `quests` (list of [Quest](#quest)): Its quests, in their order.
+- `opens` (list of [Opened](#opened)): What its quests open by the locks there are; only: nothing but quests of this place does.
+- `version` (string): What tells its rule, and whether it is on, from what they were before a change, for if_version.
 
 #### QuestSet
 

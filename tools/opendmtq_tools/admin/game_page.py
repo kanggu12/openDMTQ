@@ -468,7 +468,8 @@ def lock_groups(k):
         targets, things = [(kind, target) for _, kind, target, _ in rows], [one for *_, one in rows]
         # The one song they are all of, where they are of one.
         of = {song_of(k, *target) for target in targets}
-        open_for = max(k.open[target] for target in targets)
+        # Of them all, as the sheet says it before they are locked.
+        open_for = k.everyone.open_for_all([(lock, *target) for lock, target in zip((row[0] for row in rows), targets)])
         out.append({"id": n + 1, "kind": kind, "pic": first["pic"], "word": short, "small": small, "many": len(rows), "line": line_of(k, lock),
                     "what": things_said(kind, [one["name"] for one in things]), "open": open_for, "of": len(k.players), "things": things,
                     "said": said_of(k, lock, targets, open_for), "bar": said_of(k, lock, targets, None) is None, "values": lock_values(lock, of.pop() if len(of) == 1 else 0),
@@ -626,14 +627,12 @@ def lock_look(form, k):
     lock = lock_form(form, k, song_of(k, *shown[0]))
     if targets:
         seen = locks.preview(lock_sent(lock), [{"kind": kind, "id": target} for kind, target in targets])
-        says, open_for, lock = own(seen["says"]), [one["open"] for one in seen["open"]], {**lock, "rules": seen["lock"]["rules"]}
+        says, open_for, lock = own(seen["says"]), seen["open"], {**lock, "rules": seen["lock"]["rules"]}
     else:
-        says, open_for = own(conditions.lock_sentence(lock, k.names, k.time, "say")), [0]
+        says, open_for = own(conditions.lock_sentence(lock, k.names, k.time, "say")), 0
     short, small = plain(shortest(k, lock))
-    # Of several things one may be open for more players than another (who has played it, what was settled by hand).
-    low, high = min(open_for), max(open_for)
-    return {"pic": things[0]["pic"] if things[0] else "", "word": short, "small": small, "many": len(targets), "says": says, "open": high, "of": len(k.players),
-            "what": things_said(shown[0][0], [x["name"] for x in things if x]), "said": tp("goals.open_now", n=f"{low}~{high}" if low < high else high, all=len(k.players))}
+    return {"pic": things[0]["pic"] if things[0] else "", "word": short, "small": small, "many": len(targets), "says": says, "open": open_for, "of": len(k.players),
+            "what": things_said(shown[0][0], [x["name"] for x in things if x]), "said": tp("goals.open_now", n=open_for, all=len(k.players))}
 
 
 def lock_view(k):

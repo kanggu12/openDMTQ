@@ -769,6 +769,12 @@ SHAPES = {
         Field("ko", "string", "In Korean.", optional=True), Field("en", "string", "In English.", optional=True)]),
     "Target": Shape("Something that can be locked.", [
         Field("kind", "string", "What it is.", enum=LOCK_KINDS), Field("id", "integer", "Its id: a song's, a chart's (the song list's pattern id), an item's.")]),
+    "LockTarget": Shape("Something to lock or to unlock.", [
+        Field("kind", "string", "What it is.", enum=LOCK_KINDS), Field("id", "integer", "Its id, as a Target has it."),
+        Field("if_version", "string", "The version of the lock it had in the list, \"\" for none. When given, nothing is changed if it is another one by now (409 changed_meanwhile).", optional=True)]),
+    "Opened": Shape("Something a quest opens, by a lock that asks for it or as its gift.", [
+        Field("kind", "string", "What it is.", enum=LOCK_KINDS), Field("id", "integer", "Its id."), Field("name", "Words", "Its name."),
+        Field("only", "boolean", "True when nothing else opens it: without the quest nobody could.")]),
     "LockRule": Shape("One thing that opens a lock.", [
         Field("type", "string", "level: the player's level is value; max, q: value is paid, once, in MAX POINT or Q POINT (a song alone); quest: the quest value is done; "
               "record: a best play is what the fields below ask; achievement: the achievement value is held; plays: value plays (of song, when given); "
@@ -796,15 +802,18 @@ SHAPES = {
         Field("on", "boolean", "True while it holds, by from and until."),
         Field("short", "Words", "The word or two the game shows on a closed jacket."), Field("line", "Words", "What opens it, in a few words for a list."), Field("says", "Words", "What the game says of it as a player taps it."),
         Field("open", "integer", "For how many players it is open now."),
+        Field("closed_for_good", "boolean", "True when nobody can open it any more: its rules ask for a quest that is off, over or deleted, or for a gift that no quest and no mail gives. "
+              "False for one that is closed on purpose (nobody)."),
+        Field("version", "string", "What tells it from what it was before a change, for if_version. Things locked together have the same."),
         Field("changed", "integer", "When it was last changed (Unix time)."), Field("by", "string", "Who changed it: the admin, or the admin and their token's name.")]),
     "LockList": Shape("What is locked.", [
         Field("items", "[Lock]", "Every lock."), Field("players", "integer", "How many players the server has."),
-        Field("counts", "{integer}", "How many songs, charts and items are locked (song, chart, item).")]),
-    "LockOpen": Shape("For how many players something would be open.", [
-        Field("kind", "string", "What it is.", enum=LOCK_KINDS), Field("id", "integer", "Its id."), Field("open", "integer", "For how many players it would be open now.")]),
+        Field("counts", "{integer}", "How many songs, charts and items are locked (song, chart, item)."),
+        Field("version", "string", "The version of them all, for if_version where all of them are unlocked.")]),
     "LockPreview": Shape("A lock as it would be, with nothing kept.", [
         Field("line", "Words", "What opens it, in a few words for a list."), Field("says", "Words", "What the game would say of it."), Field("short", "Words", "What a closed jacket would show."),
-        Field("open", "[LockOpen]", "For how many players each target would be open now."), Field("players", "integer", "How many players the server has."),
+        Field("open", "integer", "For how many players all of the targets would be open now."), Field("players", "integer", "How many players the server has."),
+        Field("closed_for_good", "boolean", "True when nobody could open it as it stands: it waits for a gift that no quest and no mail gives, or for a quest that is off or over."),
         Field("lock", "LockRules", "The lock as it would be kept.")]),
     "Changed": Shape("How many things were changed.", [Field("changed", "integer", "How many.")]),
     "ChartPrice": Shape("What a play of a chart costs.", [
@@ -813,14 +822,18 @@ SHAPES = {
         Field("own", "boolean", "True when it was set here; false for the price the client's own table has.")]),
     "ChartPriceList": Shape("What plays cost.", [Field("items", "[ChartPrice]", "Every chart with a price, or with one set to nothing here.")]),
     "Choice": Shape("Something that can be picked.", [Field("id", "integer", "Its id."), Field("name", "Words", "Its name in the game.")]),
+    "ChoiceItem": Shape("An item that can be picked.", [Field("id", "integer", "Its id."), Field("name", "Words", "Its name in the game."),
+        Field("open", "boolean", "True when it is open to everybody: without a lock, now and later.")]),
     "ChoiceChart": Shape("A chart that can be picked.", [
         Field("id", "integer", "Its id."), Field("line", "integer", "Its LINE as a rule has it: 3 (2 LINE), 4 (3 LINE), 5 (4 LINE)."),
-        Field("signature", "integer", "Its difficulty as a rule has it: 0 (EASY), 1 (NORMAL), 2 (HARD), 3 (EXPERT)."), Field("stars", "integer", "Its stars.")]),
+        Field("signature", "integer", "Its difficulty as a rule has it: 0 (EASY), 1 (NORMAL), 2 (HARD), 3 (EXPERT)."), Field("stars", "integer", "Its stars."),
+        Field("open", "boolean", "True when it is open to everybody: without a lock on it and on its song, now and later.")]),
     "ChoiceSong": Shape("A song that can be picked.", [
         Field("id", "integer", "Its id."), Field("title", "string", "Its title."), Field("hidden", "boolean", "True when it is hidden from the game's song list: it can be locked, not asked for or given."),
+        Field("open", "boolean", "True when it is open to everybody: without a lock, now and later. A gift of it gives nothing then."),
         Field("charts", "[ChoiceChart]", "Its charts.")]),
     "GameChoices": Shape("What can be locked, asked for and given.", [
-        Field("songs", "[ChoiceSong]", "The songs, by title."), Field("items", "[Choice]", "The items a player equips."), Field("achievements", "[Choice]", "The achievements this server gives."),
+        Field("songs", "[ChoiceSong]", "The songs, by title."), Field("items", "[ChoiceItem]", "The items a player equips."), Field("achievements", "[Choice]", "The achievements this server gives."),
         Field("seen_players", "integer", "How many players were in the game in the last 30 days."),
         Field("new_app_players", "integer", "How many of them with an app that shows locks' words, quests and mails.")]),
     "RuleLeft": Shape("A rule that does not hold for a player yet.", [
@@ -864,7 +877,9 @@ SHAPES = {
         Field("from", "integer", "It is there from then (Unix time).", nullable=True), Field("until", "integer", "It is there until then (Unix time).", nullable=True),
         Field("shown", "QuestShown", "What fits the game's own detail of it, over its goals."),
         Field("can", "boolean", "False while this server's songs cannot finish it: it stands aside and the next one is shown."),
-        Field("done", "integer", "How many players have done it: in the round that is on, or once, where it is for good.", nullable=True)]),
+        Field("done", "integer", "How many players have done it: in the round that is on, or once, where it is for good.", nullable=True),
+        Field("opens", "[Opened]", "What it opens by the locks there are."),
+        Field("version", "string", "What tells it from what it was before a change, for if_version.")]),
     "QuestShown": Shape("What the game's detail of a quest shows over its goals; the rest is on the site.", [
         Field("dates", "boolean", "The days of its round."), Field("text", "boolean", "Its text.")]),
     "QuestRound": Shape("A round: the time one quest stays.", [Field("from", "integer", "Its beginning (Unix time)."), Field("until", "integer", "Its end (Unix time).")]),
@@ -874,7 +889,9 @@ SHAPES = {
         Field("day", "integer", "week: from this day, 1 (Monday) to 7 (Sunday)."), Field("hour", "integer", "day, week: from this hour."),
         Field("round", "QuestRound", "The round that is on; null with done.", nullable=True),
         Field("now", "integer", "The id of the quest everybody has in it; null with none, and with done, where each player has their own.", nullable=True),
-        Field("quests", "[Quest]", "Its quests, in their order.")]),
+        Field("quests", "[Quest]", "Its quests, in their order."),
+        Field("opens", "[Opened]", "What its quests open by the locks there are; only: nothing but quests of this place does."),
+        Field("version", "string", "What tells its rule, and whether it is on, from what they were before a change, for if_version.")]),
     "QuestSet": Shape("A ready-made line of quests.", [
         Field("key", "string", "Its key."), Field("place", "string", "Where it goes.", enum=["weekly", "game", "level"]), Field("name", "Words", "Its name."),
         Field("each", "string", "When its next quest comes.", enum=["day", "week", "done"]), Field("n", "integer", "How many quests it has here."),
@@ -1955,12 +1972,13 @@ ROUTES = [
     Route("PUT", "/game/locks", "write", "locks_save", "Locks", "Locks songs, charts or items, or changes what opens them.",
           "The same for every target; a lock there already is replaced. A game has it at its next start and after each song. "
           "A play of a closed chart is not kept.",
-          body=[Field("targets", "[Target]", "What to lock, 1 to 5,000 of them."), *LOCK_BODY], answer="Changed", errors=LOCK_BAD),
+          body=[Field("targets", "[LockTarget]", "What to lock, 1 to 5,000 of them."), *LOCK_BODY], answer="Changed", errors=[*LOCK_BAD, MEANWHILE]),
     Route("POST", "/game/locks/preview", "read", "locks_preview", "Locks", "What a lock would say and for how many players it would be open, with nothing kept.",
-          body=[Field("targets", "[Target]", "What it would lock."), *LOCK_BODY], answer="LockPreview", errors=LOCK_BAD),
+          body=[Field("targets", "[LockTarget]", "What it would lock."), *LOCK_BODY], answer="LockPreview", errors=LOCK_BAD),
     Route("POST", "/game/locks/remove", "write", "locks_remove", "Locks", "Takes locks off.",
-          body=[Field("targets", "[Target]", "What to unlock. Either this or all.", optional=True), Field("all", "boolean", "True: everything.", optional=True)], answer="Changed",
-          errors=[(400, "bad_target", "Neither targets nor all, both, or a target that is none.")]),
+          body=[Field("targets", "[LockTarget]", "What to unlock. Either this or all.", optional=True), Field("all", "boolean", "True: everything.", optional=True),
+                Field("if_version", "string", "all: the version of the whole list. When given, nothing is unlocked if it is another one by now.", optional=True)], answer="Changed",
+          errors=[(400, "bad_target", "Neither targets nor all, both, or a target that is none."), MEANWHILE]),
     Route("GET", "/game/choices", "read", "game_choices", "Locks", "What can be locked, asked for and given, with its names: songs and their charts, items, achievements; and how many players' apps show the words.",
           "The quests are in `GET /game/quests`.", answer="GameChoices"),
     Route("GET", "/game/prices", "read", "prices_list", "Locks", "What a play of each chart costs, where it costs something.", answer="ChartPriceList"),
@@ -1995,16 +2013,17 @@ ROUTES = [
                 Field("who", "string", "Whose it is.", enum=WHO, optional=True), Field("players", "[integer]", "some: the players' numbers.", optional=True),
                 Field("level", "integer", "level: the level it is the licence of.", nullable=True, optional=True),
                 Field("from", "value", "There from then; null: from the start.", nullable=True, optional=True), Field("until", "value", "There until then; null: it stays.", nullable=True, optional=True),
-                Field("on", "boolean", "On or off.", optional=True)], answer="QuestAnswer",
-          errors=[(404, "quest_not_found", "No such quest."), (400, "bad_body", "Nothing was sent."), *QUEST_BAD, (400, "line_full", "The other place has 200 quests.")]),
+                Field("on", "boolean", "On or off.", optional=True), IF_VERSION], answer="QuestAnswer",
+          errors=[(404, "quest_not_found", "No such quest."), (400, "bad_body", "Nothing was sent."), *QUEST_BAD, (400, "line_full", "The other place has 200 quests."), MEANWHILE]),
     Route("DELETE", "/game/quests/{quest}", "write", "quests_delete", "Quests", "Deletes a quest, with how far players were with it.",
-          "Who has done it keeps what it gave and what a lock opened for it. For the others such a lock says that it can no longer be opened that way (its quest_gone is true). No later quest gets its number.", answer="Changed", errors=[(404, "quest_not_found", "No such quest.")]),
+          "Who has done it keeps what it gave and what a lock opened for it. For the others such a lock says that it can no longer be opened that way (its quest_gone is true). No later quest gets its number. Its opens, in the list, says what that is.",
+          query=[IF_VERSION], answer="Changed", errors=[(404, "quest_not_found", "No such quest."), MEANWHILE]),
     Route("GET", "/game/quests/{quest}/done", "read", "quests_done", "Quests", "Who did a quest.", answer="QuestDoneList", errors=[(404, "quest_not_found", "No such quest.")]),
     Route("PUT", "/game/quests/places/{place}", "write", "quests_place", "Quests", "Turns a place on or off, or changes when its next quest comes.",
           "What is left out stays. Off: none of its quests is on, what players did stays. On: the quests it had on, or its first ready-made line where it has none yet. With another rule the line begins anew.",
           body=[Field("on", "boolean", "The whole place on or off.", optional=True), Field("each", "string", "Each day, each week, or as the one before is done.", enum=["day", "week", "done"], optional=True),
-                Field("day", "integer", "week: 1 (Monday) to 7 (Sunday).", optional=True), Field("hour", "integer", "day, week: 0 to 23.", optional=True)], answer="QuestRule",
-          errors=[(404, "place_not_found", "No such place."), (400, "bad_body", "None of the four was sent."), (400, "bad_day", "A day outside 1 to 7."), (400, "bad_hour", "An hour outside 0 to 23."),
+                Field("day", "integer", "week: 1 (Monday) to 7 (Sunday).", optional=True), Field("hour", "integer", "day, week: 0 to 23.", optional=True), IF_VERSION], answer="QuestRule",
+          errors=[(404, "place_not_found", "No such place."), MEANWHILE, (400, "bad_body", "None of the four was sent."), (400, "bad_day", "A day outside 1 to 7."), (400, "bad_hour", "An hour outside 0 to 23."),
                   (409, "set_not_for_here", "Its ready-made line has no quest for this server's players.")]),
     Route("PUT", "/game/quests/places/{place}/order", "write", "quests_order", "Quests", "Puts a place's quests in another order.",
           body=[Field("quests", "[integer]", "The ids of all of the place's quests, in their new order.")], answer="QuestList",

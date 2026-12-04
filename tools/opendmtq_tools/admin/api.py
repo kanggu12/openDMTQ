@@ -1047,19 +1047,23 @@ def locks_remove(args):
     """POST /game/locks/remove: some locks off, or all."""
     if bool(args.get("all")) == ("targets" in args):
         raise bad("bad_target", "Send targets, or all: true.")
-    return {"changed": locks.remove(None if args.get("all") else args["targets"])}
+    return {"changed": locks.remove(None if args.get("all") else args["targets"], args.get("if_version"))}
 
 
 @handler
 def game_choices(args):
-    """GET /game/choices: the songs with their charts, the items and the achievements by name, and how many players' apps show the words."""
+    """GET /game/choices: the songs with their charts, the items and the achievements by name, what of it is open to everybody, and how many
+    players' apps show the words."""
     known, seen = goals.Known(), goals.apps()
+    with db() as con:
+        locked = {one for one, lock in locks.read(con).items() if lock["until_at"] is None or time.time() < lock["until_at"]}
     unnamed = conditions.book()["unnamed"]["achievement"]
     charts = {}
     for i, (song, line, signature, stars) in sorted(known.charts.items()):
-        charts.setdefault(song, []).append({"id": i, "line": line, "signature": signature, "stars": stars})
-    return {"songs": [{"id": i, "title": title, "hidden": i in known.hidden, "charts": charts.get(i, [])} for i, title in sorted(known.songs.items(), key=lambda one: (one[1].casefold(), one[0]))],
-            "items": [{"id": i, "name": name} for i, name in sorted(known.items.items())],
+        charts.setdefault(song, []).append({"id": i, "line": line, "signature": signature, "stars": stars,
+                                             "open": not {("chart", i), ("song", song)} & locked})
+    return {"songs": [{"id": i, "title": title, "hidden": i in known.hidden, "open": ("song", i) not in locked, "charts": charts.get(i, [])} for i, title in sorted(known.songs.items(), key=lambda one: (one[1].casefold(), one[0]))],
+            "items": [{"id": i, "name": name, "open": ("item", i) not in locked} for i, name in sorted(known.items.items())],
             "achievements": [{"id": i, "name": {lang: known.achievements[lang].get(i) or known.achievements["en"].get(i) or unnamed[lang].replace("{n}", str(i)) for lang in ("ko", "en")}}
                              for i in sorted(known.achievement_ids)],
             "seen_players": seen["players"], "new_app_players": seen["new"]}
@@ -1126,7 +1130,7 @@ def quests_change(args):
 @handler
 def quests_delete(args):
     """DELETE /game/quests/{quest}."""
-    quests.delete(args["quest"])
+    quests.delete(args["quest"], args.get("if_version"))
     return {"changed": 1}
 
 
@@ -1141,9 +1145,12 @@ def quests_place(args):
     """PUT /game/quests/places/{place}: the place on or off, and when its next quest comes."""
     if not any(name in args for name in ("on", "each", "day", "hour")):
         raise bad("bad_body", "Send on, each, day or hour.")
+    seen = args.get("if_version")
     if "on" in args:
-        quests.switch_place(args["place"], args["on"])
-    return quests.set_place(args["place"], args.get("each"), args.get("day"), args.get("hour"))
+        # Another version once it is done: the rule beside it is the same request's.
+        quests.switch_place(args["place"], args["on"], seen)
+        seen = None
+    return quests.set_place(args["place"], args.get("each"), args.get("day"), args.get("hour"), seen)
 
 
 @handler

@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "39e72e22",
+ "commit": "b02afd5a",
  "dialects": [
   "mysql",
   "mariadb",
@@ -851,7 +851,7 @@
    "pgsql": "SELECT MAX(last) FROM \"MemberNumber\"",
    "where": [
     "server/game/src/account.php:82",
-    "tools/opendmtq_tools/admin/goals.py:298"
+    "tools/opendmtq_tools/admin/goals.py:328"
    ]
   },
   {
@@ -2653,7 +2653,7 @@
    "mariadb": "SELECT live FROM LiveSwitch WHERE guid = ?",
    "pgsql": "SELECT live FROM \"LiveSwitch\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/api.py:1887"
+    "tools/opendmtq_tools/admin/api.py:1909"
    ]
   },
   {
@@ -2923,7 +2923,7 @@
    "pgsql": "DELETE FROM \"AuditLog\"",
    "where": [
     "tools/opendmtq_tools/admin/backups.py:851",
-    "tools/opendmtq_tools/server_data.py:509"
+    "tools/opendmtq_tools/server_data.py:510"
    ]
   },
   {
@@ -3106,10 +3106,10 @@
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
     "tools/opendmtq_tools/admin/game.py:535",
-    "tools/opendmtq_tools/admin/goals.py:285",
-    "tools/opendmtq_tools/admin/quests.py:243",
-    "tools/opendmtq_tools/admin/quests.py:329",
-    "tools/opendmtq_tools/admin/quests.py:380"
+    "tools/opendmtq_tools/admin/goals.py:315",
+    "tools/opendmtq_tools/admin/quests.py:258",
+    "tools/opendmtq_tools/admin/quests.py:350",
+    "tools/opendmtq_tools/admin/quests.py:402"
    ]
   },
   {
@@ -3145,7 +3145,7 @@
    "mariadb": "SELECT (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END), d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at",
    "pgsql": "SELECT odq_int(m.guid), d.app FROM \"PlayerDevice\" d JOIN \"Member\" m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:720"
+    "tools/opendmtq_tools/admin/game_page.py:719"
    ]
   },
   {
@@ -3154,7 +3154,7 @@
    "mariadb": "SELECT guid, counts, done_at FROM PlayerQuest WHERE quest_id = ? AND round = ?",
    "pgsql": "SELECT guid, counts, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND round = ?",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:889"
+    "tools/opendmtq_tools/admin/game_page.py:888"
    ]
   },
   {
@@ -3163,7 +3163,7 @@
    "mariadb": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0",
    "pgsql": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:26",
+    "tools/opendmtq_tools/admin/goals.py:27",
     "tools/opendmtq_tools/admin/webhooks.py:992"
    ]
   },
@@ -3173,7 +3173,7 @@
    "mariadb": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
    "pgsql": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:115"
+    "tools/opendmtq_tools/admin/goals.py:116"
    ]
   },
   {
@@ -3182,7 +3182,7 @@
    "mariadb": "SELECT guid, mpoint, qpoint, exp, unlimited FROM PlayerState",
    "pgsql": "SELECT guid, mpoint, qpoint, exp, unlimited FROM \"PlayerState\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:127"
+    "tools/opendmtq_tools/admin/goals.py:128"
    ]
   },
   {
@@ -3191,7 +3191,7 @@
    "mariadb": "SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted, clears FROM Play",
    "pgsql": "SELECT user_id, pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays, counted, clears FROM \"Play\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:139"
+    "tools/opendmtq_tools/admin/goals.py:140"
    ]
   },
   {
@@ -3200,7 +3200,7 @@
    "mariadb": "SELECT user_id, achievement_id FROM AchievementDate WHERE counted = 1",
    "pgsql": "SELECT user_id, achievement_id FROM \"AchievementDate\" WHERE counted = 1",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:153"
+    "tools/opendmtq_tools/admin/goals.py:154"
    ]
   },
   {
@@ -3209,7 +3209,7 @@
    "mariadb": "SELECT DISTINCT guid, quest_id FROM PlayerQuest WHERE done_at IS NOT NULL",
    "pgsql": "SELECT DISTINCT guid, quest_id FROM \"PlayerQuest\" WHERE done_at IS NOT NULL",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:171"
+    "tools/opendmtq_tools/admin/goals.py:172"
    ]
   },
   {
@@ -3218,7 +3218,7 @@
    "mariadb": "SELECT guid, item_id, how FROM PlayerItem WHERE owned = 1",
    "pgsql": "SELECT guid, item_id, how FROM \"PlayerItem\" WHERE owned = 1",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:178"
+    "tools/opendmtq_tools/admin/goals.py:179"
    ]
   },
   {
@@ -3227,7 +3227,7 @@
    "mariadb": "SELECT guid, kind, target, how, hand FROM PlayerOpen WHERE (state = 'open' OR hand <> '')",
    "pgsql": "SELECT guid, kind, target, how, hand FROM \"PlayerOpen\" WHERE (state = 'open' OR hand <> '')",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:180"
+    "tools/opendmtq_tools/admin/goals.py:181"
    ]
   },
   {
@@ -3236,7 +3236,7 @@
    "mariadb": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
    "pgsql": "SELECT gift FROM \"Mail\" WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:223"
+    "tools/opendmtq_tools/admin/goals.py:238"
    ]
   },
   {
@@ -3245,7 +3245,7 @@
    "mariadb": "SELECT MAX(id) FROM Quest",
    "pgsql": "SELECT MAX(id) FROM \"Quest\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:282"
+    "tools/opendmtq_tools/admin/goals.py:312"
    ]
   },
   {
@@ -3254,7 +3254,7 @@
    "mariadb": "SELECT MAX(id) FROM Mail",
    "pgsql": "SELECT MAX(id) FROM \"Mail\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:282"
+    "tools/opendmtq_tools/admin/goals.py:312"
    ]
   },
   {
@@ -3263,9 +3263,9 @@
    "mariadb": "SELECT value FROM GameSetting WHERE name = ?",
    "pgsql": "SELECT value FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:283",
-    "tools/opendmtq_tools/admin/quests.py:289",
-    "tools/opendmtq_tools/admin/quests.py:383"
+    "tools/opendmtq_tools/admin/goals.py:313",
+    "tools/opendmtq_tools/admin/quests.py:310",
+    "tools/opendmtq_tools/admin/quests.py:405"
    ]
   },
   {
@@ -3274,7 +3274,7 @@
    "mariadb": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:297"
+    "tools/opendmtq_tools/admin/goals.py:327"
    ]
   },
   {
@@ -3283,7 +3283,7 @@
    "mariadb": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:304"
+    "tools/opendmtq_tools/admin/goals.py:334"
    ]
   },
   {
@@ -3292,7 +3292,7 @@
    "mariadb": "SELECT app > 0, COUNT(*) FROM PlayerDevice WHERE at > ? GROUP BY app > 0",
    "pgsql": "SELECT app > 0, COUNT(*) FROM \"PlayerDevice\" WHERE at > ? GROUP BY app > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:354"
+    "tools/opendmtq_tools/admin/goals.py:384"
    ]
   },
   {
@@ -3484,7 +3484,7 @@
    "mariadb": "INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n                              ON DUPLICATE KEY UPDATE mode = VALUES(mode), rules = VALUES(rules), keep_played = VALUES(keep_played),\n                              from_at = VALUES(from_at), until_at = VALUES(until_at), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by)",
    "pgsql": "INSERT INTO \"PlayLock\" (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n                              ON CONFLICT (kind, target) DO UPDATE SET mode = excluded.mode, rules = excluded.rules, keep_played = excluded.keep_played,\n                              from_at = excluded.from_at, until_at = excluded.until_at, changed_at = excluded.changed_at, changed_by = excluded.changed_by",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:136"
+    "tools/opendmtq_tools/admin/locks.py:187"
    ]
   },
   {
@@ -3493,7 +3493,7 @@
    "mariadb": "DELETE FROM PlayLock",
    "pgsql": "DELETE FROM \"PlayLock\"",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:158"
+    "tools/opendmtq_tools/admin/locks.py:213"
    ]
   },
   {
@@ -3502,7 +3502,7 @@
    "mariadb": "DELETE FROM PlayLock WHERE kind = ? AND target = ?",
    "pgsql": "DELETE FROM \"PlayLock\" WHERE kind = ? AND target = ?",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:160"
+    "tools/opendmtq_tools/admin/locks.py:215"
    ]
   },
   {
@@ -3511,7 +3511,7 @@
    "mariadb": "UPDATE PlayerOpen SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
    "pgsql": "UPDATE \"PlayerOpen\" SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:208"
+    "tools/opendmtq_tools/admin/locks.py:263"
    ]
   },
   {
@@ -3520,7 +3520,7 @@
    "mariadb": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
    "pgsql": "DELETE FROM \"PlayerOpen\" WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:210"
+    "tools/opendmtq_tools/admin/locks.py:265"
    ]
   },
   {
@@ -3529,7 +3529,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON DUPLICATE KEY UPDATE hand = VALUES(hand)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON CONFLICT (guid, kind, target) DO UPDATE SET hand = excluded.hand",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:212"
+    "tools/opendmtq_tools/admin/locks.py:267"
    ]
   },
   {
@@ -3538,7 +3538,7 @@
    "mariadb": "SELECT pattern_id, point FROM ChartPrice WHERE point IS NOT NULL",
    "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\" WHERE point IS NOT NULL",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:231"
+    "tools/opendmtq_tools/admin/locks.py:286"
    ]
   },
   {
@@ -3547,7 +3547,7 @@
    "mariadb": "SELECT pattern_id, point, changed_at, former FROM ChartPrice",
    "pgsql": "SELECT pattern_id, point, changed_at, former FROM \"ChartPrice\"",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:249"
+    "tools/opendmtq_tools/admin/locks.py:304"
    ]
   },
   {
@@ -3556,7 +3556,7 @@
    "mariadb": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)\n                          ON DUPLICATE KEY UPDATE point = VALUES(point), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by), former = VALUES(former)",
    "pgsql": "INSERT INTO \"ChartPrice\" (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)\n                          ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by, former = excluded.former",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:261"
+    "tools/opendmtq_tools/admin/locks.py:316"
    ]
   },
   {
@@ -3565,7 +3565,7 @@
    "mariadb": "SELECT DISTINCT m.guid, m.nickname FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id",
    "pgsql": "SELECT DISTINCT m.guid, m.nickname FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:268"
+    "tools/opendmtq_tools/admin/logs.py:269"
    ]
   },
   {
@@ -3574,7 +3574,7 @@
    "mariadb": "WHERE {' AND '.join(where)}",
    "pgsql": "WHERE {' AND '.join(where)}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:287"
+    "tools/opendmtq_tools/admin/logs.py:288"
    ]
   },
   {
@@ -3583,7 +3583,7 @@
    "mariadb": "SELECT COUNT(*) FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "pgsql": "SELECT COUNT(*) FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:293"
+    "tools/opendmtq_tools/admin/logs.py:294"
    ]
   },
   {
@@ -3592,7 +3592,7 @@
    "mariadb": "FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "pgsql": "FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id {where}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:334"
+    "tools/opendmtq_tools/admin/logs.py:335"
    ]
   },
   {
@@ -3601,7 +3601,7 @@
    "mariadb": "SELECT COUNT(*), COALESCE(SUM(l.is_record), 0), COALESCE(SUM(l.judgement), 0) {rows}",
    "pgsql": "SELECT COUNT(*), COALESCE(SUM(l.is_record), 0), COALESCE(SUM(l.judgement), 0) {rows}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:336"
+    "tools/opendmtq_tools/admin/logs.py:337"
    ]
   },
   {
@@ -3610,7 +3610,7 @@
    "mariadb": "SELECT DISTINCT l.user_id {rows}",
    "pgsql": "SELECT DISTINCT l.user_id {rows}",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:338"
+    "tools/opendmtq_tools/admin/logs.py:339"
    ]
   },
   {
@@ -3619,7 +3619,7 @@
    "mariadb": "SELECT l.grade, COUNT(*) {rows} GROUP BY l.grade",
    "pgsql": "SELECT l.grade, COUNT(*) {rows} GROUP BY l.grade",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:339"
+    "tools/opendmtq_tools/admin/logs.py:340"
    ]
   },
   {
@@ -3628,7 +3628,7 @@
    "mariadb": "SELECT {insights.local_day(con, 'l.played_at')} AS d, COUNT(*) {rows} GROUP BY d",
    "pgsql": "SELECT {insights.local_day(con, 'l.played_at')} AS d, COUNT(*) {rows} GROUP BY d",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:342"
+    "tools/opendmtq_tools/admin/logs.py:343"
    ]
   },
   {
@@ -3637,7 +3637,7 @@
    "mariadb": "SELECT l.*, m.nickname\n                             FROM PlayLog l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id\n                            {where}\n                            ORDER BY l.played_at DESC, l.id DESC LIMIT ? OFFSET ?",
    "pgsql": "SELECT l.*, m.nickname\n                             FROM \"PlayLog\" l JOIN ({core.PLAYER_ROWS}) m ON m.guid = l.user_id\n                            {where}\n                            ORDER BY l.played_at DESC NULLS LAST, l.id DESC NULLS LAST LIMIT ? OFFSET ?",
    "where": [
-    "tools/opendmtq_tools/admin/logs.py:375"
+    "tools/opendmtq_tools/admin/logs.py:376"
    ]
   },
   {
@@ -3646,7 +3646,7 @@
    "mariadb": "SELECT id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at\n                                    FROM Mail ORDER BY made_at DESC, id DESC",
    "pgsql": "SELECT id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at\n                                    FROM \"Mail\" ORDER BY made_at DESC NULLS LAST, id DESC NULLS LAST",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:40"
+    "tools/opendmtq_tools/admin/mails.py:45"
    ]
   },
   {
@@ -3655,34 +3655,16 @@
    "mariadb": "SELECT mail_id, width, height, digest FROM MailPicture",
    "pgsql": "SELECT mail_id, width, height, digest FROM \"MailPicture\"",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:46"
+    "tools/opendmtq_tools/admin/mails.py:51"
    ]
   },
   {
-   "sqlite": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
-   "mysql": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
-   "mariadb": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
-   "pgsql": "SELECT type, data FROM \"MailPicture\" WHERE mail_id = ?",
+   "sqlite": "DELETE FROM MailPicture WHERE mail_id = ?",
+   "mysql": "DELETE FROM MailPicture WHERE mail_id = ?",
+   "mariadb": "DELETE FROM MailPicture WHERE mail_id = ?",
+   "pgsql": "DELETE FROM \"MailPicture\" WHERE mail_id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:90"
-   ]
-  },
-  {
-   "sqlite": "SELECT mail_id, COUNT(*) FROM PlayerMail GROUP BY mail_id",
-   "mysql": "SELECT mail_id, COUNT(*) FROM PlayerMail GROUP BY mail_id",
-   "mariadb": "SELECT mail_id, COUNT(*) FROM PlayerMail GROUP BY mail_id",
-   "pgsql": "SELECT mail_id, COUNT(*) FROM \"PlayerMail\" GROUP BY mail_id",
-   "where": [
-    "tools/opendmtq_tools/admin/mails.py:116"
-   ]
-  },
-  {
-   "sqlite": "INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-   "mysql": "INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-   "mariadb": "INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-   "pgsql": "INSERT INTO \"Mail\" (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-   "where": [
-    "tools/opendmtq_tools/admin/mails.py:138"
+    "tools/opendmtq_tools/admin/mails.py:93"
    ]
   },
   {
@@ -3691,7 +3673,52 @@
    "mariadb": "INSERT INTO MailPicture (mail_id, type, width, height, digest, data) VALUES (?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"MailPicture\" (mail_id, type, width, height, digest, data) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:174"
+    "tools/opendmtq_tools/admin/mails.py:95"
+   ]
+  },
+  {
+   "sqlite": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
+   "mysql": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
+   "mariadb": "SELECT type, data FROM MailPicture WHERE mail_id = ?",
+   "pgsql": "SELECT type, data FROM \"MailPicture\" WHERE mail_id = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:102"
+   ]
+  },
+  {
+   "sqlite": "SELECT mail_id, COUNT(*) FROM PlayerMail GROUP BY mail_id",
+   "mysql": "SELECT mail_id, COUNT(*) FROM PlayerMail GROUP BY mail_id",
+   "mariadb": "SELECT mail_id, COUNT(*) FROM PlayerMail GROUP BY mail_id",
+   "pgsql": "SELECT mail_id, COUNT(*) FROM \"PlayerMail\" GROUP BY mail_id",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:136"
+   ]
+  },
+  {
+   "sqlite": "INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+   "mysql": "INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+   "mariadb": "INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+   "pgsql": "INSERT INTO \"Mail\" (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:160"
+   ]
+  },
+  {
+   "sqlite": "SELECT COUNT(*) FROM PlayerMail WHERE mail_id = ?",
+   "mysql": "SELECT COUNT(*) FROM PlayerMail WHERE mail_id = ?",
+   "mariadb": "SELECT COUNT(*) FROM PlayerMail WHERE mail_id = ?",
+   "pgsql": "SELECT COUNT(*) FROM \"PlayerMail\" WHERE mail_id = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:212"
+   ]
+  },
+  {
+   "sqlite": "UPDATE Mail SET words = ?, gift = ?, who = ?, since_guid = ?, players = ?, notice = ?, show_at = ?, until_at = ? WHERE id = ?",
+   "mysql": "UPDATE Mail SET words = ?, gift = ?, who = ?, since_guid = ?, players = ?, notice = ?, show_at = ?, until_at = ? WHERE id = ?",
+   "mariadb": "UPDATE Mail SET words = ?, gift = ?, who = ?, since_guid = ?, players = ?, notice = ?, show_at = ?, until_at = ? WHERE id = ?",
+   "pgsql": "UPDATE \"Mail\" SET words = ?, gift = ?, who = ?, since_guid = ?, players = ?, notice = ?, show_at = ?, until_at = ? WHERE id = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:248"
    ]
   },
   {
@@ -3700,7 +3727,25 @@
    "mariadb": "UPDATE Mail SET withdrawn_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Mail\" SET withdrawn_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:189"
+    "tools/opendmtq_tools/admin/mails.py:275"
+   ]
+  },
+  {
+   "sqlite": "DELETE FROM PlayerMail WHERE mail_id = ?",
+   "mysql": "DELETE FROM PlayerMail WHERE mail_id = ?",
+   "mariadb": "DELETE FROM PlayerMail WHERE mail_id = ?",
+   "pgsql": "DELETE FROM \"PlayerMail\" WHERE mail_id = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:291"
+   ]
+  },
+  {
+   "sqlite": "DELETE FROM Mail WHERE id = ?",
+   "mysql": "DELETE FROM Mail WHERE id = ?",
+   "mariadb": "DELETE FROM Mail WHERE id = ?",
+   "pgsql": "DELETE FROM \"Mail\" WHERE id = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/mails.py:292"
    ]
   },
   {
@@ -3709,7 +3754,7 @@
    "mariadb": "SELECT guid, opened_at, how FROM PlayerMail WHERE mail_id = ? ORDER BY opened_at DESC LIMIT ?",
    "pgsql": "SELECT guid, opened_at, how FROM \"PlayerMail\" WHERE mail_id = ? ORDER BY opened_at DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:201"
+    "tools/opendmtq_tools/admin/mails.py:303"
    ]
   },
   {
@@ -3718,7 +3763,7 @@
    "mariadb": "UPDATE Mail SET withdrawn_at = ? WHERE set_key = ? AND withdrawn_at IS NULL",
    "pgsql": "UPDATE \"Mail\" SET withdrawn_at = ? WHERE set_key = ? AND withdrawn_at IS NULL",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:221"
+    "tools/opendmtq_tools/admin/mails.py:323"
    ]
   },
   {
@@ -3727,7 +3772,7 @@
    "mariadb": "SELECT mail_id, opened_at, how FROM PlayerMail WHERE guid = ?",
    "pgsql": "SELECT mail_id, opened_at, how FROM \"PlayerMail\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/mails.py:234"
+    "tools/opendmtq_tools/admin/mails.py:336"
    ]
   },
   {
@@ -3889,7 +3934,7 @@
    "mariadb": "SELECT quest_id, round, COUNT(*) FROM PlayerQuest WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "pgsql": "SELECT quest_id, round, COUNT(*) FROM \"PlayerQuest\" WHERE done_at IS NOT NULL GROUP BY quest_id, round",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:85"
+    "tools/opendmtq_tools/admin/quests.py:97"
    ]
   },
   {
@@ -3898,7 +3943,7 @@
    "mariadb": "INSERT INTO Quest (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"Quest\" (id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at, made_at, changed_at)\n                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:162"
+    "tools/opendmtq_tools/admin/quests.py:176"
    ]
   },
   {
@@ -3907,7 +3952,7 @@
    "mariadb": "UPDATE Quest SET place = ?, pos = ?, set_key = ?, is_on = ?, words = ?, goals = ?, gifts = ?, who = ?, since_guid = ?, players = ?, level = ?,\n                          from_at = ?, until_at = ?, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET place = ?, pos = ?, set_key = ?, is_on = ?, words = ?, goals = ?, gifts = ?, who = ?, since_guid = ?, players = ?, level = ?,\n                          from_at = ?, until_at = ?, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:191"
+    "tools/opendmtq_tools/admin/quests.py:206"
    ]
   },
   {
@@ -3916,7 +3961,7 @@
    "mariadb": "DELETE FROM PlayerQuest WHERE quest_id = ? AND done_at IS NULL",
    "pgsql": "DELETE FROM \"PlayerQuest\" WHERE quest_id = ? AND done_at IS NULL",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:210"
+    "tools/opendmtq_tools/admin/quests.py:225"
    ]
   },
   {
@@ -3925,7 +3970,7 @@
    "mariadb": "DELETE FROM Quest WHERE id = ?",
    "pgsql": "DELETE FROM \"Quest\" WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:211"
+    "tools/opendmtq_tools/admin/quests.py:226"
    ]
   },
   {
@@ -3934,7 +3979,7 @@
    "mariadb": "UPDATE Quest SET pos = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET pos = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:232"
+    "tools/opendmtq_tools/admin/quests.py:247"
    ]
   },
   {
@@ -3943,7 +3988,7 @@
    "mariadb": "DELETE FROM GameSetting WHERE name = ?",
    "pgsql": "DELETE FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:244"
+    "tools/opendmtq_tools/admin/quests.py:259"
    ]
   },
   {
@@ -3952,7 +3997,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND set_key = ? AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE place = ? AND set_key = ? AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:325"
+    "tools/opendmtq_tools/admin/quests.py:346"
    ]
   },
   {
@@ -3961,8 +4006,8 @@
    "mariadb": "UPDATE Quest SET is_on = 1, changed_at = ? WHERE id = ?",
    "pgsql": "UPDATE \"Quest\" SET is_on = 1, changed_at = ? WHERE id = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:344",
-    "tools/opendmtq_tools/admin/quests.py:387"
+    "tools/opendmtq_tools/admin/quests.py:365",
+    "tools/opendmtq_tools/admin/quests.py:409"
    ]
   },
   {
@@ -3971,7 +4016,7 @@
    "mariadb": "UPDATE Quest SET is_on = 0, changed_at = ? WHERE place = ? AND is_on = 1",
    "pgsql": "UPDATE \"Quest\" SET is_on = 0, changed_at = ? WHERE place = ? AND is_on = 1",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:381"
+    "tools/opendmtq_tools/admin/quests.py:403"
    ]
   },
   {
@@ -3980,7 +4025,7 @@
    "mariadb": "SELECT quest_id, round, counts, done_at FROM PlayerQuest WHERE guid = ?",
    "pgsql": "SELECT quest_id, round, counts, done_at FROM \"PlayerQuest\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:407"
+    "tools/opendmtq_tools/admin/quests.py:429"
    ]
   },
   {
@@ -3989,7 +4034,7 @@
    "mariadb": "SELECT guid, round, done_at FROM PlayerQuest WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT ?",
    "pgsql": "SELECT guid, round, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND done_at IS NOT NULL ORDER BY done_at DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/quests.py:429"
+    "tools/opendmtq_tools/admin/quests.py:451"
    ]
   },
   {
@@ -4971,7 +5016,7 @@
    "mariadb": "SELECT name FROM OdqSchema WHERE version = ?",
    "pgsql": "SELECT name FROM \"OdqSchema\" WHERE version = ?",
    "where": [
-    "tools/opendmtq_tools/server_data.py:312"
+    "tools/opendmtq_tools/server_data.py:313"
    ]
   },
   {
@@ -4986,7 +5031,7 @@
     "refused": "sqlite_master"
    },
    "where": [
-    "tools/opendmtq_tools/server_data.py:362"
+    "tools/opendmtq_tools/server_data.py:363"
    ],
    "hand": [
     "LIKE",
@@ -5000,7 +5045,7 @@
    "mariadb": "DELETE FROM {tx.q(table)} WHERE NOT ({KEPT_MAILS})",
    "pgsql": "DELETE FROM {tx.q(table)} WHERE NOT ({KEPT_MAILS})",
    "where": [
-    "tools/opendmtq_tools/server_data.py:372"
+    "tools/opendmtq_tools/server_data.py:373"
    ]
   },
   {
@@ -5009,7 +5054,7 @@
    "mariadb": "DELETE FROM {tx.q(table)} WHERE mail_id NOT IN (SELECT id FROM Mail)",
    "pgsql": "DELETE FROM {tx.q(table)} WHERE mail_id NOT IN (SELECT id FROM \"Mail\")",
    "where": [
-    "tools/opendmtq_tools/server_data.py:375"
+    "tools/opendmtq_tools/server_data.py:376"
    ]
   },
   {
@@ -5018,7 +5063,7 @@
    "mariadb": "DELETE FROM {tx.q(table)}",
    "pgsql": "DELETE FROM {tx.q(table)}",
    "where": [
-    "tools/opendmtq_tools/server_data.py:377"
+    "tools/opendmtq_tools/server_data.py:378"
    ]
   },
   {
@@ -5027,7 +5072,7 @@
    "mariadb": "DELETE FROM MemberNumber",
    "pgsql": "DELETE FROM \"MemberNumber\"",
    "where": [
-    "tools/opendmtq_tools/server_data.py:379"
+    "tools/opendmtq_tools/server_data.py:380"
    ]
   },
   {
@@ -5036,7 +5081,7 @@
    "mariadb": "INSERT INTO MemberNumber (last) VALUES (?)",
    "pgsql": "INSERT INTO \"MemberNumber\" (last) VALUES (?)",
    "where": [
-    "tools/opendmtq_tools/server_data.py:380"
+    "tools/opendmtq_tools/server_data.py:381"
    ]
   },
   {
@@ -5051,7 +5096,7 @@
     "refused": "vacuum"
    },
    "where": [
-    "tools/opendmtq_tools/server_data.py:387"
+    "tools/opendmtq_tools/server_data.py:388"
    ],
    "hand": [
     "VACUUM_ANALYZE"

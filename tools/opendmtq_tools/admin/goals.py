@@ -184,7 +184,16 @@ class Everyone:
         return out
 
     def open_for(self, locks):
-        """For how many players each of these locks is open: [(lock, kind, target)] in, [number] out. The rules of the judge, with
+        """For how many players each of these locks is open: [(lock, kind, target)] in, [number] out."""
+        return [len(players) for players in self.open_to(locks)]
+
+    def open_for_all(self, locks):
+        """For how many players all of these locks are open: the one number of things that are locked together, wherever it is said. One of them
+        may be open for more (who has played it, whom it was given)."""
+        return len(set.intersection(*self.open_to(locks))) if locks else len(self.players)
+
+    def open_to(self, locks):
+        """The players each of these locks is open for: [(lock, kind, target)] in, [{player}] out. The rules of the judge, with
         what hangs on the rules alone worked out once for all locks that ask the same (a hundred songs locked together)."""
         groups, out = {}, []
         for lock, kind, target in locks:
@@ -196,8 +205,7 @@ class Everyone:
             by_rule, name = groups[key], f"{kind}:{target}"
             named = {guid: of[name][0] for guid, of in self.part("open").items() if name in of and guid in self.players}
             kept = self.part("played").get(name, set()) if lock.get("keep_played") else set()
-            opened = (by_rule | kept | {g for g, s in named.items() if s == "open"}) - {g for g, s in named.items() if s == "closed"}
-            out.append(len(opened))
+            out.append((by_rule | kept | {g for g, s in named.items() if s == "open"}) - {g for g, s in named.items() if s == "closed"})
         return out
 
     def _played(self):
