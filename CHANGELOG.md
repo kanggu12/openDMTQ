@@ -71,7 +71,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - A song begins sooner after START in the PC client, and in the app on phones without 32-bit support: 6 seconds where it was 26, on
   the PC it was measured on. The song's sounds are made ready one after another, and each no longer starts from nothing.
 - The pictures of the broadcasts on the home page are as sharp as the screen they are on. They were made for a small card on a computer's.
-- A broadcast and a recording of the PC client are sharper at the same size.
+- A broadcast and a recording are sharper at the same size, above all where the stream is smaller than the player's screen.
 - The PC client's window, open with nothing to do, takes a third of the processor time it took.
 - The month's ranking is worked out much sooner with MySQL and MariaDB, after their start above all: an update makes one index of the
   plays again for it, a few seconds on a million plays. The months before are no longer added up again after every play.

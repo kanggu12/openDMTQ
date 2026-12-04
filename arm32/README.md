@@ -230,7 +230,8 @@ buffer another.
 With it on, a picture is due at the stream's frame rate (every fourth swap of a game at 120 fps for a stream at
 30, every second for one at 60): that swap scales the frame into a texture with one GPU blit and leaves a
 fence behind it. An encoder thread with its own EGL context, sharing that texture, draws it on the
-input surface of the hardware H.264 encoder, so no pixel passes through the CPU. The game has two FMOD
+input surface of the hardware H.264 encoder, so no pixel passes through the CPU; a picture smaller than the screen, of up to 720 lines,
+a little sharper, each pixel moved away from its neighbours and held between them. The game has two FMOD
 outputs (48 and 44.1 kHz), so the sound of each OpenSL buffer queue goes through a ring of its own into
 a mix at 48 kHz, made by the clock so that a source that stops leaves silence, not a gap, and into the
 hardware AAC encoder. Each source keeps 150 ms in hand and its speed is trimmed by at most half a

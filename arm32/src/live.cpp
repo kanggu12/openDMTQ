@@ -11,7 +11,7 @@
 // - Each audio thread, at each buffer it hands to the system (live_audio): a copy into its ring buffer,
 //   dropped when full. Nothing is copied with live view off.
 // - The encoder thread: an EGL context of its own, sharing textures with the game's, draws each
-//   picture onto the input surface of a hardware H.264 encoder, so no pixel passes through the CPU.
+//   picture, a little sharper, onto the input surface of a hardware H.264 encoder, so no pixel passes through the CPU.
 //   It also mixes the rings for a hardware AAC encoder and packs both into MPEG-TS segments (live_ts.cpp), cut
 //   at a key frame every two seconds or so. Only this thread can block on the encoder.
 // - The upload thread: posts the segments, a few at a time at most; a slow network drops segments
@@ -253,6 +253,20 @@ struct Gl {
     GLenum (*client_wait)(GLsync, GLbitfield, GLuint64);
     void (*delete_sync)(GLsync);
     void (*flush)();
+    GLuint (*create_shader)(GLenum);
+    void (*shader_source)(GLuint, GLsizei, const GLchar* const*, const GLint*);
+    void (*compile_shader)(GLuint);
+    GLuint (*create_program)();
+    void (*attach_shader)(GLuint, GLuint);
+    void (*link_program)(GLuint);
+    void (*get_program)(GLuint, GLenum, GLint*);
+    void (*use_program)(GLuint);
+    void (*delete_shader)(GLuint);
+    void (*delete_program)(GLuint);
+    void (*gen_vertex_arrays)(GLsizei, GLuint*);
+    void (*bind_vertex_array)(GLuint);
+    void (*viewport)(GLint, GLint, GLsizei, GLsizei);
+    void (*draw_arrays)(GLenum, GLint, GLsizei);
     bool ok = false;
 };
 
@@ -283,6 +297,20 @@ const Gl& gl() {
         get(x.client_wait, "glClientWaitSync");
         get(x.delete_sync, "glDeleteSync");
         get(x.flush, "glFlush");
+        get(x.create_shader, "glCreateShader");
+        get(x.shader_source, "glShaderSource");
+        get(x.compile_shader, "glCompileShader");
+        get(x.create_program, "glCreateProgram");
+        get(x.attach_shader, "glAttachShader");
+        get(x.link_program, "glLinkProgram");
+        get(x.get_program, "glGetProgramiv");
+        get(x.use_program, "glUseProgram");
+        get(x.delete_shader, "glDeleteShader");
+        get(x.delete_program, "glDeleteProgram");
+        get(x.gen_vertex_arrays, "glGenVertexArrays");
+        get(x.bind_vertex_array, "glBindVertexArray");
+        get(x.viewport, "glViewport");
+        get(x.draw_arrays, "glDrawArrays");
         x.ok = ok;
         return x;
     }();
@@ -359,6 +387,7 @@ struct Session {
     EGLDisplay display = EGL_NO_DISPLAY;
     EGLContext share = EGL_NO_CONTEXT;
     int width = 0, height = 0;
+    bool scaled = false;              // the frame is of another size
     Slot slots[2];
     std::atomic<bool> taken{false};   // the encoder thread has it
     std::atomic<bool> closed{false};  // and has let go of the encoder and the context again
@@ -400,6 +429,51 @@ AMediaFormat* video_format(int width, int height, int bitrate, bool baseline) {
     // No frame reordering: a frame's decode time is its show time, as the writer assumes.
     if (baseline) m.format_set_int(f, "profile", 1);
     return f;
+}
+
+// The picture onto the encoder's surface a little sharper, against what its way to this size, the encoder and a viewer's screen
+// make softer: each pixel away from its four neighbours and held between them, so that no edge gets a rim. One look at five
+// pixels each, at the stream's size and its few pictures a second, on this thread's own context.
+const char* kVertex = R"(#version 300 es
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+const char* kSharper = R"(#version 300 es
+precision highp float;
+uniform highp sampler2D picture;
+out vec4 color;
+void main() {
+    ivec2 last = textureSize(picture, 0) - 1, p = ivec2(gl_FragCoord.xy);
+    vec3 c = texelFetch(picture, p, 0).rgb;
+    vec3 l = texelFetch(picture, ivec2(max(p.x - 1, 0), p.y), 0).rgb, r = texelFetch(picture, ivec2(min(p.x + 1, last.x), p.y), 0).rgb;
+    vec3 d = texelFetch(picture, ivec2(p.x, max(p.y - 1, 0)), 0).rgb, u = texelFetch(picture, ivec2(p.x, min(p.y + 1, last.y)), 0).rgb;
+    vec3 low = min(c, min(min(l, r), min(d, u))), high = max(c, max(max(l, r), max(d, u)));
+    color = vec4(clamp(c + 0.8 * (c - 0.25 * (l + r + d + u)), low, high), 1.0);
+}
+)";
+
+// Its program in the current context, 0 where the driver will not: the picture then goes over as it is.
+GLuint sharper_program() {
+    const Gl& g = gl();
+    const GLuint program = g.create_program();
+    const char* const texts[2] = {kVertex, kSharper};
+    const GLenum kinds[2] = {GL_VERTEX_SHADER, GL_FRAGMENT_SHADER};
+    for (int i = 0; i < 2; ++i) {
+        const GLuint shader = g.create_shader(kinds[i]);
+        g.shader_source(shader, 1, &texts[i], nullptr);
+        g.compile_shader(shader);
+        g.attach_shader(program, shader);
+        g.delete_shader(shader);  // gone with the program
+    }
+    g.link_program(program);
+    GLint linked = 0;
+    g.get_program(program, GL_LINK_STATUS, &linked);
+    if (linked) return program;
+    log("arm32: live: no sharper picture on this phone");
+    g.delete_program(program);
+    return 0;
 }
 
 // One running encoder pair and the segment being filled.
@@ -445,6 +519,16 @@ public:
         for (int i = 0; i < 2; ++i) {
             g.bind_framebuffer(GL_READ_FRAMEBUFFER, read_fbo_[i]);
             g.framebuffer_texture(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_->slots[i].texture, 0);
+        }
+        // A frame of the stream's own size lost nothing on its way, and over 720 lines a phone's GPU has more to do for it than it is
+        // seen to bring. The program lives among the game's own objects, as the textures do: close_all takes it away.
+        if (s_->scaled && s_->height <= 720) sharper_ = sharper_program();
+        if (sharper_) {
+            GLuint none = 0;
+            g.gen_vertex_arrays(1, &none);
+            g.bind_vertex_array(none);
+            g.use_program(sharper_);
+            g.viewport(0, 0, s_->width, s_->height);
         }
         if (m.start(video_) != kMediaOk) return fail("the H.264 encoder does not start");
         video_started_ = true;
@@ -526,7 +610,12 @@ private:
             }
             g.bind_framebuffer(GL_READ_FRAMEBUFFER, read_fbo_[i]);
             g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, 0);
-            g.blit(0, 0, s_->width, s_->height, 0, 0, s_->width, s_->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            if (sharper_) {
+                g.bind_texture(GL_TEXTURE_2D, slot.texture);
+                g.draw_arrays(GL_TRIANGLES, 0, 3);
+            } else {
+                g.blit(0, 0, s_->width, s_->height, 0, 0, s_->width, s_->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            }
             e.presentation_time(s_->display, surface_, slot.pts);
             // Blocks only when the encoder has fallen behind: this thread is the one that may.
             e.swap(s_->display, surface_);
@@ -744,6 +833,10 @@ private:
         if (context_ != EGL_NO_CONTEXT) {
             const Gl& g = gl();
             if (read_fbo_[0]) g.delete_framebuffers(2, read_fbo_);
+            if (sharper_) {
+                g.use_program(0);  // one in use would only be marked
+                g.delete_program(sharper_);
+            }
             // Fences of pictures that were never drawn: this context is the last one to know them.
             for (Slot& slot : s_->slots) {
                 if (slot.state.load() == 1 && slot.fence) g.delete_sync(slot.fence);
@@ -773,6 +866,7 @@ private:
     EGLContext context_ = EGL_NO_CONTEXT;
     EGLSurface surface_ = EGL_NO_SURFACE;
     GLuint read_fbo_[2] = {0, 0};
+    GLuint sharper_ = 0;
     int bitrate_ = 0;
     TsWriter ts_;
     std::vector<std::uint8_t> config_, unit_;
@@ -930,6 +1024,7 @@ bool begin_capture(Capture& c, EGLDisplay d, EGLContext context, EGLSurface s, i
     session->display = d;
     session->share = context;
     picture_size(source_width, source_height, step_height(step()), &session->width, &session->height);
+    session->scaled = session->width != source_width || session->height != source_height;
     GLint texture = 0, read = 0, draw = 0;
     g.get_integer(GL_TEXTURE_BINDING_2D, &texture);
     g.get_integer(GL_READ_FRAMEBUFFER_BINDING, &read);
