@@ -8,14 +8,14 @@
 #   arm32/test_windows.sh
 #
 # The guest programs and the guest's system libraries come from the Android build (arm32/build.sh) in _work/arm32; the
-# Windows programs from arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest glasstest.
+# Windows programs from arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest glasstest.
 set -eu
 # The repository, wherever this script is called from.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 # Both builds must be there: the Windows programs, and the guest programs the runner runs.
-for exe in arm32run jvmtest audiotest mediatest settingstest livenettest glasstest; do
-  [ -f "$root/_work/arm32/build-windows-x86_64/$exe.exe" ] || { echo "no $exe.exe: run arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest glasstest" >&2; exit 1; }
+for exe in arm32run jvmtest audiotest mediatest settingstest livenettest casttest glasstest; do
+  [ -f "$root/_work/arm32/build-windows-x86_64/$exe.exe" ] || { echo "no $exe.exe: run arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest glasstest" >&2; exit 1; }
 done
 [ -f "$root/_work/arm32/guest/basic" ] || { echo "no guest programs: run arm32/build.sh" >&2; exit 1; }
 # The test image, made again only when its file changed (Docker's cache).
@@ -88,6 +88,12 @@ fi
 out=$(timeout 300 wine $b/livenettest.exe 2>&1 | tr -d "\r" || true)
 if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS live-net ($(echo "$out" | grep " checks$"))"
 else echo "FAIL live-net"; echo "$out" | grep -v "^ok" | tail -n 15 | sed "s/^/    /"; failed=1
+fi
+# The H.264 encoder of a broadcast (arm32/desktop/casttest.cpp): under Wine, which has none of
+# its own, the program says so and passes. On a real Windows it encodes (test_windows.ps1).
+out=$(timeout 300 wine $b/casttest.exe 2>&1 | tr -d "\r" || true)
+if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS cast ($(echo "$out" | grep " checks$\|nothing to check"))"
+else echo "FAIL cast"; echo "$out" | grep -v "^ok" | tail -n 15 | sed "s/^/    /"; failed=1
 fi
 # The video path of the desktop player with Media Foundation decoding, on a file made here by FFmpeg (a red picture,
 # a tone): the same file and checks as on Linux.

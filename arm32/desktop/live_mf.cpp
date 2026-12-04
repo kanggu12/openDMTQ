@@ -3,20 +3,13 @@
 // sound (mix_tap), and cuts the MPEG-TS segments the upload thread sends (live_ts.cpp, src/live_net.cpp).
 #include "live_state.h"
 
+#include "live_mft.h"
 #include "live_sound.h"
 #include "live_sps.h"
 #include "live_ts.h"
 
-#include <windows.h>
 #include <codecapi.h>
-#include <mfapi.h>
 #include <mferror.h>
-#include <mfidl.h>
-#include <mftransform.h>
-#include <strmif.h>
-
-// ICodecAPI's interface id, which this toolchain's headers leave without one for __uuidof.
-__CRT_UUID_DECL(ICodecAPI, 0x901db4c7, 0x31ce, 0x41a2, 0x85, 0xdc, 0x8f, 0xa0, 0xbf, 0x41, 0xb8, 0xda)
 
 #include <algorithm>
 #include <cmath>
@@ -74,158 +67,7 @@ void mix_tap(const float* stereo, std::size_t frames, int rate) {
     g_ring.head.store(head + frames, std::memory_order_release);
 }
 
-// ---- Media Foundation: from mfplat.dll when Windows has it (the N editions have none until their Media Feature Pack
-// is installed): without it there is no broadcast, and the game plays all the same.
-
-struct Functions {
-    decltype(&MFStartup) startup = nullptr;
-    decltype(&MFTEnumEx) enumerate = nullptr;
-    decltype(&MFCreateMediaType) media_type = nullptr;
-    decltype(&MFCreateSample) sample = nullptr;
-    decltype(&MFCreateMemoryBuffer) memory_buffer = nullptr;
-};
-
-const Functions* mf() {
-    static const Functions* loaded = []() -> const Functions* {
-        HMODULE dll = LoadLibraryW(L"mfplat.dll");
-        if (!dll) return nullptr;
-        static Functions f;
-        auto get = [dll](const char* name) { return reinterpret_cast<void*>(GetProcAddress(dll, name)); };
-        f.startup = reinterpret_cast<decltype(f.startup)>(get("MFStartup"));
-        f.enumerate = reinterpret_cast<decltype(f.enumerate)>(get("MFTEnumEx"));
-        f.media_type = reinterpret_cast<decltype(f.media_type)>(get("MFCreateMediaType"));
-        f.sample = reinterpret_cast<decltype(f.sample)>(get("MFCreateSample"));
-        f.memory_buffer = reinterpret_cast<decltype(f.memory_buffer)>(get("MFCreateMemoryBuffer"));
-        if (!f.startup || !f.enumerate || !f.media_type || !f.sample || !f.memory_buffer) return nullptr;
-        return &f;
-    }();
-    return loaded;
-}
-
 namespace {
-
-template <class T>
-void release(T*& p) {
-    if (p) p->Release();
-    p = nullptr;
-}
-
-// The first synchronous encoder of `category` from `in` to `out`: Windows' own (H.264, AAC), which runs on the CPU and
-// answers each input at once, so this thread can feed it and take what comes out in turn.
-IMFTransform* find_encoder(const GUID& category, const GUID& major, const GUID& in, const GUID& out) {
-    MFT_REGISTER_TYPE_INFO input{major, in}, output{major, out};
-    IMFActivate** found = nullptr;
-    UINT32 count = 0;
-    if (FAILED(mf()->enumerate(category, MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER, &input, &output, &found, &count)) ||
-        !count)
-        return nullptr;
-    IMFTransform* t = nullptr;
-    found[0]->ActivateObject(IID_PPV_ARGS(&t));
-    for (UINT32 i = 0; i < count; ++i) found[i]->Release();
-    CoTaskMemFree(found);
-    return t;
-}
-
-// A sample of `size` bytes copied from `data`, at `time` for `duration` (100-nanosecond units).
-IMFSample* make_sample(const void* data, std::size_t size, LONGLONG time, LONGLONG duration) {
-    IMFMediaBuffer* buffer = nullptr;
-    IMFSample* sample = nullptr;
-    if (FAILED(mf()->memory_buffer(static_cast<DWORD>(size), &buffer))) return nullptr;
-    BYTE* to = nullptr;
-    if (SUCCEEDED(buffer->Lock(&to, nullptr, nullptr))) {
-        std::memcpy(to, data, size);
-        buffer->Unlock();
-        buffer->SetCurrentLength(static_cast<DWORD>(size));
-    }
-    if (SUCCEEDED(mf()->sample(&sample))) {
-        sample->AddBuffer(buffer);
-        sample->SetSampleTime(time);
-        sample->SetSampleDuration(duration);
-    }
-    release(buffer);
-    return sample;
-}
-
-// What one ProcessOutput gave: its bytes, its time, and whether a player can start on it.
-struct Output {
-    std::vector<std::uint8_t> bytes;
-    LONGLONG time = 0;
-    bool key = false;
-};
-
-// Everything the transform has ready, into `out`; false when it broke. A transform that does not make its own samples
-// gets one of the size it asks for.
-bool drain(IMFTransform* t, std::vector<Output>& out) {
-    for (;;) {
-        MFT_OUTPUT_STREAM_INFO info{};
-        if (FAILED(t->GetOutputStreamInfo(0, &info))) return false;
-        const bool provides = info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES);
-        MFT_OUTPUT_DATA_BUFFER data{};
-        IMFSample* own = nullptr;
-        if (!provides) {
-            IMFMediaBuffer* buffer = nullptr;
-            if (FAILED(mf()->memory_buffer(std::max<DWORD>(info.cbSize, 1 << 16), &buffer))) return false;
-            // No sample from Windows (out of memory): this round's output waits, as for no buffer.
-            if (FAILED(mf()->sample(&own)) || !own) {
-                release(buffer);
-                return false;
-            }
-            own->AddBuffer(buffer);
-            release(buffer);
-            data.pSample = own;
-        }
-        DWORD status = 0;
-        const HRESULT hr = t->ProcessOutput(0, 1, &data, &status);
-        if (data.pEvents) data.pEvents->Release();
-        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
-            release(own);
-            return true;
-        }
-        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
-            // The encoder's output type changed (its stream headers came): take its new one and go on.
-            release(own);
-            IMFMediaType* type = nullptr;
-            if (FAILED(t->GetOutputAvailableType(0, 0, &type)) || FAILED(t->SetOutputType(0, type, 0))) {
-                release(type);
-                return false;
-            }
-            release(type);
-            continue;
-        }
-        if (FAILED(hr)) {
-            release(own);
-            if (data.pSample && data.pSample != own) data.pSample->Release();
-            return false;
-        }
-        IMFSample* sample = data.pSample;
-        IMFMediaBuffer* buffer = nullptr;
-        if (sample && SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer))) {
-            BYTE* bytes = nullptr;
-            DWORD length = 0;
-            if (SUCCEEDED(buffer->Lock(&bytes, nullptr, &length))) {
-                Output o;
-                o.bytes.assign(bytes, bytes + length);
-                sample->GetSampleTime(&o.time);
-                UINT32 clean = 0;
-                o.key = SUCCEEDED(sample->GetUINT32(MFSampleExtension_CleanPoint, &clean)) && clean;
-                out.push_back(std::move(o));
-                buffer->Unlock();
-            }
-            release(buffer);
-        }
-        if (sample && sample != own) sample->Release();
-        release(own);
-    }
-}
-
-// A UINT32 value of the encoder's settings (ICodecAPI); a setting it does not have stays its own.
-void set_codec(ICodecAPI* api, const GUID& what, ULONG value) {
-    VARIANT v;
-    VariantInit(&v);
-    v.vt = VT_UI4;
-    v.ulVal = value;
-    api->SetValue(&what, &v);
-}
 
 // The NAL unit type of the first unit after a start code in an Annex B stream, or -1.
 int first_nal_type(const std::vector<std::uint8_t>& b) {
@@ -247,59 +89,9 @@ public:
         height_ = height;
         fps_ = step_fps(step());
         bitrate_ = step_bitrate(step());
-        video_ = find_encoder(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_NV12, MFVideoFormat_H264);
-        if (!video_) return fail("Windows has no H.264 encoder here");
-        // The output's type first, as the encoder asks: H.264, Main profile, this size, rate and bitrate.
-        IMFMediaType* out = nullptr;
-        mf()->media_type(&out);
-        out->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        out->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
-        out->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>(bitrate_));
-        MFSetAttributeSize(out, MF_MT_FRAME_SIZE, static_cast<UINT32>(width), static_cast<UINT32>(height));
-        MFSetAttributeRatio(out, MF_MT_FRAME_RATE, static_cast<UINT32>(fps_), 1);
-        MFSetAttributeRatio(out, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-        out->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-        out->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
-        // The colours as the conversion makes them (BT.709, limited range), in the stream for players to read: all four,
-        // as the stream's colour description has them together.
-        out->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
-        out->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
-        out->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
-        out->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
-        HRESULT hr = video_->SetOutputType(0, out, 0);
-        release(out);
-        if (FAILED(hr)) return fail("the H.264 encoder takes no such stream");
-        IMFMediaType* in = nullptr;
-        mf()->media_type(&in);
-        in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        in->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
-        MFSetAttributeSize(in, MF_MT_FRAME_SIZE, static_cast<UINT32>(width), static_cast<UINT32>(height));
-        MFSetAttributeRatio(in, MF_MT_FRAME_RATE, static_cast<UINT32>(fps_), 1);
-        MFSetAttributeRatio(in, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-        in->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-        in->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
-        in->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
-        hr = video_->SetInputType(0, in, 0);
-        release(in);
-        if (FAILED(hr)) return fail("the H.264 encoder takes no NV12 pictures of this size");
-        // A steady bitrate, no frames held back for reordering, a key frame every segment, and its faster end of
-        // quality against speed: a stream watched live, encoded beside a game.
-        if (SUCCEEDED(video_->QueryInterface(IID_PPV_ARGS(&codec_)))) {
-            set_codec(codec_, CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
-            set_codec(codec_, CODECAPI_AVEncMPVGOPSize, static_cast<ULONG>(fps_ * g_segment.load()));
-            set_codec(codec_, CODECAPI_AVEncCommonQualityVsSpeed, 33);
-            // The colour description again, as the encoder's own settings, for an encoder that reads it from there.
-            set_codec(codec_, CODECAPI_AVEncVideoOutputColorPrimaries, eAVEncVideoColorPrimaries_BT709);
-            set_codec(codec_, CODECAPI_AVEncVideoOutputColorTransferFunction, eAVEncVideoColorTransferFunction_22_709);
-            set_codec(codec_, CODECAPI_AVEncVideoOutputColorTransferMatrix, eAVEncVideoColorTransferMatrix_BT709);
-            VARIANT low;
-            VariantInit(&low);
-            low.vt = VT_BOOL;
-            low.boolVal = VARIANT_TRUE;
-            codec_->SetValue(&CODECAPI_AVLowLatencyMode, &low);
-        }
-        video_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
-        video_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+        const char* why = "";
+        video_ = open_h264({width, height, fps_, bitrate_, static_cast<int>(fps_ * g_segment.load())}, codec_, why);
+        if (!video_) return fail(why);
         open_audio();
         return true;
     }

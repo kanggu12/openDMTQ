@@ -120,8 +120,11 @@ foreach ($program in @('jvmtest', 'audiotest', 'settingstest', 'glasstest')) {
 if (Test-Path (Join-Path $env:SystemRoot 'System32\mfplat.dll')) {
     $run = Invoke-Program (Join-Path $bin 'mediatest.exe') @((Join-Path $root 'media-test.mp4')) 300
     Write-Result 'media' ($run.Text -match 'ALL CHECKS PASSED') $run
+    # A broadcast's H.264 encoder, Windows' own: each picture out as it goes in, none made from a later one, its bits.
+    $run = Invoke-Program (Join-Path $bin 'casttest.exe') @() 300
+    Write-Result 'cast' ($run.Text -match 'ALL CHECKS PASSED') $run
 } else {
-    Write-Output 'SKIP media: this Windows has no Media Foundation'
+    Write-Output 'SKIP media, cast: this Windows has no Media Foundation'
 }
 # One line for scripts to read, and the exit status CI goes by.
 if ($script:failed) {

@@ -96,7 +96,7 @@ if(NOT ANDROID)
     set(PLAYER_OUTPUT desktop/output_wasapi.cpp)
     set(PLAYER_DECODER desktop/decoder_mf.cpp)
     # The broadcast's encoder and its capture of the game's frames (desktop/live_desktop.cpp says what runs where).
-    set(PLAYER_LIVE desktop/live_mf.cpp desktop/live_capture.cpp)
+    set(PLAYER_LIVE desktop/live_mf.cpp desktop/live_mft.cpp desktop/live_capture.cpp)
     set(PLAYER_SYSTEM_INCLUDE ${WIN_DEPS}/include)
     set(PLAYER_OUTPUT_LIBS ole32 avrt ksuser)
     # Media Foundation itself is loaded when a video plays (decoder_mf.cpp); its GUIDs are mfuuid's.
@@ -146,6 +146,11 @@ if(NOT ANDROID)
     target_include_directories(livenettest PRIVATE src)
     target_compile_options(livenettest PRIVATE -Wall -Wextra)
     target_link_libraries(livenettest PRIVATE ${PLAYER_POSIX})
+    # The broadcast's H.264 encoder by itself (desktop/live_mft.cpp), on Windows' own: what it makes of a moving picture.
+    add_executable(casttest desktop/casttest.cpp desktop/live_mft.cpp)
+    target_include_directories(casttest PRIVATE desktop)
+    target_compile_options(casttest PRIVATE -Wall -Wextra)
+    target_link_libraries(casttest PRIVATE mfuuid ole32 oleaut32 uuid)
     # The pictures' enlarger by itself (desktop/picture_enlarger.cpp): its network's weights are the file beside it, taken
     # into the program by the assembler.
     set(ANIMEVIDEO_WEIGHTS ${CMAKE_CURRENT_SOURCE_DIR}/desktop/third_party/realesrgan/animevideov3.half)

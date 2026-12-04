@@ -261,7 +261,11 @@ The player for Windows broadcasts too (`desktop/live_desktop.cpp`, with its capt
 in `live_mf.cpp`), with a phone's requests and the same stream. At a swap a picture is due at, the frame is scaled with
 one blit and turned into the encoder's NV12 by two small draws on the graphics card, and a later swap copies it out once
 the GPU is done, so the game never waits for it. Windows' own H.264 and AAC encoders (Media Foundation) make the stream
-from those pictures and the player's mix, before its volume.
+from those pictures and the player's mix, before its volume. The H.264 encoder is opened in `live_mft.cpp`: it reads its
+settings as its output's type is set, and those given later read back as set and change nothing. Without low latency it makes
+every other picture from a later one and holds seventeen back, and the segments have one time for each picture, the one it is
+shown at: a player that takes it for the time of decoding shows broken pictures. CABAC, off by default, gives some three points of VMAF
+at the same bits. `desktop/casttest.cpp` feeds the encoder the four qualities and reads what comes out.
 Windows' H.264 encoder leaves the colours out of its sequence header, so `src/live_sps.cpp` writes BT.709 into it
 (`tests/host/live_sps_test.cpp`). The quality steps down as on a phone for a slow upload, and for an encoder that does
 not keep up, and comes back up after a minute with time to spare. The conversion's shaders are compiled when the
@@ -341,7 +345,7 @@ built the guest programs:
 ```sh
 arm32/build_desktop.sh      # Linux: the runner, the player and their tests, in _work/arm32/build-desktop-x86_64
 arm32/test_desktop.sh       # the same guest programs and checks on this machine, and the player's parts
-arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest glasstest player    # Windows, cross-built with llvm-mingw
+arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest glasstest player    # Windows, cross-built with llvm-mingw
 arm32/test_windows.sh       # the Windows programs' tests under Wine
 arm32/build_windows.sh enlargetest filmtest    # HD textures' own checks, for a Windows PC with a graphics card (run beside ANGLE's DLLs)
 arm32/bundle_windows.sh     # the player for Windows as a release ships it
