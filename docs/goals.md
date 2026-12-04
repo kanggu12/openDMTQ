@@ -112,7 +112,7 @@ the list with its picture and who opened it, until it is removed from there.
   play of them costs, and **Unlock** takes their locks away. The sheet has the jacket and the window as the game will show them, and for how
   many players it would be open now. The list says how many of a song's charts are locked and how many have a price.
 
-<img src="images/admin-lock.jpg" width="900" alt="Two songs being locked on the Songs page: the jacket with LV.20 on it and the game's window saying Opens at level 20, open now for 14 of 16 players, then the ten conditions with Level chosen, the level, and that it stays open for players with a record on it">
+<img src="images/admin-lock.jpg" width="900" alt="Two songs being locked on the Songs page: the jacket with LV.20 on it and the game's window saying Opens at level 20, that 13 of 16 players could still open them, then the ten conditions with Level chosen, the level, and that they stay unlocked for players with a record on them">
 
 - **A player's page** has what is locked for them and how far they are with it, each with the button that unlocks it for them alone; their
   quests, goal by goal; their mails, and one to them alone.

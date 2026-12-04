@@ -366,7 +366,7 @@ with the way to change it. A change shows in the game at its next look at the pl
 game's next start.
 
 <p align="center">
-  <img src="images/admin-player.jpg" alt="A player's page on the admin pages: what is locked for them with the button that unlocks it, their MAX POINT and Q POINT with Set, Add and Take, unlimited currency off, their level and EXP with its gauge; beside them their quests goal by goal, their mails, their items kind by kind, and the ban's reason and end" width="100%">
+  <img src="images/admin-player.jpg" alt="A player's page on the admin pages: what is locked for them with the button that unlocks it, their MAX POINT and Q POINT with Set, Add and Take, unlimited currency off, their name and the reset of their game state, their items kind by kind; beside them their quests goal by goal, their mails, their level and EXP with its gauge, and the ban's reason and end" width="100%">
 </p>
 
 - **Locks.** What is locked for the player and what is missing, each with **Unlock**, for them alone. **See all** has the rest

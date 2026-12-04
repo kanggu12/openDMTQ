@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/screens.webp" alt="The players' site and the admin pages, with made-up players and songs: the home page with the app's download and who is on air, the rankings, a player's live broadcast, and the admin pages' App page" width="100%">
+  <img src="docs/images/screens.webp" alt="The players' site and the admin pages, with made-up players and songs: the home page with the app's download and who is on air, the rankings, a player's live broadcast, and the admin pages' Game page with its quests, mails and locks" width="100%">
 </p>
 
 The official online service of **DJMAX Technika Q**, the Android rhythm game, ended in 2019. OpenDMTQ is an open-source
