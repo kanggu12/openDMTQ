@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import sqlite3
 import sys
 import time
 
@@ -2127,6 +2128,11 @@ def main(argv=None):
         # Files in data/ of another user (an earlier run with sudo): the way out, not a traceback.
         die(f"no permission: {e}. If an earlier run used sudo, take data/ back once: sudo chown -R "
             f"{os.getuid()}:{os.getgid()} {DATA}")
+    except (OSError, sqlite3.Error) as e:
+        # A disk that filled up, wherever the command was: said, not shown as a traceback.
+        if not ended.disk_full(e, DATA):
+            raise
+        die(ended.DISK_FULL)
     finally:
         # A database or cache service of this PC's own that the command started for a step (a backup or a look after
         # down) stopped again, unless the server runs on it now.

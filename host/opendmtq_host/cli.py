@@ -2,12 +2,13 @@
 
 import argparse
 import os
+import sqlite3
 import sys
 
-from .paths import CLI, WINDOWS
+from .paths import CLI, DATA, WINDOWS
 from .output import die
 # After .paths, which puts the command line's modules on the path.
-from opendmtq_cli import db, env, game, https, look, signin
+from opendmtq_cli import db, ended, env, game, https, look, signin
 from . import certificate, database
 from .server import cmd_run
 from .commands import (cmd_apk, cmd_backup, cmd_backups, cmd_check, cmd_delete_data, cmd_host, cmd_import, cmd_name, cmd_password, cmd_port,
@@ -128,4 +129,10 @@ def main(argv=None):
     # Every other one is about a server that is set up: said in the same words whatever was asked.
     if args.cmd not in BEFORE_SETUP and not settings().get("PUBLIC_HOST"):
         die(env.not_set_up(CLI))
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except (OSError, sqlite3.Error) as e:
+        # A disk that filled up, wherever the command was: said, not shown as a traceback.
+        if not ended.disk_full(e, DATA):
+            raise
+        die(ended.DISK_FULL)

@@ -1,9 +1,10 @@
 """Why a server ended as it started: its own words for what stopped it, from what it wrote, else the end of its log as it is. For both
-command lines: Docker Compose's (system.ended) and the host install's (opendmtq_host/commands.py)."""
+command lines: Docker Compose's (system.ended) and the host install's (opendmtq_host/commands.py). And a full disk's words for both."""
 
 import itertools
 import json
 import re
+import shutil
 
 # How every line of the server's own begins.
 OURS = "opendmtq: "
@@ -17,6 +18,30 @@ MARK = "error: "
 TIME = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ")
 # How many of a log's last lines are shown where nothing says why.
 SHOWN = 12
+
+
+# A full disk, or a person's share of one used up, as the systems and SQLite say it; and SQLite's words for what a full disk is but one
+# reason of: a file beside the database could not grow, or not be made, or a copy of it not be finished. (The tools have the same: data/sqlite_file.py disk_full().)
+FULL = re.compile(r"no space left on device|disk quota exceeded|not enough space on the disk|disk is full|\[Errno (28|122)\]|\[WinError (39|112)\]", re.I)
+MAY_BE_FULL = re.compile(r"disk I/O error|unable to open database file|not an error", re.I)
+# A disk with less left than this is full to SQLite, whose log and its index grow by whole pieces.
+NO_ROOM = 1024 * 1024
+DISK_FULL = "the disk is full"
+
+
+def disk_full(error, folder=""):
+    """True when an error, or the words for one, says that the disk is full. folder: where the file is, for words that may mean it."""
+    if FULL.search(str(error)) or getattr(error, "errno", None) in (28, 122):
+        return True
+    try:
+        return bool(folder and MAY_BE_FULL.search(str(error)) and shutil.disk_usage(folder).free < NO_ROOM)
+    except OSError:
+        return False
+
+
+def words(error, folder=""):
+    """An error as it is said to a person: a full disk as one, else its own words."""
+    return DISK_FULL if disk_full(error, folder) else str(error).strip() or (type(error).__name__ if isinstance(error, BaseException) else "")
 
 
 def reason(lines):

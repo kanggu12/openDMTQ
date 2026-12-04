@@ -124,7 +124,7 @@ try {
     exit(1);
 } catch (OdqDbError $e) {
     // The database's own words: what the start cannot get past.
-    fwrite(STDERR, 'opendmtq: cannot prepare the database: ' . $e->getMessage() . "\n");
+    fwrite(STDERR, 'opendmtq: cannot prepare the database: ' . ($sqlite ? odq_sqlite_says($e->getMessage(), $settings->path) : $e->getMessage()) . "\n");
     exit(1);
 }
 $db->close();

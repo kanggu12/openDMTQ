@@ -499,6 +499,8 @@ def compose(*args, extra_env=None, check=True, capture=False, send=None):
                        capture_output=capture, input=send)
     if check and r.returncode != 0:
         if capture:
+            if ended.disk_full(r.stdout + r.stderr):
+                die(ended.DISK_FULL)
             sys.stderr.write(r.stdout + r.stderr)
         die(f"`docker compose {' '.join(args)}` failed (exit {r.returncode})")
     return r

@@ -24,6 +24,15 @@ const GAME_TABLES = [
      isAllCombo CHAR(1), isPerfectPlay CHAR(1), judgement INTEGER)',
 ];
 
+/* SQLite's words for what it could not do on the file $path; that the disk is full, where that is the reason. It says so itself, or (a
+   file beside the database that could not grow, or not be made) only that something went wrong, or nothing: then the disk is asked. */
+function odq_sqlite_says(string $words, string $path): string
+{
+    $free = preg_match('~disk I/O error|unable to open database file|not an error~', $words) ? @disk_free_space(dirname($path)) : false;
+    // Less than SQLite's log and its index grow by.
+    return str_contains($words, 'disk is full') || ($free !== false && $free < 1048576) ? 'the disk is full' : $words;
+}
+
 /* Step 0 on the SQLite file $path: today's setup-db.php from its folder check to its repair of the players' names. */
 function odq_sqlite_upgrade(string $path): void
 {
@@ -123,13 +132,15 @@ function odq_sqlite_upgrade(string $path): void
             }
             return false;
         };
-        if (!$has_keys()) {
-            // Silenced: another start at the same moment may have added it first, which the look below finds.
-            @$db->exec("ALTER TABLE $table ADD COLUMN keys INTEGER NOT NULL DEFAULT 0");
+        $why = '';
+        // Silenced: another start at the same moment may have added it first, which the look below finds.
+        if (!$has_keys() && !@$db->exec("ALTER TABLE $table ADD COLUMN keys INTEGER NOT NULL DEFAULT 0")) {
+            // Now: the look below, which works, leaves nothing to say.
+            $why = $db->lastErrorMsg();
         }
         // Without the column every save would be refused (it writes the mark): the server does not start, and says why.
         if (!$has_keys()) {
-            fwrite(STDERR, "opendmtq: cannot add the column keys to the table $table: " . $db->lastErrorMsg() . "\n");
+            fwrite(STDERR, "opendmtq: cannot add the column keys to the table $table: " . odq_sqlite_says($why ?: $db->lastErrorMsg(), $path) . "\n");
             exit(1);
         }
     }
@@ -262,7 +273,7 @@ function odq_sqlite_upgrade(string $path): void
               'CREATE TABLE IF NOT EXISTS GameSetting (name TEXT PRIMARY KEY, value TEXT NOT NULL)'] as $sql) {
         // Without these the server cannot answer a player's state: it does not start, and says why.
         if (!$db->exec($sql)) {
-            fwrite(STDERR, "opendmtq: cannot add the players' game state to the database: " . $db->lastErrorMsg() . "\n");
+            fwrite(STDERR, "opendmtq: cannot add the players' game state to the database: " . odq_sqlite_says($db->lastErrorMsg(), $path) . "\n");
             exit(1);
         }
     }
@@ -274,7 +285,7 @@ function odq_sqlite_upgrade(string $path): void
     require_once __DIR__ . '/../signin.php';
     if (!odq_sign_in_table($db)) {
         // Without it no game signs in: the server does not start, and says why.
-        fwrite(STDERR, "opendmtq: cannot add the game's sign-ins to the database: " . $db->lastErrorMsg() . "\n");
+        fwrite(STDERR, "opendmtq: cannot add the game's sign-ins to the database: " . odq_sqlite_says($db->lastErrorMsg(), $path) . "\n");
         exit(1);
     }
     // The highest player number ever handed out (src/account.php): a new account takes the one after it, never a deleted
@@ -283,7 +294,7 @@ function odq_sqlite_upgrade(string $path): void
     require_once __DIR__ . '/../account.php';
     if (!odq_number_table($db)) {
         // Without it no new phone gets an account: the server does not start, and says why.
-        fwrite(STDERR, "opendmtq: cannot add the players' numbers to the database: " . $db->lastErrorMsg() . "\n");
+        fwrite(STDERR, "opendmtq: cannot add the players' numbers to the database: " . odq_sqlite_says($db->lastErrorMsg(), $path) . "\n");
         exit(1);
     }
     // Transfer codes made from a player's number, as earlier servers made every code (anyone who knows the number, which the
@@ -293,7 +304,7 @@ function odq_sqlite_upgrade(string $path): void
         echo "opendmtq: gave $replaced account(s) a new random transfer code in place of one made from the player's number\n";
     } elseif ($replaced < 0) {
         // Not replaced now (the database busy past the wait): the transfer code's calls take and show none of them meanwhile.
-        fwrite(STDERR, "opendmtq: could not replace the transfer codes made from players' numbers: " . $db->lastErrorMsg() . "\n");
+        fwrite(STDERR, "opendmtq: could not replace the transfer codes made from players' numbers: " . odq_sqlite_says($db->lastErrorMsg(), $path) . "\n");
     }
     // The accounts of the site, made on the Accounts page of the admin pages and checked by the site's sign-in:
     // every page of it is behind that. The same statement as ACCOUNT_TABLE there (which also adds guid).

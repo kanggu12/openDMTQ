@@ -8,7 +8,6 @@ several of these processes, or replicas, answer alike)
 
 import contextlib
 import datetime
-import errno
 import functools
 import hmac
 import html
@@ -39,6 +38,7 @@ from .. import shared, songs, strings
 from ..data import db as dbm
 from ..data import schema as db_schema
 from ..data import settings as db_settings
+from ..data import sqlite_file
 from ..data.db import DbError
 from . import insights
 
@@ -870,14 +870,9 @@ def why(e):
     """A failure in the page's words. What it says exactly goes to the log: the system's text is English, and of
     little use on a phone."""
     app.logger.warning("admin: %s: %s", e.__class__.__name__, e)
-    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
-        return tp("err.disk_full")
-    # SQLite's own word for it (SQLITE_FULL, 13): a database copy that the disk could not hold, a backup's snapshot of it
-    # beside the backups among them. The data layer carries SQLite's code as its own.
-    if isinstance(e, sqlite3.Error) and (getattr(e, "sqlite_errorcode", None) == 13 or "disk is full" in str(e)):
-        return tp("err.disk_full")
-    if isinstance(e, DbError) and ((not e.state and isinstance(e.code, int) and e.code & 0xFF == 13)
-                                   or "disk is full" in str(e)):
+    # The system's word for it or SQLite's: a database copy that the disk could not hold, a backup's snapshot of it beside the backups
+    # among them.
+    if isinstance(e, (OSError, sqlite3.Error, DbError)) and sqlite_file.disk_full(e, os.path.dirname(DB)):
         return tp("err.disk_full")
     if isinstance(e, sqlite3.OperationalError) and "locked" in str(e):
         return tp("err.db_busy")

@@ -3,8 +3,10 @@
 CLI-344.
 """
 
+import importlib
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -174,6 +176,31 @@ class HostTest(unittest.TestCase):
             def full():
                 raise OSError(28, "No space left on device")
             self.assertIn("OSError: [Errno 28] No space left on device", start(full, 1))
+
+
+class FullDiskTest(unittest.TestCase):
+    """CLI-351: a full disk as one sentence, whoever met it: SQLite says of one, for a file beside its own that could not grow or be made, only
+    that something went wrong."""
+
+    def test_the_command_lines_and_the_tools_know_it_alike(self):
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        sqlite_file = importlib.import_module("opendmtq_tools.data.sqlite_file")
+        self.assertEqual((ended.FULL, ended.MAY_BE_FULL, ended.NO_ROOM), (sqlite_file.FULL, sqlite_file.MAY_BE_FULL, sqlite_file.NO_ROOM))
+        for words in ("database or disk is full", "[Errno 28] No space left on device: '/data/state/.restoring.db3'", "[Errno 122] Disk quota exceeded",
+                      "[WinError 112] There is not enough space on the disk", "tar: write error: No space left on device"):
+            for error in (words, OSError(words)):
+                self.assertTrue(ended.disk_full(error), words)
+                self.assertEqual(ended.words(error), "the disk is full")
+                self.assertEqual(sqlite_file.words(OSError(words)), ended.words(error))
+        for free, want in ((40 * 1024, True), (ended.NO_ROOM, False)):
+            with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=free)):
+                for words in ("disk I/O error", "unable to open database file", "not an error"):
+                    self.assertEqual((ended.disk_full(words, "/data/state"), sqlite_file.disk_full(words, "/data/state")), (want, want))
+                    self.assertFalse(ended.disk_full(words))
+                self.assertFalse(ended.disk_full("database disk image is malformed", "/data/state"))
+        # What is none keeps its own words, and one without any its name.
+        self.assertEqual([ended.words(e) for e in (OSError(13, "Permission denied"), KeyError(), "")],
+                         ["[Errno 13] Permission denied", "KeyError", ""])
 
 
 if __name__ == "__main__":

@@ -83,6 +83,59 @@ class SqliteAsToday(unittest.TestCase):
                 self.assertEqual(b.execute("SELECT COUNT(*), SUM(n) FROM BoardStamp").fetchone(), (1, 0))
 
 
+class FullDisk(unittest.TestCase):
+    """DB-215: an older release's file whose disk has no room left for the tables' change: the start says that the disk is full (SQLite itself
+    says "disk I/O error"), the file is as it was, and with room again the same start brings it up to date."""
+
+    # A container's own small disk, which no other program is in.
+    DISK = "/dev/shm"
+
+    def test_a_start_with_no_room_for_the_tables_change(self):
+        if not shutil.which("php") or not os.path.isfile(SETUP_DB):
+            self.skipTest("needs PHP's command line and server/game/bin/setup-db.php (the tools image has both)")
+        if not os.path.ismount(self.DISK) or shutil.disk_usage(self.DISK).total > 256 * 1024 ** 2 or not os.access(self.DISK, os.W_OK):
+            self.skipTest("needs a small disk of its own (a container's /dev/shm)")
+        with tempfile.TemporaryDirectory(dir=self.DISK) as d:
+            path, filler = os.path.join(d, "dmtq.db3"), os.path.join(d, "filler")
+            start = lambda: subprocess.run(["php", SETUP_DB, path], capture_output=True, text=True, cwd=d, timeout=120)
+            self.assertEqual(start().returncode, 0)
+            # As 0.7.0 had it: no column for the mark of a save by the keys, and plays enough that its change takes pages.
+            with contextlib.closing(sqlite3.connect(path)) as con:
+                con.execute("DROP INDEX IF EXISTS Play_keys")
+                con.execute("ALTER TABLE Play DROP COLUMN keys")
+                con.execute("DROP TABLE OdqSchema")
+                con.executemany("INSERT INTO Play (pattern_id, user_id, score) VALUES (?, 2, 5)", [(n,) for n in range(4000)])
+                con.commit()
+                con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            rows = lambda: self.rows(path)
+            before = rows()
+            with open(filler, "wb") as f:
+                f.write(b"\0" * max(0, shutil.disk_usage(d).free - 40 * 1024))
+            full = start()
+            self.assertEqual(full.returncode, 1, full.stderr)
+            # (PHP's own warnings are before it, in the log alone.)
+            self.assertEqual(full.stderr.splitlines()[-1], "opendmtq: cannot add the column keys to the table Play: the disk is full")
+            os.remove(filler)
+            self.assertEqual(rows(), before)
+            again = start()
+            self.assertEqual((again.returncode, again.stderr), (0, ""))
+            self.assertEqual(rows(), before)
+
+    def rows(self, path):
+        with contextlib.closing(sqlite3.connect(path)) as con:
+            return con.execute("SELECT COUNT(*), SUM(score) FROM Play").fetchone(), con.execute("PRAGMA quick_check(1)").fetchone()
+
+    def test_what_is_no_full_disk_keeps_its_words(self):
+        source = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(SETUP_DB))), "game", "src", "data", "sqlite_upgrade.php")
+        if not shutil.which("php") or not os.path.isfile(source):
+            self.skipTest("needs PHP's command line and server/game (the tools image has both)")
+        with tempfile.TemporaryDirectory() as d:
+            says = lambda words: subprocess.run(["php", "-r", "require $argv[1]; echo odq_sqlite_says($argv[2], $argv[3]);", source, words,
+                                                 os.path.join(d, "dmtq.db3")], capture_output=True, text=True, timeout=60).stdout
+            self.assertEqual([says(w) for w in ("database or disk is full", "file is not a database", "disk I/O error")],
+                             ["the disk is full", "file is not a database", "disk I/O error"])
+
+
 class NetworkSchema(unittest.TestCase):
     """DB-079: the schema made from nothing on the run's network database: every table, its first rows, PostgreSQL's
     functions as the rewriter names them, a case-free name case-free."""
