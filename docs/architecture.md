@@ -815,7 +815,8 @@ game and the device is this much:
   within microseconds. A game that stops writing is waited for once. In the busiest run measured (three other programs on the same
   card, the picture at 20 frames a second) no frame of the sound was missing in three and a half minutes.
 - **Room first, then the mix**: the mixer waits until the device has room for its period and mixes it then, so a sound
-  started meanwhile is in it.
+  started meanwhile is in it. A device held alone with buffers of three milliseconds has no time for that after its event:
+  there the next buffer is mixed as soon as the last is in, as before.
 
 The game judges a hit by its song's clock less 100 ms, which it allows for a phone's delay whatever the person set, and less
 what they set as calibration. The sound comes sooner than that was set for, so the player moves the moment a hit counts best

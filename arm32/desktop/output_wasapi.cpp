@@ -46,6 +46,8 @@ namespace {
 
 // The shared buffers: normal and safe, in milliseconds, and a low one where the engine has no shorter period.
 constexpr double kSharedMs[] = {10, 20, 50};
+// A device held alone whose buffer is shorter than this, in milliseconds, has its next buffer mixed ahead (wait_room).
+constexpr double kMixedAheadMs = 5;
 // How long after a loss the device is asked for again.
 constexpr auto kRetry = std::chrono::seconds(1);
 // How long a full buffer may stay as it is before the device counts as gone: shared, its padding the same for that long
@@ -248,6 +250,10 @@ public:
     double wait_room(std::size_t frames) override {
         if (!client_ || !started_ || news_->changed.load()) return buffer_ms_.load();
         if (exclusive_) {
+            // A device that wants a buffer every three milliseconds leaves no time to wait for the game's block and mix after
+            // its event: the next buffer is made as soon as the last is in, while the device has both of its own to play, and
+            // a sound is three milliseconds later for it.
+            if (buffer_ms_.load() < kMixedAheadMs) return 2 * buffer_ms_.load();
             // The event of the last buffer, which write_alone would wait for; a quarter of a second without one is its
             // business.
             if (!event_taken_ && pending_.empty()) event_taken_ = WaitForSingleObject(event_, 250) == WAIT_OBJECT_0;
