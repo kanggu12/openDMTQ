@@ -457,7 +457,8 @@ class Job:
             cmd += ["-e", f"{k}={v}"]
         cmd += [self.container, "bash", "-e", path]
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            # (What a Windows program says may be in that Windows' own letters.)
+            result = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
             return result.returncode, result.stdout + result.stderr
         except subprocess.TimeoutExpired as e:
             out = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
