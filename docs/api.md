@@ -4676,10 +4676,11 @@ A player's quests.
 
 #### MailPicture
 
-A mail's picture: its size. GET /game/mails/{mail}/picture gives the picture.
+A mail's picture: its size and what tells it from another. GET /game/mails/{mail}/picture gives the picture.
 
 - `width` (integer): In pixels.
 - `height` (integer): In pixels.
+- `digest` (string): The first 16 hex digits of the SHA-256 of its contents.
 
 #### Mail
 

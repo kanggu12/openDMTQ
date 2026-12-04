@@ -1274,6 +1274,7 @@ erDiagram
     TEXT type
     INTEGER width
     INTEGER height
+    TEXT digest
     TEXT data "base64"
   }
   PlayerMail {

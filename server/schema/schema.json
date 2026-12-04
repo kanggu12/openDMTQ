@@ -382,7 +382,7 @@
     },
     {
       "name": "MailPicture",
-      "about": "The picture of a mail that has one, which the players' site shows in it (the game's window has text alone): its type, its size in pixels, and the picture itself as base64, drawn anew when the mail was written (tools/opendmtq_tools/admin/mails.py). Beside the mails and not in them: what lists them never reads it.",
+      "about": "The picture of a mail that has one, which the players' site shows in it (the game's window has text alone): its type, its size in pixels, the start of the SHA-256 of its contents, which is in its address (a number can be another mail's after a backup is restored), and the picture itself as base64, drawn anew when the mail was written (tools/opendmtq_tools/admin/mails.py). Beside the mails and not in them: what lists them never reads it.",
       "backup": true,
       "since": 3,
       "columns": [
@@ -390,6 +390,7 @@
         {"name": "type", "type": "key:32", "null": false},
         {"name": "width", "type": "int", "null": false},
         {"name": "height", "type": "int", "null": false},
+        {"name": "digest", "type": "key:16", "null": false},
         {"name": "data", "type": "text", "null": false}
       ],
       "primary": ["mail_id"],

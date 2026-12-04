@@ -5,6 +5,7 @@ field a refusal stands. What is behind them has its own tests (test_goals.py).
 Flask is installed in the tools image only; outside it these tests are skipped (CI runs them there)."""
 
 import base64
+import hashlib
 import html
 import io
 import json
@@ -274,11 +275,12 @@ class Pages(unittest.TestCase):
         self.assertIn("Dawn", page)
         mail, = mails.listed()["items"]
         self.assertEqual((mail["line"], mail["gift"]["type"], mail["gift"]["value"], mail["to"], mail["notice"], mail["picture"]),
-                         ({"ko": "Dawn", "en": "Dawn"}, "max", 5000, 2, True, {"width": 1, "height": 1}))
+                         ({"ko": "Dawn", "en": "Dawn"}, "max", 5000, 2, True, {"width": 1, "height": 1, "digest": mail["picture"]["digest"]}))
         self.assertEqual(round((mail["until"] - mail["from"]) / DAY), 14)
         answer = self.server.client.get(f"{BASE}/game/mails/{mail['id']}/picture")
         self.assertEqual((answer.status_code, answer.mimetype, answer.headers["X-Content-Type-Options"]), (200, "image/webp", "nosniff"))
-        self.assertIn(f"/game/mails/{mail['id']}/picture", page)
+        self.assertEqual(hashlib.sha256(answer.get_data()).hexdigest()[:16], mail["picture"]["digest"])
+        self.assertIn(f"/game/mails/{mail['id']}/picture?v={mail['picture']['digest']}", page)
         self.assertEqual(self.server.client.get(f"{BASE}/game/mails/99/picture").status_code, 404)
         # Who opened it, and who has not.
         self.server.put("INSERT INTO PlayerMail (mail_id, guid, opened_at, how) VALUES (?, ?, ?, 'game')", [(mail["id"], 3, int(time.time()))])

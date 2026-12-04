@@ -121,7 +121,7 @@ def some():
             mail(4, day_at(20, 18), "크리스마스 이브 선물", "A gift for Christmas Eve", "즐거운 크리스마스 되세요.\nMAX POINT 5,000을 선물로 드립니다.", "Merry Christmas!\nHere are 5,000 MAX POINT as a gift.",
                  gift={"type": "max", "value": 5000}),
             {**mail(5, day_at(-12), "", "", "", ""), "set_key": "welcome", "words": welcome["words"], "gift": welcome["gift"], "who": "new", "since_guid": 14, "until_at": None}],
-        "MailPicture": [dict(zip(("mail_id", "type", "width", "height", "data"), (3, *mails.clean_picture(dawn()))))],
+        "MailPicture": [dict(zip(("mail_id", "type", "width", "height", "digest", "data"), (3, *mails.clean_picture(dawn()))))],
         "PlayerMail": [{"mail_id": n, "guid": g, "opened_at": at, "how": "game"} for n, by in opened.items() for g, at in by.items()],
         "PlayLock": [*(lock("song", s, level(20)) for s in (3, 7, 12)), *(lock("song", s, price(5000)) for s in (2, 9, 14, 15, 21)), lock("song", 18, eve),
                      lock("song", 5, record(count=3), level(50)), lock("song", 11, {"type": "quest", "value": 60}),

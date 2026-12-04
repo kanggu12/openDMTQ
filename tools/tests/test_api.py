@@ -649,7 +649,7 @@ def with_mail_picture(inst):
     """with_goals(), with a picture in the mail."""
     held = with_goals(inst)
     with sqlite3.connect(admin.core.DB) as con:
-        con.execute("INSERT INTO MailPicture (mail_id, type, width, height, data) VALUES (3, 'image/webp', 640, 360, 'bWFkZQ==')")
+        con.execute("INSERT INTO MailPicture (mail_id, type, width, height, digest, data) VALUES (3, 'image/webp', 640, 360, '7dfd4bd4e4b1a8a5', 'bWFkZQ==')")
     return held
 
 
@@ -1219,10 +1219,11 @@ def CASES():
           check=lambda t, inst, r: t.assertEqual((r.get_json()["mail"]["line"], r.get_json()["mail"]["to"], r.get_json()["mail"]["until"], r.get_json()["mail"]["by"]), ({"ko": "안녕하세요", "en": "안녕하세요"}, 0, None, "admin (owner)"))),
         C("mails_send", "POST", "/game/mails", 400, "bad_line", json={"line": {"en": " "}}),
         # Its picture, as base64 of a file; what is none; and its own address.
-        C("mails_send", "POST", "/game/mails", 201, json={"line": {"en": "Look"}, "picture": admin_db.PNG}, check=lambda t, inst, r: t.assertEqual(r.get_json()["mail"]["picture"], {"width": 1, "height": 1})),
+        C("mails_send", "POST", "/game/mails", 201, json={"line": {"en": "Look"}, "picture": admin_db.PNG},
+          check=lambda t, inst, r: t.assertEqual(r.get_json()["mail"]["picture"], {"width": 1, "height": 1, "digest": r.get_json()["mail"]["picture"]["digest"]})),
         C("mails_send", "POST", "/game/mails", 400, "bad_picture", json={"line": {"en": "Look"}, "picture": "aGk="}),
         C("mails_send", "POST", "/game/mails", 400, "bad_picture", json={"line": {"en": "Look"}, "picture": "x" * (2 * 1024 * 1024)}),
-        C("mails_picture", "GET", "/game/mails/3/picture", 200, setup=with_mail_picture, check=lambda t, inst, r: t.assertEqual((r.mimetype, r.get_data()), ("image/webp", b"made"))),
+        C("mails_picture", "GET", "/game/mails/3/picture", 200, setup=with_mail_picture, check=lambda t, inst, r: t.assertEqual((r.mimetype, r.get_data(), r.headers["Cache-Control"]), ("image/webp", b"made", "no-cache"))),
         C("mails_picture", "GET", "/game/mails/3/picture", 404, "no_picture", setup=with_goals),
         C("mails_picture", "GET", "/game/mails/4/picture", 404, "mail_not_found", setup=with_goals),
         C("mails_send", "POST", "/game/mails", 400, "bad_days", json={"line": {"en": "Hi"}, "days": 366}),
@@ -3293,6 +3294,7 @@ GET_ARGS = {
     "me.php?id": "the mail a signed-in player looks at in their own mailbox: GET /players/{player}/mails gives all of any player's",
     "me.php?failed": "the gift MY PAGE says was not taken, after its form",
     "mail-picture.php?id": ("path", "mails_picture", "mail"),
+    "mail-picture.php?v": "the picture's digest in its address, which the browser keeps it by",
     "me.php?done": "the change MY PAGE says was just made, after its form",
     "lang.php?to": "the site's language: the API answers in English",
     "lang.php?next": "the page a browser goes back to after the language switch",

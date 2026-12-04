@@ -893,8 +893,9 @@ SHAPES = {
     "PlayerQuests": Shape("A player's quests.", [
         Field("player", "integer", "Their number."), Field("name", "string", "Their name as the pages show it."),
         Field("now", "[PlayerQuestNow]", "What each place has for them."), Field("finished", "[PlayerQuestDone]", "What they did, the newest first, 200 at most.")]),
-    "MailPicture": Shape("A mail's picture: its size. GET /game/mails/{mail}/picture gives the picture.", [
-        Field("width", "integer", "In pixels."), Field("height", "integer", "In pixels.")]),
+    "MailPicture": Shape("A mail's picture: its size and what tells it from another. GET /game/mails/{mail}/picture gives the picture.", [
+        Field("width", "integer", "In pixels."), Field("height", "integer", "In pixels."),
+        Field("digest", "string", "The first 16 hex digits of the SHA-256 of its contents.")]),
     "Mail": Shape("A mail of the game's MESSAGE.", [
         Field("id", "integer", "Its id."), Field("set", "string", "The ready-made mail it is; null for one's own.", nullable=True),
         Field("state", "string", "Whether it can be opened, is not there yet, has passed, or was taken back.", enum=["on", "later", "over", "back"]),

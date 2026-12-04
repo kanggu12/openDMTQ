@@ -95,7 +95,7 @@ $picture = static function (int $id, int $w, int $h) use (&$rows): void {
     }
     $part = static fn (string $name, string $data): string => pack('N', strlen($data)) . $name . $data . pack('N', crc32($name . $data));
     $file = "\x89PNG\r\n\x1a\n" . $part('IHDR', pack('NNCCCCC', $w, $h, 8, 2, 0, 0, 0)) . $part('IDAT', gzcompress($lines, 6)) . $part('IEND', '');
-    $rows['MailPicture'][] = ['mail_id' => $id, 'type' => 'image/png', 'width' => $w, 'height' => $h, 'data' => base64_encode($file)];
+    $rows['MailPicture'][] = ['mail_id' => $id, 'type' => 'image/png', 'width' => $w, 'height' => $h, 'digest' => substr(hash('sha256', $file), 0, 16), 'data' => base64_encode($file)];
 };
 $state = static function (int $id, int $round, array $counts, ?int $done) use (&$rows, $me, $now): void {
     $rows['PlayerQuest'][] = ['guid' => $me, 'quest_id' => $id, 'round' => $round, 'counts' => $counts, 'done_at' => $done, 'changed_at' => $done ?? $now];

@@ -1181,9 +1181,10 @@ def mails_withdraw(args):
 
 @handler
 def mails_picture(args):
-    """GET /game/mails/{mail}/picture: the picture itself. A mail is not changed, nor is its picture."""
+    """GET /game/mails/{mail}/picture: the picture itself. Asked again each time: its number can be another mail's once a backup was
+    restored (its digest is in the mail)."""
     kind, data = mails.picture(args["mail"])
-    return send_file(io.BytesIO(data), mimetype=kind, max_age=86400)
+    return send_file(io.BytesIO(data), mimetype=kind)
 
 
 @handler

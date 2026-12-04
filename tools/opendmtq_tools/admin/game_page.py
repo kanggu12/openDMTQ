@@ -869,7 +869,8 @@ def game_mail_people(number):
 
 @app.route(BASE + "/game/mails/<int:number>/picture")
 def game_mail_picture(number):
-    """A mail's picture, as the players' site shows it. It never changes: the mail is not changed either, and its number is no other's."""
+    """A mail's picture, as the players' site shows it. The pages ask for it with its digest behind its address, which the browser keeps it by:
+    its number can be another mail's once a backup was restored."""
     try:
         kind, data = mails.picture(number)
     except Refused as e:

@@ -371,12 +371,13 @@ function site_mails(?OdqDb $db, int $guid): bool
     return $db !== null && (odq_mails_any() || rows($db, 'SELECT mail_id FROM PlayerMail WHERE guid = :g LIMIT 1', [':g' => $guid]) !== []);
 }
 
-/* The pictures of these mails, those that have one: [mail => ['src' => where it is, 'width', 'height' => in pixels]]. */
+/* The pictures of these mails, those that have one: [mail => ['src' => where it is, 'width', 'height' => in pixels]]. Another picture is at
+ * another address, also under a number that was another mail's before a backup was restored. */
 function mail_pictures(OdqDb $db, array $ids): array
 {
     $out = [];
-    foreach ($ids ? rows($db, 'SELECT mail_id, width, height FROM MailPicture WHERE mail_id IN (' . implode(',', array_map('intval', $ids)) . ')') : [] as $row) {
-        $out[(int)$row['mail_id']] = ['src' => '/opendmtq/mail-picture.php?id=' . (int)$row['mail_id'], 'width' => (int)$row['width'], 'height' => (int)$row['height']];
+    foreach ($ids ? rows($db, 'SELECT mail_id, width, height, digest FROM MailPicture WHERE mail_id IN (' . implode(',', array_map('intval', $ids)) . ')') : [] as $row) {
+        $out[(int)$row['mail_id']] = ['src' => "/opendmtq/mail-picture.php?id=$row[mail_id]&v=$row[digest]", 'width' => (int)$row['width'], 'height' => (int)$row['height']];
     }
     return $out;
 }

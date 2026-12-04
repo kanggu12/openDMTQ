@@ -4,6 +4,7 @@ what is in them as one is opened (server/game/src/mails.php). A mail that was se
 
 import base64
 import binascii
+import hashlib
 import io
 import json
 import time
@@ -41,12 +42,12 @@ def read(con):
 
 
 def pictures(con):
-    """Which mails have a picture, with its size: {mail: {width, height}}. Without the pictures themselves."""
-    return {r[0]: {"width": r[1], "height": r[2]} for r in con.execute("SELECT mail_id, width, height FROM MailPicture").fetchall()}
+    """Which mails have a picture, with its size and its digest: {mail: {width, height, digest}}. Without the pictures themselves."""
+    return {r[0]: {"width": r[1], "height": r[2], "digest": r[3]} for r in con.execute("SELECT mail_id, width, height, digest FROM MailPicture").fetchall()}
 
 
 def clean_picture(sent):
-    """A picture as it is kept, (type, width, height, its bytes as base64): the file's bytes (a page's form) or the same as base64 (the API),
+    """A picture as it is kept, (type, width, height, its digest, its bytes as base64): the file's bytes (a page's form) or the same as base64 (the API),
     drawn anew, so that neither what else the file had in it (a place, a name) nor a file that is no picture is kept. None without one."""
     if not sent:
         return None
@@ -79,7 +80,7 @@ def clean_picture(sent):
         raise
     except Exception:  # noqa: BLE001 - Pillow raises many kinds for broken files
         raise Refused(400, "bad_picture", t("goals.picture_read")) from None
-    return "image/webp", im.width, im.height, base64.b64encode(out.getvalue()).decode("ascii")
+    return "image/webp", im.width, im.height, hashlib.sha256(out.getvalue()).hexdigest()[:16], base64.b64encode(out.getvalue()).decode("ascii")
 
 
 def picture(number):
@@ -170,7 +171,7 @@ def send(sent):
             made = put(tx, {"words": {part: said for part, said in words.items() if said}, "gift": gift[0] if gift else {}, "who": who, "since_guid": since, "players": named,
                             "notice": bool(sent.get("notice")), "show_at": show_at, "until_at": until_at})
             if pic:
-                tx.execute("INSERT INTO MailPicture (mail_id, type, width, height, data) VALUES (?, ?, ?, ?, ?)", (made, *pic))
+                tx.execute("INSERT INTO MailPicture (mail_id, type, width, height, digest, data) VALUES (?, ?, ?, ?, ?, ?)", (made, *pic))
             return made
 
         number = con.write("mails", work)

@@ -4013,6 +4013,9 @@ async function ownersGoals(contexts) {
   check('a mail that is not theirs is not there', none.status === 404 && none.error.code === 'mail_not_found', JSON.stringify(none));
   const picture = await me.evaluate(async src => { const r = await fetch(src); return [r.status, r.headers.get('content-type'), r.headers.get('cache-control')]; }, pictured.picture.src);
   check("a mail's picture is its player's", picture[0] === 200 && /^image\//.test(picture[1]) && /private/.test(picture[2]), picture.join(' '));
+  // Its contents are in its address: what the browser kept under a number is never another mail's picture.
+  const kept = await me.evaluate(async src => Promise.all([src, src.replace(/v=.*/, 'v=0123456789abcdef'), src.replace(/&v=.*/, '')].map(async one => (await fetch(one)).headers.get('cache-control'))), pictured.picture.src);
+  check("a mail's picture is kept at its own address alone", /&v=[0-9a-f]{16}$/.test(pictured.picture.src) && /immutable/.test(kept[0]) && kept[1] === 'private, no-store' && kept[2] === kept[1], `${pictured.picture.src} ${kept.join(' | ')}`);
   const others = await guest.evaluate(async src => (await fetch(src)).status, pictured.picture.src);
   await guest.close();
   const stranger = await contexts.anon.newPage();

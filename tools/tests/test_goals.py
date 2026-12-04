@@ -6,6 +6,7 @@ makes of the same tables, in tests/game/goals.php.
 Flask is installed in the tools image only; outside it these tests are skipped (CI runs them there)."""
 
 import base64
+import hashlib
 import io
 import json
 import random
@@ -679,6 +680,9 @@ class MailsTest(unittest.TestCase):
                 with Image.open(io.BytesIO(kept)) as im:
                     self.assertEqual((kind, im.format, im.size, dict(im.getexif())), ("image/webp", "WEBP", size, {}))
                 self.assertNotIn(b"at home", kept)
+                # What its address has beside the number, which can be another mail's after a restore.
+                self.assertEqual(mail["picture"]["digest"], hashlib.sha256(kept).hexdigest()[:16])
+            self.assertEqual(len({m["picture"]["digest"] for m in mails.listed()["items"]}), 6)
             # See-through stays see-through, and one full of small things is light all the same.
             with Image.open(io.BytesIO(mails.picture(2)[1])) as im:
                 self.assertEqual(im.mode, "RGBA")
