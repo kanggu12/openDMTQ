@@ -1153,7 +1153,7 @@ def CASES():
         # What is locked: the list, locks for several things at once, what one would say, some or all off.
         C("locks_list", "GET", "/game/locks", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(
             ([(i["kind"], i["id"], i["open"], i["says"]["en"].split("\n")[0]) for i in r.get_json()["items"]], r.get_json()["players"], r.get_json()["counts"]),
-            ([("chart", 12, 0, "This is closed."), ("song", 2, 3, "Opens with any one of these.")], 3, {"song": 1, "chart": 1, "item": 0}))),
+            ([("chart", 12, 0, "This is locked."), ("song", 2, 3, "Opens with any one of these.")], 3, {"song": 1, "chart": 1, "item": 0}))),
         C("locks_list", "GET", "/game/locks", 401, "no_token", token=None),
         C("locks_save", "PUT", "/game/locks", 409, "changed_meanwhile", setup=with_goals, json={"targets": [{"kind": "song", "id": 2, "if_version": ""}], "rules": [{"type": "nobody"}]}),
         C("locks_remove", "POST", "/game/locks/remove", 409, "changed_meanwhile", setup=with_goals, json={"all": True, "if_version": "0123456789ab"}),

@@ -67,7 +67,7 @@ class PlayerGamePageTest(unittest.TestCase):
 
     def test_the_page_shows_what_the_game_shows_in_both_languages(self):
         for lang, words in (("en", ("Currency", "MAX POINT", "Q POINT", "Level", "Items", "Ban", "Purchases", "Changes", "Characters")),
-                            ("ko", ("재화", "MAX 포인트", "Q 포인트", "레벨", "아이템", "이용 정지", "구매 내역", "변경 기록", "캐릭터 파트너"))):
+                            ("ko", ("재화", "MAX POINT", "Q POINT", "레벨", "아이템", "이용 정지", "구매 내역", "변경 기록", "캐릭터 파트너"))):
             with Install() as inst:
                 self.server(inst, lang)
                 page = inst.client.get("/opendmtq/admin/players/7").get_data(as_text=True)

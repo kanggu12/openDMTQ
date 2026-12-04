@@ -119,8 +119,8 @@
   },
   "nobody": {
    "short": {"ko": "[sub]잠김[/sub]", "en": "[sub]LOCKED[/sub]"},
-   "line": {"ko": "잠겨 있음", "en": "Closed"},
-   "say": {"ko": "잠겨 있습니다.", "en": "This is closed."}
+   "line": {"ko": "잠겨 있음", "en": "Locked"},
+   "say": {"ko": "잠겨 있습니다.", "en": "This is locked."}
   },
   "record_here": {
    "line": {"ko": "'{name}'{chart}에서 {what}", "en": "{What} on '{name}'{chart}"},
@@ -239,7 +239,7 @@
    "quests": [
     {"name": {"ko": "오늘의 세 곡", "en": "Three songs a day"}, "goals": [{"what": "clear", "count": 3}], "gifts": [{"type": "max", "value": 500}]}
    ]},
-  "steps": {"place": "game", "each": "done", "name": {"ko": "하나씩", "en": "Step by step"},
+  "steps": {"place": "game", "each": "done", "name": {"ko": "첫걸음", "en": "First steps"},
    "quests": [
     {"name": {"ko": "첫 클리어", "en": "The first clear"}, "goals": [{"what": "clear"}], "gifts": [{"type": "max", "value": 300}]},
     {"name": {"ko": "2 LINE에서", "en": "In 2 LINE"}, "goals": [{"what": "clear", "line": 3}], "gifts": [{"type": "max", "value": 300}]},
@@ -289,13 +289,13 @@
   "open": {"ko": "새로 열렸어요\n{names}", "en": "Unlocked\n{names}"},
   "open_more": {"ko": "새로 열렸어요\n{names} 외 {n}개", "en": "Unlocked\n{names} and {n} more"},
   "mail": {"ko": "우편이 왔어요\n{line}", "en": "You have a mail\n{line}"},
-  "app": {"ko": "새 앱이 나왔어요\n설치하면 퀘스트와 우편, 잠긴 곡을 여는 조건이 게임에 나와요", "en": "There is a new app\nWith it the game shows quests, mails and what opens a closed song"}
+  "app": {"ko": "새 앱이 나왔어요\n설치하면 퀘스트와 우편, 잠긴 곡을 여는 조건이 게임에 나와요", "en": "There is a new app\nWith it the game shows quests, mails and what opens a locked song"}
  },
  "chart": {"ko": "{chart} ", "en": " in {chart}"},
  "stars": {"ko": "별 {n}개 이상 ", "en": ", {n} stars or more"},
  "heads": {
   "any": {"ko": "다음 중 하나로 열립니다.", "en": "Opens with any one of these."},
-  "all": {"ko": "다음이 모두 되면 열립니다.", "en": "Opens once all of these are so."}
+  "all": {"ko": "다음이 모두 되면 열립니다.", "en": "Opens when all of these are done."}
  },
  "goals": {"ko": "목표 {n}가지", "en": "{n} goals"},
  "unnamed": {

@@ -115,7 +115,7 @@ class GameCommandTest(unittest.TestCase):
         self.assertIn("ok 3 locks kept", self.said("lock", "Made 1", "song:2,3", "--level", "20"))
         self.assertIn("ok 2 locks kept", self.said("lock", "chart:120", "item:90001", "--record", "grade=S,line=4,difficulty=hard,count=2", "--date", "2036-12-24 18:00", "--every", "--played-too", "--until", "2037-01-01"))
         listed = self.said("locks")
-        self.assertRegex(listed, r"chart:120 +Made 12 2 LINE EASY +open for 0 of 5 +Opens once all of these are so\..*\(until 2037-01-01 00:00\)")
+        self.assertRegex(listed, r"chart:120 +Made 12 2 LINE EASY +open for 0 of 5 +Opens when all of these are done\..*\(until 2037-01-01 00:00\)")
         self.assertIn("Locked: 3 songs, 1 chart, 1 item", self.said())
         # What waits for a gift that nothing gives says so, as it is made and in the list.
         self.assertIn("Open for 0 of 5 players now. Nothing opens it yet.", self.said("lock", "song:9", "--given"))
