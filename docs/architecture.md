@@ -295,7 +295,7 @@ places, and MESSAGE has mails. All of it is the owner's; a server whose owner ma
 | A lock | `PlayLock`: rules of which one or all have to hold, a time it counts from and to, and whether whoever played it keeps it | Judged for the player who asks, at each question (`src/locks.php`). Closed, a song is not among the player's songs, a chart has a price nobody has, and an item is not among theirs, not worn and not for sale; a play on it is not kept, unless it was on as it was closed |
 | What is settled for one player | `PlayerOpen`: opened by a payment, a quest, a mail or the owner's hand, or closed by hand | Comes before the lock's rules, and stays when the lock changes. The hand goes before the rest and leaves it as it is: taken back, what was paid for or given counts again |
 | A quest | `Quest` in its place's order; `PlayerQuest` has how far a player is, a row a quest and round | A place has one quest at a time (`src/quests.php`): the day's or the week's, whose turn goes round, or one after the other. A saved play counts in its own transaction, which gives what a finished quest gives |
-| A mail | `Mail`, to everybody, to new players or by name; `PlayerMail` has who opened it | Listed to its own player's game alone, and opened once, with its gift, in the game or on the site (`src/mails.php`) |
+| A mail | `Mail`, to everybody, to new players or by name; `PlayerMail` has who opened it | Listed to its own player's game alone, and opened once, with its gift, in the game or on the site (`src/mails.php`); one that ended unopened stays on the site for 90 days, to a player who was there before its end (`mails_missed()` in `portal/goals_lib.php`) |
 
 The rules and every sentence about them, in both languages, are in one file (`server/schema/goals.json`), read by the game server
 (`src/conditions.php`, `src/quest_rules.php`) and by the admin pages (`conditions.py` and `quest_rules.py` in `tools/opendmtq_tools`).
@@ -1336,7 +1336,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `Member` | One row per account and phone: the player's ids, the phone's device id, the name, the equipped items |
+| `Member` | One row per account and phone: the player's ids, the phone's device id, the name, the equipped items, and since when (`joined_at`: the first sign-in, or the last reset of the player's game state) |
 | `Play` | Each player's best on each chart (one row, `Play_one` keeps it so), with the keyboard's mark of the play that set its score, how often the player has played the chart, and the best that counts for a lock where a save no START began set the row's |
 | `PlayLog` | Every saved play, a year of them: the monthly rankings, the site's recent plays and new records; whether each was played with the keyboard |
 | `AchievementDate` | When each player earned each achievement, and whether it opens locks |
