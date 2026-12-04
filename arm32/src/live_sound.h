@@ -63,13 +63,18 @@ public:
             drop += ahead - target;
             ahead = target;
             off = 0;
-            slow_ = 0;
+            slow_ = speed_ = 0;
         }
         buffering_ = false;
         // What is in hand goes up and down with each period the mixer writes: its middle over two seconds says whether the
-        // clocks have drifted apart. Within half a percent, which nobody hears as a pitch.
+        // clocks have drifted apart, or the game's sound went elsewhere at once (a moment it was held up in, an output opened
+        // anew). Within half a percent, which nobody hears as a pitch: what is over two milliseconds away within some seconds,
+        // the rest slowly, and the speed itself only gradually another, so that it is none on the sound.
         slow_ += (off - slow_) * std::min(1.0, static_cast<double>(frames) / out_rate_ / 2.0);
-        const double step = static_cast<double>(rate) / out_rate_ * (1.0 + std::clamp(slow_ * 0.05, -0.005, 0.005));
+        const double over = slow_ - std::clamp(slow_, -kNear, kNear);
+        const double speed = std::clamp(slow_ * kSlowly + over * kBack, -0.005, 0.005);
+        speed_ += (speed - speed_) * std::min(1.0, static_cast<double>(frames) / out_rate_);
+        const double step = static_cast<double>(rate) / out_rate_ * (1.0 + speed_);
         const auto needed = static_cast<std::size_t>(phase_ + static_cast<double>(frames) * step) + half_ + 1;
         if (ahead < needed) {
             // The mixer fell behind by the whole delay: silence, and the delay built up again.
@@ -115,6 +120,9 @@ private:
     // rate's Nyquist frequency, and the Kaiser window's beta (about 90 dB down outside the band).
     static constexpr std::size_t kPhases = 256;
     static constexpr double kZeros = 32, kRolloff = 0.91, kBeta = 9.0, kPi = 3.14159265358979323846;
+    // What is near its place, in seconds, and the parts taken back in a second of what the sound is off by and of what is
+    // over that.
+    static constexpr double kNear = 0.002, kSlowly = 0.05, kBack = 0.2;
 
     static double bessel(double x) {
         double sum = 1, term = 1;
@@ -153,8 +161,8 @@ private:
     int rate_ = 0;
     std::size_t half_ = 1;
     std::vector<float> table_, in_;
-    // The place between two input frames, and where the sound is against its place over the last seconds.
-    double phase_ = 0, slow_ = 0;
+    // The place between two input frames, where the sound is against its place over the last seconds, and the speed it is taken at.
+    double phase_ = 0, slow_ = 0, speed_ = 0;
     bool buffering_ = true, short_ = false;
 };
 
