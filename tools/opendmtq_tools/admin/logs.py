@@ -88,7 +88,8 @@ CHANGE_WORDS = {
     "quests:delete": "change.quest_delete", "quests:order": "change.quest_order", "quests:place": "change.quest_place",
     "quests:place-on": "change.quest_place_on", "quests:place-off": "change.quest_place_off",
     "quests:set-on": "change.quest_set_on", "quests:set-off": "change.quest_set_off",
-    "mails:send": "change.mail_send", "mails:withdraw": "change.mail_withdraw", "mails:set-on": "change.mail_set_on", "mails:set-off": "change.mail_set_off",
+    "mails:send": "change.mail_send", "mails:change": "change.mail_change", "mails:withdraw": "change.mail_withdraw", "mails:remove": "change.mail_remove",
+    "mails:set-on": "change.mail_set_on", "mails:set-off": "change.mail_set_off",
     # The owner's password and the app's name changed on the Server page (lifecycle.py), and its note of the move off port
     # 80 closed.
     "server:password": "change.server_password", "server:name": "change.server_name",

@@ -11,7 +11,7 @@
     game quest on|off NUMBER|LINE           a quest, or a ready-made line
     game quest add|change|remove|done ..., quest place PLACE, quest order PLACE NUMBER...
     game mails                              every mail, and the ready-made ones
-    game mail send|back|opened ..., mail on|off NAME
+    game mail send|change|back|remove|opened ..., mail on|off NAME
     game player NUMBER                      one player: what is closed for them, their quests, their mails
 
 WHAT is song:12 (song:12,15 for two), chart:120, item:90001, songs or items for all of them, or a song's title.
@@ -410,7 +410,7 @@ class Game:
         """game mails."""
         found = self.ask(("mails_list",))[0]
         if found["items"]:
-            state = {"on": "there", "later": "not yet", "over": "over", "back": "taken back"}
+            state = {"on": "there", "later": "not yet", "over": "over", "taken_back": "taken back", "not_sent": "not sent"}
             self.table([[m["id"], state[m["state"]] + self.deserted(m), m["line"]["en"], m["gift"]["name"]["en"] if m["gift"] else "no gift",
                          "" if self.deserted(m) else f"opened by {m['opened']} of {m['to']}",
                          {"all": "everybody", "new": "new players", "some": ", ".join(p["name"] + (" (deleted)" if p["gone"] else "") for p in m["players"][:3])}[m["who"]],
@@ -421,11 +421,13 @@ class Game:
         self.table([[s["key"], s["line"]["en"], s["gift"]["name"]["en"], "on" if s["on"] else "off"] for s in found["sets"]])
         return 0
 
-    def mail_send(self, args):
-        """game mail send."""
-        body = {"line": {lang: said for lang, said in (("en", args.line), ("ko", args.line_ko)) if said}, "notice": args.notice, **who_body(args)}
-        text = {lang: said.replace("\\n", "\n") for lang, said in (("en", args.text), ("ko", args.text_ko)) if said}
-        body.update({name: value for name, value in (("text", text), ("gift", args.gift), ("from", getattr(args, "from"))) if value})
+    def mail_body(self, args, there=None):
+        """What the options say of a mail. there: the words of the one that is changed, which stay where they are not named."""
+        body = {name: value for name, value in (("gift", args.gift), ("from", getattr(args, "from"))) if value}
+        for part in ("line", "text"):
+            said = {lang: words.replace("\\n", "\n") if part == "text" else words for lang, words in (("en", getattr(args, part)), ("ko", getattr(args, part + "_ko"))) if words is not None}
+            if said:
+                body[part] = {**(there or {}).get(part, {}), **said}
         if args.picture:
             try:
                 with open(args.picture, "rb") as f:
@@ -434,19 +436,52 @@ class Game:
                 self.place.die(f"{args.picture} cannot be read: {e.strerror}")
         if args.stays or args.days is not None:
             body["days"] = None if args.stays else args.days
-        mail = self.ask(("mails_send", {}, body))[0]["mail"]
+        if args.notice is not None:
+            body["notice"] = args.notice
+        return {**body, **who_body(args)}
+
+    def mail_kept(self, mail):
+        """A mail as it was written or changed."""
         self.place.rows([("Mail", f"{mail['id']}, {mail['line']['en']}"), ("Gives", mail["gift"]["name"]["en"] if mail["gift"] else "nothing"),
                          *([("Picture", f"{mail['picture']['width']} x {mail['picture']['height']}")] if mail["picture"] else []),
                          ("To", {"all": f"everybody, {db.counted(mail['to'], 'player', 'players')} now", "new": "everybody who comes from now on"}.get(
                              mail["who"], db.counted(mail["to"], "player", "players"))),
+                         *([("From", self.when(mail["from"]))] if mail["state"] == "later" else []),
                          ("Until", self.when(mail["until"]) if mail["until"] else "it is taken back")])
-        self.place.ok("sent")
+        self.place.ok(f"goes out {self.when(mail['from'])}" if mail["state"] == "later" else "sent")
         return 0
 
-    def mail_back(self, mail):
-        """game mail back."""
-        found = self.ask(("mails_withdraw", {"mail": mail}))[0]["mail"]
-        self.place.ok(f"{found['line']['en']} is taken back; {db.counted(found['opened'], 'player keeps', 'players keep')} what they opened")
+    def mail_send(self, args):
+        """game mail send."""
+        return self.mail_kept(self.ask(("mails_send", {}, self.mail_body(args)))[0]["mail"])
+
+    def mail_there(self, number):
+        """One mail of the list, or the end."""
+        return next((m for m in self.ask(("mails_list",))[0]["items"] if m["id"] == number), None) or self.place.die(f"there is no mail {number} ({self.place.cli} game mails lists them)")
+
+    def mail_change(self, args):
+        """game mail change."""
+        body = self.mail_body(args, self.mail_there(args.mail)["words"])
+        body.update({name: None for name, off in (("gift", args.no_gift), ("picture", args.no_picture), ("from", args.now)) if off})
+        return self.mail_kept(self.ask(("mails_change", {"mail": args.mail}, body))[0]["mail"])
+
+    def mail_back(self, number):
+        """game mail back: never what it says twice, which would take the mail from the list."""
+        mail = self.mail_there(number)
+        if mail["state"] in ("taken_back", "not_sent"):
+            self.place.die(f"{mail['line']['en']} is {'taken back' if mail['state'] == 'taken_back' else 'not sent'} already ({self.place.cli} game mail remove {number} takes it from the list)")
+        found = self.ask(("mails_delete", {"mail": number}, {"if_version": mail["version"]}))[0]["mail"]
+        self.place.ok(f"{found['line']['en']} is not sent" if found["state"] == "not_sent" else
+                      f"{found['line']['en']} is taken back; {db.counted(found['opened'], 'player keeps', 'players keep')} what they opened")
+        return 0
+
+    def mail_remove(self, number):
+        """game mail remove."""
+        mail = self.mail_there(number)
+        if mail["state"] not in ("taken_back", "not_sent"):
+            self.place.die(f"{mail['line']['en']} is still there: {self.place.cli} game mail back {number} takes it back first")
+        self.ask(("mails_delete", {"mail": number}, {"if_version": mail["version"]}))
+        self.place.ok(f"{mail['line']['en']} is gone from the list")
         return 0
 
     def mail_opened(self, mail):
@@ -490,14 +525,40 @@ class Game:
 # ------------------------------------------------------------------------------------------------ the command line
 
 def who_body(args):
-    """Who it is for, as --new and --player say; nothing where neither was given."""
-    return {"who": "some", "players": args.players} if args.players else {"who": "new"} if args.new else {}
+    """Who it is for, as --new, --player and --everybody say; nothing where none was given."""
+    return {"who": "some", "players": args.players} if args.players else {"who": "new"} if args.new else {"who": "all"} if args.everybody else {}
 
 
 def add_who(p):
     """Who a quest or a mail is for."""
-    p.add_argument("--new", action="store_true", help="for players who come from now on")
-    p.add_argument("--player", dest="players", action="append", type=int, metavar="NUMBER", help="for this player (again for another)")
+    whom = p.add_mutually_exclusive_group()
+    whom.add_argument("--everybody", action="store_true", help="for everybody")
+    whom.add_argument("--new", action="store_true", help="for players who come from now on")
+    whom.add_argument("--player", dest="players", action="append", type=int, metavar="NUMBER", help="for this player (again for another)")
+
+
+def add_mail(p, new):
+    """What a mail is, on send (new) and on change."""
+    if new:
+        p.add_argument("line", metavar="LINE", help="its line in the game's list")
+    else:
+        p.add_argument("--line", metavar="LINE", help="its line in the game's list")
+    p.add_argument("--line-ko", metavar="LINE", help="the line in Korean")
+    p.add_argument("--text", metavar="WORDS", help="what is in it (\\n for a new line)")
+    p.add_argument("--text-ko", metavar="WORDS", help="the same in Korean")
+    gives, shows, waits, begins, tells = (p.add_mutually_exclusive_group() for _ in range(5))
+    gives.add_argument("--gift", type=gift, action=Once, metavar="GIFT", help="what it gives: max=N, q=N, exp=N, song=N, chart=N or item=N")
+    shows.add_argument("--picture", metavar="FILE", help="a picture for the players' site (PNG, JPEG, WebP, GIF)")
+    waits.add_argument("--days", type=int, metavar="N", help="how long it waits" + (" (7 unless said)" if new else ""))
+    waits.add_argument("--stays", action="store_true", help="until it is taken back")
+    begins.add_argument("--from", metavar="TIME", help="there from then (2026-12-24 18:00)" + ("; now unless said" if new else ""))
+    tells.add_argument("--notice", action="store_true", default=None, help="a line over the game tells of it")
+    if not new:
+        gives.add_argument("--no-gift", action="store_true", help="it gives nothing")
+        shows.add_argument("--no-picture", action="store_true", help="no picture")
+        begins.add_argument("--now", action="store_true", help="it goes out now")
+        tells.add_argument("--no-notice", dest="notice", action="store_false", help="nothing over the game")
+    add_who(p)
 
 
 def add_quest(p):
@@ -591,21 +652,15 @@ def add_commands(sub, run):
     one.add_argument("quests", nargs="+", type=int, metavar="NUMBER", help="all of its quests")
 
     command(gsub, "mails", "every mail, and the ready-made ones")
-    mail = gsub.add_parser("mail", help="a mail of the game's MESSAGE: send, back, opened, on, off")
+    mail = gsub.add_parser("mail", help="a mail of the game's MESSAGE: send, change, back, remove, opened, on, off")
     msub = mail.add_subparsers(dest="mail_cmd", metavar="<what>", required=True)
     one = command(msub, "send", "write a mail to everybody, to new players or to some", "mail-send")
-    one.add_argument("line", metavar="LINE", help="its line in the game's list")
-    one.add_argument("--line-ko", metavar="LINE", help="the line in Korean")
-    one.add_argument("--text", metavar="WORDS", help="what is in it (\\n for a new line)")
-    one.add_argument("--text-ko", metavar="WORDS", help="the same in Korean")
-    one.add_argument("--gift", type=gift, action=Once, metavar="GIFT", help="what it gives: max=N, q=N, exp=N, song=N, chart=N or item=N")
-    one.add_argument("--picture", metavar="FILE", help="a picture for the players' site (PNG, JPEG, WebP, GIF)")
-    one.add_argument("--days", type=int, metavar="N", help="how long it waits (7 unless said)")
-    one.add_argument("--stays", action="store_true", help="until it is taken back")
-    one.add_argument("--from", metavar="TIME", help="there from then (2026-12-24 18:00); now unless said")
-    one.add_argument("--notice", action="store_true", help="a line over the game tells of it")
-    add_who(one)
-    for name, words in (("back", "take a mail back from those who have not opened it"), ("opened", "who opened it")):
+    add_mail(one, True)
+    one = command(msub, "change", "change a mail whose time is still to come; what is not named stays as it is", "mail-change")
+    one.add_argument("mail", type=int, metavar="NUMBER")
+    add_mail(one, False)
+    for name, words in (("back", "take a mail back from those who have not opened it, or do not send one whose time is still to come"),
+                        ("remove", "take one that was taken back or not sent from the list, with its picture"), ("opened", "who opened it")):
         one = command(msub, name, words, "mail-" + name)
         one.add_argument("mail", type=int, metavar="NUMBER")
     for name, words in (("on", "turn a ready-made mail on"), ("off", "turn it off")):
@@ -641,7 +696,9 @@ def dispatch(game, name, args):
         "quest-order": lambda: game.quest_order(args.place, args.quests),
         "mails": game.mails,
         "mail-send": lambda: game.mail_send(args),
+        "mail-change": lambda: game.mail_change(args),
         "mail-back": lambda: game.mail_back(args.mail),
+        "mail-remove": lambda: game.mail_remove(args.mail),
         "mail-opened": lambda: game.mail_opened(args.mail),
         "mail-on": lambda: game.switch_mail(args.key, True),
         "mail-off": lambda: game.switch_mail(args.key, False),

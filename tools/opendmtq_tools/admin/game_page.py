@@ -909,14 +909,13 @@ def far_with(quest, kept):
 
 # The field of its form that each refusal is about (its code): where it is not here, the words stand over the sheet's buttons. One that
 # asks for a language's own text has the one being written ({tongue}).
-QUEST_FIELDS = {"bad_name": "name_{tongue}", "bad_text": "text_{tongue}", "bad_players": "find", "player_not_found": "find", "bad_time": "from", "bad_time_order": "until",
-                "bad_time_over": "until", "bad_level": "level"}
-MAIL_FIELDS = {"bad_line": "line_{tongue}", "bad_text": "text_{tongue}", "bad_players": "find", "player_not_found": "find", "bad_time": "at", "bad_days": "days", "bad_time_over": "days",
+QUEST_FIELDS = {"bad_name": "name_{tongue}", "bad_text": "text_{tongue}", "bad_players": "find", "player_not_found": "find", "bad_time": "from", "bad_until": "until", "bad_level": "level"}
+MAIL_FIELDS = {"bad_line": "line_{tongue}", "bad_text": "text_{tongue}", "bad_players": "find", "player_not_found": "find", "bad_time": "at", "bad_from": "at", "bad_days": "days",
                "bad_picture": "picture",                "bad_gift_max": "gift_max", "bad_gift_q": "gift_q", "bad_gift_exp": "gift_exp",
                "bad_gift_gone": "gift_{gift}"}
 LOCK_FIELDS = {"bad_level": "level", "bad_max": "max", "bad_q": "q", "bad_plays": "plays", "bad_quest": "quest", "bad_quest_gone": "quest", "bad_achievement": "achievement",
                "bad_achievement_gone": "achievement", "bad_no_chart": "record_count", "bad_count": "record_count", "bad_date": "date", "bad_time": "date",
-               "bad_time_order": "time_until", "bad_time_over": "time_until", "bad_song": "record_song", "bad_song_gone": "record_song", "bad_alone": "mode", "bad_two_prices": "mode", "bad_accuracy": "record_accuracy", "bad_score": "record_score"}
+               "bad_until": "time_until", "bad_song": "record_song", "bad_song_gone": "record_song", "bad_alone": "mode", "bad_two_prices": "mode", "bad_accuracy": "record_accuracy", "bad_score": "record_score"}
 PRICE_FIELDS = {"bad_amount": "price"}
 
 

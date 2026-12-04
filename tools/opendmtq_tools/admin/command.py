@@ -8,10 +8,10 @@ from . import api, api_routes, core
 
 
 def call(name, who, parts=None, body=None):
-    """One route: name as the route table has it (api_routes), parts the path's own, body what it takes. who: how the log of changes
-    names the one who asked. {"ok": True, "answer"}, or {"ok": False, "code", "says"} where it was refused."""
+    """One route: name as the route table has it (api_routes), parts the path's own, body what it takes, in its query where it has no body. who:
+    how the log of changes names the one who asked. {"ok": True, "answer"}, or {"ok": False, "code", "says"} where it was refused."""
     route = api_routes.by_name()[name]
-    sent = {"json": body} if body is not None else {}
+    sent = {} if body is None else {"json": body} if route.body else {"query_string": body}
     with core.app.test_request_context(core.API_V1 + route.path.replace("{", "").replace("}", ""), method=route.method, **sent):
         # api_here: what is asked comes from this program and not over the network, with no token to pass.
         g.api_who, g.api_here = who, True

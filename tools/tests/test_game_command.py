@@ -209,7 +209,22 @@ class GameCommandTest(unittest.TestCase):
         self.assertRegex(self.said("mails"), r"1 +there +Thanks +50 Q POINT +opened by 0 of 2 +P2, P4 +until ")
         self.inst.put("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, 1, 5, 'game')", [(2,)])
         self.assertIn("in the game", self.said("mail", "opened", "1"))
+        self.assertIn("error Thanks is still there", self.run_it("mail", "remove", "1")[1])
         self.assertEqual(self.said("mail", "back", "1"), "ok Thanks is taken back; 1 player keeps what they opened")
+        # Asked again, it does not go from the list without being told to.
+        self.assertEqual(self.run_it("mail", "back", "1"), (1, "error Thanks is taken back already (./opendmtq game mail remove 1 takes it from the list)"))
+        # One with a time to come: what is not named stays, and it can be held back.
+        self.assertIn("ok goes out 2036-12-24 18:00", self.said("mail", "send", "Soon", "--line-ko", "곧", "--text", "Words", "--gift", "q=5", "--picture", picture, "--days", "3", "--from", "2036-12-24 18:00"))
+        soon = admin_db.rows(self.inst.db, "SELECT MAX(id) FROM Mail")[0][0]
+        changed = self.said("mail", "change", str(soon), "--line", "Sooner", "--from", "2036-12-20 18:00", "--no-picture", "--player", "2")
+        self.assertIn(f"Mail: {soon}, Sooner\nGives: 5 Q POINT\nTo: 1 player\nFrom: 2036-12-20 18:00\nUntil: 2036-12-23 18:00\nok goes out 2036-12-20 18:00", changed)
+        self.assertEqual(json.loads(admin_db.rows(self.inst.db, f"SELECT words FROM Mail WHERE id = {soon}")[0][0]), {"line": {"en": "Sooner", "ko": "곧"}, "text": {"en": "Words"}})
+        self.assertEqual(self.run_it("mail", "change", "2", "--line", "Late"), (1, "error This mail is out already."))
+        self.assertIn("there is no mail 99", self.run_it("mail", "change", "99", "--line", "None")[1])
+        self.assertEqual(self.said("mail", "back", str(soon)), "ok Sooner is not sent")
+        self.assertRegex(self.said("mails"), rf"{soon} +not sent +Sooner")
+        self.assertEqual(self.said("mail", "remove", str(soon)), "ok Sooner is gone from the list")
+        self.assertNotIn("Sooner", self.said("mails"))
         self.assertEqual(self.said("mail", "on", "welcome"), "ok welcome is on")
         self.assertIn("Welcome", self.said("mails"))
         self.said("mail", "off", "welcome")

@@ -409,5 +409,11 @@ def clean_lock(lock, kind, known, kept=()):
     top = book()["rules"]["date"]["max"]
     times = {k: None if lock.get(k) in (None, "") else whole(lock[k], 1, top, "time") for k in ("from_at", "until_at")}
     if None not in times.values() and times["until_at"] <= times["from_at"]:
-        raise BadRule("time_order")
+        raise BadRule("until")
+    # A day a song opens from that the lock never sees: it ends before it, or begins when it has come.
+    for value in (r["value"] for r in rules if r["type"] == "date"):
+        if times["until_at"] is not None and times["until_at"] < value:
+            raise BadRule("until_date")
+        if times["from_at"] is not None and value <= times["from_at"]:
+            raise BadRule("date_from")
     return {"mode": "all" if lock.get("mode") == "all" else "any", "rules": rules, "keep_played": int(bool(lock.get("keep_played", True))), **times}

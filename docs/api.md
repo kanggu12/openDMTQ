@@ -1724,8 +1724,8 @@ Refusals:
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
 - `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself; or a lock with which something could never be opened any more, as two songs that ask for each other: its words name up to three such things and how many more there are.
 - `400 bad_time`: A time that is none.
-- `400 bad_time_order`: until is not after from.
-- `400 bad_time_over`: until is already past.
+- `400 bad_until`: until is not after from, is already past, or is before the day of a date rule.
+- `400 bad_date`: The day of a date rule is not after from.
 
 #### `POST /game/locks/preview`
 
@@ -1757,8 +1757,8 @@ Refusals:
 - `400 bad_quest_gone`: No such quest; bad_song_gone and bad_achievement_gone likewise.
 - `400 bad_own_condition`: A play that nothing but what is locked could be, as a song locked until it is cleared itself; or a lock with which something could never be opened any more, as two songs that ask for each other: its words name up to three such things and how many more there are.
 - `400 bad_time`: A time that is none.
-- `400 bad_time_order`: until is not after from.
-- `400 bad_time_over`: until is already past.
+- `400 bad_until`: until is not after from, is already past, or is before the day of a date rule.
+- `400 bad_date`: The day of a date rule is not after from.
 
 #### `POST /game/locks/remove`
 
@@ -1898,8 +1898,7 @@ Refusals:
 - `404 player_not_found`: No such player.
 - `400 bad_level`: A level outside 1 to 99, or one for a quest of another place than level.
 - `400 bad_time`: A time that is none.
-- `400 bad_time_order`: until is not after from.
-- `400 bad_time_over`: A new until that is already past.
+- `400 bad_until`: until is not after from, or a new one is already past.
 - `400 line_full`: The place has 200 quests.
 
 #### `PUT /game/quests/{quest}`
@@ -1943,8 +1942,7 @@ Refusals:
 - `404 player_not_found`: No such player.
 - `400 bad_level`: A level outside 1 to 99, or one for a quest of another place than level.
 - `400 bad_time`: A time that is none.
-- `400 bad_time_order`: until is not after from.
-- `400 bad_time_over`: A new until that is already past.
+- `400 bad_until`: until is not after from, or a new one is already past.
 - `400 line_full`: The other place has 200 quests.
 
 #### `DELETE /game/quests/{quest}`
@@ -2060,7 +2058,8 @@ The mails of the game's MESSAGE, with a gift or without.
 |:---|:---:|:---|
 | [`GET /game/mails`](#get-gamemails) | read | Every mail, with to how many players it is and how many opened it, and the ready-made ones. |
 | [`POST /game/mails`](#post-gamemails) | write | Writes a mail. |
-| [`DELETE /game/mails/{mail}`](#delete-gamemailsmail) | write | Takes a mail back from those who have not opened it. |
+| [`PUT /game/mails/{mail}`](#put-gamemailsmail) | write | Changes a mail whose time is still to come. |
+| [`DELETE /game/mails/{mail}`](#delete-gamemailsmail) | write | Takes a mail back from those who have not opened it; one that was taken back, from the list for good. |
 | [`GET /game/mails/{mail}/picture`](#get-gamemailsmailpicture) | read | The picture of a mail, as the players' site shows it. |
 | [`GET /game/mails/{mail}/opened`](#get-gamemailsmailopened) | read | Who opened a mail. |
 | [`PUT /game/mails/sets/{set}`](#put-gamemailssetsset) | write | Turns a ready-made mail on or off. |
@@ -2074,7 +2073,7 @@ Answer: `200` with [MailList](#maillist).
 
 #### `POST /game/mails`
 
-Writes a mail. The game lists it at its next look (as it starts, after a song, and as MESSAGE is opened). A mail is not changed: it is taken back, and another written.
+Writes a mail. The game lists it at its next look (as it starts, after a song, and as MESSAGE is opened). One with a time to come can be changed until then; one that is out is taken back, and another written.
 
 Body (JSON):
 
@@ -2101,22 +2100,65 @@ Refusals:
 - `400 bad_players`: some without players, or more than 500.
 - `404 player_not_found`: No such player.
 - `400 bad_time`: A time that is none.
-- `400 bad_time_over`: Its days from then are already past.
+- `400 bad_from`: from is already past, by a minute or more.
 - `400 too_many_mails`: 100 mails wait.
 
-#### `DELETE /game/mails/{mail}`
+#### `PUT /game/mails/{mail}`
 
-Takes a mail back from those who have not opened it. What others were given stays theirs.
+Changes a mail whose time is still to come. What is left out stays. As its time comes everybody gets it as it was, or everybody as it is now.
 
 Parameters:
 
 - `mail` (path, integer): A mail's id, as the list of mails gives it.
+
+Body (JSON):
+
+- `line` ([Words](#words), optional): Its line in the game's list, 40 letters at most.
+- `text` ([Words](#words), optional): What is in it: 600 letters and 12 lines at most.
+- `gift` ([Gift](#gift), or null, optional): What it gives; null: nothing.
+- `picture` (string, or null, optional): Another picture, as a new mail takes it; null: none.
+- `who` (string, optional): Whose it is. One of `all`, `new`, `some`.
+- `players` (list of integer, optional): some: the players' numbers, 500 at most.
+- `days` (integer, or null, optional): How many days it waits, 1 to 365; null: it stays.
+- `from` (integer or string, or null, optional): There from then (Unix time, or a day and an hour of the server's time zone (2026-12-24 18:00)); null: now.
+- `notice` (boolean, optional): Whether a line over the game tells of it.
+- `if_version` (string, optional): The version it had in the list. When given, nothing is changed if it is another one by now (409 changed_meanwhile).
 
 Answer: `200` with [MailAnswer](#mailanswer).
 
 Refusals:
 
 - `404 mail_not_found`: No such mail.
+- `400 bad_body`: Nothing was sent.
+- `400 bad_line`: No line, or one past 40 letters.
+- `400 bad_text`: A text past 600 letters or 12 lines.
+- `400 bad_days`: days outside 1 to 365.
+- `400 bad_picture`: No picture that can be read, or one past 8 MB or 32 million pixels.
+- `400 bad_gift`: No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range.
+- `400 bad_gift_gone`: The server has no such song, chart or item.
+- `400 bad_players`: some without players, or more than 500.
+- `404 player_not_found`: No such player.
+- `400 bad_time`: A time that is none.
+- `400 bad_from`: from is already past, by a minute or more.
+- `409 mail_sent`: Its time has come.
+- `409 mail_taken_back`: It was taken back.
+- `409 changed_meanwhile`: It is not the version of if_version any more: changed or deleted since.
+
+#### `DELETE /game/mails/{mail}`
+
+Takes a mail back from those who have not opened it; one that was taken back, from the list for good. One whose time is still to come is not sent. Both stay in the list, with who opened them, until this is asked again: then the mail is gone, its picture too. What it gave stays theirs.
+
+Parameters:
+
+- `mail` (path, integer): A mail's id, as the list of mails gives it.
+- `if_version` (query, string, optional): The version it had in the list. When given, nothing is changed if it is another one by now (409 changed_meanwhile).
+
+Answer: `200` with [MailTaken](#mailtaken).
+
+Refusals:
+
+- `404 mail_not_found`: No such mail.
+- `409 changed_meanwhile`: It is not the version of if_version any more: changed or deleted since.
 
 #### `GET /game/mails/{mail}/picture`
 
@@ -4682,15 +4724,23 @@ A mail's picture: its size and what tells it from another. GET /game/mails/{mail
 - `height` (integer): In pixels.
 - `digest` (string): The first 16 hex digits of the SHA-256 of its contents.
 
+#### MailWords
+
+A mail's own words, as they were written.
+
+- `line` ([Words](#words), optional): Its line in the game's list.
+- `text` ([Words](#words), optional): What is in it.
+
 #### Mail
 
 A mail of the game's MESSAGE.
 
 - `id` (integer): Its id.
 - `set` (string, or null): The ready-made mail it is; null for one's own.
-- `state` (string): Whether it can be opened, is not there yet, has passed, or was taken back. One of `on`, `later`, `over`, `back`.
+- `state` (string): on: it can be opened; later: its time is still to come; over: its time has passed; taken_back: taken back from those who had not opened it; not_sent: taken back before its time came. One of `on`, `later`, `over`, `taken_back`, `not_sent`.
 - `line` ([Words](#words)): Its line in the game's list.
 - `text` ([Words](#words)): What is in it.
+- `words` ([MailWords](#mailwords)): What of these was written: a text in one language alone is shown in both.
 - `gift` ([Gift](#gift), or null): What it gives; null for none.
 - `picture` ([MailPicture](#mailpicture), or null): The picture in it, which the players' site shows; null for none.
 - `who` (string): Whose it is: everybody's, of players who came after it was written, or of some by name. One of `all`, `new`, `some`.
@@ -4702,7 +4752,8 @@ A mail of the game's MESSAGE.
 - `until` (integer, or null): It is there until then (Unix time); null: it stays.
 - `made` (integer): When it was written (Unix time).
 - `by` (string): Who wrote it.
-- `withdrawn` (integer, or null): When it was taken back (Unix time).
+- `taken_back` (integer, or null): When it was taken back (Unix time).
+- `version` (string): What tells it from what it was before a change, for if_version.
 
 #### MailSet
 
@@ -4727,6 +4778,12 @@ The mails.
 A mail.
 
 - `mail` ([Mail](#mail)): The mail.
+
+#### MailTaken
+
+A mail taken back, or gone from the list.
+
+- `mail` ([Mail](#mail), or null): The mail as it is in the list now; null when it is gone from it.
 
 #### MailOpened
 

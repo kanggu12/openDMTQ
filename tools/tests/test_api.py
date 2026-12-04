@@ -653,6 +653,14 @@ def with_mail_picture(inst):
     return held
 
 
+def with_planned_mail(inst):
+    """with_goals(), with the mail's time an hour from now."""
+    held = with_goals(inst)
+    with sqlite3.connect(admin.core.DB) as con:
+        con.execute("UPDATE Mail SET show_at = ? WHERE id = 3", (now() + 3600,))
+    return held
+
+
 def start_values_reach_new_players(t, inst, r):
     """New start values: the server's settings change, and every player already there keeps what they had."""
     t.assertEqual(r.get_json(), {"unlimited": True, "start_mpoint": 0, "start_qpoint": 999999, "start_level": 1})
@@ -1150,7 +1158,7 @@ def CASES():
         C("locks_save", "PUT", "/game/locks", 200, setup=with_catalog, check=lambda t, inst, r: t.assertEqual(r.get_json(), {"changed": 3}),
           json={"targets": [{"kind": "song", "id": 1}, {"kind": "chart", "id": 21}, {"kind": "item", "id": 90001}], "rules": [{"type": "record", "what": "grade", "value": "S"}], "until": "2036-12-24 18:00"}),
         C("locks_save", "PUT", "/game/locks", 400, "bad_own_condition", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "record", "song": 1}]}),
-        C("locks_save", "PUT", "/game/locks", 400, "bad_time_over", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "nobody"}], "until": "2026-01-01"}),
+        C("locks_save", "PUT", "/game/locks", 400, "bad_until", json={"targets": [{"kind": "song", "id": 1}], "rules": [{"type": "nobody"}], "until": "2026-01-01"}),
         C("locks_save", "PUT", "/game/locks", 400, "bad_not_for", setup=with_catalog, json={"targets": [{"kind": "item", "id": 90001}], "rules": [{"type": "max", "value": 10}]}),
         C("locks_save", "PUT", "/game/locks", 404, "target_not_found", json={"targets": [{"kind": "song", "id": 77}], "rules": [{"type": "nobody"}]}),
         # A part of a body is checked as its shape has it: a kind there is none of, a field nobody knows, a number in words.
@@ -1223,13 +1231,22 @@ def CASES():
           check=lambda t, inst, r: t.assertEqual(r.get_json()["mail"]["picture"], {"width": 1, "height": 1, "digest": r.get_json()["mail"]["picture"]["digest"]})),
         C("mails_send", "POST", "/game/mails", 400, "bad_picture", json={"line": {"en": "Look"}, "picture": "aGk="}),
         C("mails_send", "POST", "/game/mails", 400, "bad_picture", json={"line": {"en": "Look"}, "picture": "x" * (2 * 1024 * 1024)}),
-        C("mails_picture", "GET", "/game/mails/3/picture", 200, setup=with_mail_picture, check=lambda t, inst, r: t.assertEqual((r.mimetype, r.get_data(), r.headers["Cache-Control"]), ("image/webp", b"made", "no-cache"))),
+        C("mails_picture", "GET", "/game/mails/3/picture", 200, setup=with_mail_picture, check=lambda t, inst, r: t.assertEqual((r.mimetype, r.get_data(), r.headers["Cache-Control"]), ("image/webp", b"made", "no-store"))),
         C("mails_picture", "GET", "/game/mails/3/picture", 404, "no_picture", setup=with_goals),
         C("mails_picture", "GET", "/game/mails/4/picture", 404, "mail_not_found", setup=with_goals),
         C("mails_send", "POST", "/game/mails", 400, "bad_days", json={"line": {"en": "Hi"}, "days": 366}),
         C("mails_send", "POST", "/game/mails", 404, "player_not_found", json={"line": {"en": "Hi"}, "who": "some", "players": [7, 70]}),
-        C("mails_withdraw", "DELETE", "/game/mails/3", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(r.get_json()["mail"]["state"], "back")),
-        C("mails_withdraw", "DELETE", "/game/mails/4", 404, "mail_not_found", setup=with_goals),
+        # Taken back it stays in the list, and is gone as it is asked again; one with a time to come is changed until then.
+        C("mails_delete", "DELETE", "/game/mails/3", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual(
+            (r.get_json()["mail"]["state"], inst.ask("DELETE", "/game/mails/3").get_json(), inst.ask("GET", "/game/mails").get_json()["items"]), ("taken_back", {"mail": None}, []))),
+        C("mails_delete", "DELETE", "/game/mails/4", 404, "mail_not_found", setup=with_goals),
+        C("mails_delete", "DELETE", "/game/mails/3?if_version=0123456789ab", 409, "changed_meanwhile", setup=with_goals),
+        C("mails_change", "PUT", "/game/mails/3", 200, setup=with_planned_mail, json={"text": {"en": "Another"}, "gift": None, "from": "2036-12-24 18:00"}, check=lambda t, inst, r: t.assertEqual(
+            (r.get_json()["mail"]["state"], r.get_json()["mail"]["words"], r.get_json()["mail"]["gift"], r.get_json()["mail"]["to"]), ("later", {"line": {"en": "Hello"}, "text": {"en": "Another"}}, None, 2))),
+        C("mails_change", "PUT", "/game/mails/3", 409, "mail_sent", setup=with_goals, json={"notice": True}),
+        C("mails_change", "PUT", "/game/mails/3", 400, "bad_from", setup=with_planned_mail, json={"from": "2026-01-01"}),
+        C("mails_change", "PUT", "/game/mails/3", 400, "bad_body", setup=with_planned_mail, json={"if_version": "0123456789ab"}),
+        C("mails_change", "PUT", "/game/mails/4", 404, "mail_not_found", json={"notice": True}),
         C("mails_opened", "GET", "/game/mails/3/opened", 200, setup=with_goals, check=lambda t, inst, r: t.assertEqual([(i["id"], i["name"], i["how"]) for i in r.get_json()["items"]], [(8, "Yuna", "site")])),
         C("mails_opened", "GET", "/game/mails/4/opened", 404, "mail_not_found", setup=with_goals),
         C("mails_set", "PUT", "/game/mails/sets/welcome", 200, json={"on": True}, check=lambda t, inst, r: t.assertEqual([(m["set"], m["state"], m["who"]) for m in r.get_json()["items"]], [("welcome", "on", "new")])),
@@ -3035,8 +3052,8 @@ PAGE_ACTIONS = {
     "game_quests": ["quests_add", "quests_change", "quests_delete", "quests_order"],
     "game_quest_look": "a quest as the game will show it while its form is filled in: the answer to one that is made has the same (shown)",
     "game_quest_people": ["quests_done"],
-    "game_mails": ["mails_send"],
-    "game_mails:back": ["mails_withdraw"],
+    "game_mails": ["mails_send", "mails_change"],
+    "game_mails:back": ["mails_delete"],
     "game_mail_people": ["mails_opened"],
     "game_mail_picture": ["mails_picture"],
     "game_welcome": ["mails_set"],

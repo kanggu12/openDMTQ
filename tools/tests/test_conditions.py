@@ -152,7 +152,11 @@ class Sent(unittest.TestCase):
         self.assertEqual(self.refused("quest", {"type": "quest", "value": -4})["id"], -4)
         self.assertEqual(self.refused("song", {"type": "record", "song": "x"})["id"], "x")
         self.refused("achievement_gone", {"type": "achievement", "value": 1})
-        self.refused("time_order", {"type": "nobody"}, from_at=20, until_at=20)
+        self.refused("until", {"type": "nobody"}, from_at=20, until_at=20)
+        # A day the lock never sees: it ends before it, or begins when it has come. On its last moment it is as if it ended then.
+        self.refused("until_date", {"type": "date", "value": 30}, until_at=29)
+        self.refused("date_from", {"type": "date", "value": 30}, from_at=30)
+        self.assertEqual(conditions.clean_lock({"rules": [{"type": "date", "value": 30}], "from_at": 29, "until_at": 30}, "song", self.KNOWN)["until_at"], 30)
         # Asked of more songs than there are, or of a chart no song has.
         self.assertEqual(self.refused("no_chart", {"type": "record", "count": 3})["have"], 2)
         self.refused("no_chart", {"type": "record", "song": 1, "line": 4})

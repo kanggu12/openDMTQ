@@ -286,7 +286,7 @@ class Pages(unittest.TestCase):
         self.server.put("INSERT INTO PlayerMail (mail_id, guid, opened_at, how) VALUES (?, ?, ?, 'game')", [(mail["id"], 3, int(time.time()))])
         self.assertEqual(re.findall(r"<b>(P\d)</b>", self.page(f"/game/mails/{mail['id']}/people")), ["P3", "P1"])
         self.send("/game/mails", mail=str(mail["id"]), action="back")
-        self.assertEqual(mails.listed()["items"][0]["state"], "back")
+        self.assertEqual(mails.listed()["items"][0]["state"], "taken_back")
 
     def test_what_a_mail_is_refused_for_stands_at_its_field(self):
         good = {"line_en": "Dawn", "who": "all", "days": "7", "tongue": "en"}
@@ -297,7 +297,7 @@ class Pages(unittest.TestCase):
                 ("gift_song", "nothing of that number", {"gift": "song", "gift_song": "77"}),
                 ("find", "Pick 1 to", {"who": "some"}),
                 ("days", "A mail waits", {"days": "900"}),
-                ("days", "already past", {"when": "at", "at": "2020-12-01T18:00"}),
+                ("at", "already past", {"when": "at", "at": "2020-12-01T18:00"}),
                 ("at", "A time is a day", {"when": "at", "at": "soon"}),
                 ("picture", "cannot be read as a picture", {"picture": (io.BytesIO(b"words"), "notes.png")})]:
             with self.subTest(field):

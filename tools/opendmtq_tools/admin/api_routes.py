@@ -109,7 +109,8 @@ LOCK_BAD = [(400, "bad_target", "No target, more than 5,000, or one that is no s
             (400, "bad_alone", "nobody or given beside another rule, with all."), (400, "bad_two_prices", "Two prices (max, q) with all: the game asks for one."),
             (400, "bad_quest_gone", "No such quest; bad_song_gone and bad_achievement_gone likewise."),
             (400, "bad_own_condition", "A play that nothing but what is locked could be, as a song locked until it is cleared itself; or a lock with which something could never be opened any more, as two songs that ask for each other: its words name up to three such things and how many more there are."),
-            (400, "bad_time", "A time that is none."), (400, "bad_time_order", "until is not after from."), (400, "bad_time_over", "until is already past.")]
+            (400, "bad_time", "A time that is none."), (400, "bad_until", "until is not after from, is already past, or is before the day of a date rule."),
+            (400, "bad_date", "The day of a date rule is not after from.")]
 QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "No such result of a play; a value outside its range is bad_ and what was asked (bad_score, bad_count)."),
              (400, "bad_no_chart", "The server has fewer songs of that kind than the goal asks for."),
              (400, "bad_own_way", "A goal on a song that only this quest opens, which nobody could do."),
@@ -117,8 +118,16 @@ QUEST_BAD = [(400, "bad_goals", "No goal, or more than 5."), (400, "bad_what", "
              (400, "bad_gift_gone", "The server has no such song, chart or item."), (400, "bad_gift_twice", "The same gift twice."),
              (400, "bad_name", "A name past 40 letters or of two lines."), (400, "bad_text", "A text past 300 letters."), (400, "bad_players", "some without players, or more than 500."),
              (404, "player_not_found", "No such player."), (400, "bad_level", "A level outside 1 to 99, or one for a quest of another place than level."), (400, "bad_time", "A time that is none."),
-             (400, "bad_time_order", "until is not after from."), (400, "bad_time_over", "A new until that is already past.")]
+             (400, "bad_until", "until is not after from, or a new one is already past.")]
 WHO = ["all", "new", "some"]
+# The version of what is changed, as the list had it: two admins at once do not undo each other's change unseen.
+IF_VERSION = Field("if_version", "string", "The version it had in the list. When given, nothing is changed if it is another one by now (409 changed_meanwhile).", optional=True)
+MEANWHILE = (409, "changed_meanwhile", "It is not the version of if_version any more: changed or deleted since.")
+MAIL_BAD = [(400, "bad_line", "No line, or one past 40 letters."), (400, "bad_text", "A text past 600 letters or 12 lines."), (400, "bad_days", "days outside 1 to 365."),
+            (400, "bad_picture", "No picture that can be read, or one past 8 MB or 32 million pixels."),
+            (400, "bad_gift", "No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range."), (400, "bad_gift_gone", "The server has no such song, chart or item."),
+            (400, "bad_players", "some without players, or more than 500."), (404, "player_not_found", "No such player."), (400, "bad_time", "A time that is none."),
+            (400, "bad_from", "from is already past, by a minute or more.")]
 
 # Whether a play was made with the keyboard, which the PC client's player says with its save (the header X-OpenDMTQ-Keys):
 # on a play, and on a best for the play that set it. The site marks such a score with a small keyboard.
@@ -896,22 +905,28 @@ SHAPES = {
     "MailPicture": Shape("A mail's picture: its size and what tells it from another. GET /game/mails/{mail}/picture gives the picture.", [
         Field("width", "integer", "In pixels."), Field("height", "integer", "In pixels."),
         Field("digest", "string", "The first 16 hex digits of the SHA-256 of its contents.")]),
+    "MailWords": Shape("A mail's own words, as they were written.", [
+        Field("line", "Words", "Its line in the game's list.", optional=True), Field("text", "Words", "What is in it.", optional=True)]),
     "Mail": Shape("A mail of the game's MESSAGE.", [
         Field("id", "integer", "Its id."), Field("set", "string", "The ready-made mail it is; null for one's own.", nullable=True),
-        Field("state", "string", "Whether it can be opened, is not there yet, has passed, or was taken back.", enum=["on", "later", "over", "back"]),
+        Field("state", "string", "on: it can be opened; later: its time is still to come; over: its time has passed; taken_back: taken back from those who had not opened it; "
+              "not_sent: taken back before its time came.", enum=["on", "later", "over", "taken_back", "not_sent"]),
         Field("line", "Words", "Its line in the game's list."), Field("text", "Words", "What is in it."),
+        Field("words", "MailWords", "What of these was written: a text in one language alone is shown in both."),
         Field("gift", "Gift", "What it gives; null for none.", nullable=True), Field("picture", "MailPicture", "The picture in it, which the players' site shows; null for none.", nullable=True),
         Field("who", "string", "Whose it is: everybody's, of players who came after it was written, or of some by name.", enum=WHO), Field("players", "[PlayerName]", "The players of some."),
         Field("to", "integer", "To how many players it is now."), Field("opened", "integer", "How many opened it."),
         Field("notice", "boolean", "Whether a line over the game tells of it."), Field("from", "integer", "It is there from then (Unix time)."),
         Field("until", "integer", "It is there until then (Unix time); null: it stays.", nullable=True),
         Field("made", "integer", "When it was written (Unix time)."), Field("by", "string", "Who wrote it."),
-        Field("withdrawn", "integer", "When it was taken back (Unix time).", nullable=True)]),
+        Field("taken_back", "integer", "When it was taken back (Unix time).", nullable=True),
+        Field("version", "string", "What tells it from what it was before a change, for if_version.")]),
     "MailSet": Shape("A ready-made mail.", [
         Field("key", "string", "Its key."), Field("line", "Words", "Its line in the game's list."), Field("text", "Words", "What is in it ({server}: the server's name)."),
         Field("gift", "Gift", "What it gives."), Field("who", "string", "Whose it is.", enum=WHO), Field("on", "boolean", "Whether it is on.")]),
     "MailList": Shape("The mails.", [Field("items", "[Mail]", "The newest first."), Field("sets", "[MailSet]", "The ready-made ones.")]),
     "MailAnswer": Shape("A mail.", [Field("mail", "Mail", "The mail.")]),
+    "MailTaken": Shape("A mail taken back, or gone from the list.", [Field("mail", "Mail", "The mail as it is in the list now; null when it is gone from it.", nullable=True)]),
     "MailOpened": Shape("A player who opened a mail.", [
         Field("id", "integer", "Their number."), Field("name", "string", "Their name."), Field("at", "integer", "When (Unix time)."),
         Field("how", "string", "In the game or on the players' site.", enum=["game", "site"])]),
@@ -2002,7 +2017,7 @@ ROUTES = [
     # The mails (mails.py).
     Route("GET", "/game/mails", "read", "mails_list", "Mails", "Every mail, with to how many players it is and how many opened it, and the ready-made ones.", answer="MailList"),
     Route("POST", "/game/mails", "write", "mails_send", "Mails", "Writes a mail.",
-          "The game lists it at its next look (as it starts, after a song, and as MESSAGE is opened). A mail is not changed: it is taken back, and another written.",
+          "The game lists it at its next look (as it starts, after a song, and as MESSAGE is opened). One with a time to come can be changed until then; one that is out is taken back, and another written.",
           body=[Field("line", "Words", "Its line in the game's list, 40 letters at most."), Field("text", "Words", "What is in it: 600 letters and 12 lines at most.", optional=True),
                 Field("gift", "Gift", "What it gives.", nullable=True, optional=True),
                 Field("picture", "string", "A picture for the players' site, whose mailbox shows it in the mail: a PNG, JPEG, WebP or GIF file (its first frame) as base64, 8 MB and 32 million pixels at "
@@ -2012,13 +2027,21 @@ ROUTES = [
                 Field("days", "integer", "How many days it waits, 1 to 365; 7 when left out; null: it stays.", nullable=True, optional=True),
                 Field("from", "value", f"There from then ({MOMENT}); now when left out.", nullable=True, optional=True),
                 Field("notice", "boolean", "True: a line over the game tells of it.", optional=True)], answer="MailAnswer", status=201,
-          errors=[(400, "bad_line", "No line, or one past 40 letters."), (400, "bad_text", "A text past 600 letters or 12 lines."), (400, "bad_days", "days outside 1 to 365."),
-                  (400, "bad_picture", "No picture that can be read, or one past 8 MB or 32 million pixels."),
-                  (400, "bad_gift", "No such gift; bad_gift_max, bad_gift_q, bad_gift_exp: an amount outside its range."), (400, "bad_gift_gone", "The server has no such song, chart or item."),
-                  (400, "bad_players", "some without players, or more than 500."), (404, "player_not_found", "No such player."), (400, "bad_time", "A time that is none."),
-                  (400, "bad_time_over", "Its days from then are already past."), (400, "too_many_mails", "100 mails wait.")]),
-    Route("DELETE", "/game/mails/{mail}", "write", "mails_withdraw", "Mails", "Takes a mail back from those who have not opened it.", "What others were given stays theirs.", answer="MailAnswer",
-          errors=[(404, "mail_not_found", "No such mail.")]),
+          errors=[*MAIL_BAD, (400, "too_many_mails", "100 mails wait.")]),
+    Route("PUT", "/game/mails/{mail}", "write", "mails_change", "Mails", "Changes a mail whose time is still to come.",
+          "What is left out stays. As its time comes everybody gets it as it was, or everybody as it is now.",
+          body=[Field("line", "Words", "Its line in the game's list, 40 letters at most.", optional=True), Field("text", "Words", "What is in it: 600 letters and 12 lines at most.", optional=True),
+                Field("gift", "Gift", "What it gives; null: nothing.", nullable=True, optional=True),
+                Field("picture", "string", "Another picture, as a new mail takes it; null: none.", nullable=True, optional=True),
+                Field("who", "string", "Whose it is.", enum=WHO, optional=True), Field("players", "[integer]", "some: the players' numbers, 500 at most.", optional=True),
+                Field("days", "integer", "How many days it waits, 1 to 365; null: it stays.", nullable=True, optional=True),
+                Field("from", "value", f"There from then ({MOMENT}); null: now.", nullable=True, optional=True),
+                Field("notice", "boolean", "Whether a line over the game tells of it.", optional=True), IF_VERSION], answer="MailAnswer",
+          errors=[(404, "mail_not_found", "No such mail."), (400, "bad_body", "Nothing was sent."), *MAIL_BAD, (409, "mail_sent", "Its time has come."),
+                  (409, "mail_taken_back", "It was taken back."), MEANWHILE]),
+    Route("DELETE", "/game/mails/{mail}", "write", "mails_delete", "Mails", "Takes a mail back from those who have not opened it; one that was taken back, from the list for good.",
+          "One whose time is still to come is not sent. Both stay in the list, with who opened them, until this is asked again: then the mail is gone, its picture too. What it gave stays theirs.",
+          query=[IF_VERSION], answer="MailTaken", errors=[(404, "mail_not_found", "No such mail."), MEANWHILE]),
     Route("GET", "/game/mails/{mail}/picture", "read", "mails_picture", "Mails", "The picture of a mail, as the players' site shows it.", download="image/webp",
           errors=[(404, "mail_not_found", "No such mail."), (404, "no_picture", "It has none.")]),
     Route("GET", "/game/mails/{mail}/opened", "read", "mails_opened", "Mails", "Who opened a mail.", answer="MailOpenedList", errors=[(404, "mail_not_found", "No such mail.")]),

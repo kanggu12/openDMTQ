@@ -186,7 +186,20 @@ class LocksTest(unittest.TestCase):
                     self.assertNotIn("{", said, (code, key))
             self.refused("target_not_found", locks.save, ["item:1"], {"rules": [{"type": "nobody"}]})
             self.refused("bad_target", locks.save, [], {"rules": [{"type": "nobody"}]})
-            self.refused("bad_time_order", locks.save, ["song:1"], {"rules": [{"type": "nobody"}], "from": "2036-01-02 00:00", "until": "2036-01-01 00:00"})
+            self.refused("bad_until", locks.save, ["song:1"], {"rules": [{"type": "nobody"}], "from": "2036-01-02 00:00", "until": "2036-01-01 00:00"})
+
+    def test_a_day_outside_the_locks_own_time(self):
+        with Server():
+            def on(day, **more):
+                return {"rules": [{"type": "date", "value": day}, {"type": "level", "value": 20}], **more}
+            # It would end, or have opened, before the day could count: said at the end, and at the day.
+            e = self.refused("bad_until", locks.save, ["song:1"], on("2036-12-24 18:00", until="2036-12-11 18:00"))
+            self.assertEqual(e.sentence(), "The end is before the date it opens on.")
+            self.refused("bad_until", locks.preview, on("2036-12-24 18:00", until="2036-12-11 18:00", mode="all"), ["song:1"])
+            e = self.refused("bad_date", locks.save, ["song:1"], on("2036-12-24 18:00", **{"from": "2036-12-25 00:00"}))
+            self.assertEqual(e.sentence(), "The date it opens on is before the lock begins.")
+            self.assertEqual(locks.save(["song:1"], on("2036-12-24 18:00", **{"from": "2036-12-01", "until": "2037-01-01"})), 1)
+
 
     def test_a_lock_that_only_a_play_of_what_it_closes_would_open(self):
         with Server():
@@ -300,21 +313,22 @@ class LocksTest(unittest.TestCase):
     def test_an_end_that_is_already_past(self):
         with Server() as inst:
             nobody, gone, soon = {"rules": [{"type": "nobody"}]}, int(time.time()) - 60, int(time.time()) + 3600
-            self.assertEqual(self.refused("bad_time_over", locks.save, ["song:1"], {**nobody, "until": gone}).sentence(), "The end is already past.")
-            self.refused("bad_time_over", locks.preview, {**nobody, "until": "2026-01-01"}, ["song:1"])
+            self.assertEqual(self.refused("bad_until", locks.save, ["song:1"], {**nobody, "until": gone}).sentence(), "The end is already past.")
+            self.refused("bad_until", locks.preview, {**nobody, "until": "2026-01-01"}, ["song:1"])
             # One that began long ago and goes on is fine.
             self.assertEqual(locks.save(["song:1"], {**nobody, "from": "2026-01-01", "until": soon}), 1)
-            self.refused("bad_time_over", quests.save, None, {"goals": [{}], "until": gone})
+            self.refused("bad_until", quests.save, None, {"goals": [{}], "until": gone})
             quest = quests.save(None, {"goals": [{}], "until": soon})["id"]
-            self.refused("bad_time_over", quests.save, quest, {"until": gone})
+            self.refused("bad_until", quests.save, quest, {"until": gone})
             # Over meanwhile: its name can be changed, with its end sent along as a form does, and it can be there again.
             inst.put("UPDATE Quest SET until_at = ? WHERE id = ?", [(gone, quest)])
             self.assertEqual(quests.save(quest, {"words": {"name": {"en": "Over"}}, "until": gone})["until"], gone)
             self.assertIsNone(quests.save(quest, {"until": None})["until"])
-            # A mail's days are counted from when it is there.
-            self.refused("bad_time_over", mails.send, {"line": {"en": "Late"}, "from": gone - 7 * 86400})
-            self.assertEqual(mails.send({"line": {"en": "Nearly late"}, "from": gone - 6 * 86400})["state"], "on")
-            self.assertEqual(mails.send({"line": {"en": "It stays"}, "from": "2026-01-01", "days": None})["state"], "on")
+            # A mail whose time is past is refused at its time, whatever its days; the minute that is on is now.
+            for sent in ({"from": gone}, {"from": "2026-01-01", "days": None}):
+                self.assertEqual(self.refused("bad_from", mails.send, {"line": {"en": "Late"}, **sent}).sentence(), "This time is already past.")
+            mail = mails.send({"line": {"en": "This minute"}, "from": gone + 30})
+            self.assertEqual((mail["state"], mail["from"] >= gone + 60, mail["until"] - mail["from"]), ("on", True, 7 * 86400))
 
     def test_a_goal_and_a_gift_only_a_later_version_knows(self):
         with Server() as inst:
@@ -649,6 +663,97 @@ class MailsTest(unittest.TestCase):
             # Seven days unless said otherwise.
             self.assertEqual(sent["all"]["until"] - sent["all"]["from"], 7 * 86400)
 
+    def test_a_mail_taken_back_stays_in_the_list(self):
+        with Server() as inst:
+            there = mails.send({"line": {"en": "There"}, "text": {"en": "Words"}, "picture": admin_db.PNG})["id"]
+            planned = mails.send({"line": {"en": "Planned"}, "from": int(time.time()) + 3600})["id"]
+            inst.put("INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (?, ?, 5, 'game')", [(2, there)])
+
+            def listed():
+                return {m["id"]: m for m in mails.listed()["items"]}
+            # What can still be opened goes in two steps: taken back first.
+            for number in (there, planned):
+                with self.assertRaises(Refused) as e:
+                    mails.remove(number)
+                self.assertEqual((e.exception.status, e.exception.code), (409, "mail_there"))
+                mails.withdraw(number)
+                mails.withdraw(number)
+            found = listed()
+            self.assertEqual([(found[n]["state"], bool(found[n]["taken_back"]), found[n]["opened"]) for n in (there, planned)], [("taken_back", True, 1), ("not_sent", True, 0)])
+            self.assertEqual((found[there]["text"]["en"], found[there]["picture"]["width"], [p["id"] for p in mails.opened(there)]), ("Words", 1, [2]))
+            # Who opened it keeps it, and nobody else has it.
+            self.assertEqual([[m["id"] for m in mails.player_mails(guid)["items"]] for guid in (2, 3)], [[there], []])
+            mails.remove(there)
+            mails.remove(planned)
+            self.assertEqual(listed(), {})
+            self.assertEqual([admin_db.rows(inst.db, f"SELECT COUNT(*) FROM {table}")[0][0] for table in ("Mail", "MailPicture", "PlayerMail")], [0, 0, 0])
+            self.assertEqual([what for what, _, _ in noted()], ["mails:send", "mails:send", "mails:withdraw", "mails:withdraw", "mails:remove", "mails:remove"])
+
+    def test_a_mail_with_a_time_to_come_is_changed(self):
+        with Server() as inst:
+            at = int(time.time()) + 3600
+            first = mails.send({"line": {"en": "Soon", "ko": "곧"}, "text": {"en": "Words"}, "gift": {"type": "q", "value": 5}, "picture": admin_db.PNG, "who": "new", "days": 3, "from": at})
+            member_rows(inst.db, [(6, "P6", "phone-6")])
+            # What is left out stays: its picture, its days, and for whom it was first.
+            new = mails.change(first["id"], {"line": {"en": "Sooner"}, "from": at - 1800})
+            self.assertEqual((new["words"], new["gift"]["value"], new["who"], new["to"], new["until"] - new["from"], new["from"], new["picture"], new["state"]),
+                             ({"line": {"en": "Sooner"}, "text": {"en": "Words"}}, 5, "new", 1, 3 * 86400, at - 1800, first["picture"], "later"))
+            self.assertNotEqual(new["version"], first["version"])
+            again = mails.change(first["id"], {"gift": None, "picture": None, "days": None, "who": "some", "players": [2]})
+            self.assertEqual((again["gift"], again["picture"], again["until"], [p["id"] for p in again["players"]]), (None, None, None, [2]))
+            # Another picture of the same size is another version, too.
+            marks = []
+            for colour in ((1, 2, 3), (250, 2, 3)):
+                from PIL import Image
+                drawn = io.BytesIO()
+                Image.new("RGB", (9, 9), colour).save(drawn, "PNG")
+                one = mails.change(first["id"], {"picture": drawn.getvalue()})
+                marks.append((one["picture"]["digest"], one["version"]))
+            self.assertEqual([len(set(of)) for of in zip(*marks)], [2, 2])
+            # What cannot be kept changes nothing, the picture sent with it neither.
+            before = mails.listed()["items"][0]
+            for sent, code in (({"line": {"en": ""}}, "bad_line"), ({"days": 366}, "bad_days"), ({"from": "2026-01-01"}, "bad_from"), ({"players": [77], "picture": admin_db.PNG}, "player_not_found")):
+                with self.assertRaises(Refused) as e:
+                    mails.change(first["id"], sent)
+                self.assertEqual(e.exception.code, code)
+            self.assertEqual(mails.listed()["items"][0], before)
+            self.assertEqual(mails.change(first["id"], {"from": None})["state"], "on")
+            with self.assertRaises(Refused) as e:
+                mails.change(first["id"], {"notice": True})
+            self.assertEqual((e.exception.status, e.exception.code, e.exception.sentence()), (409, "mail_sent", "This mail is out already."))
+            mails.withdraw(first["id"])
+            with self.assertRaises(Refused) as e:
+                mails.change(first["id"], {"notice": True})
+            self.assertEqual((e.exception.status, e.exception.code), (409, "mail_taken_back"))
+
+    def test_a_change_as_the_mail_goes_out(self):
+        with Server() as inst:
+            class Clock:
+                """A clock that can be moved while a change is at work."""
+                at = int(time.time())
+
+                def time(self):
+                    return self.at
+
+            clock = Clock()
+            mail = mails.send({"line": {"en": "Old"}, "picture": admin_db.PNG, "from": clock.at + 60})
+            kept = admin_db.rows(inst.db, "SELECT m.words, p.digest FROM Mail AS m, MailPicture AS p")
+
+            def slow(*args, work=mails.columns):
+                # Its time comes between the first look at it and the end of the change.
+                clock.at = mail["from"]
+                return work(*args)
+            with mock.patch.object(mails, "time", clock), mock.patch.object(mails, "columns", slow):
+                with self.assertRaises(Refused) as e:
+                    mails.change(mail["id"], {"line": {"en": "New"}, "picture": None})
+                self.assertEqual(e.exception.code, "mail_sent")
+                # Sent as it was, whole: its words and its picture.
+                self.assertEqual(admin_db.rows(inst.db, "SELECT m.words, p.digest FROM Mail AS m, MailPicture AS p"), kept)
+                # Not to be sent, asked in the last second: somebody may have opened it by then, so it was taken back.
+                clock.at = mail["from"] - 0.5
+                mails.withdraw(mail["id"])
+            self.assertEqual(mails.listed()["items"][0]["state"], "taken_back")
+
     def test_the_letters_of_a_mail(self):
         with Server():
             # Line ends as the game draws them, no letter that splits the two languages in an answer, blanks at a line's end away.
@@ -712,7 +817,7 @@ class MailsTest(unittest.TestCase):
             mails.switch_set("welcome", True)
             self.assertEqual([(m["set"], m["who"], m["until"], m["state"]) for m in mails.listed()["items"]], [("welcome", "new", None, "on")])
             mails.switch_set("welcome", False)
-            self.assertEqual([m["state"] for m in mails.listed()["items"]], ["back"])
+            self.assertEqual([m["state"] for m in mails.listed()["items"]], ["taken_back"])
             self.assertEqual([what for what, _, _ in noted()], ["mails:set-on", "mails:set-off"])
 
 

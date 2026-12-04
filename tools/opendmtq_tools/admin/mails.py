@@ -1,6 +1,7 @@
 """The mails of the game's MESSAGE, as the admin pages and the API write them (Mail): to everybody, to new players or to some by name,
 with a gift or without, with a picture or without (MailPicture, which the players' site shows: the game's window has text alone); who opened one (PlayerMail); and the ready-made ones. The game server lists them to each player's game and gives
-what is in them as one is opened (server/game/src/mails.php). A mail that was sent is not changed: it is taken back, and another written."""
+what is in them as one is opened (server/game/src/mails.php). A mail can be changed until its time comes; one that is out is taken back, and
+another written. One that was taken back stays in the list, with who opened it, until it is removed."""
 
 import base64
 import binascii
@@ -29,8 +30,12 @@ PICTURE_FORMATS = ("PNG", "JPEG", "WEBP", "GIF")
 # And as it is kept: as wide as a letter on the site at twice its size, and light enough to be in every backup.
 PICTURE_SIDE = 1280
 PICTURE_KEPT = 400 * 1000
-# The request that writes a mail carries its picture as text, a third longer than its bytes.
-API_LIMITS["api_mails_send"] = PICTURE_MOST * 4 // 3 + 64 * 1024
+# The request that writes or changes a mail carries its picture as text, a third longer than its bytes.
+API_LIMITS["api_mails_send"] = API_LIMITS["api_mails_change"] = PICTURE_MOST * 4 // 3 + 64 * 1024
+# The minute a time in a form stands for: what was chosen as it began is now, and not past.
+MINUTE = 60
+# How long before its time a mail is as good as out: a change begun later than that could reach some of its players and not others.
+BEFORE = 1
 
 
 def read(con):
@@ -83,6 +88,13 @@ def clean_picture(sent):
     return "image/webp", im.width, im.height, hashlib.sha256(out.getvalue()).hexdigest()[:16], base64.b64encode(out.getvalue()).decode("ascii")
 
 
+def keep_picture(tx, number, pic):
+    """A mail's picture (clean_picture()) in the place of the one it has, or none, in the caller's transaction."""
+    tx.execute("DELETE FROM MailPicture WHERE mail_id = ?", (number,))
+    if pic:
+        tx.execute("INSERT INTO MailPicture (mail_id, type, width, height, digest, data) VALUES (?, ?, ?, ?, ?, ?)", (number, *pic))
+
+
 def picture(number):
     """A mail's picture: (its type, its bytes), or Refused."""
     with db() as con:
@@ -94,18 +106,26 @@ def picture(number):
 
 
 def state_of(mail, now):
-    """back (taken back), over (its time has passed), later (not there yet) or on."""
-    return "back" if mail["withdrawn_at"] else "over" if mail["until_at"] is not None and now >= mail["until_at"] else "later" if now < mail["show_at"] else "on"
+    """taken_back, not_sent (taken back before its time came), over (its time has passed), later (not there yet) or on."""
+    if mail["withdrawn_at"]:
+        return "not_sent" if mail["withdrawn_at"] < mail["show_at"] else "taken_back"
+    return "over" if mail["until_at"] is not None and now >= mail["until_at"] else "later" if now < mail["show_at"] else "on"
+
+
+def version_of(mail, pic):
+    """What tells a mail from what it was before a change, its picture (pictures()[its number] or None) and whether it was taken back with it."""
+    return goals.version(*(mail[part] for part in ("words", "gift", "who", "players", "notice", "show_at", "until_at")), bool(mail["withdrawn_at"]), pic and pic["digest"])
 
 
 def view(con, mail, known, players, opened, pics):
     """One mail as the pages and the API show it. players: every player's number; opened: how many opened it; pics: pictures()."""
     words = mail["words"]
     return {"id": mail["id"], "set": mail["set"] or None, "state": state_of(mail, int(time.time())), "line": quest_rules.both(words.get("line")), "text": quest_rules.both(words.get("text")) or {"ko": "", "en": ""},
-            "gift": known.gift(mail["gift"]) if mail["gift"] else None, "picture": pics.get(mail["id"]), **goals.who_view(con, mail, known),
+            "words": words, "gift": known.gift(mail["gift"]) if mail["gift"] else None, "picture": pics.get(mail["id"]), **goals.who_view(con, mail, known),
             # To how many it is now: new players since it was made, or those it names that are still there.
             "to": sum(quest_rules.for_player(mail, guid) for guid in players), "opened": opened, "notice": mail["notice"],
-            "from": mail["show_at"], "until": mail["until_at"], "made": mail["made_at"], "by": mail["made_by"], "withdrawn": mail["withdrawn_at"]}
+            "from": mail["show_at"], "until": mail["until_at"], "made": mail["made_at"], "by": mail["made_by"], "taken_back": mail["withdrawn_at"],
+            "version": version_of(mail, pics.get(mail["id"]))}
 
 
 def listed():
@@ -121,9 +141,11 @@ def listed():
                                      for key, ready in conditions.book()["mails"].items()]}
 
 
-def one(con, number):
-    """The mail of this number, as read() has it, or Refused."""
+def one(con, number, if_version=None):
+    """The mail of this number, as read() has it, or Refused. if_version: the version whoever changes it saw, None where they do not say."""
     found = next((m for m in read(con) if m["id"] == number), None)
+    if if_version is not None:
+        goals.meanwhile(if_version, version_of(found, pictures(con).get(number)) if found else None)
     if found is None:
         raise Refused(404, "mail_not_found", t("goals.no_mail"))
     return found
@@ -137,61 +159,141 @@ def put(tx, mail, set_key=""):
     number = goals.next_number(tx, "Mail")
     tx.execute("""INSERT INTO Mail (id, set_key, words, gift, who, since_guid, players, notice, show_at, until_at, made_at, made_by, withdrawn_at)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
-               (number, set_key, json.dumps(mail["words"], ensure_ascii=False), json.dumps(mail["gift"], ensure_ascii=False), mail["who"], mail["since_guid"], json.dumps(mail["players"]),
-                int(mail["notice"]), mail["show_at"], mail["until_at"], now, acting_who() or ""))
+               (number, set_key, *columns(mail), now, acting_who() or ""))
     return number
 
 
-def send(sent):
-    """Writes a mail: {line and text ({ko, en}, one of them alone going to both), gift ({type, value} or None), picture (a picture file's bytes, or
-    the same as base64), who (all, new, some), players, days (how long it waits, 7 unless said; None for one that stays), from (a time; now without), notice (told over the game)}. Returns it."""
-    sent = sent if isinstance(sent, dict) else {}
-    words = {"line": goals.both_words(sent.get("line"), LINE_MOST, "line"), "text": goals.both_words(sent.get("text"), TEXT_MOST, "text")}
+def columns(mail):
+    """The columns of a mail from its words to its times, as they are kept."""
+    return (json.dumps(mail["words"], ensure_ascii=False), json.dumps(mail["gift"], ensure_ascii=False), mail["who"], mail["since_guid"], json.dumps(mail["players"]),
+            int(mail["notice"]), mail["show_at"], mail["until_at"])
+
+
+def checked(con, sent, known, was=None):
+    """A mail as it is sent, in the shape its row has, but for its picture; what is left out stays as it was (was), or is a new one's."""
+    now = int(time.time())
+    out = dict(was or {"words": {}, "gift": {}, "who": "all", "since_guid": 0, "players": [], "notice": False, "show_at": now, "until_at": now + DAYS * 86400})
+    words = {part: goals.both_words(sent.get(part), most, part) if part in sent else out["words"].get(part, {}) for part, most in (("line", LINE_MOST), ("text", TEXT_MOST))}
     if not words["line"]:
         raise Refused(400, "bad_line", t("goals.no_line"))
     if any("\n" in text for text in words["line"].values()):
         raise Refused(400, "bad_line", t("goals.one_line"))
     if any(text.count("\n") >= TEXT_LINES for text in words["text"].values()):
         raise Refused(400, "bad_text", t("goals.text_lines", n=TEXT_LINES))
-    days = game.whole(sent["days"]) if sent.get("days") not in (None, "") else None if "days" in sent else DAYS
-    if ("days" in sent and sent["days"] not in (None, "") and days is None) or (days is not None and not 1 <= days <= DAYS_MOST):
-        raise Refused(400, "bad_days", t("goals.bad_days", n=DAYS_MOST))
-    show_at = goals.moment(sent.get("from")) or int(time.time())
-    # Its days are counted from then.
-    until_at = None if days is None else show_at + days * 86400
-    goals.not_over(until_at)
+    out["words"] = {part: said for part, said in words.items() if said}
+    # How long it waits, from its time on, whichever of the two is sent.
+    wait = None if out["until_at"] is None else out["until_at"] - out["show_at"]
+    if "days" in sent:
+        days = None if sent["days"] in (None, "") else game.whole(sent["days"])
+        if sent["days"] not in (None, "") and (days is None or not 1 <= days <= DAYS_MOST):
+            raise Refused(400, "bad_days", t("goals.bad_days", n=DAYS_MOST))
+        wait = None if days is None else days * 86400
+    if "from" in sent:
+        show_at = goals.moment(sent["from"]) or now
+        if show_at <= now - MINUTE:
+            raise Refused(400, "bad_from", t("goals.bad_from"))
+        out["show_at"] = max(show_at, now)
+    out["until_at"] = None if wait is None else out["show_at"] + wait
+    if "gift" in sent:
+        gift = goals.clean(quest_rules.clean_gifts, [sent["gift"]] if sent["gift"] else [], known.gifts(), 1)
+        out["gift"] = gift[0] if gift else {}
+    if "who" in sent or "players" in sent:
+        who = sent.get("who") or out["who"]
+        # New players stay those since it was first for them.
+        if who != "new" or out["who"] != "new":
+            out["who"], out["since_guid"], out["players"] = goals.for_whom(con, who, sent.get("players", out["players"]))
+    if "notice" in sent:
+        out["notice"] = bool(sent["notice"])
+    return out
+
+
+def shown(con, number, known):
+    """One mail as it is shown after a change."""
+    opened = con.execute("SELECT COUNT(*) FROM PlayerMail WHERE mail_id = ?", (number,)).fetchone()[0]
+    return view(con, one(con, number), known, list(goals.Everyone(con, known).players), opened, pictures(con))
+
+
+def send(sent):
+    """Writes a mail: {line and text ({ko, en}, one of them alone going to both), gift ({type, value} or None), picture (a picture file's bytes, or
+    the same as base64), who (all, new, some), players, days (how long it waits, 7 unless said; None for one that stays), from (a time; now without), notice (told over the game)}. Returns it."""
+    sent = sent if isinstance(sent, dict) else {}
     # Drawn before the database is taken: a large one takes a moment.
     pic = clean_picture(sent.get("picture"))
     with db() as con:
         known = goals.Known(con)
-        gift = goals.clean(quest_rules.clean_gifts, [sent["gift"]] if sent.get("gift") else [], known.gifts(), 1)
 
         def work(tx):
-            who, since, named = goals.for_whom(tx, sent.get("who") or "all", sent.get("players"))
-            made = put(tx, {"words": {part: said for part, said in words.items() if said}, "gift": gift[0] if gift else {}, "who": who, "since_guid": since, "players": named,
-                            "notice": bool(sent.get("notice")), "show_at": show_at, "until_at": until_at})
-            if pic:
-                tx.execute("INSERT INTO MailPicture (mail_id, type, width, height, digest, data) VALUES (?, ?, ?, ?, ?, ?)", (made, *pic))
+            made = put(tx, checked(tx, sent, known))
+            keep_picture(tx, made, pic)
             return made
 
-        number = con.write("mails", work)
-        out = view(con, one(con, number), known, list(goals.Everyone(con, known).players), 0, pictures(con))
+        out = shown(con, con.write("mails", work), known)
     changed("mails:send", out["line"]["en"])
     return out
 
 
-def withdraw(number):
-    """Takes a mail back from those who have not opened it. What others were given stays theirs."""
+def change(number, sent):
+    """Changes a mail whose time has not come: what send() takes of it, and what is left out stays (picture: None takes it away; if_version: the
+    version of it that was seen). As its time comes it is sent as it was or as it is now, to everybody the same. Returns it."""
+    sent = sent if isinstance(sent, dict) else {}
+    pic = clean_picture(sent.get("picture"))
+    with db() as con:
+        known = goals.Known(con)
+
+        def work(tx):
+            was = one(tx, number, sent.get("if_version"))
+            if was["withdrawn_at"]:
+                raise Refused(409, "mail_taken_back", t("goals.mail_taken_back"))
+            new = checked(tx, sent, known, was)
+            tx.execute("UPDATE Mail SET words = ?, gift = ?, who = ?, since_guid = ?, players = ?, notice = ?, show_at = ?, until_at = ? WHERE id = ?", (*columns(new), number))
+            if "picture" in sent:
+                keep_picture(tx, number, pic)
+            # Asked last, so that it holds as the change is kept: a game that asks from its time on has all of it.
+            if was["show_at"] - time.time() < BEFORE:
+                raise Refused(409, "mail_sent", t("goals.mail_sent"))
+
+        con.write("mails", work)
+        out = shown(con, number, known)
+    changed("mails:change", out["line"]["en"])
+    return out
+
+
+def name_of(mail):
+    """A mail in the log of changes."""
+    return (quest_rules.both(mail["words"].get("line")) or {"en": str(mail["id"])})["en"]
+
+
+def withdraw(number, if_version=None):
+    """Takes a mail back from those who have not opened it, or does not send one whose time has not come; it stays in the list. What others were
+    given stays theirs. if_version: the version of it that was seen."""
     with db() as con:
         def work(tx):
-            mail = one(tx, number)
+            mail, now = one(tx, number, if_version), time.time()
             if not mail["withdrawn_at"]:
-                tx.execute("UPDATE Mail SET withdrawn_at = ? WHERE id = ?", (int(time.time()), number))
+                # One whose time is as good as there was out: somebody may open it in that moment.
+                at = max(int(now), mail["show_at"]) if mail["show_at"] - now < BEFORE else int(now)
+                tx.execute("UPDATE Mail SET withdrawn_at = ? WHERE id = ?", (at, number))
             return mail
 
         mail = con.write("mails", work)
     if not mail["withdrawn_at"]:
-        changed("mails:withdraw", (quest_rules.both(mail["words"].get("line")) or {"en": str(number)})["en"])
+        changed("mails:withdraw", name_of(mail))
+
+
+def remove(number, if_version=None):
+    """Takes a mail that was taken back or not sent from the list for good, with its picture and who opened it. What it gave stays theirs."""
+    with db() as con:
+        def work(tx):
+            mail = one(tx, number, if_version)
+            if not mail["withdrawn_at"]:
+                raise Refused(409, "mail_there", t("goals.mail_there"))
+            keep_picture(tx, number, None)
+            tx.execute("DELETE FROM PlayerMail WHERE mail_id = ?", (number,))
+            tx.execute("DELETE FROM Mail WHERE id = ?", (number,))
+            return mail
+
+        mail = con.write("mails", work)
+    changed("mails:remove", name_of(mail))
 
 
 def opened(number, most=500):

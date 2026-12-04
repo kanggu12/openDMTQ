@@ -6,6 +6,7 @@ are tested with.
 Everything is worked out as it is asked for, from the tables the game server reads: nothing here is kept beside them."""
 
 import collections
+import hashlib
 import json
 import time
 
@@ -214,14 +215,32 @@ def closed(con, known, locks, quests, done=(), ever=False):
     """What is closed for good for players who begin here (quest_rules.closed_for_good()), {(kind, target): its lock}: with these locks
     ({(kind, target): lock}) and quests ({id: quest}) and what the mails give. done: the ids of quests taken as done. ever: not as it stands
     now, but as it goes on: a lock with an end closes nothing for good, one that is to begin has begun, and a mail to come is there."""
-    now, until = int(time.time()), conditions.book()["rules"]["date"]["max"]
+    now = int(time.time())
     if ever:
         locks = {one: {**lock, "from_at": None} for one, lock in locks.items() if lock["until_at"] is None}
     if not locks:
         return {}
-    given = {(gift.get("type"), gift.get("value")) for gift in (load(r[0], {}) for r in con.execute(
-        "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)", (until if ever else now, now)).fetchall())}
+    given = given_by_mails(con, ever)
     return quest_rules.closed_for_good(locks, quests, known.charts, known.fits, given, now, game.settings(con)["start_level"], done)
+
+
+def given_by_mails(con, to_come=True):
+    """What the mails give, {(kind, number)}: those that are there, and with to_come those that are to be."""
+    now = int(time.time())
+    rows = con.execute("SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
+                       (conditions.book()["rules"]["date"]["max"] if to_come else now, now)).fetchall()
+    return {(gift.get("type"), gift.get("value")) for gift in (load(r[0], {}) for r in rows)}
+
+
+def version(*parts):
+    """What tells one state of a lock, a quest or a mail from another: a few letters worked out from everything of it that can be changed."""
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+
+
+def meanwhile(seen, now):
+    """Refuses a change by somebody who saw another state of it (seen, a version(); None: they do not say) than there is now (None: it is gone)."""
+    if seen is not None and seen != now:
+        raise Refused(409, "changed_meanwhile", t("goals.deleted_meanwhile" if now is None else "goals.changed_meanwhile"))
 
 
 # The words for each thing that can be wrong with a rule, a goal or a gift (conditions.BadRule's code).
@@ -230,9 +249,12 @@ BAD = {"type": "goals.bad_type", "not_for": "goals.bad_not_for", "rules": "goals
        "achievement": "goals.bad_achievement_gone", "achievement_gone": "goals.bad_achievement_gone", "song": "goals.bad_song_gone", "song_gone": "goals.bad_song_gone",
        "what": "goals.bad_what", "grade": "goals.bad_grade", "score": "goals.bad_score", "accuracy": "goals.bad_accuracy", "combo": "goals.bad_combo",
        "line": "goals.bad_line", "signature": "goals.bad_signature", "stars": "goals.bad_stars", "count": "goals.bad_count", "no_chart": "goals.bad_no_chart",
-       "date": "goals.bad_time", "time": "goals.bad_time", "time_order": "goals.bad_time_order", "goals": "goals.bad_goals", "gifts": "goals.bad_gifts", "gift": "goals.bad_gift",
+       "date": "goals.bad_time", "time": "goals.bad_time", "until": "goals.bad_time_order", "until_date": "goals.bad_until_date", "date_from": "goals.bad_date_from", "goals": "goals.bad_goals", "gifts": "goals.bad_gifts", "gift": "goals.bad_gift",
        "gift_max": "goals.bad_gift_amount", "gift_q": "goals.bad_gift_amount", "gift_exp": "goals.bad_gift_amount", "gift_gone": "goals.bad_gift_gone",
        "gift_twice": "goals.bad_gift_twice", "alone": "goals.bad_alone", "two_prices": "goals.bad_two_prices"}
+
+# The refusal's code where one field can be wrong in several ways.
+BAD_CODE = {"until_date": "until", "date_from": "date"}
 
 
 def bad_words(e):
@@ -243,7 +265,7 @@ def bad_words(e):
         values["id"] = str("" if values["id"] is None else values["id"]).strip()[:20].strip()
         if not values["id"]:
             return Refused(400, "bad_" + e.code, t("goals.bad_no_number"))
-    return Refused(400, "bad_" + e.code, t(BAD[e.code], **values))
+    return Refused(400, "bad_" + BAD_CODE.get(e.code, e.code), t(BAD[e.code], **values))
 
 
 def clean(work, *args, **values):
@@ -336,7 +358,7 @@ def moment(value, code="bad_time"):
 def not_over(until):
     """Refuses an end (Unix seconds, None for none) that is already past: what it ends would never be there."""
     if until is not None and until <= time.time():
-        raise Refused(400, "bad_time_over", t("goals.bad_time_over"))
+        raise Refused(400, "bad_until", t("goals.bad_time_over"))
 
 
 def load(text, default):

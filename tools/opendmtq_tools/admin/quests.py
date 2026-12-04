@@ -125,7 +125,7 @@ def checked(con, sent, known, was=None):
         if name in sent:
             out[part] = goals.moment(sent[name])
     if None not in (out["from_at"], out["until_at"]) and out["until_at"] <= out["from_at"]:
-        raise Refused(400, "bad_time_order", t("goals.bad_time_order"))
+        raise Refused(400, "bad_until", t("goals.bad_time_order"))
     # One that is over keeps its end while something else of it is changed.
     if out["until_at"] != was["until_at"]:
         goals.not_over(out["until_at"])

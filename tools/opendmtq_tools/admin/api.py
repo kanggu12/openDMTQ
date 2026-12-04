@@ -1096,6 +1096,14 @@ def player_locks_set(args):
     return player_goals(args["player"], locks.player_locks)
 
 
+def to_change(args, number):
+    """What a request sends to be changed of one thing (number: its part of the path): nothing is refused."""
+    sent = {name: value for name, value in args.items() if name != number}
+    if not set(sent) - {"if_version"}:
+        raise bad("bad_body", "Send what to change.")
+    return sent
+
+
 @handler
 def quests_list(args):
     """GET /game/quests: the places, their quests and the ready-made lines."""
@@ -1111,9 +1119,7 @@ def quests_add(args):
 @handler
 def quests_change(args):
     """PUT /game/quests/{quest}: what was sent of it."""
-    sent = {name: value for name, value in args.items() if name != "quest"}
-    if not sent:
-        raise bad("bad_body", "Send what to change.")
+    sent = to_change(args, "quest")
     return {"quest": quests.save(args["quest"], sent)}
 
 
@@ -1173,10 +1179,19 @@ def mails_send(args):
 
 
 @handler
-def mails_withdraw(args):
-    """DELETE /game/mails/{mail}: taken back."""
-    mails.withdraw(args["mail"])
-    return {"mail": next(m for m in mails.listed()["items"] if m["id"] == args["mail"])}
+def mails_change(args):
+    """PUT /game/mails/{mail}: what was sent of one whose time is to come."""
+    return {"mail": mails.change(args["mail"], to_change(args, "mail"))}
+
+
+@handler
+def mails_delete(args):
+    """DELETE /game/mails/{mail}: taken back, or gone from the list where it was."""
+    number, seen = args["mail"], args.get("if_version")
+    with db() as con:
+        gone = bool(mails.one(con, number, seen)["withdrawn_at"])
+    (mails.remove if gone else mails.withdraw)(number, seen)
+    return {"mail": None if gone else next(m for m in mails.listed()["items"] if m["id"] == number)}
 
 
 @handler
