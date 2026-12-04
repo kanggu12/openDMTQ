@@ -3,6 +3,9 @@
 
 #include "own_gl.h"
 
+#include <algorithm>
+#include <iterator>
+
 namespace arm32 {
 void log(const char* format, ...);
 }
@@ -191,8 +194,8 @@ bool PictureMaker::make() {
 
 void PictureMaker::judge_anew() {
     timer.begin_anew();
-    looked_ms = 0;
-    looked = 0;
+    known_ms = 0;
+    known = 0;
     slow = 0;
 }
 
@@ -299,11 +302,18 @@ void PicturePlanes::draw(PictureMaker& maker, GLuint frame) {
     step(picture_, chroma_);
     if (!fine || g_quick) return;
     maker.timer.end();
-    // After every thirty: what they took of the card, twice in a row over the most and it is too much for it.
-    if (maker.timer.swaps - maker.looked < 30) return;
-    const double each = (maker.timer.ms - maker.looked_ms) / static_cast<double>(maker.timer.swaps - maker.looked);
-    maker.looked = maker.timer.swaps;
-    maker.looked_ms = maker.timer.ms;
+    // One more picture's time is known, or none: the one of 64 pictures ago is not there yet.
+    if (maker.timer.swaps == maker.known) return;
+    maker.took[maker.known % PictureMaker::kJudged] = maker.timer.ms - maker.known_ms;
+    maker.known = maker.timer.swaps;
+    maker.known_ms = maker.timer.ms;
+    // After every thirty: what one of them took of the card, twice in a row over the most and it is too much for it. One that a
+    // quarter of them are quicker than, and not all together: they are all the same work, and while the game loads up to half of
+    // them have the card wait for its next commands in between, a whole frame of the game's on the quickest card.
+    if (maker.known % PictureMaker::kJudged) return;
+    double* const one = maker.took + PictureMaker::kJudged / 4;
+    std::nth_element(std::begin(maker.took), one, std::end(maker.took));
+    const double each = *one;
     maker.slow = each * fps_ / 1000 > kMostOfTheCard ? maker.slow + 1 : 0;
     if (maker.slow < 2) return;
     g_quick = true;

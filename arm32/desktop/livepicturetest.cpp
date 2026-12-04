@@ -427,8 +427,12 @@ int main(int argc, char** argv) {
         // Its times come 64 pictures late, and it is judged by twice thirty of them.
         check(c.enough ? n == 300 : n > 0 && n <= 150, said);
     }
-    // One that takes long now and then, as with another program's work in between.
+    // One that takes long now and then, as with another program's work in between; and half of them, as while the game loads and
+    // the card waits for its next commands in the middle of a picture.
     check(better(maker, ++broadcast, 30, 450, [](int n) { return n % 90 == 0 ? 100.0 : 0.5; }) == 450, "a picture that takes long now and then changes nothing");
+    check(better(maker, ++broadcast, 30, 300, [](int n) { return n % 2 == 0 ? 41.0 : 0.3; }) == 300, "nor does every other one");
+    const int most = better(maker, ++broadcast, 30, 300, [](int n) { return n % 10 == 0 ? 0.3 : 2.7; });
+    check(most > 0 && most <= 150, "but nine in ten do (" + std::to_string(most) + " of 300 the better way)");
     // The card's own time, with none given: so many a second that no card could.
     const int own = better(maker, ++broadcast, 1000000, 400, [](int) { return -1.0; });
     check(own > 0 && own < 400, "what the card itself takes is what counts (" + std::to_string(own) + " of 400 the better way)");

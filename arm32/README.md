@@ -268,11 +268,12 @@ in `live_mf.cpp`), with a phone's requests and the same stream. At a swap a pict
 brought to the stream's size and turned into the encoder's NV12 by four small draws on the graphics card (`live_picture.cpp`),
 and a later swap copies it out once the GPU is done, so the game never waits for it. Each pixel is made of all of the frame's
 under it, with a cubic as wide as the step; then the brightness and the colours are sharpened a little, held between their
-neighbours, against what the encoder and a larger screen make soft. A card that takes over 8 % of its time for that, twice thirty
-pictures long, goes over to two plain scaled copies for the rest of the broadcast, and the log says so: after 124 pictures, two
-seconds at 60 a second. The next broadcast tries again, as the card may only have been busy; one that begins anew after a lost
-line, a quality step, another window size or a pause under five minutes is the same one and does not. `desktop/livepicturetest.cpp` holds the card's planes to the same sums in doubles, and gives the maker
-the card's times itself, so that it finds the same on a computer whose processor draws. Windows' own H.264 and AAC encoders (Media Foundation) make the stream
+neighbours, against what the encoder and a larger screen make soft. A card that takes over 8 % of its time for that
+goes over to two plain scaled copies for the rest of the broadcast, and the log says so: after 124 pictures, two seconds at 60 a
+second. It goes by the time of one in thirty that a quarter of them are quicker than, twice in a row: while the game loads, the
+card waits in the middle of many a picture. The next broadcast tries again, as the card may only have been busy; one that begins
+anew after a lost line, a quality step, another window size or a pause under five minutes is the same one and does not.
+`desktop/livepicturetest.cpp` holds the card's planes to the same sums in doubles, and gives the maker the card's times itself, so that it finds the same on a computer whose processor draws. Windows' own H.264 and AAC encoders (Media Foundation) make the stream
 from those pictures and the player's mix, before its volume. The H.264 encoder is opened in `live_mft.cpp`: it reads its
 settings as its output's type is set, and those given later read back as set and change nothing. Without low latency it makes
 every other picture from a later one and holds seventeen back, and the segments have one time for each picture, the one it is

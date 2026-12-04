@@ -44,10 +44,11 @@ struct PictureMaker {
     GLint axis = -1, ratio = -1, from = -1, to = -1;
     // `planes`': which of the two, and how much is sharpened.
     GLint chroma = -1, sharper = -1;
-    // The graphics card's time for the pictures so far, and how often in a row thirty of them took too much of it.
+    // The graphics card's time for the pictures: each of the last thirty's, and how often in a row thirty took too much of it.
+    static constexpr int kJudged = 30;
     player::own_gl::Timer timer;
-    double looked_ms = 0;
-    std::uint64_t looked = 0;
+    double took[kJudged] = {}, known_ms = 0;
+    std::uint64_t known = 0;
     int slow = 0;
     // Makes them in the current context, where the program in use is another after. False where the driver will not.
     bool make();
