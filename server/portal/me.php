@@ -285,7 +285,7 @@ $reading = 0;
 if ($tab === 'mail' && $has['mail']) {
     $reading = max(0, (int)($_GET['id'] ?? 0));
     $letter = $reading ? mail_one($db, $guid, $reading) : null;
-    if ($letter && $letter['opened'] === null && !$letter['gift'] && !preg_match('/prefetch|prerender/i', ($_SERVER['HTTP_SEC_PURPOSE'] ?? '') . ($_SERVER['HTTP_PURPOSE'] ?? ''))) {
+    if ($letter && $letter['opened'] === null && !$letter['missed'] && !$letter['gift'] && !preg_match('/prefetch|prerender/i', ($_SERVER['HTTP_SEC_PURPOSE'] ?? '') . ($_SERVER['HTTP_PURPOSE'] ?? ''))) {
         odq_mail_open($guid, $reading, 'site');
         $letter = mail_one($db, $guid, $reading);
     }
@@ -448,10 +448,10 @@ $name = $fig ? (string)$fig['name'] : (string)$account['id'];
       <?php else: ?>
         <ul>
           <?php foreach ($mailbox['items'] as $m): $on = $letter && $letter['id'] === $m['id']; ?>
-            <li><a class="gm<?= $m['opened'] === null ? ' new' : '' ?><?= $on ? ' on' : '' ?>" href="?tab=mail&amp;page=<?= $mailbox['page'] ?>&amp;id=<?= $m['id'] ?>"<?= $on ? ' aria-current="true"' : '' ?>>
+            <li><a class="gm<?= $m['opened'] === null && !$m['missed'] ? ' new' : '' ?><?= $on ? ' on' : '' ?>" href="?tab=mail&amp;page=<?= $mailbox['page'] ?>&amp;id=<?= $m['id'] ?>"<?= $on ? ' aria-current="true"' : '' ?>>
               <span class="gm-pic"><?= goal_mark($m['gift'] ? 'gift' : 'mail') ?></span>
-              <span class="gm-line"><?= h($m['line']) ?><?= $m['opened'] === null ? '<span class="unseen"> (' . t('mail.new') . ')</span>' : '' ?></span>
-              <span class="gm-left"><?= $m['until'] !== null ? h(left_words($m['until'] - time())) : h(ago($m['at'])) ?></span>
+              <span class="gm-line"><?= h($m['line']) ?><?= $m['opened'] === null && !$m['missed'] ? '<span class="unseen"> (' . t('mail.new') . ')</span>' : '' ?></span>
+              <span class="gm-left"><?= $m['missed'] ? t('mail.over') : ($m['until'] !== null ? h(left_words($m['until'] - time())) : h(ago($m['at']))) ?></span>
             </a></li>
           <?php endforeach; ?>
         </ul>
@@ -463,17 +463,19 @@ $name = $fig ? (string)$fig['name'] : (string)$account['id'];
       <?php if ($letter): ?>
         <article>
           <h3><?= h($letter['line']) ?></h3>
-          <p class="meta"><?= h(day_words($letter['at'])) ?><?= $letter['until'] !== null ? ' · ' . t('quest.until', ['when' => day_words($letter['until'])]) : '' ?></p>
+          <p class="meta"><?= h(day_words($letter['at'])) ?><?= $letter['until'] !== null ? ' · ' . t($letter['missed'] ? 'mail.ended' : 'quest.until', ['when' => day_words($letter['until'])]) : '' ?></p>
           <?php // Its room is kept while it comes, so that the text under it never moves; a press opens it by itself, at its full size. ?>
           <?php if ($pic = $letter['picture']): ?><a class="mail-pic" href="<?= h($pic['src']) ?>" target="_blank" rel="noopener" style="--w:<?= $pic['width'] ?>;--h:<?= $pic['height'] ?>"><img src="<?= h($pic['src']) ?>" alt="<?= t('mail.picture') ?>" decoding="async"></a><?php endif; ?>
           <?php if ($letter['text'] !== ''): ?><p class="mail-text"><?= mail_html($letter['text']) ?></p><?php endif; ?>
           <?php if ($letter['gift']): $gift = $letter['gift']; ?>
             <?php if (isset($_GET['failed']) && $letter['opened'] === null): ?><p class="error" role="alert"><?= t('mail.failed') ?></p><?php endif; ?>
-            <div class="mail-gift<?= $letter['opened'] !== null ? ' taken' : '' ?>">
+            <div class="mail-gift<?= $letter['opened'] !== null || $letter['missed'] ? ' taken' : '' ?>">
               <span class="mail-gift-pic"><?= gift_pic($gift) ?></span>
               <b><?= h($gift['words']) ?><?= isset(GIFT_KINDS[$gift['type']]) ? ' <small>' . t(GIFT_KINDS[$gift['type']]) . '</small>' : '' ?></b>
               <?php if ($letter['opened'] !== null): ?>
                 <span class="meta-inline" role="status"><?= t('mail.taken', ['when' => day_words($letter['opened'])]) ?></span>
+              <?php elseif ($letter['missed']): ?>
+                <span class="meta-inline" role="status"><?= t('mail.missed') ?></span>
               <?php else: ?>
                 <form method="post" action="/opendmtq/me.php?tab=mail&amp;do=mail&amp;page=<?= $mailbox['page'] ?>"><input type="hidden" name="id" value="<?= $letter['id'] ?>"><button class="btn btn-primary"><?= t('mail.take') ?></button></form>
               <?php endif; ?>

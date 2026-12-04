@@ -491,6 +491,8 @@ def reset_game(pid, seen=None):
         who = player_or_refuse(tx, pid, seen)
         for table in STATE_TABLES:
             tx.execute(f"DELETE FROM {table} WHERE guid = ?", (pid,))
+        # They begin now: a mail that had ended by then is not one they missed.
+        tx.execute("UPDATE Member SET joined_at = ? WHERE CAST(guid AS INTEGER) = ?", (int(time.time()), pid))
         return who
 
     with db() as con:

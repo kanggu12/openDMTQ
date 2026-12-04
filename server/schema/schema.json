@@ -15,7 +15,7 @@
   "tables": [
     {
       "name": "Member",
-      "about": "One row per account and phone, as earlier DMTQ servers made it (the game's own column names and types). Its order by rowid is the code's: a transfer code can give two rows one guid, and the game reads the older one.",
+      "about": "One row per account and phone, as earlier DMTQ servers made it (the game's own column names and types), and when its player began (joined_at: as it was made, or as their game state was last reset; NULL: before version 3). Its order by rowid is the code's: a transfer code can give two rows one guid, and the game reads the older one.",
       "backup": true,
       "stamp": true,
       "sqlite_triggers": ["CREATE TRIGGER IF NOT EXISTS Member_stamp_insert AFTER INSERT ON Member BEGIN UPDATE BoardStamp SET n = n + 1; END", "CREATE TRIGGER IF NOT EXISTS Member_stamp_update AFTER UPDATE ON Member BEGIN UPDATE BoardStamp SET n = n + 1; END", "CREATE TRIGGER IF NOT EXISTS Member_stamp_delete AFTER DELETE ON Member BEGIN UPDATE BoardStamp SET n = n + 1; END"],
@@ -30,7 +30,8 @@
         {"name": "slot_item1", "type": "int", "sqlite": "INTEGER"},
         {"name": "slot_item2", "type": "int", "sqlite": "INTEGER"},
         {"name": "slot_item3", "type": "int", "sqlite": "INTEGER"},
-        {"name": "slot_item4", "type": "int", "sqlite": "INTEGER"}
+        {"name": "slot_item4", "type": "int", "sqlite": "INTEGER"},
+        {"name": "joined_at", "type": "int", "since": 3}
       ],
       "primary": [],
       "sqlite_constraints": [],

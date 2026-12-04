@@ -116,8 +116,9 @@ opened it.
 - **A song's page** says what opens the song and each of its charts, with the player's own figures, and what a play of a chart costs.
 - **MY PAGE, Quests**: the quests of the QUEST screen with every goal, what they give and until when, and the finished ones.
 - **MY PAGE, Mail**: every mail of the player's, opened or not, with its picture and its links, and the gift taken there. The number
-  of unopened ones is at the player's badge in the menu.
-- **MY PAGE, Profile**: the items that have a lock, those still closed with what opens them.
+  of unopened ones is at the player's badge in the menu. One whose days ended before it was opened stays there for 90 days, to read: its
+  gift cannot be taken any more.
+- **MY PAGE, Profile**: the items that have a lock, those still locked with what opens them.
 
 <img src="images/site-quests.jpg" width="900" alt="MY PAGE's quests: a weekly one, a daily one and the next licence, each with its goals, how far each is and its gifts">
 

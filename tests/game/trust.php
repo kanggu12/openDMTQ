@@ -424,6 +424,8 @@ $db->run("DELETE FROM Member WHERE guid = '$quinn'");
 check('GAME-145 the newest player gone, a new phone gets a number past theirs, and the highest number handed out is kept',
     $quinn > 0 && $next === $quinn + 1 && (int)$db->value('SELECT MAX(last) FROM MemberNumber') === $next,
     json_encode([$quinn, $next, $db->value('SELECT MAX(last) FROM MemberNumber')]));
+$joined = (int)$db->value("SELECT joined_at FROM Member WHERE guid = '$next'");
+check('GAME-145 a new account is kept with when it was made', abs(time() - $joined) < 120, (string)$joined);
 // Quinn's sign-in of before, its account gone: the game's login refuses it, and makes no account with Quinn's number.
 $refused = call($base, '', 'user.loginV2', [$quinn_token, ' ', '', '1.3.4', 'ANDROID', 'KR']);
 check("GAME-145 a sign-in whose account is gone is refused by the game's login (SVC.05401), no account made with its number",

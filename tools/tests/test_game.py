@@ -261,6 +261,8 @@ class PlayerGamePageTest(unittest.TestCase):
                 # Their quests, the mails they opened and what they opened go too; another player's stay.
                 for table in ("PlayerOpen", "PlayerQuest", "PlayerMail"):
                     self.assertEqual(con.execute(f"SELECT guid FROM {table}").fetchall(), [(8,)], table)
+                # They begin now, for the mailbox of the site: what ended before is not a mail they missed.
+                self.assertAlmostEqual(con.execute("SELECT joined_at FROM Member WHERE guid = '7'").fetchone()[0], time.time(), delta=60)
 
     def test_renaming_on_the_page_comes_back_to_the_page(self):
         with Install() as inst:

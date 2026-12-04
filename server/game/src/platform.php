@@ -83,8 +83,8 @@ function odq_platform_login(string $body, bool $old): void
                 // A new account: the next number (never a deleted player's), which is its puid and its guid too.
                 $id = odq_next_number($db);
                 // The transfer code (user.getConnectUuid): random, of the form codes have always had.
-                $db->run("INSERT INTO Member (id, nickname, guid, puid, udid, code) VALUES (:id, ' ', :p, :p, :u, :c)",
-                    [':id' => $id, ':p' => (string)$id, ':u' => $udid, ':c' => odq_new_code($db)]);
+                $db->run("INSERT INTO Member (id, nickname, guid, puid, udid, code, joined_at) VALUES (:id, ' ', :p, :p, :u, :c, :now)",
+                    [':id' => $id, ':p' => (string)$id, ':u' => $udid, ':c' => odq_new_code($db), ':now' => time()]);
                 $puid = (string)$id;
             }
             // The token this login hands out, noted with the account: the game's login takes no other (signin.php).

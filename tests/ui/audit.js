@@ -3921,11 +3921,13 @@ async function ownersGoals(contexts) {
     }
     return 1;
   }, chart);
-  const pictured = mail.items.find(m => m.picture), gifted = mail.items.find(m => m.gift && m.opened === null);
+  const pictured = mail.items.find(m => m.picture), gifted = mail.items.find(m => m.gift && m.opened === null && !m.missed);
+  const missed = mail.items.filter(m => m.missed);
   const pages = [['songs', `${P}/songs.php`], ['a closed song', `${P}/song.php?id=${song}`], ['a closed chart', `${P}/song.php?id=${ofChart}&chart=${chart}`], ['my page', `${P}/me.php`],
                  ['quests', `${P}/me.php?tab=quests`], ['mailbox', `${P}/me.php?tab=mail`]];
   if (pictured) pages.push(['a mail with a picture', `${P}/me.php?tab=mail&id=${pictured.id}`]);
   if (gifted) pages.push(['a mail with a gift', `${P}/me.php?tab=mail&id=${gifted.id}`], ['a gift that could not be given', `${P}/me.php?tab=mail&id=${gifted.id}&failed`]);
+  for (const m of missed) pages.push([`a mail not opened in time${m.gift ? ', with a gift' : ''}`, `${P}/me.php?tab=mail&id=${m.id}`]);
   if (mail.pages > 1) pages.push(['the last mails', `${P}/me.php?tab=mail&page=${mail.pages}`]);
   if (moment === 'some') pages.push(['a mail that is gone', `${P}/me.php?tab=mail&id=99999`]);
   await sweep(mine, pages.map(([name, url]) => [`${moment}, ${name}`, url]), ALL_WIDTHS);
@@ -3937,6 +3939,8 @@ async function ownersGoals(contexts) {
     await go(me, '/me.php');
     check('a lock on something that is no longer there is nowhere', keys.length === 2 && keys.every(k => k.startsWith('song:')) && !(await me.$('.me-locks')), `${keys}`);
   }
+  // That player came between the two ends (goals.php).
+  if (moment === 'done') check('a mail that had ended before the player came is not there', missed.length === 1 && !missed[0].gift, JSON.stringify(missed).slice(0, 200));
   if (moment !== 'some') {
     await own.close();
     return;
@@ -3991,7 +3995,7 @@ async function ownersGoals(contexts) {
   check('the menu and the tab have the number of unopened mails', await number() === `${unopened},${unopened}`, `${await number()} ${unopened}`);
   // The gift: given once, by a press; the mail then says when. Its points are in the game's figures.
   const before = (await asks(me, '')).game;
-  const points = (await asks(me, 'tab=mail')).mail.items.find(m => m.opened === null && m.gift);
+  const points = (await asks(me, 'tab=mail')).mail.items.find(m => m.opened === null && m.gift && !m.missed);
   await go(me, `/me.php?tab=mail&id=${points.id}`);
   await Promise.all([me.waitForNavigation({ waitUntil: 'domcontentloaded' }), me.click('.mail-gift button')]);
   check('a gift is taken by a press, and the mail says when', /Taken/.test(await textOf(me, '.mail-gift.taken')) && !(await me.$('.mail-gift button')), await textOf(me, '.mail-gift'));
@@ -4001,13 +4005,24 @@ async function ownersGoals(contexts) {
   check('asked again, nothing is given', again.status === 404 && again.error.code === 'mail_not_found'
     && after.owned - before.owned <= 1 && after.mpoint - before.mpoint <= (points.gift.type === 'max' ? points.gift.value : 0), JSON.stringify([again, before, after]).slice(0, 300));
   // A change another site sends: refused, the mail as it was.
-  const waits = (await asks(me, 'tab=mail')).mail.items.find(m => m.opened === null);
+  const waits = (await asks(me, 'tab=mail')).mail.items.find(m => m.opened === null && !m.missed);
   const elsewhere = await own.newPage();
   await elsewhere.goto(`${A}/login`, { waitUntil: 'domcontentloaded' });
   await elsewhere.evaluate(async (url, id) => { await fetch(url, { method: 'POST', mode: 'no-cors', credentials: 'include', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `id=${id}` }).catch(() => null); },
     `${P}/me.php?tab=mail&do=mail`, waits.id);
   await elsewhere.close();
   check('a gift asked for by another site is refused', (await asks(me, 'tab=mail')).mail.items.find(m => m.id === waits.id).opened === null);
+  // One whose days ended before it was opened: to read, with its picture, and nothing to press. Asked for all the same, it gives nothing.
+  const late = missed.find(m => m.gift);
+  await go(me, `/me.php?tab=mail&id=${late.id}`);
+  const letterOfLate = await me.evaluate(() => [document.querySelector('.mail-letter h3')?.textContent, !!document.querySelector('.mail-letter .mail-text'), document.querySelector('.mail-pic img')?.naturalWidth > 0,
+    document.querySelectorAll('.mail-letter :is(button, form)').length, document.querySelector('.mail-gift .meta-inline')?.textContent, document.querySelector('.mail-list .on').classList.contains('new'),
+    document.querySelector('.mail-list .on .gm-left').textContent].join('|'));
+  check('a mail not opened in time is there to read, with nothing to press', missed.length === 2 && letterOfLate === `${late.line}|true|true|0|Not opened in time|false|Ended`, `${missed.length} ${letterOfLate}`);
+  const tried = await asks(me, 'do=mail', { id: late.id });
+  const still = (await asks(me, 'tab=mail')).mail;
+  check('asked for, it gives nothing', tried.status === 404 && tried.error.code === 'mail_not_found' && still.items.find(m => m.id === late.id).missed, JSON.stringify(tried));
+  check('it is not among the unopened ones', still.unopened === still.items.filter(m => m.opened === null && !m.missed).length, `${still.unopened}`);
   // What is another player's is not there for this one; nor is anything for a visitor.
   const none = await asks(me, 'do=mail', { id: 99999 });
   check('a mail that is not theirs is not there', none.status === 404 && none.error.code === 'mail_not_found', JSON.stringify(none));

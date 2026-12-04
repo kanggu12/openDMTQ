@@ -359,16 +359,35 @@ function app_before(OdqDb $db, int $guid): bool
 
 // ------------------------------------------------------------------------------------------------------- mails
 
+// How long a mail that was not opened in its time is still in the mailbox, in seconds.
+const MAILS_MISSED = 90 * 86400;
+
 /* How many mails wait for a player: the menu's number. One small read on a server without mails. */
 function mails_unopened(?OdqDb $db, ?int $guid): int
 {
     return $db === null || $guid === null || !odq_mails_any() ? 0 : count(odq_mails_waiting($guid));
 }
 
-/* Whether MY PAGE has the mailbox: the server has a mail now, or the player opened one before. */
+/* Whether MY PAGE has the mailbox: the server has a mail now, or the player opened or missed one before. */
 function site_mails(?OdqDb $db, int $guid): bool
 {
-    return $db !== null && (odq_mails_any() || rows($db, 'SELECT mail_id FROM PlayerMail WHERE guid = :g LIMIT 1', [':g' => $guid]) !== []);
+    return $db !== null && (odq_mails_any() || rows($db, 'SELECT mail_id FROM PlayerMail WHERE guid = :g LIMIT 1', [':g' => $guid]) !== [] || mails_missed($db, $guid) !== []);
+}
+
+/* The mails that were there for a player and whose days ended before they opened them, without their words: id, show_at, until_at. One that
+ * was taken back was theirs no more, and one that ended before they came never was. */
+function mails_missed(OdqDb $db, int $guid): array
+{
+    $rows = rows($db, 'SELECT id, who, since_guid, players, show_at, until_at FROM Mail
+        WHERE withdrawn_at IS NULL AND until_at <= :now AND until_at > :old
+        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g)', [':now' => time(), ':old' => time() - MAILS_MISSED, ':g' => $guid]);
+    if (!$rows) {
+        return [];
+    }
+    // A player on two phones has a row for each: they came with the first. None says when for whoever was there before it was noted.
+    $came = array_map(static fn (array $row): int => (int)$row['joined_at'], rows($db, 'SELECT joined_at FROM Member WHERE guid = :guid', [':guid' => (string)$guid]));
+    return array_values(array_filter($rows, static fn (array $row): bool => $came && min($came) < (int)$row['until_at']
+        && odq_for_player(['players' => array_map('intval', odq_json_row($row['players']))] + $row, $guid)));
 }
 
 /* The pictures of these mails, those that have one: [mail => ['src' => where it is, 'width', 'height' => in pixels]]. Another picture is at
@@ -382,17 +401,18 @@ function mail_pictures(OdqDb $db, array $ids): array
     return $out;
 }
 
-/* A mail as the pages show it: its row of Mail and its picture (mail_pictures()), with when it was opened and where (null: it waits). */
+/* A mail as the pages show it: its row of Mail and its picture (mail_pictures()), with when it was opened and where (null: it waits, or with
+ * missed its days ended before). */
 function mail_view(array $row, ?array $picture, ?int $opened, ?string $how): array
 {
     $mail = odq_mail_row($row);
     $words = static fn (string $part): string => trim((string)odq_mail_words($mail, $part)[lang()]);
     return ['id' => $mail['id'], 'line' => $words('line'), 'text' => $words('text'), 'gift' => $mail['gift'] ? gift_view($mail['gift']) : null, 'picture' => $picture, 'at' => $mail['show_at'],
-            'until' => $opened === null ? $mail['until_at'] : null, 'opened' => $opened, 'how' => $how];
+            'until' => $opened === null ? $mail['until_at'] : null, 'missed' => $opened === null && $mail['until_at'] !== null && $mail['until_at'] <= time(), 'opened' => $opened, 'how' => $how];
 }
 
 /*
- * A page of a player's mailbox, every mail of theirs, opened or not, the newest first: ['items', 'page', 'pages', 'total', 'unopened'].
+ * A page of a player's mailbox, every mail of theirs, opened, waiting or missed, the newest first: ['items', 'page', 'pages', 'total', 'unopened'].
  * Their numbers are read first and the words of this page's alone after them: an old player's mailbox is long.
  */
 function mails_page(OdqDb $db, int $guid, int $page): array
@@ -402,6 +422,9 @@ function mails_page(OdqDb $db, int $guid, int $page): array
         $all[(int)$row['id']] = [(int)$row['show_at'], null, null];
     }
     $unopened = count($all);
+    foreach (mails_missed($db, $guid) as $row) {
+        $all[(int)$row['id']] = [(int)$row['show_at'], null, null];
+    }
     foreach (rows($db, 'SELECT p.mail_id, p.opened_at, p.how, m.show_at FROM PlayerMail p JOIN Mail m ON m.id = p.mail_id WHERE p.guid = :g', [':g' => $guid]) as $row) {
         $all[(int)$row['mail_id']] = [(int)$row['show_at'], (int)$row['opened_at'], (string)$row['how']];
     }
@@ -423,12 +446,12 @@ function mails_page(OdqDb $db, int $guid, int $page): array
     return ['items' => $items, 'page' => $page, 'pages' => $pages, 'total' => count($all), 'unopened' => $unopened];
 }
 
-/* One of the player's mails, opened or waiting, or null: another's, taken back or over before it was opened. */
+/* One of the player's mails, opened, waiting or missed, or null: another's, taken back before it was opened, or over for long. */
 function mail_one(OdqDb $db, int $guid, int $id): ?array
 {
     $row = rows($db, 'SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id = :m', [':m' => $id])[0] ?? null;
     $opened = $row === null ? null : rows($db, 'SELECT opened_at, how FROM PlayerMail WHERE guid = :g AND mail_id = :m', [':g' => $guid, ':m' => $id])[0] ?? null;
-    if ($row === null || ($opened === null && !in_array($id, array_map('intval', array_column(odq_mails_waiting($guid), 'id')), true))) {
+    if ($row === null || ($opened === null && !in_array($id, array_map('intval', array_column([...odq_mails_waiting($guid), ...mails_missed($db, $guid)], 'id')), true))) {
         return null;
     }
     return mail_view($row, mail_pictures($db, [$id])[$id] ?? null, $opened === null ? null : (int)$opened['opened_at'], $opened === null ? null : (string)$opened['how']);

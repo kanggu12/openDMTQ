@@ -165,9 +165,15 @@ $make_mails = static function () use ($picture, $mail, $opened, $gift, $song, $i
         ['set_key' => 'welcome', 'who' => 'new', 'until_at' => null]);
     $opened(6, $day(-20, 13, 5));
     $picture(3, 1120, 480);
+    // Two that were not opened in time, one of them without a gift, and one that ended longer ago than the mailbox has them.
+    $mail(10, $day(-19, 18), $both('가을 대회에 와 주셔서 감사합니다', 'Thank you for the autumn cup'),
+        $both("모두 24명이 겨뤘습니다.\n다음 대회에서 또 만나요!", "Twenty-four players took part.\nSee you at the next one!"), $gift('max', 3000), ['until_at' => $day(-12, 18)]);
+    $picture(10, 1120, 480);
+    $mail(11, $day(-16, 12), $both('서버 점검 안내', 'The server pauses on Sunday'), $both('일요일 새벽 3시부터 30분 동안 점검합니다.', 'On Sunday from 3 am, for half an hour.'), [], ['until_at' => $day(-9, 12)]);
+    $mail(12, $day(-101), $both('여름 대회', 'The summer cup'), $both('여름 대회를 엽니다.', 'The summer cup begins.'), $gift('max', 3000), ['until_at' => $day(-91)]);
     // Not there yet, taken back, and somebody else's: none of them on the page.
     $mail(7, $day(20, 18), $both('크리스마스 이브 선물', 'A gift for Christmas Eve'), $both('즐거운 크리스마스 되세요.', 'Merry Christmas!'), $gift('max', 5000));
-    $mail(8, $day(-2), $both('회수한 우편', 'Taken back'), $both('회수했습니다.', 'Taken back.'), [], ['withdrawn_at' => $day(-1)]);
+    $mail(8, $day(-2), $both('거둔 우편', 'Taken back'), $both('거두었습니다.', 'Taken back.'), [], ['withdrawn_at' => $day(-1)]);
     $mail(9, $day(-2), $both('다른 사람의 우편', "Another player's"), $both('다른 사람의 것입니다.', "Another player's."), [], ['who' => 'some', 'players' => [$me + 1]]);
 };
 
@@ -256,7 +262,7 @@ if ($moment === 'gone') {
 }
 
 $db = odq_db();
-$db->write('goals', static function (OdqDb $db) use ($rows, $me, $moment, $week, $now): void {
+$db->write('goals', static function (OdqDb $db) use ($rows, $me, $moment, $week, $now, $day): void {
     foreach (['Quest', 'PlayerQuest', 'Mail', 'MailPicture', 'PlayerMail', 'PlayLock', 'PlayerOpen', 'ChartPrice'] as $table) {
         $db->run("DELETE FROM $table");
     }
@@ -275,6 +281,8 @@ $db->write('goals', static function (OdqDb $db) use ($rows, $me, $moment, $week,
             $db->run("INSERT INTO $table (" . implode(', ', array_keys($row)) . ') VALUES (:' . implode(', :', array_keys($row)) . ')', array_combine(array_map(static fn (string $name): string => ":$name", array_keys($row)), array_values($row)));
         }
     }
+    // With all of it done the player is one who came ten days ago: what ended before was never theirs.
+    $db->run('UPDATE Member SET joined_at = :at WHERE guid = :g', [':at' => $moment === 'done' ? $day(-10) : null, ':g' => (string)$me]);
     if ($moment !== 'nothing') {
         // Level 26, 3,200 MAX POINT, 45 Q POINT.
         $db->run('INSERT INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at) VALUES (:g, 3200, 45, 2600, 0, :now)

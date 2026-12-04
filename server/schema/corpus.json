@@ -1388,10 +1388,10 @@
    ]
   },
   {
-   "sqlite": "INSERT INTO Member (id, nickname, guid, puid, udid, code) VALUES (:id, ' ', :p, :p, :u, :c)",
-   "mysql": "INSERT INTO Member (id, nickname, guid, puid, udid, code) VALUES (:id, ' ', :p, :p, :u, :c)",
-   "mariadb": "INSERT INTO Member (id, nickname, guid, puid, udid, code) VALUES (:id, ' ', :p, :p, :u, :c)",
-   "pgsql": "INSERT INTO \"Member\" (id, nickname, guid, puid, udid, code) VALUES (:id, ' ', :p, :p, :u, :c)",
+   "sqlite": "INSERT INTO Member (id, nickname, guid, puid, udid, code, joined_at) VALUES (:id, ' ', :p, :p, :u, :c, :now)",
+   "mysql": "INSERT INTO Member (id, nickname, guid, puid, udid, code, joined_at) VALUES (:id, ' ', :p, :p, :u, :c, :now)",
+   "mariadb": "INSERT INTO Member (id, nickname, guid, puid, udid, code, joined_at) VALUES (:id, ' ', :p, :p, :u, :c, :now)",
+   "pgsql": "INSERT INTO \"Member\" (id, nickname, guid, puid, udid, code, joined_at) VALUES (:id, ' ', :p, :p, :u, :c, :now)",
    "where": [
     "server/game/src/platform.php:86"
    ]
@@ -2044,7 +2044,25 @@
    "mariadb": "SELECT mail_id FROM PlayerMail WHERE guid = :g LIMIT 1",
    "pgsql": "SELECT mail_id FROM \"PlayerMail\" WHERE guid = :g LIMIT 1",
    "where": [
-    "server/portal/goals_lib.php:371"
+    "server/portal/goals_lib.php:374"
+   ]
+  },
+  {
+   "sqlite": "SELECT id, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND until_at <= :now AND until_at > :old\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g)",
+   "mysql": "SELECT id, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND until_at <= :now AND until_at > :old\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g)",
+   "mariadb": "SELECT id, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND until_at <= :now AND until_at > :old\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g)",
+   "pgsql": "SELECT id, who, since_guid, players, show_at, until_at FROM \"Mail\"\n        WHERE withdrawn_at IS NULL AND until_at <= :now AND until_at > :old\n        AND NOT EXISTS (SELECT 1 FROM \"PlayerMail\" WHERE \"PlayerMail\".mail_id = \"Mail\".id AND \"PlayerMail\".guid = :g)",
+   "where": [
+    "server/portal/goals_lib.php:381"
+   ]
+  },
+  {
+   "sqlite": "SELECT joined_at FROM Member WHERE guid = :guid",
+   "mysql": "SELECT joined_at FROM Member WHERE guid = :guid",
+   "mariadb": "SELECT joined_at FROM Member WHERE guid = :guid",
+   "pgsql": "SELECT joined_at FROM \"Member\" WHERE guid = :guid",
+   "where": [
+    "server/portal/goals_lib.php:388"
    ]
   },
   {
@@ -2053,7 +2071,7 @@
    "mariadb": "SELECT mail_id, width, height, digest FROM MailPicture WHERE mail_id IN ({implode(',', array_map('intval', $ids))})",
    "pgsql": "SELECT mail_id, width, height, digest FROM \"MailPicture\" WHERE mail_id IN ({implode(',', array_map('intval', $ids))})",
    "where": [
-    "server/portal/goals_lib.php:379"
+    "server/portal/goals_lib.php:398"
    ]
   },
   {
@@ -2062,7 +2080,7 @@
    "mariadb": "SELECT p.mail_id, p.opened_at, p.how, m.show_at FROM PlayerMail p JOIN Mail m ON m.id = p.mail_id WHERE p.guid = :g",
    "pgsql": "SELECT p.mail_id, p.opened_at, p.how, m.show_at FROM \"PlayerMail\" p JOIN \"Mail\" m ON m.id = p.mail_id WHERE p.guid = :g",
    "where": [
-    "server/portal/goals_lib.php:405"
+    "server/portal/goals_lib.php:428"
    ]
   },
   {
@@ -2071,7 +2089,7 @@
    "mariadb": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id IN ({implode(',', array_keys($here))})",
    "pgsql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM \"Mail\" WHERE id IN ({implode(',', array_keys($here))})",
    "where": [
-    "server/portal/goals_lib.php:413"
+    "server/portal/goals_lib.php:436"
    ]
   },
   {
@@ -2080,7 +2098,7 @@
    "mariadb": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail WHERE id = :m",
    "pgsql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM \"Mail\" WHERE id = :m",
    "where": [
-    "server/portal/goals_lib.php:429"
+    "server/portal/goals_lib.php:452"
    ]
   },
   {
@@ -2089,7 +2107,7 @@
    "mariadb": "SELECT opened_at, how FROM PlayerMail WHERE guid = :g AND mail_id = :m",
    "pgsql": "SELECT opened_at, how FROM \"PlayerMail\" WHERE guid = :g AND mail_id = :m",
    "where": [
-    "server/portal/goals_lib.php:430"
+    "server/portal/goals_lib.php:453"
    ]
   },
   {
@@ -3087,7 +3105,16 @@
    "pgsql": "DELETE FROM {table} WHERE guid = ?",
    "where": [
     "tools/opendmtq_tools/admin/game.py:493",
-    "tools/opendmtq_tools/admin/game.py:505"
+    "tools/opendmtq_tools/admin/game.py:507"
+   ]
+  },
+  {
+   "sqlite": "UPDATE Member SET joined_at = ? WHERE CAST(guid AS INTEGER) = ?",
+   "mysql": "UPDATE Member SET joined_at = ? WHERE (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) = ?",
+   "mariadb": "UPDATE Member SET joined_at = ? WHERE (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) = ?",
+   "pgsql": "UPDATE \"Member\" SET joined_at = ? WHERE odq_int(guid) = ?",
+   "where": [
+    "tools/opendmtq_tools/admin/game.py:495"
    ]
   },
   {
@@ -3096,7 +3123,7 @@
    "mariadb": "INSERT IGNORE INTO PlayerState (guid, mpoint, qpoint, exp, unlimited, changed_at)\n                           SELECT guid, ?, ?, ?, 0, ? FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0 /* odq-ignore-many */",
    "pgsql": "INSERT INTO \"PlayerState\" (guid, mpoint, qpoint, exp, unlimited, changed_at)\n                           SELECT guid, ?, ?, ?, 0, ? FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0 ON CONFLICT (guid) DO NOTHING",
    "where": [
-    "tools/opendmtq_tools/admin/game.py:531"
+    "tools/opendmtq_tools/admin/game.py:533"
    ]
   },
   {
@@ -3105,7 +3132,7 @@
    "mariadb": "INSERT INTO GameSetting (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
-    "tools/opendmtq_tools/admin/game.py:535",
+    "tools/opendmtq_tools/admin/game.py:537",
     "tools/opendmtq_tools/admin/goals.py:315",
     "tools/opendmtq_tools/admin/quests.py:258",
     "tools/opendmtq_tools/admin/quests.py:350",
@@ -3118,7 +3145,7 @@
    "mariadb": "INSERT INTO GameSetting (name, value) VALUES ('unlimited', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES ('unlimited', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
-    "tools/opendmtq_tools/admin/game.py:538"
+    "tools/opendmtq_tools/admin/game.py:540"
    ]
   },
   {

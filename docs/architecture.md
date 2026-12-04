@@ -1097,6 +1097,7 @@ erDiagram
     INTEGER slot_item2
     INTEGER slot_item3
     INTEGER slot_item4
+    INTEGER joined_at "empty: before version 3"
   }
   Play {
     INTEGER pattern_id UK "the chart, unique with user_id"
