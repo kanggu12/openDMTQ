@@ -59,13 +59,16 @@ bool drain(IMFTransform* t, std::vector<Output>& out);
 void set_codec(ICodecAPI* api, const GUID& what, ULONG value);
 // One of its switches.
 void set_switch(ICodecAPI* api, const GUID& what, bool on);
+// The quantizer of the pictures from the next one on (live_quantizer.h); false where the encoder does not take one.
+bool set_quantizer(ICodecAPI* api, int quantizer);
 
 // A broadcast's pictures: their size, how many a second, the bits a second, and the pictures from one key frame to the next.
 struct H264 {
     int width = 0, height = 0, fps = 0, bitrate = 0, key_every = 0;
 };
 // Windows' H.264 encoder for them, taking NV12 and ready for the first one, with its settings in `codec` (nullptr where it
-// has none); nullptr when there is none, and in `why` what was wrong.
-IMFTransform* open_h264(const H264& wanted, ICodecAPI*& codec, const char*& why);
+// has none) and in `told` whether it wants each picture's quantizer (set_quantizer) or keeps the bitrate by itself; nullptr
+// when there is none, and in `why` what was wrong.
+IMFTransform* open_h264(const H264& wanted, ICodecAPI*& codec, bool& told, const char*& why);
 
 }  // namespace arm32::desktop_live

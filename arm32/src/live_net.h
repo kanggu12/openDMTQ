@@ -99,6 +99,9 @@ struct Segment {
     std::vector<std::uint8_t> bytes;
     int seq = 0;
     int duration_ms = 0;
+    // What the stream takes of a line, bits a second, where its segments may be larger than that for a moment (0: they are
+    // as large as they are long).
+    int bitrate = 0;
 };
 
 // The requests of one broadcast's side, its upload queue and thread, and the network's step: one for the process.

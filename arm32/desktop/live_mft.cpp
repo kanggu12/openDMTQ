@@ -145,8 +145,17 @@ void set_switch(ICodecAPI* api, const GUID& what, bool on) {
     api->SetValue(&what, &v);
 }
 
-IMFTransform* open_h264(const H264& wanted, ICodecAPI*& codec, const char*& why) {
+bool set_quantizer(ICodecAPI* api, int quantizer) {
+    VARIANT v;
+    VariantInit(&v);
+    v.vt = VT_UI8;
+    v.ullVal = static_cast<ULONGLONG>(quantizer);
+    return SUCCEEDED(api->SetValue(&CODECAPI_AVEncVideoEncodeQP, &v));
+}
+
+IMFTransform* open_h264(const H264& wanted, ICodecAPI*& codec, bool& told, const char*& why) {
     codec = nullptr;
+    told = false;
     IMFTransform* t = find_encoder(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_NV12, MFVideoFormat_H264);
     if (!t) {
         why = "Windows has no H.264 encoder here";
@@ -161,13 +170,17 @@ IMFTransform* open_h264(const H264& wanted, ICodecAPI*& codec, const char*& why)
     const auto width = static_cast<UINT32>(wanted.width), height = static_cast<UINT32>(wanted.height), fps = static_cast<UINT32>(wanted.fps);
     // The encoder's own settings before its output's type, which it sets itself up by: given after that they read back as
     // set and change nothing, and the stream had pictures held back and sent out of their order, with no time in it for
-    // when to decode them. A steady bitrate, no picture held back, a key frame every segment, and its faster end of quality
-    // against speed: a stream watched live, encoded beside a game.
+    // when to decode them. No picture held back and a key frame every segment: a stream watched live, encoded beside a game.
     if (SUCCEEDED(t->QueryInterface(IID_PPV_ARGS(&codec)))) {
-        set_codec(codec, CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
+        // Each picture's quantizer from here (live_quantizer.h), or a steady bitrate of the encoder's own where it takes none.
+        set_codec(codec, CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality);
+        told = set_quantizer(codec, 31);
+        if (!told) set_codec(codec, CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
         set_codec(codec, CODECAPI_AVEncCommonMeanBitRate, static_cast<ULONG>(wanted.bitrate));
         set_codec(codec, CODECAPI_AVEncMPVGOPSize, static_cast<ULONG>(wanted.key_every));
-        set_codec(codec, CODECAPI_AVEncCommonQualityVsSpeed, 33);
+        // Its faster end of quality against speed; a step up from there where that is a twentieth of a processor and not half.
+        const bool many = static_cast<long long>(wanted.width) * wanted.height * wanted.fps > 1280LL * 736 * 30;
+        set_codec(codec, CODECAPI_AVEncCommonQualityVsSpeed, many ? 33 : 50);
         // The colour description again, as the encoder's own settings, for an encoder that reads it from there.
         set_codec(codec, CODECAPI_AVEncVideoOutputColorPrimaries, eAVEncVideoColorPrimaries_BT709);
         set_codec(codec, CODECAPI_AVEncVideoOutputColorTransferFunction, eAVEncVideoColorTransferFunction_22_709);
@@ -177,7 +190,7 @@ IMFTransform* open_h264(const H264& wanted, ICodecAPI*& codec, const char*& why)
         // above and nothing smoothed where they meet, a fine line right across the dark. It makes seven strips of 720 lines and
         // eleven of 1080 where the PC has the threads. Two meet where the game has its own line, and are soon enough at 30
         // pictures a second; four for more than that.
-        set_codec(codec, CODECAPI_AVEncNumWorkerThreads, static_cast<long long>(wanted.width) * wanted.height * wanted.fps > 1280LL * 736 * 30 ? 4 : 2);
+        set_codec(codec, CODECAPI_AVEncNumWorkerThreads, many ? 4 : 2);
         // The better of the two ways of writing its numbers: some three points of VMAF at the same bits, for a tenth more
         // of the processor. Every browser's H.264 reads it.
         set_switch(codec, CODECAPI_AVEncH264CABACEnable, true);

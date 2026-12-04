@@ -128,7 +128,14 @@ same stream: H.264 at the owner's quality, AAC sound at 192 kbit/s (128 at Light
 the stream's size, every pixel of it counted, and turned into the encoder's picture format on the graphics card, and read back a
 frame or two later, so the game never waits for it; the sound is the game's whole mix, before the volume the player set, taken to
 the stream's 48 kHz and kept beside its picture, within 10 ms over half an hour, whatever the sound device's clock does. The
-stream says its colours are BT.709, as the picture is. A PC whose encoder cannot keep up (its time near all a picture has, or
+stream says its colours are BT.709, as the picture is.
+
+The quality's bitrate is what a stream takes over several seconds, and not in each of them: a fast scene, a cut and a stream's first
+second get what they need, up to two seconds' bits ahead of the line, which the ten seconds between player and viewer take in, and quiet pictures
+take less than the bitrate. So everything is written about as finely as everything else, and nothing breaks up where the picture changes all at
+once. How long a segment's upload took is held against its size, so that a large one alone steps nothing down.
+
+A PC whose encoder cannot keep up (its time near all a picture has, or
 pictures left out for it) steps the stream down as a slow network does, its frame rate first, then its size, and back
 up after a minute with time to spare: a 1080p60 stream encoded 20 ms slower than this PC does went to 1080p40, then to
 1440 by 808 at 30 frames a second, and kept up there.

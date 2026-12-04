@@ -19,6 +19,7 @@
 #include "frame_rate.h"
 #include "keyboard_play.h"
 #include "live_notice.h"
+#include "live_quantizer.h"
 #include "mixer.h"
 #include "overlay_motion.h"
 #include "overlay_scale.h"
@@ -1969,6 +1970,79 @@ void card_room_checks() {
     check(back == 3, "they come back three times and no more: no coming and going for a whole evening");
 }
 
+// How coarsely a broadcast's pictures are written (live_quantizer.h), with an encoder whose pictures take what they cost over
+// their quantizer's width: what Windows' own does closely enough.
+void quantizer_checks() {
+    using arm32::desktop_live::Quantizer;
+    struct Line {
+        Quantizer q;
+        int bitrate, fps;
+        double most_ahead = 0, bits = 0;
+        int pictures = 0, coarsest = 0, finest = 99;
+        // A picture that takes `seconds` of the line at a quantizer of 31.
+        int picture(double seconds, bool key) {
+            const int q_now = q.next(key);
+            const double b = seconds * bitrate * std::exp2((31 - q_now) / 6.0);
+            q.wrote(static_cast<std::size_t>(b / 8), 1.0 / fps);
+            most_ahead = std::max(most_ahead, q.ahead());
+            bits += b;
+            ++pictures;
+            coarsest = std::max(coarsest, q_now);
+            finest = std::min(finest, q_now);
+            return q_now;
+        }
+        void fresh() {
+            most_ahead = bits = 0;
+            pictures = coarsest = 0;
+            finest = 99;
+        }
+        // The line's share the pictures since fresh() took.
+        double share() const { return bits / bitrate / (static_cast<double>(pictures) / fps); }
+    };
+    for (const auto& [bitrate, fps] : std::initializer_list<std::pair<int, int>>{{1000000, 30}, {2000000, 30}, {4000000, 60}, {8000000, 60}}) {
+        Line line{Quantizer(bitrate), bitrate, fps};
+        // A song's video, its key frames four times as dear: in the bits it has, with next to no change from picture to picture.
+        auto play = [&line, f = fps](double seconds, double cost) {
+            for (int n = 0; n < static_cast<int>(seconds * f); ++n) line.picture(cost / f * (n % (2 * f) == 0 ? 4 : 1), n % (2 * f) == 0);
+        };
+        play(20, 1.5);
+        line.fresh();
+        play(20, 1.5);
+        check(line.share() > 0.9 && line.share() < 1.05, "a broadcast's steady pictures take the bits it has");
+        check(line.coarsest - line.finest <= 4, "a broadcast's steady pictures are written alike");
+        // A cut: a picture in the bits of ten, as coarse as the one before it, and the ones after it within a step.
+        const int before = line.picture(1.5 / fps, false), cut = line.picture(15.0 / fps, false), after = line.picture(1.5 / fps, false);
+        check(std::abs(cut - before) <= 1 && std::abs(after - before) <= 2, "a cut is written as finely as what is around it");
+        // Four times as much for ten seconds, as noise or a flashing scene: the stream is never two seconds ahead of its line.
+        line.fresh();
+        play(10, 6);
+        check(line.most_ahead < 2 && line.share() < 1.25, "a hard stretch stays within two seconds of the line");
+        // A still picture for a minute, then the song: the finest, then within two seconds back at what it needs.
+        play(60, 0.02);
+        line.fresh();
+        play(4, 0.02);
+        check(line.coarsest == Quantizer::kFinest, "a still picture is written as finely as can be");
+        line.fresh();
+        play(4, 1.5);
+        check(line.most_ahead < 2 && line.coarsest > 30, "a song after a still picture stays within two seconds of the line");
+        // Over an hour of both it takes no more than it has.
+        line.fresh();
+        for (int n = 0; n < 60; ++n) play(n % 3 == 2 ? 5 : 10, n % 3 == 0 ? 1.5 : n % 3 == 1 ? 4 : 0.1);
+        check(line.share() < 1.02 && line.share() > 0.6, "songs, pages and fast videos by turns take no more than the line has");
+        // The line gets narrower (a step down): the next pictures' bits are the new line's.
+        play(20, 1.5);
+        line.bitrate = bitrate * 6 / 10;
+        line.q.bitrate(line.bitrate);
+        line.fresh();
+        play(10, 1.5 / 0.6);
+        check(line.share() < 1.1 && line.most_ahead < 1.5, "a step down is kept from its first second on");
+        // The game stood for a minute: its pictures go on as before.
+        const int last = line.picture(2.5 / fps, false);
+        line.q.wrote(2000, 60);
+        check(std::abs(line.q.next(false) - last) <= 2, "pictures that stayed away change nothing");
+    }
+}
+
 // The broadcast's notices as the PC player reads them (live_notice.h): each numbered notice once, never by its words,
 // the LIVE tag by its kind, off notices shown even where the PC cannot send, keys found only with their colon, and the
 // player's own notice when the server stops answering while it broadcasts and when it answers again.
@@ -2354,6 +2428,7 @@ int main() {
     card_room_checks();
     // The broadcast's notices.
     live_notice_checks();
+    quantizer_checks();
     // A ban's notice that stays.
     ban_hold_checks();
     // The question before quitting's line about a song's record.

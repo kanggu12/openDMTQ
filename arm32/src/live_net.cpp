@@ -548,9 +548,11 @@ void Link::upload_one() {
     } else {
         uploaded.fetch_add(1, std::memory_order_relaxed);
     }
-    // The share of a segment's own length its upload took. Two near the whole length: a step down. A long good run (a
-    // minute of them): a step back up.
-    const double share = s.duration_ms > 0 ? static_cast<double>(took) / (static_cast<double>(s.duration_ms) * 1e6) : 0;
+    // The share its upload took of the time it may take: a segment's own length, or what its bits are on the stream's line
+    // where a moment with more in it made it larger. Two near the whole of it: a step down. A long good run (a minute of
+    // them): a step back up.
+    const double length = std::max(static_cast<double>(s.duration_ms), s.bitrate > 0 ? static_cast<double>(s.bytes.size()) * 8000 / s.bitrate : 0.0);
+    const double share = length > 0 ? static_cast<double>(took) / (length * 1e6) : 0;
     // A refusal (a full disk, say) says nothing about the network: only no answer or a slow one does.
     if (r.status == 0 || share > 0.8) {
         fast_ = 0;

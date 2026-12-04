@@ -4,6 +4,7 @@
 #include "live_state.h"
 
 #include "live_mft.h"
+#include "live_quantizer.h"
 #include "live_sound.h"
 #include "live_sps.h"
 #include "live_ts.h"
@@ -90,8 +91,9 @@ public:
         fps_ = step_fps(step());
         bitrate_ = step_bitrate(step());
         const char* why = "";
-        video_ = open_h264({width, height, fps_, bitrate_, static_cast<int>(fps_ * g_segment.load())}, codec_, why);
+        video_ = open_h264({width, height, fps_, bitrate_, static_cast<int>(fps_ * g_segment.load())}, codec_, told_, why);
         if (!video_) return fail(why);
+        quantizer_ = Quantizer(bitrate_);
         open_audio();
         return true;
     }
@@ -100,11 +102,14 @@ public:
     bool picture(const Frame& f) {
         if (!first_pts_) first_pts_ = f.pts;
         const LONGLONG time = (f.pts - first_pts_) / 100;
-        // Time to ask for the next key frame: the segment is long enough.
+        // A stream's first picture is a key frame.
+        bool key = last_in_ == 0;
+        // Time to ask for the next one: the segment is long enough.
         if (segment_open_ && !key_asked_ && f.pts - segment_start_ >= g_segment.load() * kSecond - kSecond / 10 && codec_) {
             set_codec(codec_, CODECAPI_AVEncVideoForceKeyFrame, 1);
-            key_asked_ = true;
+            key_asked_ = key = true;
         }
+        if (told_) set_quantizer(codec_, quantizer_.next(key));
         IMFSample* sample = make_sample(f.nv12.data(), f.nv12.size(), time, 10000000LL / fps_);
         if (!sample) return false;
         const HRESULT hr = video_->ProcessInput(0, sample, 0);
@@ -112,6 +117,10 @@ public:
         if (FAILED(hr) && hr != MF_E_NOTACCEPTING) return fail("the H.264 encoder broke");
         std::vector<Output> out;
         if (!drain(video_, out)) return fail("the H.264 encoder broke");
+        std::size_t bytes = 0;
+        for (const Output& o : out) bytes += o.bytes.size();
+        quantizer_.wrote(bytes, last_in_ ? static_cast<double>(f.pts - last_in_) / kSecond : 1.0 / fps_);
+        last_in_ = f.pts;
         for (Output& o : out) on_video(o);
         return true;
     }
@@ -158,7 +167,8 @@ public:
     void apply_bitrate() {
         const int wanted = step_bitrate(step());
         if (wanted == bitrate_ || !codec_) return;
-        set_codec(codec_, CODECAPI_AVEncCommonMeanBitRate, static_cast<ULONG>(wanted));
+        if (!told_) set_codec(codec_, CODECAPI_AVEncCommonMeanBitRate, static_cast<ULONG>(wanted));
+        quantizer_.bitrate(wanted);
         bitrate_ = wanted;
     }
 
@@ -293,6 +303,8 @@ private:
         ts_.bytes().clear();
         s.seq = seq_++;
         s.duration_ms = static_cast<int>((end - segment_start_) / 1000000);
+        // The line it was made for, the sound's bits with the picture's.
+        s.bitrate = bitrate_ + (audio_ ? live::sound_bitrate(g_bitrate.load()) : 0);
         g_link.queue_segment(std::move(s));
     }
 
@@ -308,6 +320,10 @@ private:
     IMFTransform* video_ = nullptr;
     IMFTransform* audio_ = nullptr;
     ICodecAPI* codec_ = nullptr;
+    // Whether the encoder wants each picture's quantizer, what gives it, and when the last picture went in.
+    bool told_ = false;
+    Quantizer quantizer_{1};
+    Nanos last_in_ = 0;
     int width_ = 0, height_ = 0, fps_ = 30, bitrate_ = 0;
     TsWriter ts_;
     std::vector<std::uint8_t> headers_, unit_;

@@ -72,6 +72,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   the PC it was measured on. The song's sounds are made ready one after another, and each no longer starts from nothing.
 - The pictures of the broadcasts on the home page are as sharp as the screen they are on. They were made for a small card on a computer's.
 - A broadcast and a recording are sharper at the same size, above all where the stream is smaller than the player's screen.
+- A broadcast from the PC holds together where its picture changes all at once: at a cut, as one page of the game slides over another and
+  in a fast video. Those moments get more of the bitrate and quiet ones less; over some seconds a viewer's connection carries as much as before.
 - The PC client's window, open with nothing to do, takes a third of the processor time it took.
 - The month's ranking is worked out much sooner with MySQL and MariaDB, after their start above all: an update makes one index of the
   plays again for it, a few seconds on a million plays. The months before are no longer added up again after every play.

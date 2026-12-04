@@ -508,6 +508,17 @@ void upload_steps() {
     link.queue_segment(segment(1, 100));
     link.upload_one();
     check(link.network_step == 1 && link.uploaded == 2, "two slow uploads: a step down", std::to_string(link.network_step.load()));
+    // Larger than its length for a moment (a fast scene): 150 ms are no longer than the stream's line has for it.
+    Link peaks(kNames);
+    aim(peaks, slow.address(), 5 * kSecond);
+    peaks.set_identity("dev1", on);
+    for (int i = 0; i < 2; ++i) {
+        Segment s = segment(i, 100, 100000);
+        s.bitrate = 2000000;
+        peaks.queue_segment(std::move(s));
+        peaks.upload_one();
+    }
+    check(peaks.network_step == 0 && peaks.uploaded == 2, "two large segments at the line's own speed: no step", std::to_string(peaks.network_step.load()));
     slow.stop();
     // Quick ones: thirty in a row (a minute of two-second segments) take a step back up.
     Stand quick(answer("HTTP/1.0 204 No Content\r\n\r\n"));
