@@ -242,6 +242,94 @@ class SecurityModelTest(unittest.TestCase):
             self.assertIn("ip == auth.stack_gateway()", f.read())
 
 
+class GoingBackTest(unittest.TestCase):
+    """The way back to the release before, as the guide gives it to be copied (DEP-403): any number of times, and no step after one that
+    did not work. Before, the second time `data/newer` was there already, and the next line put the older release on the newer tables."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.programs = os.path.join(self.root, "programs")
+        self.server = os.path.join(self.root, "server")
+        for folder in (self.programs, os.path.join(self.server, "data", "state")):
+            os.makedirs(folder)
+        # Each program writes down what it was asked; the one named in fails does not do it.
+        for name in ("curl", "git", "date", "opendmtq"):
+            path = os.path.join(self.server if name == "opendmtq" else self.programs, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f'''#!/bin/sh
+echo "{name} $*" >> "{self.root}/asked"
+[ "{name} $1" != "$(cat "{self.root}/fails")" ] || exit 1
+case {name} in
+  date) wc -l < "{self.root}/asked" | tr -d " " ;;
+  curl) printf 'echo "get.sh $OPENDMTQ_DIR $OPENDMTQ_TARBALL_TAG $OPENDMTQ_TARBALL" >> "{self.root}/asked"\\n' > "$3" ;;
+esac
+''')
+            os.chmod(path, 0o755)
+
+    def block(self, after, kind):
+        """The guide's lines for one way to install, the release named."""
+        with open(os.path.join(ROOT, "docs", "install.md"), encoding="utf-8") as f:
+            part = f.read().split("### Going back to the release before")[1].split(f"- **{after}:**")[1]
+        lines = re.search(rf"  ```{kind}\n(.*?)\n  ```", part, re.S).group(1)
+        return re.sub(r"^  ", "", lines, flags=re.M).replace("<version>", "0.13.0").replace("<the backup>", "made-before.tar.gz")
+
+    def run_it(self, lines, fails=""):
+        """The lines in a shell, with a new database there: (its status, what was asked of the programs)."""
+        with open(os.path.join(self.server, "data", "state", "dmtq.db3"), "w", encoding="utf-8") as f:
+            f.write("the newer tables")
+        for name, text in (("asked", ""), ("fails", fails)):
+            with open(os.path.join(self.root, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        # At a prompt: a line that fails does not end the shell, and the next one is run.
+        r = subprocess.run(["sh"], input=lines + "\n", cwd=self.server, capture_output=True, text=True,
+                           env={**os.environ, "PATH": self.programs + os.pathsep + os.environ["PATH"]})
+        with open(os.path.join(self.root, "asked"), encoding="utf-8") as f:
+            return r.returncode, f.read().splitlines()
+
+    @unittest.skipUnless(os.name == "posix", "a shell's lines")
+    def test_on_linux_and_macos(self):
+        lines, data = self.block("Linux or macOS", "sh"), os.path.join(self.server, "data")
+        for times in (1, 2, 3):
+            # (The stand-in for date counts what was asked: another time each time.)
+            lines = lines.replace("$(date", "$(date > /dev/null; date") if times > 1 else lines
+            status, asked = self.run_it(lines)
+            self.assertEqual(status, 0)
+            self.assertRegex(asked[-1], rf"^get\.sh {re.escape(self.server)} v0\.13\.0 file://{re.escape(data)}/newer-\d+/code\.tar\.gz$")
+            self.assertEqual([one.split()[0] for one in asked if not one.startswith("date")], ["curl", "curl", "opendmtq", "get.sh"])
+            aside = sorted(n for n in os.listdir(data) if n.startswith("newer-"))
+            self.assertEqual(len(aside), times)
+            for one in aside:
+                self.assertIn("dmtq.db3", os.listdir(os.path.join(data, one)))
+            self.assertEqual(os.listdir(os.path.join(data, "state")), [])
+        # Nothing that came is nothing changed: the server was not even stopped.
+        for fails, last in (("curl -fsSL", "curl"), ("opendmtq stop", "opendmtq")):
+            for name in aside:
+                shutil.rmtree(os.path.join(data, name), ignore_errors=True)
+            status, asked = self.run_it(lines, fails)
+            self.assertNotEqual(status, 0)
+            self.assertEqual(asked[-1].split()[0], last)
+            self.assertEqual(os.listdir(os.path.join(data, "state")), ["dmtq.db3"])
+            aside = [n for n in os.listdir(data) if n.startswith("newer-")]
+
+    @unittest.skipUnless(os.name == "posix", "a shell's lines")
+    def test_with_docker(self):
+        lines = self.block("Docker", "sh")
+        all_of_it = ["opendmtq down", "git fetch origin tag v0.13.0", "git checkout -q v0.13.0", "opendmtq restore made-before.tar.gz", "opendmtq up"]
+        self.assertEqual(self.run_it(lines), (0, all_of_it))
+        for i, one in enumerate(all_of_it):
+            status, asked = self.run_it(lines, " ".join(one.split()[:2]))
+            self.assertEqual((status, asked), (1, all_of_it[:i + 1]))
+
+    def test_in_powershell(self):
+        # A line typed at its prompt goes on after what failed, but for what is told to stop.
+        line = self.block("Windows", "powershell")
+        self.assertEqual(len(line.splitlines()), 1)
+        for step in (s.strip() for s in line.split(";")):
+            self.assertTrue(step.endswith("-ErrorAction Stop") or step == '$aside = "data\\newer-$(Get-Date -Format yyyyMMdd-HHmmss)"', step)
+
+
 class WindowsLinesTest(unittest.TestCase):
     def test_the_guides_count_the_windows_lines_as_the_block_has_them(self):
         # The guides say "the same N lines" of the Windows install's PowerShell block: as many as it has (they said four
