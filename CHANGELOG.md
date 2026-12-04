@@ -6,6 +6,13 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-05
+
+OpenDMTQ 0.14.0 puts the game's locks, quests, mails and prices in the hands of the server's owner, for everybody or for one
+player, with a new season that keeps them. On a PC the game's pictures and a song's video are redrawn at twice the size, its
+colours can be set, its sounds come 20 to 35 ms sooner and its music stays with the notes. Broadcasts and recordings are sharper,
+with their sound and picture together, and the server's pages are quick with a million plays.
+
 ### Added
 
 - Locks, quests and mails ([Locks, quests and mails](docs/goals.md)): which songs, charts and items are locked and what opens them, the quests
@@ -61,7 +68,6 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - A broadcast and its replay keep the top of the game's sound, from a phone and from the PC client. Before, the sound was 3 dB down
   at 16 kHz and had a faint hiss of its own over it. The sound has 192 kbit/s in place of 128, at every quality but Light, for 1 to
   3 % more to upload: half the error in every band, and the sound above 16 kHz, which was cut off.
-- The Windows zip brings Apache 2.4.71 and PHP 8.3.37, the newest of both with their security fixes.
 - The browser's Back, a phone's too, closes the sheet that is open on an admin page. Before, it left the page.
 - **Start a new season** on the Server page (`./opendmtq delete-data database`; before, **Players, scores and accounts**)
   deletes the players with their records and the site's accounts, and nothing the owner set up. Before, the chats' webhooks,
@@ -71,7 +77,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The site is quicker on a server with many plays. A player's page and the records in the PC client looked through all of the
   player's plays for the dates of their best ones; they look at the ones they list. With PostgreSQL its pages ask the
   database half as often or less.
-- A song begins sooner after START in the PC client, and in the app on phones without 32-bit support: 6 seconds where it was 26, on
+- A song begins sooner after START in the PC client, and in the app on phones without 32-bit support: 5 seconds where it was 17, on
   the PC it was measured on. The song's sounds are made ready one after another, and each no longer starts from nothing.
 - The pictures of the broadcasts on the home page are as sharp as the screen they are on. They were made for a small card on a computer's.
 - A broadcast and a recording are sharper at the same size, above all where the stream is smaller than the player's screen.
@@ -124,13 +130,15 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   stays.
 - Broadcasts and recordings of the PC client had broken pictures wherever something moved, with parts of the picture before or after in
   them. The site and the admin pages play the recordings there are rightly too.
-- On Windows, code of the game that was replaced while it ran could go on as it had been: of the pieces the PC client had
-  translated from it one was made anew. All of them are.
 - On a full disk the PC client's window could not be closed, a command ended in an error of Python's, and a new app that did not
   fit was said as a server that did not answer. Each says what is wrong, PLAY starts the game with the app and the settings
   there are, and a game without room for its own files says so.
 - A ranking that was worked out while the database did not answer for a moment stayed empty until somebody played again. The next
   look has it.
+
+### Security
+
+- The Windows zip brings Apache 2.4.71 and PHP 8.3.37, the newest of both with their security fixes.
 
 ## [0.13.0] - 2026-12-04
 
@@ -1537,7 +1545,8 @@ the PC client a Sound page, a connection test, signed updates from its own serve
 - Four ways to run it: the Windows bundle, one command on Linux or macOS, Docker Compose, and a Helm chart for
   Kubernetes.
 
-[Unreleased]: https://github.com/kanggu12/openDMTQ/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMTQ/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/kanggu12/openDMTQ/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/kanggu12/openDMTQ/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/kanggu12/openDMTQ/compare/v0.11.4...v0.12.0
 [0.11.4]: https://github.com/kanggu12/openDMTQ/compare/v0.11.3...v0.11.4
