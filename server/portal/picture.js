@@ -585,6 +585,12 @@ function livePicture(video, canvas) {
     pictures.clear();
     drawnLevel = NONE;
   }
+  // With nothing to draw any more, the canvas's own as well: on a 4K screen that is the size of the largest picture.
+  function leave() {
+    hide();
+    forget();
+    canvas.width = canvas.height = 1;
+  }
 
   // ---- what it may take
   // The most of the time one picture has: under the half of it on the graphics card, so that the video and the page have
@@ -602,7 +608,7 @@ function livePicture(video, canvas) {
     proven.delete(level);
     level = to;
     trying = null; second = null; tally = null; worse = 0;
-    if (level === NONE) { hide(); forget(); } else again();
+    if (level === NONE) leave(); else again();
   }
   // After each picture: what it took, by the graphics card's own clock where the browser lets it be read, else by whether it
   // keeps up; what it took of the page; and the pictures the browser showed without ours on them.
@@ -706,14 +712,13 @@ function livePicture(video, canvas) {
     get works() { return !dead; },
     // 'off', 'standard' or 'sharp'. Chosen anew, it may try all it can again.
     set(to) {
-      if (to !== mode && mode !== 'off' && level > NONE) { mode = to; again(); return; }
+      if (to !== mode && to !== 'off' && mode !== 'off' && level > NONE) { mode = to; again(); return; }
       mode = to;
       level = livePicture.first();
       trying = null; tally = null; worse = 0; asides = 0; plainAt = -Infinity;
       clearTimeout(aside); aside = 0;
       // Off, the graphics card's memory is the page's no more.
-      if (mode === 'off') forget();
-      again();
+      if (mode === 'off') leave(); else again();
     },
   };
 }

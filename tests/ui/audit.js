@@ -3120,7 +3120,7 @@ async function replayFlows(contexts) {
   await phone.close();
 }
 
-// The picture made better on the live page (picture.js, LIVE-81..91). The browser here has no graphics card: as it is, it has to
+// The picture made better on the live page (picture.js, LIVE-81..92). The browser here has no graphics card: as it is, it has to
 // show the video as ever and offer nothing. Told that its processor is one (the flag that asks for a real one taken off, as
 // much time as it wants), it draws, and what it draws is held against the video itself, in every state a viewer can bring it
 // to. The recording's own pictures change all over with every one of them, so that a wrong one cannot pass.
@@ -3161,6 +3161,10 @@ async function pictureFlows(contexts) {
     const how = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (...a) { if (this.id === 'live-canvas') at.context = at.context || performance.now(); return how.apply(this, a); };
     document.addEventListener('playing', () => { at.plays = at.plays || performance.now(); }, true);
+    // The pictures the page has on the graphics card.
+    const held = window.held = new Set(), gl = WebGL2RenderingContext.prototype, make = gl.createTexture, drop = gl.deleteTexture;
+    gl.createTexture = function () { const t = make.call(this); held.add(t); return t; };
+    gl.deleteTexture = function (t) { held.delete(t); return drop.call(this, t); };
   });
   // What is on the canvas against what the video has, both made small: how far apart a colour is on the average and for
   // the whole picture together, of 255; and whether it lies exactly on the video, with one pixel for one of the screen's.
@@ -3216,10 +3220,14 @@ async function pictureFlows(contexts) {
   await page.mouse.click(600, t);
   await pause(500);
   check('LIVE-83 a press beside it too, and does nothing else', !(await visible(page, '#pic-pick')) && await page.$eval('#live-video', e => e.paused));
+  const memory = () => page.evaluate(() => ({ pictures: held.size, canvas: el('live-canvas').width * el('live-canvas').height }));
+  const full = await memory();
   await page.keyboard.press('KeyQ');
   await pause(400);
   is = await look();
   check('LIVE-83 its key goes on to the next: off, and the video is as ever', is.hidden && is.mode === 'off' && await textOf(page, '#live-flash') === 'Picture enhancement: Off', JSON.stringify(is));
+  const empty = await memory();
+  check('LIVE-92 off, the graphics card has its memory back', full.pictures > 0 && full.canvas > 1 && empty.pictures === 0 && empty.canvas === 1, JSON.stringify([full, empty]));
   const before = asked.length;
   await open();
   await pause(1200);
