@@ -458,7 +458,7 @@ SHAPES = {
         Field("language", "string", "The language of its messages.", enum=["en", "ko"]),
         Field("events", "[string]", "What it hears of, in the card's order: live_on (a player starts broadcasting), live_off (their "
               "broadcast ends), chart_top (a new #1 on a song's chart, taken from another player), month_top (a new #1 of the month), "
-              "quest_done (a player finishes a quest), song_opened (a closed song opens for a player), maint_on and maint_off (maintenance begins, ends)."),
+              "quest_done (a player finishes a quest), song_opened (a locked song opens for a player), maint_on and maint_off (maintenance begins, ends)."),
         Field("made_by", "string", "Who added it."),
         Field("made_at", "integer", "When it was added (Unix time)."),
         Field("last_sent", "integer", "When its last message went through (Unix time).", nullable=True),
@@ -778,7 +778,7 @@ SHAPES = {
     "LockRule": Shape("One thing that opens a lock.", [
         Field("type", "string", "level: the player's level is value; max, q: value is paid, once, in MAX POINT or Q POINT (a song alone); quest: the quest value is done; "
               "record: a best play is what the fields below ask; achievement: the achievement value is held; plays: value plays (of song, when given); "
-              "date: the time is value; given: the player has it given, by a quest, a mail or by hand; nobody: closed.",
+              "date: the time is value; given: the player has it given, by a quest, a mail or by hand; nobody: it stays locked.",
               enum=["level", "max", "q", "quest", "record", "achievement", "plays", "date", "given", "nobody"]),
         Field("value", "value", "The number the type asks for; of a record the grade (E to S), the score or the accuracy in percent.", optional=True),
         Field("what", "string", "record: what the best play is. clear when left out.", enum=RECORD_WHAT, optional=True),
@@ -800,10 +800,10 @@ SHAPES = {
         Field("rules", "[LockRule]", "The rules."), Field("keep_played", "boolean", "True when it stays open for those who have a record on it."),
         Field("from", "integer", "When the lock begins (Unix time); null: it has.", nullable=True), Field("until", "integer", "When it ends (Unix time); null: it stays.", nullable=True),
         Field("on", "boolean", "True while it holds, by from and until."),
-        Field("short", "Words", "The word or two the game shows on a closed jacket."), Field("line", "Words", "What opens it, in a few words for a list."), Field("says", "Words", "What the game says of it as a player taps it."),
+        Field("short", "Words", "The word or two the game shows on a locked jacket."), Field("line", "Words", "What opens it, in a few words for a list."), Field("says", "Words", "What the game says of it as a player taps it."),
         Field("open", "integer", "For how many players it is open now."),
         Field("closed_for_good", "boolean", "True when nobody can open it any more: its rules ask for a quest that is off, over or deleted, or for a gift that no quest and no mail gives. "
-              "False for one that is closed on purpose (nobody)."),
+              "False for one that is there to open for nobody."),
         Field("version", "string", "What tells it from what it was before a change, for if_version. Things locked together have the same."),
         Field("changed", "integer", "When it was last changed (Unix time)."), Field("by", "string", "Who changed it: the admin, or the admin and their token's name.")]),
     "LockList": Shape("What is locked.", [
@@ -811,7 +811,7 @@ SHAPES = {
         Field("counts", "{integer}", "How many songs, charts and items are locked (song, chart, item)."),
         Field("version", "string", "The version of them all, for if_version where all of them are unlocked.")]),
     "LockPreview": Shape("A lock as it would be, with nothing kept.", [
-        Field("line", "Words", "What opens it, in a few words for a list."), Field("says", "Words", "What the game would say of it."), Field("short", "Words", "What a closed jacket would show."),
+        Field("line", "Words", "What opens it, in a few words for a list."), Field("says", "Words", "What the game would say of it."), Field("short", "Words", "What a locked jacket would show."),
         Field("open", "integer", "For how many players all of the targets would be open now."), Field("players", "integer", "How many players the server has."),
         Field("closed_for_good", "boolean", "True when nobody could open it as it stands: it waits for a gift that no quest and no mail gives, or for a quest that is off or over."),
         Field("lock", "LockRules", "The lock as it would be kept.")]),
@@ -841,13 +841,13 @@ SHAPES = {
     "PlayerLock": Shape("A lock as it stands for one player.", [
         Field("kind", "string", "What is locked.", enum=LOCK_KINDS), Field("id", "integer", "Its id."),
         Field("name", "Words", "Its name; null for one the server no longer has.", nullable=True),
-        Field("state", "string", "Whether it is open for them.", enum=["open", "closed"]),
-        Field("how", "string", "How it was settled: rule (its own rules hold), paid, quest, mail, hand (an admin), bought, given; null while its rules close it.", nullable=True),
-        Field("hand", "boolean", "True when an admin settled it for them."), Field("locked", "boolean", "True while there is a lock on it; false for something closed for them alone."),
+        Field("state", "string", "Whether it is open for them, or closed: locked.", enum=["open", "closed"]),
+        Field("how", "string", "How it was settled: rule (its own rules hold), paid, quest, mail, hand (an admin), bought, given; null while its rules leave it locked.", nullable=True),
+        Field("hand", "boolean", "True when an admin settled it for them."), Field("locked", "boolean", "True while there is a lock on it; false for something locked for them alone."),
         Field("says", "Words", "What the game says to them; null when it is open.", nullable=True),
         Field("left", "[RuleLeft]", "The rules that do not hold yet.")]),
     "PlayerLockList": Shape("The locks as they stand for one player.", [
-        Field("player", "integer", "Their number."), Field("name", "string", "Their name as the pages show it."), Field("items", "[PlayerLock]", "Every lock, and what is closed for them alone.")]),
+        Field("player", "integer", "Their number."), Field("name", "string", "Their name as the pages show it."), Field("items", "[PlayerLock]", "Every lock, and what is locked for them alone.")]),
     "QuestGoal": Shape("One goal of a quest.", [
         Field("what", "string", "What each play must be: play (to its end or not), clear, grade (value: E to S), all_combo, perfect, score, accuracy (percent), combo. clear when left out.",
               enum=["play", "clear", "grade", "all_combo", "perfect", "score", "accuracy", "combo"], optional=True),
@@ -1439,7 +1439,7 @@ TAGS = [
     ("Cache", "The Settings card's Cache tile: none, or a Redis-protocol store (Valkey, Redis) the server's parts share."),
     ("HTTPS", "The Settings card's HTTPS tile: the certificate the server answers HTTPS with."),
     ("Players", "The Players page."),
-    ("Locks", "What is closed until a condition holds: songs, charts and items, for everybody or for one player, and what a play of a chart costs."),
+    ("Locks", "What is locked until a condition holds: songs, charts and items, for everybody or for one player, and what a play of a chart costs."),
     ("Quests", "The quests of the game's QUEST screen: three places, each with a line of quests."),
     ("Mails", "The mails of the game's MESSAGE, with a gift or without."),
     ("Accounts", "The Accounts page: the site's accounts."),
@@ -1672,7 +1672,7 @@ ROUTES = [
     Route("POST", "/server/data/delete", "write", "server_data_delete", "Server", "Deletes parts of the server's data, as the Server page's Delete does.",
           "A backup comes first unless `backup` is false, and stays whatever else goes. With the part database, the players, their "
           "records, quests and mails and the site's accounts go, and the server stays as its owner set it up: locks, quests, prices, "
-          "the game's and the broadcasts' settings, mails for new players, webhooks, the API's tokens and the sign-in services. A "
+          "the game's and the broadcasts' settings, mails for new players, planned mails, webhooks, the API's tokens and the sign-in services. A "
           "recording still being made stays. The job's log says what went.",
           body=[Field("parts", "[string]", "The parts to delete: any of database, recordings, songs, apps, backups, logs, game."),
                 Field("backup", "boolean", "Make a backup first (default true).", optional=True),
@@ -1971,7 +1971,7 @@ ROUTES = [
     Route("GET", "/game/locks", "read", "locks_list", "Locks", "What is locked, with what the game says of it and for how many players it is open.", answer="LockList"),
     Route("PUT", "/game/locks", "write", "locks_save", "Locks", "Locks songs, charts or items, or changes what opens them.",
           "The same for every target; a lock there already is replaced. A game has it at its next start and after each song. "
-          "A play of a closed chart is not kept.",
+          "A play of a locked chart is not kept.",
           body=[Field("targets", "[LockTarget]", "What to lock, 1 to 5,000 of them."), *LOCK_BODY], answer="Changed", errors=[*LOCK_BAD, MEANWHILE]),
     Route("POST", "/game/locks/preview", "read", "locks_preview", "Locks", "What a lock would say and for how many players it would be open, with nothing kept.",
           body=[Field("targets", "[LockTarget]", "What it would lock."), *LOCK_BODY], answer="LockPreview", errors=LOCK_BAD),
@@ -1987,10 +1987,10 @@ ROUTES = [
           body=[Field("charts", "[integer]", "The charts, 1 to 5,000 of them."),
                 Field("price", "integer", "0 (nothing) to 99,999,999 MAX POINT; null: what the client's own table has.", nullable=True)], answer="Changed",
           errors=[(400, "bad_target", "No chart, or more than 5,000."), (404, "target_not_found", "No such chart."), (400, "bad_amount", "A price outside 0 to 99,999,999.")]),
-    Route("GET", "/players/{player}/locks", "read", "player_locks_get", "Locks", "The locks as they stand for one player: open or closed, why, and how far they are.",
+    Route("GET", "/players/{player}/locks", "read", "player_locks_get", "Locks", "The locks as they stand for one player: open or locked, why, and how far they are.",
           answer="PlayerLockList", errors=[(404, "player_not_found", "No such player.")]),
-    Route("PUT", "/players/{player}/locks", "write", "player_locks_set", "Locks", "Opens or closes songs, charts or items for one player by hand, or leaves them to their locks again.",
-          "By hand goes before every lock. closed needs no lock on it: it is then closed for them alone.", query=[SEEN],
+    Route("PUT", "/players/{player}/locks", "write", "player_locks_set", "Locks", "Unlocks or locks songs, charts or items for one player by hand, or leaves them to their locks again.",
+          "By hand goes before every lock. closed needs no lock on it: it is then locked for them alone.", query=[SEEN],
           body=[Field("targets", "[Target]", "What to settle, 1 to 5,000 of them."), Field("state", "string", "rule: as the lock on it has it.", enum=["open", "closed", "rule"])], answer="PlayerLockList",
           errors=[(400, "bad_target", "No target, more than 5,000, or one that is no song, chart or item."), (404, "target_not_found", "The server has no such song, chart or item."),
                   (404, "player_not_found", "No such player."), (409, "stale", "The number belongs to someone else now.")]),

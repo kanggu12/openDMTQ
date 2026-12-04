@@ -1017,7 +1017,7 @@ def read_first_line(path):
 
 # What deleting the database's part of the data leaves, said before the question as the Server page has it.
 DELETE_KEEPS = ("Players, their records, quests done and mails, and the site's accounts go.\n"
-                "Locks, quests, prices, settings, mails for new players, webhooks, API tokens and sign-in services stay.")
+                "Locks, quests, prices, settings, mails for new players, planned mails, webhooks, API tokens and sign-in services stay.")
 # And of a damaged SQLite file, which nothing can be taken from.
 DELETE_DAMAGED = "The database is damaged: a new, empty one takes its place, and the damaged file is kept beside it."
 

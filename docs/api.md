@@ -985,7 +985,7 @@ Answer: `200` with [DataParts](#dataparts).
 
 #### `POST /server/data/delete`
 
-Deletes parts of the server's data, as the Server page's Delete does. A backup comes first unless `backup` is false, and stays whatever else goes. With the part database, the players, their records, quests and mails and the site's accounts go, and the server stays as its owner set it up: locks, quests, prices, the game's and the broadcasts' settings, mails for new players, webhooks, the API's tokens and the sign-in services. A recording still being made stays. The job's log says what went.
+Deletes parts of the server's data, as the Server page's Delete does. A backup comes first unless `backup` is false, and stays whatever else goes. With the part database, the players, their records, quests and mails and the site's accounts go, and the server stays as its owner set it up: locks, quests, prices, the game's and the broadcasts' settings, mails for new players, planned mails, webhooks, the API's tokens and the sign-in services. A recording still being made stays. The job's log says what went.
 
 Body (JSON):
 
@@ -1674,7 +1674,7 @@ Refusals:
 
 ### Locks
 
-What is closed until a condition holds: songs, charts and items, for everybody or for one player, and what a play of a chart costs.
+What is locked until a condition holds: songs, charts and items, for everybody or for one player, and what a play of a chart costs.
 
 | Route | Scope | What it does |
 |:---|:---:|:---|
@@ -1685,8 +1685,8 @@ What is closed until a condition holds: songs, charts and items, for everybody o
 | [`GET /game/choices`](#get-gamechoices) | read | What can be locked, asked for and given, with its names: songs and their charts, items, achievements; and how many players' apps show the words. |
 | [`GET /game/prices`](#get-gameprices) | read | What a play of each chart costs, where it costs something. |
 | [`PUT /game/prices`](#put-gameprices) | write | Sets what a play of charts costs in MAX POINT, or leaves it to the client's own table again. |
-| [`GET /players/{player}/locks`](#get-playersplayerlocks) | read | The locks as they stand for one player: open or closed, why, and how far they are. |
-| [`PUT /players/{player}/locks`](#put-playersplayerlocks) | write | Opens or closes songs, charts or items for one player by hand, or leaves them to their locks again. |
+| [`GET /players/{player}/locks`](#get-playersplayerlocks) | read | The locks as they stand for one player: open or locked, why, and how far they are. |
+| [`PUT /players/{player}/locks`](#put-playersplayerlocks) | write | Unlocks or locks songs, charts or items for one player by hand, or leaves them to their locks again. |
 
 #### `GET /game/locks`
 
@@ -1696,7 +1696,7 @@ Answer: `200` with [LockList](#locklist).
 
 #### `PUT /game/locks`
 
-Locks songs, charts or items, or changes what opens them. The same for every target; a lock there already is replaced. A game has it at its next start and after each song. A play of a closed chart is not kept.
+Locks songs, charts or items, or changes what opens them. The same for every target; a lock there already is replaced. A game has it at its next start and after each song. A play of a locked chart is not kept.
 
 Body (JSON):
 
@@ -1809,7 +1809,7 @@ Refusals:
 
 #### `GET /players/{player}/locks`
 
-The locks as they stand for one player: open or closed, why, and how far they are.
+The locks as they stand for one player: open or locked, why, and how far they are.
 
 Parameters:
 
@@ -1823,7 +1823,7 @@ Refusals:
 
 #### `PUT /players/{player}/locks`
 
-Opens or closes songs, charts or items for one player by hand, or leaves them to their locks again. By hand goes before every lock. closed needs no lock on it: it is then closed for them alone.
+Unlocks or locks songs, charts or items for one player by hand, or leaves them to their locks again. By hand goes before every lock. closed needs no lock on it: it is then locked for them alone.
 
 Parameters:
 
@@ -3923,7 +3923,7 @@ A chat the server sends messages to, through its webhook.
 - `address` (string): Its address masked: the host and the path, the secret at the path's end as dots and its last four characters. The whole address never leaves the server but for the chat.
 - `kind` (string): The format its messages take, by its host: Discord's for Discord's hosts, Slack's for every other. One of `discord`, `slack`.
 - `language` (string): The language of its messages. One of `en`, `ko`.
-- `events` (list of string): What it hears of, in the card's order: live_on (a player starts broadcasting), live_off (their broadcast ends), chart_top (a new #1 on a song's chart, taken from another player), month_top (a new #1 of the month), quest_done (a player finishes a quest), song_opened (a closed song opens for a player), maint_on and maint_off (maintenance begins, ends).
+- `events` (list of string): What it hears of, in the card's order: live_on (a player starts broadcasting), live_off (their broadcast ends), chart_top (a new #1 on a song's chart, taken from another player), month_top (a new #1 of the month), quest_done (a player finishes a quest), song_opened (a locked song opens for a player), maint_on and maint_off (maintenance begins, ends).
 - `made_by` (string): Who added it.
 - `made_at` (integer): When it was added (Unix time).
 - `last_sent` (integer, or null): When its last message went through (Unix time).
@@ -4418,7 +4418,7 @@ Something a quest opens, by a lock that asks for it or as its gift.
 
 One thing that opens a lock.
 
-- `type` (string): level: the player's level is value; max, q: value is paid, once, in MAX POINT or Q POINT (a song alone); quest: the quest value is done; record: a best play is what the fields below ask; achievement: the achievement value is held; plays: value plays (of song, when given); date: the time is value; given: the player has it given, by a quest, a mail or by hand; nobody: closed. One of `level`, `max`, `q`, `quest`, `record`, `achievement`, `plays`, `date`, `given`, `nobody`.
+- `type` (string): level: the player's level is value; max, q: value is paid, once, in MAX POINT or Q POINT (a song alone); quest: the quest value is done; record: a best play is what the fields below ask; achievement: the achievement value is held; plays: value plays (of song, when given); date: the time is value; given: the player has it given, by a quest, a mail or by hand; nobody: it stays locked. One of `level`, `max`, `q`, `quest`, `record`, `achievement`, `plays`, `date`, `given`, `nobody`.
 - `value` (integer or string, optional): The number the type asks for; of a record the grade (E to S), the score or the accuracy in percent.
 - `what` (string, optional): record: what the best play is. clear when left out. One of `clear`, `grade`, `all_combo`, `perfect`, `score`, `accuracy`.
 - `song` (integer, optional): record, plays: on this song alone.
@@ -4453,11 +4453,11 @@ A lock on a song, a chart or an item.
 - `from` (integer, or null): When the lock begins (Unix time); null: it has.
 - `until` (integer, or null): When it ends (Unix time); null: it stays.
 - `on` (boolean): True while it holds, by from and until.
-- `short` ([Words](#words)): The word or two the game shows on a closed jacket.
+- `short` ([Words](#words)): The word or two the game shows on a locked jacket.
 - `line` ([Words](#words)): What opens it, in a few words for a list.
 - `says` ([Words](#words)): What the game says of it as a player taps it.
 - `open` (integer): For how many players it is open now.
-- `closed_for_good` (boolean): True when nobody can open it any more: its rules ask for a quest that is off, over or deleted, or for a gift that no quest and no mail gives. False for one that is closed on purpose (nobody).
+- `closed_for_good` (boolean): True when nobody can open it any more: its rules ask for a quest that is off, over or deleted, or for a gift that no quest and no mail gives. False for one that is there to open for nobody.
 - `version` (string): What tells it from what it was before a change, for if_version. Things locked together have the same.
 - `changed` (integer): When it was last changed (Unix time).
 - `by` (string): Who changed it: the admin, or the admin and their token's name.
@@ -4477,7 +4477,7 @@ A lock as it would be, with nothing kept.
 
 - `line` ([Words](#words)): What opens it, in a few words for a list.
 - `says` ([Words](#words)): What the game would say of it.
-- `short` ([Words](#words)): What a closed jacket would show.
+- `short` ([Words](#words)): What a locked jacket would show.
 - `open` (integer): For how many players all of the targets would be open now.
 - `players` (integer): How many players the server has.
 - `closed_for_good` (boolean): True when nobody could open it as it stands: it waits for a gift that no quest and no mail gives, or for a quest that is off or over.
@@ -4566,10 +4566,10 @@ A lock as it stands for one player.
 - `kind` (string): What is locked. One of `song`, `chart`, `item`.
 - `id` (integer): Its id.
 - `name` ([Words](#words), or null): Its name; null for one the server no longer has.
-- `state` (string): Whether it is open for them. One of `open`, `closed`.
-- `how` (string, or null): How it was settled: rule (its own rules hold), paid, quest, mail, hand (an admin), bought, given; null while its rules close it.
+- `state` (string): Whether it is open for them, or closed: locked. One of `open`, `closed`.
+- `how` (string, or null): How it was settled: rule (its own rules hold), paid, quest, mail, hand (an admin), bought, given; null while its rules leave it locked.
 - `hand` (boolean): True when an admin settled it for them.
-- `locked` (boolean): True while there is a lock on it; false for something closed for them alone.
+- `locked` (boolean): True while there is a lock on it; false for something locked for them alone.
 - `says` ([Words](#words), or null): What the game says to them; null when it is open.
 - `left` (list of [RuleLeft](#ruleleft)): The rules that do not hold yet.
 
@@ -4579,7 +4579,7 @@ The locks as they stand for one player.
 
 - `player` (integer): Their number.
 - `name` (string): Their name as the pages show it.
-- `items` (list of [PlayerLock](#playerlock)): Every lock, and what is closed for them alone.
+- `items` (list of [PlayerLock](#playerlock)): Every lock, and what is locked for them alone.
 
 #### QuestGoal
 

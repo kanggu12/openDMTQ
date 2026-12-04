@@ -142,11 +142,11 @@ class GameCommandTest(unittest.TestCase):
 
     def test_one_player(self):
         self.said("lock", "song:1,2", "--nobody")
-        self.assertEqual(self.said("open", "3", "song:1"), "ok P3: 1 thing opened")
+        self.assertEqual(self.said("open", "3", "song:1"), "ok P3: 1 thing unlocked")
         self.said("close", "3", "Made 7")
         found = self.said("player", "3")
         self.assertRegex(found, r"song:1 +Made 1 +open, by hand")
-        self.assertRegex(found, r"song:7 +Made 7 +closed, by hand")
+        self.assertRegex(found, r"song:7 +Made 7 +locked, by hand")
         self.said("rule", "3", "song:1", "song:7")
         self.assertNotIn("by hand", self.said("player", "3"))
         self.assertEqual(self.run_it("player", "77"), (1, "error There is no player 77. Nothing was changed."))

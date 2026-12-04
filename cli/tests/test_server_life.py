@@ -66,7 +66,7 @@ class DeleteDataTest(unittest.TestCase):
             sb.tools["server_data"] = self.sizes
             self.assertEqual(sb.call(app.cmd_delete_data, parts=["database"], yes=False, no_backup=True), 1)
             self.assertIn("Players, their records, quests done and mails, and the site's accounts go.\n"
-                          "Locks, quests, prices, settings, mails for new players, webhooks, API tokens and sign-in services stay.\n", sb.output())
+                          "Locks, quests, prices, settings, mails for new players, planned mails, webhooks, API tokens and sign-in services stay.\n", sb.output())
             # The look at the file alone.
             self.assertEqual([call[:2] for call in sb.tool_calls], [("repair", ("file",))])
         with Sandbox() as sb:

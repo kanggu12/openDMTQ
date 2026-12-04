@@ -12,7 +12,7 @@
     game quest add|change|remove|done ..., quest place PLACE, quest order PLACE NUMBER...
     game mails                              every mail, and the ready-made ones
     game mail send|change|back|remove|opened ..., mail on|off NAME
-    game player NUMBER                      one player: what is closed for them, their quests, their mails
+    game player NUMBER                      one player: what is locked for them, their quests, their mails
 
 WHAT is song:12 (song:12,15 for two), chart:120, item:90001, songs or items for all of them, or a song's title.
 
@@ -256,7 +256,7 @@ class Game:
         """game lock."""
         rules = self.rules(args)
         if not rules:
-            self.place.die("say what opens it: --level N, --max N, --q N, --record ..., --quest N, --achievement N, --plays N, --date ..., --given, or --nobody to keep it closed")
+            self.place.die("say what opens it: --level N, --max N, --q N, --record ..., --quest N, --achievement N, --plays N, --date ..., --given, or --nobody to keep it locked")
         body = {"targets": self.targets(args.what), "rules": rules, "mode": "all" if args.every else "any", "keep_played": not args.played_too}
         body.update({name: getattr(args, name) for name in ("from", "until") if getattr(args, name)})
         answers = self.ask(("locks_preview", {}, body), *([] if args.look else [("locks_save", {}, body)]))
@@ -279,7 +279,7 @@ class Game:
         """game open, close, rule."""
         body = {"targets": self.targets(what), "state": state}
         answer = self.ask(("player_locks_set", {"player": player}, body))[0]
-        self.place.ok(f"{answer['name']}: {db.counted(len(body['targets']), 'thing', 'things')} " + {"open": "opened", "closed": "closed", "rule": "left to the locks"}[state])
+        self.place.ok(f"{answer['name']}: {db.counted(len(body['targets']), 'thing', 'things')} " + {"open": "unlocked", "closed": "locked", "rule": "left to the locks"}[state])
         return 0
 
     def prices(self):
@@ -515,7 +515,7 @@ class Game:
         for lock in locks["items"]:
             how = {"hand": "by hand", "paid": "paid for", "quest": "by a quest", "mail": "by a mail", "bought": "bought", "given": "given"}.get(lock["how"], "")
             left = "; ".join(flat(one["says"]["en"]) for one in lock["left"])
-            rows.append([f"{lock['kind']}:{lock['id']}", lock["name"]["en"] if lock["name"] else "(gone)", lock["state"] + (f", {how}" if how else ""), left])
+            rows.append([f"{lock['kind']}:{lock['id']}", lock["name"]["en"] if lock["name"] else "(gone)", {"closed": "locked"}.get(lock["state"], lock["state"]) + (f", {how}" if how else ""), left])
         self.place.say("Locks:")
         self.table(rows or [["nothing is locked"]])
         self.place.say("Quests:")
@@ -611,16 +611,16 @@ def add_commands(sub, run):
                           "with commas between them")
     one.add_argument("--date", action="append", metavar="TIME", help="from then on (2026-12-24 18:00)")
     one.add_argument("--given", action="store_true", help="only by a quest's or a mail's gift, or by hand")
-    one.add_argument("--nobody", action="store_true", help="closed")
+    one.add_argument("--nobody", action="store_true", help="by nothing: it stays locked")
     one.add_argument("--every", action="store_true", help="all of these together; without it any one of them opens it")
-    one.add_argument("--played-too", action="store_true", help="closed for those who have a record on it too")
+    one.add_argument("--played-too", action="store_true", help="locked for those who have a record on it too")
     one.add_argument("--from", metavar="TIME", help="the lock begins then")
     one.add_argument("--until", metavar="TIME", help="the lock ends then")
     one.add_argument("--look", action="store_true", help="only say what it would be")
     one = command(gsub, "unlock", "take locks off")
     one.add_argument("what", **{**what, "nargs": "*"})
     one.add_argument("--all", dest="everything", action="store_true", help="everything")
-    for name, words in (("open", "open something for one player by hand"), ("close", "close something for one player"), ("rule", "leave it to the locks again for one player")):
+    for name, words in (("open", "unlock something for one player by hand"), ("close", "lock something for one player"), ("rule", "leave it to the locks again for one player")):
         one = command(gsub, name, words)
         one.add_argument("player", type=int, metavar="PLAYER", help="the player's number")
         one.add_argument("what", **what)
@@ -672,7 +672,7 @@ def add_commands(sub, run):
     for name, words in (("on", "turn a ready-made mail on"), ("off", "turn it off")):
         one = command(msub, name, words, "mail-" + name)
         one.add_argument("key", metavar="NAME", help="its name (game mails lists them)")
-    one = command(gsub, "player", "one player: what is closed for them, their quests and their mails")
+    one = command(gsub, "player", "one player: what is locked for them, their quests and their mails")
     one.add_argument("player", type=int, metavar="NUMBER")
 
 
