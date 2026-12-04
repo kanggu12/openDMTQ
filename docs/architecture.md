@@ -797,9 +797,11 @@ change in either is the other's next time it looks.
   | Exclusive | 10 ms (a 3 ms period) | 31 ms (10 ms) | 61 ms (20 ms) |
 
   Two whole songs each, with no gap in any of them, neither the device running dry nor the game's sound falling
-  behind. Alone with the low buffer the device has 6 ms in hand at the most: on a PC under heavy load (a song loading beside
-  other programs' work) the device's driver took nothing for 36 and 40 ms in two of five stretches of 35 seconds, and 16 and 10 ms of
-  that were silence, where every other buffer had none. Before that a sound waits for the game's OpenAL and the player's mixer, 5 to 10 ms: the next part says how, and what the game's judging has of it.
+  behind. Alone with the low buffer the device has 6 ms in hand at the most. On a PC with little else to do it had no gap in four
+  stretches of 58 seconds, with never more than 5 ms between two of its buffers. On one under heavy load (a song loading beside
+  other programs' work) the device's driver took nothing for 36 and 40 ms in two of five stretches of 35 seconds, and 16 and 10 ms
+  of that were silence, where every other buffer had none. Before that a sound waits for the game's OpenAL and the player's
+  mixer, 5 to 10 ms: the next part says how, and what the game's judging has of it.
 - **Last game's sound**, under the output's choices: how the last game's sound went as the player measured it, how it
   had the device (shared, shared at Windows' shortest period, or exclusive), the device's period, the time from the
   game's sound to the device's output, and the gaps (the device running dry, or the game's own sound falling behind),
