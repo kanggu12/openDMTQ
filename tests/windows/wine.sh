@@ -496,6 +496,65 @@ expect "and nothing of it is left running" test -z "$(left)"
 # DEP-400: what was played last is in the file, not in a log beside it.
 expect "the database is in one file ($(cd data/state && echo dmtq.db3*))" sh -c 'cd data/state && ! ls dmtq.db3-* 2>/dev/null'
 
+# A command of the program's, its output through a pipe (as above) and its lines as one.
+says() { timeout 600 wine OpenDMTQ.exe "$@" 2>&1 < /dev/null | tr -d '\r' | tr '\n' ' ' | tr -s ' ' || true; }
+# CLI-350: the number of a server that was ended, which another program run by this install's own Python has by now: no command takes it for
+# the server. (The program ends by itself.)
+(timeout 120 wine runtime/python/python.exe -c "import time; time.sleep(60)" 2>&1 | cat > /dev/null &)
+other=
+for _ in $(seq 1 30); do
+  other=$(wine tasklist /NH /FO CSV 2>/dev/null | tr -d '\r' | sed -n 's/^"python.exe","\([0-9]*\)".*/\1/p' | tail -n 1)
+  [ -n "$other" ] && break
+  sleep 1
+done
+mkdir -p .host/run && printf %s "$other" > .host/run/host.pid
+said=$(says stop)
+echo "    $other: $said"
+expect "CLI-350 stop: an earlier run's number, another program's of the install's Python by now, is no running server" grep -q 'ok not running' <<<"$said"
+still() { [ -n "$other" ] && wine tasklist /NH /FO CSV 2>/dev/null | grep -q "\"$other\""; }
+expect "CLI-350 and that program goes on" still
+rm -f .host/run/host.pid
+
+# DEP-402: another program on the server's port (of Windows' own, which is what its table of them has; on IPv4 and IPv6 at once, as many
+# listen): the window says which, what to do, and ends.
+(timeout 900 wine runtime/python/python.exe -m http.server "$PORT" 2>&1 | cat > /dev/null &)
+for _ in $(seq 1 60); do
+  is 200 "http://127.0.0.1:$PORT/" && break
+  sleep 1
+done
+said=$(says run)
+echo "    $said"
+expect "DEP-402 the port taken: the window says so, and how to move" \
+  grep -Eq "port $PORT is taken on this computer by python\\.exe \\(process [0-9]+\\)\\. Stop that, or move the server: OpenDMTQ\\.exe port [0-9]+\\. Start OpenDMTQ\\.exe then" <<<"$said"
+expect "DEP-402 and no number of it stays" test ! -e .host/run/host.pid
+# (Until it is gone: what follows needs the port.)
+for _ in $(seq 1 30); do
+  wine taskkill /F /IM python.exe 2>&1 | tr -d '\r' | sed 's/^/    /' || true
+  is 000 "http://127.0.0.1:$PORT/" && break
+  sleep 1
+done
+
+# DEP-404: the database's file gone bad: from what the window says to the data back, by the command it names alone.
+cp data/state/dmtq.db3 /tmp/whole.db3
+says backup > /dev/null
+for kind in start half text folder; do
+  rm -rf data/state/dmtq.db3*
+  cp /tmp/whole.db3 data/state/dmtq.db3
+  python3 /repo/tools/tests/spoil.py data/state/dmtq.db3 "$kind"
+  said=$(says run)
+  echo "    $said"
+  command=$(echo "$said" | grep -o 'OpenDMTQ.exe restore opendmtq-server-backup-[^ ]*\.tar\.gz' | head -n 1 || true)
+  expect "DEP-404 $kind: the window says that the database is damaged, and names the backup" \
+    grep -Eq 'the server does not start: the database is damaged \(.+\)\. The newest backup puts the data back: OpenDMTQ\.exe restore ' <<<"$said"
+  # shellcheck disable=SC2086  # The command as it stands there: its words.
+  said=$(says ${command#OpenDMTQ.exe })
+  echo "    $said"
+  expect "DEP-404 $kind: which puts it back" grep -q 'ok restored' <<<"$said"
+  expect "DEP-404 $kind: the damaged one is beside it" sh -c 'ls -d data/state/dmtq.db3.damaged-* >/dev/null && cmp -n 16 data/state/dmtq.db3 /tmp/whole.db3'
+done
+rm -rf data/state/dmtq.db3*
+cp /tmp/whole.db3 data/state/dmtq.db3
+
 # CLI-265 on the Windows zip: the database's file gone while the window was closed. OpenDMTQ.exe repair names the newest
 # backup and the restore in the install's words, and ends with its own status; the start below notes the lost
 # database for the admin pages and says it in its window (before, it started on a new, empty database without a word).

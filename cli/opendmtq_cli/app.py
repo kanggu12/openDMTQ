@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import time
 
-from . import backup, checks, db, discover, ended, env, game, https, look, signin, system
+from . import backup, checks, db, discover, ended, env, game, https, look, ports, signin, system
 from .system import DATA, ENV_FILE, ROOT, count, die, ok, step, warn
 
 
@@ -435,6 +435,10 @@ def cmd_up(args):
             open_firewall(env.listen_port(env.load(ENV_FILE)), internet=not env.is_lan_only(host), replaces=80)
     if not have_game_data():
         die("no client data yet; run ./opendmtq import <folder with your game files>")
+    # The port before anything is built or started for it.
+    problem = system.port_problem()
+    if problem:
+        die(problem)
     # Folders the containers mount must exist and belong to the user they run as, not be created by
     # docker as root; and after a run with sudo they may belong to another user.
     system.make_data_dirs()
@@ -781,7 +785,7 @@ def cmd_port(args):
     busy = system.port_busy(args.port)
     serving = busy and system.edge_holds(args.port)
     if busy and not serving:
-        die(f"port {args.port} is taken on this computer by another program; choose another")
+        die(f"{ports.words(args.port, 'taken', system.port_holder(args.port))}; choose another")
     # A router's own port in an internet address stays, with the app phones have (env.port_move).
     new, stays, router = env.port_move(current, now, args.port)
     # Port 80 by the owner's own choice: kept at every start (a server only set up on it before 0.11.0 moves off it).

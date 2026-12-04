@@ -335,7 +335,7 @@ else
 fi
 rm -f "$admin" "$site"
 
-# 10. Another program on the server's port: start says so soon, with what usually causes it, and nothing stays running.
+# 10. Another program on the server's port: start says which, what to do, and nothing stays running (DEP-402).
 # Free again, the server starts.
 inside "opendmtq stop" >/dev/null || true
 inside "nohup python3 -m http.server $PORT >/dev/null 2>&1 & echo \$! > /tmp/holder.pid"
@@ -347,9 +347,11 @@ before=$SECONDS
 if said=$(inside "opendmtq start" 2>&1); then
   fail "with the port taken, opendmtq start says it worked"
 else
-  expect "with the port taken, opendmtq start says why" grep -q "apache keeps stopping. Often another program holds port $PORT" <<<"$said"
+  tail -n 1 <<<"$said" | sed 's/^/    /'
+  expect "with the port taken, opendmtq start says by what, and how to move" \
+    grep -Eq "port $PORT is taken on this computer by python[0-9.]* \(process [0-9]+\)\. Stop that, or move the server: \./opendmtq port [0-9]+" <<<"$said"
 fi
-expect "and does not wait out its minute ($((SECONDS - before)) s)" test "$((SECONDS - before))" -lt 50
+expect "and at once ($((SECONDS - before)) s)" test "$((SECONDS - before))" -lt 30
 expect "and nothing of it stays running" inside "test ! -e OpenDMTQ/.host/run/host.pid"
 inside "kill \$(cat /tmp/holder.pid)"
 # CLI-344: a damaged database is said in its own words; a program ended from outside as it starts, by how it ended.

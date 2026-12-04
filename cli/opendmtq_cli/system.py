@@ -9,8 +9,9 @@ import socket
 import subprocess
 import sys
 
-from . import ended, look
+from . import ended, look, ports
 from .env import DEFAULT_PORT
+from .env import listen_port
 from .env import load as load_env
 from .env import save as save_env
 from .env import tidy as tidy_env
@@ -495,8 +496,15 @@ def compose(*args, extra_env=None, check=True, capture=False, send=None):
     # order mark, Windows line ends, spaces around "=").
     tidy_env(ENV_FILE)
     cmd = ["docker", "compose", *args]
+    # The edge's start, which takes the port: what Docker says against it is put into this program's words.
+    edge = args[:1] == ("up",) and "edge" in args and not capture
     r = subprocess.run(cmd, cwd=ROOT, env=compose_env(extra_env), text=True,
-                       capture_output=capture, input=send)
+                       capture_output=capture, input=send, **({"stderr": subprocess.PIPE} if edge else {}))
+    if edge:
+        refused = port_refused(r.stderr) if r.returncode != 0 else ""
+        if refused:
+            die(refused)
+        sys.stderr.write(r.stderr or "")
     if check and r.returncode != 0:
         if capture:
             if ended.disk_full(r.stdout + r.stderr):
@@ -728,10 +736,48 @@ def last_start(service="server"):
 
 
 def port_busy(port):
-    """True when something on this machine already answers on the port."""
+    """True when something on this machine already answers on the port, on any of its addresses."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+        return s.connect_ex(("127.0.0.1", port)) == 0 or ports.why_not(port) == "taken"
+
+
+def port_problem():
+    """Why the edge cannot have the server's port, in words, before anything is started for it; "" when it can: nothing has it, or this
+    copy's own containers do. A port the system keeps from this user is Docker's to take, not theirs."""
+    values = load_env(ENV_FILE)
+    port = listen_port(values)
+    if ports.why_not(port, values.get("BIND_ADDRESS") or "0.0.0.0") != "taken" or edge_holds(port) or admin_holds(port):
+        return ""
+    return port_taken(port)
+
+
+def port_holder(port):
+    """What has a port on this computer, where it tells: a container's name, else a program's; "" where it does not."""
+    r = subprocess.run(["docker", "ps", "--filter", f"publish={port}", "--format", "{{.Names}}"], capture_output=True, text=True)
+    names = r.stdout.split() if r.returncode == 0 else []
+    return f"the container {names[0]}" if names else ports.holder(port)
+
+
+def port_taken(port):
+    """The words for the server's port where something else has it: what, and the two ways on."""
+    return (f"{ports.words(port, 'taken', port_holder(port))}. Stop that, or move the server: ./opendmtq port {free_port(port + 1)}. "
+            "./opendmtq up starts it then")
+
+
+def port_refused(said):
+    """What Docker says as it cannot publish the server's port, in this program's words; "" for words of anything else. The edge it has
+    made by then has no network and would start again without one: it goes, and the next start makes it."""
+    why = ports.docker_refused(said or "")
+    if not why:
+        return ""
+    compose("rm", "-sf", "edge", check=False, capture=True)
+    values = load_env(ENV_FILE)
+    port = listen_port(values)
+    if why == "taken":
+        return port_taken(port)
+    return ports.words(port, why, address=values.get("BIND_ADDRESS", "")) + (
+        "" if why == "absent" else f". ./opendmtq port {free_port(max(port, DEFAULT_PORT - 1) + 1)} moves the server to another; ./opendmtq up starts it then")
 
 
 def edge_ports():

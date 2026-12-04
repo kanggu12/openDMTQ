@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The server's life with Docker Compose, as its owner goes through it with the commands the admin pages' Server page names:
 # delete-data (the parts listed, then some deleted with a backup made first), repair (the images built again, the data's
-# checks, every part started again), an update (the images it replaced go), down (the database left in one file) and
-# uninstall (keeping the data, then whole). On a folder of this tree with the pages'
-# stand-in game files, under a compose project of its own.
+# checks, every part started again), an update (the images it replaced go), down (the database left in one file), the port
+# taken by another program, the database's file gone bad in every way there is, and uninstall (keeping the data, then whole).
+# On a folder of this tree with the pages' stand-in game files, under a compose project of its own.
 #
 # Usage: tests/lifecycle/compose.sh     (PORT, default 18741, the server's one port; NAME_PREFIX names the compose project;
 #                                         KEEP=1 leaves what is left)
@@ -44,7 +44,8 @@ answers() {
 cli() { (cd "$SRV" && OPENDMTQ_NO_FIREWALL=1 ./opendmtq "$@"); }
 
 cleanup() {
-  (cd "$SRV" 2>/dev/null && COMPOSE_PROJECT_NAME=$PROJECT docker compose --profile tools down -v --remove-orphans >/dev/null 2>&1) || true
+  kill "${HOLDER:-}" 2>/dev/null || true
+  (cd "$SRV" 2>/dev/null && COMPOSE_PROJECT_NAME=$PROJECT docker compose --profile '*' down -v --remove-orphans >/dev/null 2>&1) || true
   # What the containers wrote belongs to their user: removed from inside an image (the edge's, which stays here).
   docker run --rm -u 0 -v "$WORK:/w" --entrypoint sh nginxinc/nginx-unprivileged:1.27.5-alpine -c 'rm -rf /w/* /w/.[!.]*' \
     >/dev/null 2>&1 || true
@@ -70,6 +71,12 @@ server_page() {
     "http://127.0.0.1:$PORT/opendmtq/admin/login"
   curl -s -m 30 -c "$jar" -b "$jar" "http://127.0.0.1:$PORT/opendmtq/admin/server"
   rm -f "$jar"
+}
+
+# What Docker has of the install's, by its project's label: whatever service it is, running or not, and its network.
+left() {
+  docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"
+  docker network ls -q --filter "label=com.docker.compose.project=$PROJECT"
 }
 
 # 1. A server set up and running, with the stand-in game files.
@@ -141,27 +148,65 @@ expect "while it runs, the newest changes are in the log" test -s "$SRV/data/sta
 server_page >/dev/null
 cli down > "$WORK/down.log" 2>&1 || true
 sed 's/^/    /' "$WORK/down.log"
+# (Nothing is said of changes beside it: there are none, CLI-346.)
+expect "down says the backup it made, and nothing else" sh -c "grep -q 'ok    backup data/backups/' '$WORK/down.log' && ! grep -q warn '$WORK/down.log'"
 expect "down: the database is in one file" sh -c "cd '$SRV/data/state' && test -s dmtq.db3 && ! ls dmtq.db3-* 2>/dev/null"
 mkdir "$WORK/backup" && tar -C "$WORK/backup" -xzf "$(ls -t "$SRV"/data/backups/*-stop.tar.gz | head -n 1)" dmtq.db3
 expect "with the owner's last sign-in in it, as its backup has" \
   test "$(rows "$SRV/data/state/dmtq.db3" "$signed_in") $(rows "$WORK/backup/dmtq.db3" "$signed_in")" = "1 1"
-cli up > "$WORK/up1.log" 2>&1 || true
-expect "and the server goes on with it" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
+expect "nothing of the install's stays with Docker" test -z "$(left)"
 
-# 6. A server that does not start: up says the words of what failed, and for one ended from outside how it ended (CLI-344).
+# 6. Another program has the port: up says which, what to do, and starts nothing (CLI-347). Free again, it starts.
+python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+HOLDER=$!
+for _ in $(seq 1 50); do
+  [ "$(code "http://127.0.0.1:$PORT/")" = 200 ] && break
+  sleep 0.2
+done
+cli up > "$WORK/taken.log" 2>&1 || true
+tail -n 1 "$WORK/taken.log" | sed 's/^/    /'
+expect "the port taken: up says by what, and how to move" \
+  grep -Eq "error: port $PORT is taken on this computer by python[0-9.]* \\(process $HOLDER\\)\\. Stop that, or move the server: \\./opendmtq port [0-9]+" "$WORK/taken.log"
+expect "and starts nothing" test -z "$(left)"
+kill "$HOLDER"
+cli up > "$WORK/up1.log" 2>&1 || true
+expect "free again, the server goes on with its data" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
+
+# 7. The database's file gone bad: from what up says to the server as it was, by the commands it names alone (CLI-345).
+cli backup > /dev/null 2>&1
 cli down > /dev/null 2>&1 || true
-mv "$SRV/data/state/dmtq.db3" "$WORK/whole.db3"
-printf 'No database at all. %.0s' $(seq 1 200) > "$SRV/data/state/dmtq.db3"
-chmod 666 "$SRV/data/state/dmtq.db3"
-damaged='error: the server does not start: cannot prepare the database: .*file is not a database$'
-expect "a damaged database: up fails" sh -c "cd '$SRV' && ! OPENDMTQ_NO_FIREWALL=1 ./opendmtq up > '$WORK/damaged.log' 2>&1"
-expect "and says what is wrong with it" grep -q "$damaged" "$WORK/damaged.log"
-LOG_FORMAT=json cli up > "$WORK/damaged-json.log" 2>&1 || true
-expect "the same where the log is JSON lines" grep -q "$damaged" "$WORK/damaged-json.log"
-tail -n 2 "$WORK/damaged-json.log" | sed 's/^/    /'
-rm -f "$SRV/data/state/dmtq.db3"*
-mv "$WORK/whole.db3" "$SRV/data/state/dmtq.db3"
+cp "$SRV/data/state/dmtq.db3" "$WORK/whole.db3"
+whole=$(rows "$WORK/whole.db3" "$signed_in")
+for kind in start middle half text folder empty gone; do
+  rm -rf "$SRV"/data/state/dmtq.db3* "$SRV/data/state/database-lost.json"
+  cp "$WORK/whole.db3" "$SRV/data/state/dmtq.db3" && chmod 666 "$SRV/data/state/dmtq.db3"
+  python3 "$ROOT/tools/tests/spoil.py" "$SRV/data/state/dmtq.db3" "$kind"
+  cli up > "$WORK/damaged.log" 2>&1 || true
+  command=$(grep -o 'opendmtq restore opendmtq-server-backup-[^ ]*\.tar\.gz' "$WORK/damaged.log" | head -n 1 || true)
+  case $kind in
+    empty | gone) expect "$kind: the server starts, and names the backup that has the data" test -n "$command" ;;
+    *)
+      expect "$kind: up says that the database is damaged, and names the backup" \
+        grep -Eq 'error: the server does not start: the database is damaged \(.+\)\. The newest backup puts the data back: \./opendmtq restore ' "$WORK/damaged.log"
+      expect "$kind: nothing runs on it" test -z "$(docker ps -q --filter "name=^$PROJECT-server$")"
+      ;;
+  esac
+  # shellcheck disable=SC2086  # The command as it stands there: its words.
+  cli ${command#opendmtq } > "$WORK/restored.log" 2>&1 || sed 's/^/    /' "$WORK/restored.log"
+  cli up > "$WORK/back.log" 2>&1 || sed 's/^/    /' "$WORK/back.log"
+  expect "$kind: restored and started, the server answers" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
+  cli down > /dev/null 2>&1 || true
+  expect "$kind: with what was in it" test "$(rows "$SRV/data/state/dmtq.db3" "$signed_in")" = "$whole"
+  kept=$(find "$SRV/data/state" -maxdepth 1 -name 'dmtq.db3.damaged-*' ! -name '*-wal' ! -name '*-shm' | wc -l)
+  expect "$kind: a damaged one is kept beside it ($kept)" test "$kept" = "$(case $kind in empty | gone) echo 0 ;; *) echo 1 ;; esac)"
+done
+# One that only the rights keep the server from is put right by its start.
+chmod 000 "$SRV/data/state/dmtq.db3"
+cli up > "$WORK/rights.log" 2>&1 || sed 's/^/    /' "$WORK/rights.log"
+expect "no rights to the file: the start takes them" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
 cli down > /dev/null 2>&1 || true
+
+# 8. A server that is ended from outside: how it ended (CLI-344).
 # Ended as soon as it runs, before its database is ready.
 (for _ in $(seq 1 600); do docker kill "$PROJECT-server" >/dev/null 2>&1 && break; sleep 0.1; done) &
 killer=$!
@@ -173,10 +218,26 @@ expect "one ended from outside: how, and no line of its log for the reason" \
 cli up > "$WORK/up2.log" 2>&1 || true
 expect "and the next start goes on" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
 
-# 7. Uninstall, keeping the data: the containers and the images go, data/ and .env stay (DEP-49).
+# 9. A database and a cache of this computer's own, and the line of .env that asks for them written over by hand: down and uninstall take
+#    every container of the install's all the same (CLI-348). Their images stay where another program uses them.
+cli cache use valkey > "$WORK/cache.log" 2>&1 || sed 's/^/    /' "$WORK/cache.log"
+cli db use mariadb > "$WORK/mariadb.log" 2>&1 || sed 's/^/    /' "$WORK/mariadb.log"
+expect "a database and a cache of its own run" test "$(docker ps -q --filter "name=^$PROJECT-(mariadb|valkey)$" | wc -l)" = 2
+sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=valkey/' "$SRV/.env"
+cli down > /dev/null 2>&1 || true
+expect "down takes them all, whatever .env asks for now" test -z "$(left)"
+sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=valkey,mariadb/' "$SRV/.env"
+cli up > "$WORK/up3.log" 2>&1 || sed 's/^/    /' "$WORK/up3.log"
+expect "and the server goes on with its data in MariaDB" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
+held=$(docker ps -a --filter "name=^$PROJECT-mariadb$" --format '{{.Image}}')
+docker create --name "$PROJECT-others" "$held" >/dev/null
+
+# 10. Uninstall, keeping the data: the containers and the images go, data/ and .env stay (DEP-49).
 cli uninstall --keep-data --yes > "$WORK/uninstall.log" 2>&1 || true
 sed 's/^/    /' "$WORK/uninstall.log"
-expect "uninstall --keep-data removes the containers" test -z "$(docker ps -aq --filter "name=^$PROJECT-")"
+expect "uninstall --keep-data leaves nothing of the install's with Docker" test -z "$(left)"
+expect "another program's image stays ($held)" docker image inspect -f '    {{.Id}}' "$held"
+docker rm "$PROJECT-others" >/dev/null
 expect "and the images built for it" sh -c "! docker image inspect '$PROJECT-server:local' >/dev/null 2>&1 && ! docker image inspect '$PROJECT-tools:local' >/dev/null 2>&1"
 expect "every one of them" test -z "$(docker image ls -q --filter "label=com.docker.compose.project=$PROJECT")"
 # (Docker keeps the edge's for another server on this computer that runs it.)
@@ -184,14 +245,14 @@ expect "and the edge's" sh -c "grep -q 'removed the image nginxinc/' '$WORK/unin
 expect "and leaves only data/ and .env in the folder" test "$(ls -A "$SRV" | tr '\n' ' ')" = ".env data "
 expect "nothing answers on the port" test "$(code "http://127.0.0.1:$PORT/opendmtq/health.php")" = 000
 
-# 8. The program put back over the data, the server as it was, then uninstalled whole.
+# 11. The program put back over the data, the server as it was, then uninstalled whole.
 copy_tree
 cli up > "$WORK/up2.log" 2>&1 || true
 expect "put back over the data kept, the server answers" answers "http://127.0.0.1:$PORT/opendmtq/health.php"
 cli uninstall --yes > "$WORK/uninstall2.log" 2>&1 || true
 sed 's/^/    /' "$WORK/uninstall2.log"
 expect "uninstall --yes removes the folder, the data with it" test ! -e "$SRV"
-expect "and the containers" test -z "$(docker ps -aq --filter "name=^$PROJECT-")"
+expect "and everything of the install's with Docker" test -z "$(left)"
 
 echo "$([ $failures = 0 ] && echo PASS || echo FAIL) the server's life with Docker Compose: $failures failure(s)"
 exit $((failures > 0))

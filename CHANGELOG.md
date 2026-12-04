@@ -41,6 +41,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   `dmtq.db3` that was copied or put aside alone lacked it; the guide's way back to the release before moves them together now.
 - An update with Docker takes away the images it replaced, and `uninstall` every image built or downloaded for the server. Before, each
   release left about a gigabyte behind, and each start built images of the same programs that nothing used.
+- With another program on the server's port, the start says which one it is and how to move the server, before anything runs.
+  Before, Docker's own words came, and the next start failed too with the port free again; a host install guessed after five tries.
 - An API token that was revoked stays revoked. Before, it worked again when the players, scores and accounts were deleted and a
   backup from before was restored.
 - A full disk is said as one by a start, a backup and a restore. Before, some said "disk I/O error", or nothing that helps.

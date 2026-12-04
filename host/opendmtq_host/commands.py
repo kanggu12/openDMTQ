@@ -10,7 +10,7 @@ import time
 import urllib.request
 from xml.sax.saxutils import escape
 
-from opendmtq_cli import backup, checks, db, ended, env, look
+from opendmtq_cli import backup, checks, db, ended, env, look, ports
 from .paths import HERE, CLI, DATA, ENV_FILE, LOGS, MAC, ROOT, START_WAIT, WINDOWS
 from .output import die, ok, say, tell, warn
 from .programs import programs
@@ -315,7 +315,7 @@ def cmd_port(args):
     # The port it is still on, as a move waits for its next start: the move taken back.
     serving = running_port()
     if args.port != serving and not bindable(args.port):
-        die(f"port {args.port} is taken on this computer by another program (or this user may not use it); choose another")
+        die(f"{ports.words(args.port, ports.why_not(args.port) or 'taken', ports.holder(args.port))}; choose another")
     # A router's own port in an internet address stays, with the app phones have; the router's line where there is one
     # (opendmtq_cli.env.port_move, as the Server page and the compose command line move it).
     new, stays, router = env.port_move(values["PUBLIC_HOST"], now, args.port)

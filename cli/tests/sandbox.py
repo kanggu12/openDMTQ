@@ -20,7 +20,7 @@ import tempfile
 import urllib.parse
 from unittest import mock
 
-from opendmtq_cli import app, backup, checks, db, env, keep_tokens, system
+from opendmtq_cli import app, backup, checks, db, env, keep_tokens, ports, system
 
 # The real repository, for files a command reads from it (the firewall script).
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -140,6 +140,8 @@ class Sandbox:
         self.programs = {("docker", "info"): done(0, "29.0.0\n"), ("docker", "exec"): done(0),
                          # No image of a version before, and no container that was made from one.
                          ("docker", "ps", "-aq"): done(0), ("docker", "image", "ls"): done(0),
+                         # No container that publishes a port asked about.
+                         ("docker", "ps", "--filter"): done(0),
                          # A Docker Compose new enough for compose.yaml (system.COMPOSE_OLDEST), unless a test says another.
                          ("docker", "compose", "version"): done(0, "2.29.7\n"),
                          # WSL in NAT mode, as the tests that pass wsl=True picture it.
@@ -438,7 +440,8 @@ class Sandbox:
         return result if isinstance(result, subprocess.CompletedProcess) else done(result or 0)
 
     def _run(self, cmd, *args, **kwargs):
-        for prefix, result in self.programs.items():
+        # The one that names the most of the program's words.
+        for prefix, result in sorted(self.programs.items(), key=lambda one: -len(one[0])):
             if tuple(cmd[:len(prefix)]) == prefix:
                 # (A test's own stand-in for the program: a function of what it was called with.)
                 return result(cmd, *args, **kwargs) if callable(result) else result
@@ -503,6 +506,9 @@ class Sandbox:
             edge_holds=lambda port: port == self.edge_port, edge_ports=lambda: {self.edge_port} - {None}, admin_holds=lambda port: port == self.admin_port,
             docker_desktop=lambda: self.docker_desktop,
             cannot_tell=lambda: "Docker Desktop" if self.docker_desktop else "rootless Docker" if self.rootless else None))
+        # This PC's own ports, of which nothing here is to depend.
+        s.enter_context(mock.patch.multiple(ports, why_not=lambda port, address="0.0.0.0": "taken" if port in self.busy_ports else "",
+                                            holder=lambda port: ""))
         s.enter_context(mock.patch.multiple(app, **paths, wait_builder=lambda since=None: self.built))
         # Compose's version asked again in each test (the command line asks it once a run).
         s.enter_context(mock.patch.object(system, "_compose_checked", []))

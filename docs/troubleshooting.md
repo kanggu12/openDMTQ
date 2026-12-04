@@ -113,10 +113,10 @@ When the game does not start or shows no songs, this chart leads to the right se
   internet then has its admin pages on the public port over HTTPS alone (`./opendmtq expose <name> --admin-public`),
   as `up` and `status` say: a visit from the PC to its LAN address counts as one from elsewhere. A host install's
   Apache is not Docker's: there the system's firewall applies as usual.
-- The port already used by something else. With Docker Compose, `./opendmtq up` then fails to start the edge proxy,
-  the small program that holds the server's public port. Stop the other program, or move the server to another port
-  with `./opendmtq port <port>` (`OpenDMTQ.exe port <port>`, or the admin pages' **Server** page): the app is built
-  again for it. A new install takes 8791, or the first free port after it when 8791 is taken; the players' site, the
+- The port already used by something else. The start says so before anything runs, with the program or the container that has
+  the port where the system tells it: "port 8791 is taken on this computer by nginx (process 812)". Stop that one, or move the
+  server to another port with `./opendmtq port <port>` (`OpenDMTQ.exe port <port>`, or the admin pages' **Server** page): the
+  app is built again for it. A new install takes 8791, or the first free port after it when 8791 is taken; the players' site, the
   admin pages and the API are all on that one port.
 - A server set up on port 80 before 0.11.0 is on 8791 after the update: [the server's port](install.md#the-servers-port)
   says what that changes for phones and for a router.

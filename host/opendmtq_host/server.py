@@ -17,11 +17,11 @@ import time
 import urllib.error
 import urllib.request
 
-from opendmtq_cli import ended, env, look
+from opendmtq_cli import ended, env, look, ports
 from .paths import ADMIN_WAIT, APP, CLI, DATA, LOGS, PYTHON, ROOT, RUN, START_WAIT, WINDOWS
 from .output import die, say, warn
 from .programs import programs
-from .settings import (admin_port, admin_url, choose_admin_port, forget_old_admin_port, leave_port_80, listen_port,
+from .settings import (DEFAULT_PORT, admin_port, admin_url, choose_admin_port, forget_old_admin_port, leave_port_80, listen_port,
                        require_settings, settings, site_url)
 from .folders import php_command, server_env, tool, tools_env
 from . import apache
@@ -446,6 +446,10 @@ class Server:
     def prepare(self):
         """What a start does before the server runs (server/entrypoint.sh in the image): the database, the song list,
         the live view's folders, the download sign-in key, Apache's configuration."""
+        # The server's port: what has it already is said here, as Apache would only stop again and again.
+        problem = port_problem(self.values)
+        if problem:
+            die(problem)
         # The admin service's own port for this run, on loopback, before anything is written that names it.
         choose_admin_port(self.values)
         senv = server_env(self.values, self.found)
@@ -645,6 +649,18 @@ class Server:
             logging.warning("the newest changes stay in the database's log, beside it (%s-wal): %s", keeper_file(self.values), why)
 
 
+def port_problem(values):
+    """Why the server cannot answer on its port, with what has it and the ways on, or "" when it can."""
+    port = listen_port(values)
+    why = ports.why_not(port)
+    if not why:
+        return ""
+    free = next((p for p in range(max(port + 1, DEFAULT_PORT), 65536) if not ports.why_not(p)), DEFAULT_PORT)
+    start = "Start OpenDMTQ.exe" if WINDOWS else f"{CLI} start starts it"
+    return (f"{ports.words(port, why, ports.holder(port))}. " + ("Stop that, or move the server: " if why == "taken" else "To move the server: ")
+            + f"{CLI} port {free}. {start} then")
+
+
 def pid_file():
     """Where a server started in the background notes its process."""
     return os.path.join(RUN, "host.pid")
@@ -791,7 +807,12 @@ def cmd_run(args, values=None, found=None):
     with open(pid_file(), "w", encoding="ascii") as f:
         f.write(str(os.getpid()))
     server = Server(values, found)
-    server.prepare()
+    try:
+        server.prepare()
+    except SystemExit:
+        # It ends here, with why: nothing of it runs that a later command could stop.
+        os.remove(pid_file())
+        raise
     server.start()
     # SIGTERM (systemd, launchd, stop) ends the run like Ctrl+C.
     if not WINDOWS:
@@ -817,11 +838,10 @@ def cmd_run(args, values=None, found=None):
         say("Stopped from the admin pages. " + ("Start OpenDMTQ.exe to run it again." if WINDOWS else
                                                  f"{CLI} start runs it again."))
     if server.gave_up:
-        # Why the server is gone, and what usually causes it. die() keeps the Windows window open to read it, and the
-        # command that started a background server shows this line from the log.
-        cause = (f"Often another program holds port {listen_port(values)} (another web server, Skype) or an antivirus "
-                 "blocks Apache. " if server.gave_up == "apache" else "")
-        die(f"{server.gave_up} keeps stopping. {cause}The details are in {os.path.join(LOGS, 'server.log')} and "
+        # Why the server is gone: a program that took its port meanwhile, where that is it. die() keeps the Windows window open to read
+        # it, and the command that started a background server shows this line from the log.
+        cause = port_problem(server.values) if server.gave_up == "apache" else ""
+        die(cause or f"{server.gave_up} keeps stopping. The details are in {os.path.join(LOGS, 'server.log')} and "
             f"{os.path.join(LOGS, 'programs.log')}")
     return 0
 
