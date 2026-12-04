@@ -2055,7 +2055,7 @@ class SafetyTest(unittest.TestCase):
             with Install() as install:
                 self.database(install)
                 with sqlite3.connect(install.path("state/dmtq.db3")) as con:
-                    con.executemany("INSERT INTO AchievementDate VALUES (?, ?, ?)", [(7, 1, 1800000000), (7, 13, 1800000100), (8, 1, 1800000200)])
+                    con.executemany("INSERT INTO AchievementDate (user_id, achievement_id, earned_at) VALUES (?, ?, ?)", [(7, 1, 1800000000), (7, 13, 1800000100), (8, 1, 1800000200)])
                     seen = admin.players.player_seen(con, 7)
                 install.sign_in()
                 csrf = re.search(r'name="csrf" value="([^"]*)"', install.client.get("/opendmtq/admin/backups").get_data(as_text=True)).group(1)
