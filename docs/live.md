@@ -124,9 +124,9 @@ and uploads one before it can be served, and the web player stays two segments b
 
 [The PC client](windows-player.md) broadcasts as a phone does, to the same endpoints with the
 same stream: H.264 at the owner's quality, AAC sound at 192 kbit/s (128 at Light), two-second MPEG-TS segments. Windows' own encoders
-(Media Foundation's, on the processor) make it, on threads of their own. The frame the game draws is scaled
-to the stream's size and turned into the encoder's picture format on the graphics card, and read back a frame or two
-later, so the game never waits for it; the sound is the game's whole mix, before the volume the player set, taken to
+(Media Foundation's, on the processor) make it, on threads of their own. The frame the game draws is made
+the stream's size, every pixel of it counted, and turned into the encoder's picture format on the graphics card, and read back a
+frame or two later, so the game never waits for it; the sound is the game's whole mix, before the volume the player set, taken to
 the stream's 48 kHz and kept beside its picture, within 10 ms over half an hour, whatever the sound device's clock does. The
 stream says its colours are BT.709, as the picture is. A PC whose encoder cannot keep up (its time near all a picture has, or
 pictures left out for it) steps the stream down as a slow network does, its frame rate first, then its size, and back

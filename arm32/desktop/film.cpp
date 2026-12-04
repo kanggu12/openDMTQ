@@ -59,7 +59,10 @@ namespace {
 using own_gl::gl;
 using own_gl::Gl;
 using own_gl::kUnits;
+using own_gl::milliseconds;
+using own_gl::queries;
 using own_gl::Saved;
+using own_gl::Timer;
 
 const char* const kVertex = R"(#version 300 es
 out highp vec2 place;
@@ -560,39 +563,6 @@ void off(const char* why, const std::string& more = "", FilmState state = FilmSt
     g_state.store(state);
 }
 
-// The graphics card's own time for the film's work: elapsed-time queries, each read once it is there.
-struct Queries {
-    PFNGLGENQUERIESEXTPROC gen = nullptr;
-    PFNGLBEGINQUERYEXTPROC begin = nullptr;
-    PFNGLENDQUERYEXTPROC end = nullptr;
-    PFNGLGETQUERYOBJECTUIVEXTPROC available = nullptr;
-    PFNGLGETQUERYOBJECTUI64VEXTPROC result = nullptr;
-    bool ok = false;
-};
-const Queries& queries() {
-    static const Queries q = [] {
-        Queries x;
-        x.gen = reinterpret_cast<PFNGLGENQUERIESEXTPROC>(arm32::gl_proc("glGenQueriesEXT"));
-        x.begin = reinterpret_cast<PFNGLBEGINQUERYEXTPROC>(arm32::gl_proc("glBeginQueryEXT"));
-        x.end = reinterpret_cast<PFNGLENDQUERYEXTPROC>(arm32::gl_proc("glEndQueryEXT"));
-        x.available = reinterpret_cast<PFNGLGETQUERYOBJECTUIVEXTPROC>(arm32::gl_proc("glGetQueryObjectuivEXT"));
-        x.result = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(arm32::gl_proc("glGetQueryObjectui64vEXT"));
-        const char* can = reinterpret_cast<const char*>(gl().glGetString(GL_EXTENSIONS));
-        x.ok = x.gen && x.begin && x.end && x.available && x.result && can && std::strstr(can, "GL_EXT_disjoint_timer_query");
-        return x;
-    }();
-    return q;
-}
-// A query's milliseconds, or less than nothing while they are not there.
-double milliseconds(GLuint query) {
-    GLuint there = 0;
-    queries().available(query, GL_QUERY_RESULT_AVAILABLE_EXT, &there);
-    if (!there) return -1;
-    GLuint64 ns = 0;
-    queries().result(query, GL_QUERY_RESULT_EXT, &ns);
-    return static_cast<double>(ns) / 1e6;
-}
-
 // A step of getting ready, a little at a swap.
 void prepare() {
     const Gl& g = gl();
@@ -707,42 +677,8 @@ void prepare() {
     f.longest[stage] = std::max(f.longest[stage], static_cast<double>(now_ns() - began) / 1e6);
 }
 
-// The work's time in songs: a ring of queries, each read when its turn comes again, long after its frame.
-struct Timer {
-    static constexpr int kRing = 64;
-    GLuint query[kRing] = {};
-    bool waits[kRing] = {};
-    int next = 0;
-    double ms = 0, longest = 0;
-    std::uint64_t swaps = 0;
-    bool open = false;
-
-    // From 0 again, in the same context: its queries are used on.
-    void forget() {
-        ms = longest = 0;
-        swaps = 0;
-    }
-    void begin() {
-        if (!query[0]) queries().gen(kRing, query);
-        if (waits[next]) {
-            const double took = milliseconds(query[next]);
-            if (took < 0) return;
-            waits[next] = false;
-            ms += took;
-            longest = std::max(longest, took);
-            ++swaps;
-        }
-        queries().begin(GL_TIME_ELAPSED_EXT, query[next]);
-        open = true;
-    }
-    void end() {
-        if (!open) return;
-        queries().end(GL_TIME_ELAPSED_EXT);
-        open = false;
-        waits[next] = true;
-        next = (next + 1) % kRing;
-    }
-} g_timer;
+// The work's time in songs.
+Timer g_timer;
 
 // After each second of a film: what it took of the graphics card. Two in a row of more than it may take, or with most of the
 // frames not done in time, and this film goes on as it is.

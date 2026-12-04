@@ -336,10 +336,9 @@ void log_stats_if_due(Nanos* next) {
     if (g_stats && n) {
         std::uint64_t us[kPhases];
         for (int i = 0; i < kPhases; ++i) us[i] = g_phase_ns[i].exchange(0) / n / 1000;
-        log("player: live: taking a picture, us each: looks %llu, save %llu, copy %llu, convert %llu, read %llu, fence %llu, restore %llu",
+        log("player: live: taking a picture, us each: looks %llu, save %llu, convert %llu, read %llu, fence %llu, restore %llu",
             static_cast<unsigned long long>(us[0]), static_cast<unsigned long long>(us[1]), static_cast<unsigned long long>(us[2]),
-            static_cast<unsigned long long>(us[3]), static_cast<unsigned long long>(us[4]), static_cast<unsigned long long>(us[5]),
-            static_cast<unsigned long long>(us[6]));
+            static_cast<unsigned long long>(us[3]), static_cast<unsigned long long>(us[4]), static_cast<unsigned long long>(us[5]));
     }
 }
 

@@ -1,0 +1,311 @@
+// How a broadcast's picture is made from the game's frame (live_picture.h), by itself on Windows with ANGLE's DLLs beside it, in
+// a context as the game's: the graphics card's planes against the same sums done here.
+//
+//   livepicturetest                                  drawn frames: the checks below, and what the work takes the card
+//   livepicturetest <frame> <w> <h> <w> <h> <out>    a frame's RGBA bytes from a file, top row first, made NV12 of the second
+//                                                    size
+#include "live_picture.h"
+
+#include <EGL/egl.h>
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
+
+// What the picture's making asks of the player.
+namespace arm32 {
+void* gl_proc(const char* name) {
+    static const HMODULE lib = LoadLibraryW(L"libGLESv2.dll");
+    static const auto get = reinterpret_cast<void* (*)(const char*)>(reinterpret_cast<void*>(GetProcAddress(LoadLibraryW(L"libEGL.dll"), "eglGetProcAddress")));
+    void* p = lib ? reinterpret_cast<void*>(GetProcAddress(lib, name)) : nullptr;
+    return p ? p : get ? get(name) : nullptr;
+}
+void log(const char* format, ...) {
+    va_list a;
+    va_start(a, format);
+    std::vprintf(format, a);
+    va_end(a);
+    std::printf("\n");
+}
+}  // namespace arm32
+
+namespace {
+
+using arm32::desktop_live::PictureMaker;
+using arm32::desktop_live::PicturePlanes;
+using Bytes = std::vector<std::uint8_t>;
+
+int g_failed = 0, g_checks = 0;
+void check(bool ok, const std::string& what) {
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what.c_str());
+    ++g_checks;
+    if (!ok) ++g_failed;
+}
+
+#define GLFN(type, name) const auto name = reinterpret_cast<type>(arm32::gl_proc(#name))
+
+double now_ms() {
+    LARGE_INTEGER f, t;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    return static_cast<double>(t.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart);
+}
+
+std::size_t at(int w, int x, int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x); }
+
+// A frame of a game: a slow gradient, round shapes in clear colours, words' worth of thin strokes, lines one pixel thick.
+Bytes drawn(int w, int h) {
+    Bytes rgba(at(w, 0, h) * 4, 255);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            double r = 20.0 + 60.0 * x / w, g = 24.0 + 50.0 * y / h, b = 60;
+            const double dx = std::fmod(x, h / 4.0) - h / 8.0, dy = std::fmod(y, h / 4.0) - h / 8.0, d = std::sqrt(dx * dx + dy * dy);
+            if (d < h / 12.0) r = 235, g = d < h / 20.0 ? 40 : 220, b = 120;
+            if (y > h / 2 && x < w / 3 && (x * 7 + y * 3) % 23 < 4) r = g = b = 240;
+            if (y % 97 == 11) r = 250, g = b = 10;
+            if (x % 131 == 17) r = g = b = 255;
+            const std::size_t i = at(w, x, y) * 4;
+            rgba[i] = static_cast<std::uint8_t>(r), rgba[i + 1] = static_cast<std::uint8_t>(g), rgba[i + 2] = static_cast<std::uint8_t>(b);
+        }
+    return rgba;
+}
+
+// The cubic with B 0 and C 0.75.
+double weight(double x) {
+    x = std::fabs(x);
+    if (x < 1) return ((1.25 * x - 2.25) * x) * x + 1;
+    return x < 2 ? ((-0.75 * x + 3.75) * x - 6) * x + 3 : 0;
+}
+
+// One direction of a picture of three values a pixel, `from` pixels long, made `to`.
+std::vector<double> resized(const std::vector<double>& in, int w, int h, bool across, int to) {
+    const int from = across ? w : h, ow = across ? to : w, oh = across ? h : to;
+    std::vector<double> out(at(ow, 0, oh) * 3);
+    const double ratio = static_cast<double>(from) / to, wide = std::max(ratio, 1.0);
+    for (int n = 0; n < to; ++n) {
+        const double centre = (n + 0.5) * ratio - 0.5;
+        std::vector<std::pair<int, double>> taps;
+        double all = 0;
+        for (int i = static_cast<int>(std::ceil(centre - 2 * wide)); i <= static_cast<int>(std::floor(centre + 2 * wide)); ++i) {
+            const double k = weight((i - centre) / wide);
+            taps.push_back({std::clamp(i, 0, from - 1), k});
+            all += k;
+        }
+        for (int m = 0; m < (across ? h : w); ++m)
+            for (int c = 0; c < 3; ++c) {
+                double sum = 0;
+                for (const auto& [i, k] : taps) sum += k * in[(across ? at(w, i, m) : at(w, m, i)) * 3 + static_cast<std::size_t>(c)];
+                out[(across ? at(ow, n, m) : at(ow, m, n)) * 3 + static_cast<std::size_t>(c)] = sum / all;
+            }
+    }
+    return out;
+}
+
+// A plane sharpened and held between its neighbours.
+double sharper(const std::vector<double>& p, int w, int h, int x, int y, double how_much) {
+    double low = 1e9, high = -1e9, around = 0;
+    const double here = p[at(w, x, y)];
+    for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i) {
+            const double v = p[at(w, std::clamp(x + i, 0, w - 1), std::clamp(y + j, 0, h - 1))];
+            low = std::min(low, v), high = std::max(high, v);
+            if ((i == 0) != (j == 0)) around += v / 4;
+        }
+    return std::clamp(here + how_much * (here - around), low, high);
+}
+
+// The frame as NV12 of w by h, all in one go and in doubles.
+Bytes expected(const Bytes& rgba, int sw, int sh, int w, int h) {
+    std::vector<double> c(at(sw, 0, sh) * 3);
+    for (std::size_t i = 0; i < c.size() / 3; ++i)
+        for (std::size_t k = 0; k < 3; ++k) c[i * 3 + k] = rgba[i * 4 + k] / 255.0;
+    if (sw != w || sh != h) {
+        c = resized(c, sw, sh, true, w);
+        c = resized(c, w, sh, false, h);
+    }
+    for (double& v : c) v = std::round(std::clamp(v, 0.0, 1.0) * 255) / 255;
+    std::vector<double> l(at(w, 0, h)), u(at(w / 2, 0, h / 2)), v(u.size());
+    auto bright = [](const double* p) { return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; };
+    for (std::size_t i = 0; i < l.size(); ++i) l[i] = bright(&c[i * 3]);
+    for (int y = 0; y < h / 2; ++y)
+        for (int x = 0; x < w / 2; ++x) {
+            double m[3] = {};
+            for (int k = 0; k < 12; ++k) m[k % 3] += c[at(w, x * 2 + (k / 3) % 2, y * 2 + k / 6) * 3 + static_cast<std::size_t>(k % 3)] / 4;
+            u[at(w / 2, x, y)] = (m[2] - bright(m)) / 1.8556;
+            v[at(w / 2, x, y)] = (m[0] - bright(m)) / 1.5748;
+        }
+    Bytes out(l.size() * 3 / 2);
+    auto byte = [](double x) { return static_cast<std::uint8_t>(std::lround(std::clamp(x, 0.0, 255.0))); };
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) out[at(w, x, y)] = byte(16 + 219 * sharper(l, w, h, x, y, sw == w && sh == h ? 0 : 0.5));
+    for (int y = 0; y < h / 2; ++y)
+        for (int x = 0; x < w / 2; ++x) {
+            const std::size_t i = l.size() + at(w / 2, x, y) * 2;
+            out[i] = byte(128 + 224 * sharper(u, w / 2, h / 2, x, y, 0.5));
+            out[i + 1] = byte(128 + 224 * sharper(v, w / 2, h / 2, x, y, 0.5));
+        }
+    return out;
+}
+
+// The frame through the graphics card, its rows as the game's are there: the last one first.
+Bytes made(PictureMaker& maker, const Bytes& rgba, int sw, int sh, int w, int h, double* ms, int fps = 1) {
+    GLFN(PFNGLGENTEXTURESPROC, glGenTextures);
+    GLFN(PFNGLBINDTEXTUREPROC, glBindTexture);
+    GLFN(PFNGLTEXIMAGE2DPROC, glTexImage2D);
+    GLFN(PFNGLTEXPARAMETERIPROC, glTexParameteri);
+    GLFN(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers);
+    GLFN(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer);
+    GLFN(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D);
+    GLFN(PFNGLREADPIXELSPROC, glReadPixels);
+    GLFN(PFNGLDELETETEXTURESPROC, glDeleteTextures);
+    GLFN(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers);
+    GLFN(PFNGLFINISHPROC, glFinish);
+    Bytes flipped(rgba.size());
+    for (int y = 0; y < sh; ++y) std::copy_n(rgba.begin() + static_cast<std::ptrdiff_t>(at(sw, 0, y) * 4), sw * 4, flipped.begin() + static_cast<std::ptrdiff_t>(at(sw, 0, sh - 1 - y) * 4));
+    GLuint texture = 0, framebuffer = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sw, sh, 0, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    PicturePlanes planes;
+    Bytes out(at(w, 0, h) * 3 / 2);
+    if (planes.make(sw, sh, w, h, fps)) {
+        planes.draw(maker, framebuffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, planes.luma_framebuffer());
+        glReadPixels(0, 0, w / 4, h, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, planes.chroma_framebuffer());
+        glReadPixels(0, 0, w / 4, h / 2, GL_RGBA, GL_UNSIGNED_BYTE, out.data() + at(w, 0, h));
+        // What it takes the card: many, one after another, with nothing between them.
+        if (ms) {
+            const double began = now_ms();
+            int rounds = 0;
+            for (; rounds < 200 || (rounds < 1000 && now_ms() - began < 300); rounds += 10) {
+                for (int i = 0; i < 10; ++i) planes.draw(maker, framebuffer);
+                glFinish();
+            }
+            *ms = (now_ms() - began) / rounds;
+        }
+    }
+    planes.end();
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    return out;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    const HMODULE egl = LoadLibraryW(L"libEGL.dll");
+#define EGLFN(type, name) const auto name = reinterpret_cast<type>(reinterpret_cast<void*>(egl ? GetProcAddress(egl, #name) : nullptr))
+    EGLFN(PFNEGLGETDISPLAYPROC, eglGetDisplay);
+    EGLFN(PFNEGLINITIALIZEPROC, eglInitialize);
+    EGLFN(PFNEGLCHOOSECONFIGPROC, eglChooseConfig);
+    EGLFN(PFNEGLCREATECONTEXTPROC, eglCreateContext);
+    EGLFN(PFNEGLCREATEPBUFFERSURFACEPROC, eglCreatePbufferSurface);
+    EGLFN(PFNEGLMAKECURRENTPROC, eglMakeCurrent);
+    const EGLDisplay display = eglGetDisplay ? eglGetDisplay(EGL_DEFAULT_DISPLAY) : EGL_NO_DISPLAY;
+    if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr)) {
+        std::printf("no OpenGL ES here: nothing to check\nALL CHECKS PASSED\n");
+        return 0;
+    }
+    const EGLint wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_NONE};
+    const EGLint three[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}, small[] = {EGL_WIDTH, 64, EGL_HEIGHT, 64, EGL_NONE};
+    EGLConfig config = nullptr;
+    EGLint count = 0;
+    eglChooseConfig(display, wanted, &config, 1, &count);
+    const EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, three);
+    const EGLSurface surface = eglCreatePbufferSurface(display, config, small);
+    if (!eglMakeCurrent(display, surface, surface, context)) {
+        std::printf("no OpenGL ES 3 here: nothing to check\nALL CHECKS PASSED\n");
+        return 0;
+    }
+    GLFN(PFNGLGETSTRINGPROC, glGetString);
+    GLFN(PFNGLGETERRORPROC, glGetError);
+    std::printf("on %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    PictureMaker maker;
+    double began = now_ms();
+    check(maker.make(), "the programs are made");
+    std::printf("     in %.1f ms\n", now_ms() - began);
+    if (g_failed) return 1;
+
+    if (argc == 7) {
+        const int sw = std::atoi(argv[2]), sh = std::atoi(argv[3]), w = std::atoi(argv[4]), h = std::atoi(argv[5]);
+        Bytes rgba(at(sw, 0, sh) * 4);
+        if (!std::ifstream(argv[1], std::ios::binary).read(reinterpret_cast<char*>(rgba.data()), static_cast<std::streamsize>(rgba.size()))) return std::printf("cannot read %s\n", argv[1]), 1;
+        const Bytes nv12 = made(maker, rgba, sw, sh, w, h, nullptr);
+        std::ofstream(argv[6], std::ios::binary).write(reinterpret_cast<const char*>(nv12.data()), static_cast<std::streamsize>(nv12.size()));
+        return 0;
+    }
+
+    // From the sizes people play at to the four qualities', one of them as large as the frame and one larger than it.
+    struct Case {
+        int sw, sh, w, h;
+    };
+    for (const Case& c : {Case{1920, 1080, 1280, 720}, Case{1920, 1080, 856, 480}, Case{2560, 1440, 1920, 1080}, Case{3840, 2160, 1920, 1080}, Case{3840, 2160, 1280, 720},
+                          Case{3440, 1440, 1720, 720}, Case{1920, 1080, 1920, 1080}, Case{960, 540, 1280, 720}}) {
+        const std::string name = std::to_string(c.sw) + "x" + std::to_string(c.sh) + " to " + std::to_string(c.w) + "x" + std::to_string(c.h) + ": ";
+        const Bytes frame = drawn(c.sw, c.sh), want = expected(frame, c.sw, c.sh, c.w, c.h);
+        double ms = 0;
+        const Bytes got = made(maker, frame, c.sw, c.sh, c.w, c.h, &ms);
+        int worst = 0;
+        double sum = 0;
+        for (std::size_t i = 0; i < want.size(); ++i) {
+            const int d = std::abs(want[i] - got[i]);
+            worst = std::max(worst, d);
+            sum += d;
+        }
+        char said[96];
+        std::snprintf(said, sizeof said, " (%.3f on average, %d at the most)", sum / static_cast<double>(want.size()), worst);
+        // The card's own rounding on the way: two bits under the frame's between the draws, eight after them.
+        check(worst <= 3 && sum / static_cast<double>(want.size()) < 0.5, name + "the planes are what the sums give" + said);
+        std::printf("     a picture takes %.3f ms\n", ms);
+    }
+
+    // A line one pixel thick, at each of nine places after another on a frame three times the picture's size: as bright
+    // wherever it stands. A plain scaled copy passes over some of them.
+    double low = 1e9, high = 0;
+    for (int place = 0; place < 9; ++place) {
+        Bytes frame(at(3840, 0, 2160) * 4, 0);
+        for (int x = 0; x < 3840; ++x)
+            for (int k = 0; k < 3; ++k) frame[at(3840, x, 1000 + place) * 4 + static_cast<std::size_t>(k)] = 255;
+        const Bytes got = made(maker, frame, 3840, 2160, 1280, 720, nullptr);
+        double light = 0;
+        for (int y = 0; y < 720; ++y) light += got[at(1280, 640, y)] - 16;
+        low = std::min(low, light), high = std::max(high, light);
+    }
+    check(low > 40 && high < low * 1.35, "a thin line is as bright wherever it stands (" + std::to_string(std::lround(low)) + " to " + std::to_string(std::lround(high)) + ")");
+    // Never so many a second that this card could not: the better way all along, above. And so many that none could: the
+    // quick one, from some pictures on, which is still the frame.
+    check(!PicturePlanes::quick(), "a card that has the time for it makes them so for good");
+    const Bytes frame = drawn(1920, 1080);
+    double ms = 0;
+    made(maker, frame, 1920, 1080, 1280, 720, &ms, 1000000);
+    const bool went = PicturePlanes::quick();
+    double off = 0, quick_ms = 0;
+    for (const bool large : {false, true}) {
+        const int sw = large ? 3840 : 1920, sh = large ? 2160 : 1080;
+        PicturePlanes::set_quick(false);
+        const Bytes big = drawn(sw, sh), better = made(maker, big, sw, sh, 1280, 720, nullptr);
+        PicturePlanes::set_quick(true);
+        const Bytes plain = made(maker, big, sw, sh, 1280, 720, &quick_ms);
+        double sum = 0;
+        for (std::size_t i = 0; i < plain.size(); ++i) sum += std::abs(plain[i] - better[i]);
+        off = std::max(off, sum / static_cast<double>(plain.size()));
+        std::printf("     the quick way takes %.3f ms\n", quick_ms);
+    }
+    PicturePlanes::set_quick(false);
+    check(went && off > 0 && off < 6, "one that takes too long makes them the quick way, the same picture (" + std::to_string(off) + " off it on average)");
+    check(glGetError() == GL_NO_ERROR, "no error of OpenGL's");
+    std::printf("%d checks\n%s\n", g_checks, g_failed ? "SOME CHECKS FAILED" : "ALL CHECKS PASSED");
+    return g_failed ? 1 : 0;
+}

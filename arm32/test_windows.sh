@@ -8,14 +8,14 @@
 #   arm32/test_windows.sh
 #
 # The guest programs and the guest's system libraries come from the Android build (arm32/build.sh) in _work/arm32; the
-# Windows programs from arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest glasstest.
+# Windows programs from arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest livepicturetest glasstest.
 set -eu
 # The repository, wherever this script is called from.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 # Both builds must be there: the Windows programs, and the guest programs the runner runs.
-for exe in arm32run jvmtest audiotest mediatest settingstest livenettest casttest glasstest; do
-  [ -f "$root/_work/arm32/build-windows-x86_64/$exe.exe" ] || { echo "no $exe.exe: run arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest glasstest" >&2; exit 1; }
+for exe in arm32run jvmtest audiotest mediatest settingstest livenettest casttest livepicturetest glasstest; do
+  [ -f "$root/_work/arm32/build-windows-x86_64/$exe.exe" ] || { echo "no $exe.exe: run arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest livepicturetest glasstest" >&2; exit 1; }
 done
 [ -f "$root/_work/arm32/guest/basic" ] || { echo "no guest programs: run arm32/build.sh" >&2; exit 1; }
 # The test image, made again only when its file changed (Docker's cache).
@@ -94,6 +94,14 @@ fi
 out=$(timeout 300 wine $b/casttest.exe 2>&1 | tr -d "\r" || true)
 if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS cast ($(echo "$out" | grep " checks$\|nothing to check"))"
 else echo "FAIL cast"; echo "$out" | grep -v "^ok" | tail -n 15 | sed "s/^/    /"; failed=1
+fi
+# How the picture of a broadcast is made from the frame (arm32/desktop/livepicturetest.cpp), through ANGLE on a screen in memory, the
+# drawing done by the processor: its planes are what the sums give.
+Xvfb :9 -screen 0 1280x720x24 >/dev/null 2>&1 &
+sleep 1
+out=$(DISPLAY=:9 timeout 600 wine $b/livepicturetest.exe 2>&1 | tr -d "\r" || true)
+if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS live-picture ($(echo "$out" | grep " checks$\|nothing to check"))"
+else echo "FAIL live-picture"; echo "$out" | grep -v "^ok" | tail -n 15 | sed "s/^/    /"; failed=1
 fi
 # The video path of the desktop player with Media Foundation decoding, on a file made here by FFmpeg (a red picture,
 # a tone): the same file and checks as on Linux.

@@ -81,14 +81,14 @@ inline std::atomic<std::uint64_t> g_captures{0}, g_capture_ns{0}, g_capture_max_
 // two after it was taken.
 inline std::atomic<std::uint64_t> g_handed{0}, g_hand_ns{0}, g_hand_max_ns{0};
 // What starting a capture cost the render thread, for the stats: the starts, and the dearest. A start is its objects
-// (three textures and six pixel buffers each time, the conversion's program the first time in a context) and its first
-// picture, whose draws may be where the driver compiles that program in earnest.
+// (up to five textures and six pixel buffers each time, the conversion's programs the first time in a context) and its first
+// picture, whose draws may be where the driver compiles those programs in earnest.
 inline std::atomic<std::uint64_t> g_starts{0}, g_start_max_ns{0};
 // Pictures left out because the encoder had not taken the ones before (its queue full), for its own step.
 inline std::atomic<std::uint64_t> g_encoder_behind{0};
-// Where a picture's taking goes, with stats on: the hook's own looks before it, saving the game's state, the scaled copy,
-// the two conversion draws, the two reads into the pixel buffers, the fence, putting the state back.
-constexpr int kPhases = 7;
+// Where a picture's taking goes, with stats on: the hook's own looks before it, saving the game's state, the frame
+// made the stream's two planes, the two reads into the pixel buffers, the fence, putting the state back.
+constexpr int kPhases = 6;
 inline std::atomic<std::uint64_t> g_phase_ns[kPhases];
 
 // ---- pictures from the render thread to the encoder thread

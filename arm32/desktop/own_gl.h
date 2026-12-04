@@ -1,11 +1,16 @@
 // What the player draws in the game's own context beside the game (a song's film, film.cpp; a picture read back,
-// picture_reader.h): the calls of the host's OpenGL ES, and the game's state put back after.
+// picture_reader.h; a broadcast's picture, live_picture.cpp): the calls of the host's OpenGL ES, the game's state put back
+// after, and the graphics card's time for it.
 #pragma once
 
 #include <GLES3/gl3.h>
+// After it: the extensions' names are made of its types.
+#include <GLES2/gl2ext.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 
 // The host's OpenGL ES, as src/gl_bridge.h has it; declared here alone, so that a check can do without the runtime.
 namespace arm32 {
@@ -34,7 +39,9 @@ namespace player::own_gl {
     X(PFNGLDELETEVERTEXARRAYSPROC, glDeleteVertexArrays) X(PFNGLREADPIXELSPROC, glReadPixels) X(PFNGLPIXELSTOREIPROC, glPixelStorei)      \
     X(PFNGLGENBUFFERSPROC, glGenBuffers) X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers) X(PFNGLBINDBUFFERPROC, glBindBuffer)                  \
     X(PFNGLBUFFERDATAPROC, glBufferData) X(PFNGLMAPBUFFERRANGEPROC, glMapBufferRange) X(PFNGLUNMAPBUFFERPROC, glUnmapBuffer)              \
-    X(PFNGLFENCESYNCPROC, glFenceSync) X(PFNGLDELETESYNCPROC, glDeleteSync) X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync)
+    X(PFNGLFENCESYNCPROC, glFenceSync) X(PFNGLDELETESYNCPROC, glDeleteSync) X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync)                  \
+    X(PFNGLBLITFRAMEBUFFERPROC, glBlitFramebuffer) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLUNIFORM2FPROC, glUniform2f)                  \
+    X(PFNGLUNIFORM2IPROC, glUniform2i) X(PFNGLDELETESHADERPROC, glDeleteShader) X(PFNGLGETSHADERIVPROC, glGetShaderiv)
 
 struct Gl {
 #define X(type, name) type name = nullptr;
@@ -104,6 +111,76 @@ struct Saved {
         g.glUseProgram(static_cast<GLuint>(program));
         g.glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
         g.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw));
+    }
+};
+
+// The graphics card's own time for a piece of work: elapsed-time queries, each read once it is there.
+struct Queries {
+    PFNGLGENQUERIESEXTPROC gen = nullptr;
+    PFNGLBEGINQUERYEXTPROC begin = nullptr;
+    PFNGLENDQUERYEXTPROC end = nullptr;
+    PFNGLGETQUERYOBJECTUIVEXTPROC available = nullptr;
+    PFNGLGETQUERYOBJECTUI64VEXTPROC result = nullptr;
+    bool ok = false;
+};
+inline const Queries& queries() {
+    static const Queries q = [] {
+        Queries x;
+        x.gen = reinterpret_cast<PFNGLGENQUERIESEXTPROC>(arm32::gl_proc("glGenQueriesEXT"));
+        x.begin = reinterpret_cast<PFNGLBEGINQUERYEXTPROC>(arm32::gl_proc("glBeginQueryEXT"));
+        x.end = reinterpret_cast<PFNGLENDQUERYEXTPROC>(arm32::gl_proc("glEndQueryEXT"));
+        x.available = reinterpret_cast<PFNGLGETQUERYOBJECTUIVEXTPROC>(arm32::gl_proc("glGetQueryObjectuivEXT"));
+        x.result = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(arm32::gl_proc("glGetQueryObjectui64vEXT"));
+        const char* can = reinterpret_cast<const char*>(gl().glGetString(GL_EXTENSIONS));
+        x.ok = x.gen && x.begin && x.end && x.available && x.result && can && std::strstr(can, "GL_EXT_disjoint_timer_query");
+        return x;
+    }();
+    return q;
+}
+// A query's milliseconds, or less than nothing while they are not there.
+inline double milliseconds(GLuint query) {
+    GLuint there = 0;
+    queries().available(query, GL_QUERY_RESULT_AVAILABLE_EXT, &there);
+    if (!there) return -1;
+    GLuint64 ns = 0;
+    queries().result(query, GL_QUERY_RESULT_EXT, &ns);
+    return static_cast<double>(ns) / 1e6;
+}
+
+// The time of work that is done again and again: a ring of queries, each read when its turn comes again, long after its frame.
+struct Timer {
+    static constexpr int kRing = 64;
+    GLuint query[kRing] = {};
+    bool waits[kRing] = {};
+    int next = 0;
+    double ms = 0, longest = 0;
+    std::uint64_t swaps = 0;
+    bool open = false;
+
+    // From 0 again, in the same context: its queries are used on.
+    void forget() {
+        ms = longest = 0;
+        swaps = 0;
+    }
+    void begin() {
+        if (!query[0]) queries().gen(kRing, query);
+        if (waits[next]) {
+            const double took = milliseconds(query[next]);
+            if (took < 0) return;
+            waits[next] = false;
+            ms += took;
+            longest = std::max(longest, took);
+            ++swaps;
+        }
+        queries().begin(GL_TIME_ELAPSED_EXT, query[next]);
+        open = true;
+    }
+    void end() {
+        if (!open) return;
+        queries().end(GL_TIME_ELAPSED_EXT);
+        open = false;
+        waits[next] = true;
+        next = (next + 1) % kRing;
     }
 };
 

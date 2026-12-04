@@ -1,6 +1,7 @@
 // The computer's broadcast's pictures (live_desktop.cpp says what runs where): on the game's render thread, at each swap,
-// the finished frame scaled, turned into NV12 and read back without waiting, then handed to the encoder thread
-// (live_mf.cpp); the conversion's program made ahead at the first screens; and the end of a capture whose context went.
+// the finished frame made the stream's picture (live_picture.h) and read back without waiting, then handed to the encoder
+// thread (live_mf.cpp); the conversion's program made ahead at the first screens; and the end of a capture whose context went.
+#include "live_picture.h"
 #include "live_state.h"
 
 #include <EGL/egl.h>
@@ -44,37 +45,12 @@ struct Gl {
     PFNGLGETBOOLEANVPROC get_boolean;
     PFNGLCOLORMASKPROC color_mask;
     PFNGLVIEWPORTPROC viewport;
-    PFNGLGENTEXTURESPROC gen_textures;
-    PFNGLDELETETEXTURESPROC delete_textures;
     PFNGLBINDTEXTUREPROC bind_texture;
     PFNGLACTIVETEXTUREPROC active_texture;
-    PFNGLTEXSTORAGE2DPROC tex_storage;
-    PFNGLTEXPARAMETERIPROC tex_parameter;
     PFNGLBINDSAMPLERPROC bind_sampler;
-    PFNGLGENFRAMEBUFFERSPROC gen_framebuffers;
-    PFNGLDELETEFRAMEBUFFERSPROC delete_framebuffers;
     PFNGLBINDFRAMEBUFFERPROC bind_framebuffer;
-    PFNGLFRAMEBUFFERTEXTURE2DPROC framebuffer_texture;
-    PFNGLCHECKFRAMEBUFFERSTATUSPROC check_framebuffer;
-    PFNGLBLITFRAMEBUFFERPROC blit;
-    PFNGLCREATESHADERPROC create_shader;
-    PFNGLSHADERSOURCEPROC shader_source;
-    PFNGLCOMPILESHADERPROC compile_shader;
-    PFNGLGETSHADERIVPROC get_shader;
-    PFNGLGETSHADERINFOLOGPROC shader_log;
-    PFNGLDELETESHADERPROC delete_shader;
-    PFNGLCREATEPROGRAMPROC create_program;
-    PFNGLATTACHSHADERPROC attach_shader;
-    PFNGLLINKPROGRAMPROC link_program;
-    PFNGLGETPROGRAMIVPROC get_program;
-    PFNGLDELETEPROGRAMPROC delete_program;
     PFNGLUSEPROGRAMPROC use_program;
-    PFNGLGETUNIFORMLOCATIONPROC uniform_location;
-    PFNGLUNIFORM1IPROC uniform_int;
-    PFNGLGENVERTEXARRAYSPROC gen_vertex_arrays;
-    PFNGLDELETEVERTEXARRAYSPROC delete_vertex_arrays;
     PFNGLBINDVERTEXARRAYPROC bind_vertex_array;
-    PFNGLDRAWARRAYSPROC draw_arrays;
     PFNGLGENBUFFERSPROC gen_buffers;
     PFNGLDELETEBUFFERSPROC delete_buffers;
     PFNGLBINDBUFFERPROC bind_buffer;
@@ -106,37 +82,12 @@ const Gl& gl() {
         gl_look_up(x.get_boolean, "glGetBooleanv", ok);
         gl_look_up(x.color_mask, "glColorMask", ok);
         gl_look_up(x.viewport, "glViewport", ok);
-        gl_look_up(x.gen_textures, "glGenTextures", ok);
-        gl_look_up(x.delete_textures, "glDeleteTextures", ok);
         gl_look_up(x.bind_texture, "glBindTexture", ok);
         gl_look_up(x.active_texture, "glActiveTexture", ok);
-        gl_look_up(x.tex_storage, "glTexStorage2D", ok);
-        gl_look_up(x.tex_parameter, "glTexParameteri", ok);
         gl_look_up(x.bind_sampler, "glBindSampler", ok);
-        gl_look_up(x.gen_framebuffers, "glGenFramebuffers", ok);
-        gl_look_up(x.delete_framebuffers, "glDeleteFramebuffers", ok);
         gl_look_up(x.bind_framebuffer, "glBindFramebuffer", ok);
-        gl_look_up(x.framebuffer_texture, "glFramebufferTexture2D", ok);
-        gl_look_up(x.check_framebuffer, "glCheckFramebufferStatus", ok);
-        gl_look_up(x.blit, "glBlitFramebuffer", ok);
-        gl_look_up(x.create_shader, "glCreateShader", ok);
-        gl_look_up(x.shader_source, "glShaderSource", ok);
-        gl_look_up(x.compile_shader, "glCompileShader", ok);
-        gl_look_up(x.get_shader, "glGetShaderiv", ok);
-        gl_look_up(x.shader_log, "glGetShaderInfoLog", ok);
-        gl_look_up(x.delete_shader, "glDeleteShader", ok);
-        gl_look_up(x.create_program, "glCreateProgram", ok);
-        gl_look_up(x.attach_shader, "glAttachShader", ok);
-        gl_look_up(x.link_program, "glLinkProgram", ok);
-        gl_look_up(x.get_program, "glGetProgramiv", ok);
-        gl_look_up(x.delete_program, "glDeleteProgram", ok);
         gl_look_up(x.use_program, "glUseProgram", ok);
-        gl_look_up(x.uniform_location, "glGetUniformLocation", ok);
-        gl_look_up(x.uniform_int, "glUniform1i", ok);
-        gl_look_up(x.gen_vertex_arrays, "glGenVertexArrays", ok);
-        gl_look_up(x.delete_vertex_arrays, "glDeleteVertexArrays", ok);
         gl_look_up(x.bind_vertex_array, "glBindVertexArray", ok);
-        gl_look_up(x.draw_arrays, "glDrawArrays", ok);
         gl_look_up(x.gen_buffers, "glGenBuffers", ok);
         gl_look_up(x.delete_buffers, "glDeleteBuffers", ok);
         gl_look_up(x.bind_buffer, "glBindBuffer", ok);
@@ -206,71 +157,6 @@ void restore_state(const Gl& g, const Saved& s) {
     g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(s.draw));
 }
 
-// The conversion to NV12, one draw for each plane. A texel of the luma target holds four luma samples of a row, and
-// one of the chroma target two pairs of Cb and Cr, each from a 2x2 block: read back as RGBA bytes, they are NV12's rows
-// as they are. The scaled picture is twice the stream's size where the frame is that large (`scale`), and each of the
-// stream's pixels the average of its 2x2 block: a blit alone scales by sampling, which shimmers on a frame three times
-// larger. The rows go top to bottom, as the encoder wants them: GL's first row is the picture's last. BT.709, in the
-// limited range video uses.
-const char* kVertex = R"(#version 300 es
-void main() {
-    // One triangle over the whole target, from the vertex's number alone: no buffers.
-    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-)";
-const char* kFragment = R"(#version 300 es
-precision highp float;
-precision highp int;
-uniform highp sampler2D picture;
-uniform int chroma;
-uniform int scale;
-out vec4 color;
-const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
-// The stream's pixel (x, y), y from the top: the average of its block of the scaled picture.
-vec3 pixel(int x, int y) {
-    int top = textureSize(picture, 0).y - 1;
-    vec3 sum = vec3(0.0);
-    for (int j = 0; j < scale; ++j)
-        for (int i = 0; i < scale; ++i)
-            sum += texelFetch(picture, ivec2(x * scale + i, top - (y * scale + j)), 0).rgb;
-    return sum / float(scale * scale);
-}
-float luma(vec3 c) { return (16.0 + 219.0 * dot(c, kY)) / 255.0; }
-vec2 chromas(vec3 c) {
-    float y = dot(c, kY);
-    return (vec2(128.0) + 224.0 * vec2((c.b - y) / 1.8556, (c.r - y) / 1.5748)) / 255.0;
-}
-void main() {
-    ivec2 o = ivec2(gl_FragCoord.xy);
-    int x = o.x * 4;
-    if (chroma == 0) {
-        color = vec4(luma(pixel(x, o.y)), luma(pixel(x + 1, o.y)), luma(pixel(x + 2, o.y)), luma(pixel(x + 3, o.y)));
-    } else {
-        int y = o.y * 2;
-        vec3 a = (pixel(x, y) + pixel(x + 1, y) + pixel(x, y + 1) + pixel(x + 1, y + 1)) * 0.25;
-        vec3 b = (pixel(x + 2, y) + pixel(x + 3, y) + pixel(x + 2, y + 1) + pixel(x + 3, y + 1)) * 0.25;
-        color = vec4(chromas(a), chromas(b));
-    }
-}
-)";
-
-GLuint compile(const Gl& g, GLenum kind, const char* text) {
-    GLuint shader = g.create_shader(kind);
-    g.shader_source(shader, 1, &text, nullptr);
-    g.compile_shader(shader);
-    GLint ok = 0;
-    g.get_shader(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char why[512] = "";
-        g.shader_log(shader, sizeof why, nullptr, why);
-        log("player: live: the conversion's shader does not compile: %s", why);
-        g.delete_shader(shader);
-        return 0;
-    }
-    return shader;
-}
-
 struct Slot {
     // The pixel buffers the picture is read into, one per plane: luma, then the chroma pairs. ANGLE copies a read into a
     // pixel buffer to a staging texture of the read's size and packs it into the buffer when the buffer is mapped; a
@@ -287,9 +173,7 @@ struct Capture {
     EGLSurface surface = EGL_NO_SURFACE;
     int source_width = 0, source_height = 0;
     int width = 0, height = 0, fps = 0;
-    int scale = 1;  // the scaled picture's pixels per stream pixel, each way: 2 where the frame is that large
-    GLuint picture = 0, picture_fbo = 0, luma = 0, luma_fbo = 0, chroma = 0, chroma_fbo = 0, program = 0, vertex_array = 0;
-    GLint chroma_uniform = -1;
+    PicturePlanes planes;
     Slot slots[kSlots];
     int next_slot = 0;
     Nanos next_due = 0, last_picture = 0, retry_at = 0;
@@ -300,13 +184,11 @@ struct Capture {
     bool first = false;
 } g_capture;
 
-// The conversion's program and vertex array, kept for the context's life: made again only with another context, so a
-// capture that starts over (a quality step mid-song, a resize) compiles nothing on the render thread, where a compile
-// shows as a stutter. The capture's own fields name the same objects without owning them.
+// The conversion's programs, kept for the context's life: made again only with another context, so a capture that starts over
+// (a quality step mid-song, a resize) compiles nothing on the render thread, where a compile shows as a stutter.
 struct Conversion {
     EGLContext context = EGL_NO_CONTEXT;
-    GLuint program = 0, vertex_array = 0;
-    GLint scale_uniform = -1, chroma_uniform = -1;
+    PictureMaker maker;
 } g_conversion;
 
 // A context the game has destroyed, until the render thread has seen it: a new one can get the same address, and the
@@ -333,59 +215,21 @@ void end_capture(Capture& c, bool context_is_current) {
             if (s.buffer) g.delete_buffers(1, &s.buffer);
             if (s.chroma_buffer) g.delete_buffers(1, &s.chroma_buffer);
         }
-        GLuint fbos[3] = {c.picture_fbo, c.luma_fbo, c.chroma_fbo};
-        g.delete_framebuffers(3, fbos);
-        GLuint textures[3] = {c.picture, c.luma, c.chroma};
-        g.delete_textures(3, textures);
+        c.planes.end();
     }
-    // The program and the vertex array stay (g_conversion).
+    // The programs stay (g_conversion).
     c = Capture{};
 }
 
-// A texture of `width` x `height` RGBA bytes, with a framebuffer drawing into it. False when the driver will not.
-bool target(const Gl& g, int width, int height, GLuint* texture, GLuint* fbo) {
-    g.gen_textures(1, texture);
-    g.bind_texture(GL_TEXTURE_2D, *texture);
-    g.tex_storage(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
-    g.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    g.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    g.gen_framebuffers(1, fbo);
-    g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, *fbo);
-    g.framebuffer_texture(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *texture, 0);
-    return g.check_framebuffer(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-}
-
-// The conversion's program and vertex array in `context`, the current one, unless they are there already: made once and
-// kept for the context's life (g_conversion; a context before this one took its own along). The program in use changes
-// (the caller has the game's saved). What it took, 0 when they were there.
-Nanos make_conversion(const Gl& g, EGLContext context) {
+// The conversion's programs in `context`, the current one, unless they are there already: made once and kept for the
+// context's life (g_conversion; a context before this one took its own along). The program in use changes (the caller has
+// the game's saved). What it took, 0 when they were there.
+Nanos make_conversion(EGLContext context) {
     Conversion& v = g_conversion;
-    if (v.context == context && v.program) return 0;
+    if (v.context == context) return 0;
     const Nanos began = now_ns();
     v = Conversion{};
-    GLuint vertex = compile(g, GL_VERTEX_SHADER, kVertex);
-    GLuint fragment = vertex ? compile(g, GL_FRAGMENT_SHADER, kFragment) : 0;
-    if (vertex && fragment) {
-        v.program = g.create_program();
-        g.attach_shader(v.program, vertex);
-        g.attach_shader(v.program, fragment);
-        g.link_program(v.program);
-        GLint linked = 0;
-        g.get_program(v.program, GL_LINK_STATUS, &linked);
-        if (linked) {
-            g.use_program(v.program);
-            g.uniform_int(g.uniform_location(v.program, "picture"), 0);
-            v.scale_uniform = g.uniform_location(v.program, "scale");
-            v.chroma_uniform = g.uniform_location(v.program, "chroma");
-            g.gen_vertex_arrays(1, &v.vertex_array);
-            v.context = context;
-        } else {
-            g.delete_program(v.program);
-            v.program = 0;
-        }
-    }
-    if (vertex) g.delete_shader(vertex);
-    if (fragment) g.delete_shader(fragment);
+    if (v.maker.make()) v.context = context;
     return now_ns() - began;
 }
 
@@ -404,7 +248,7 @@ bool warm_up(EGLDisplay d, EGLSurface s, EGLContext context, EGLSurface drawn) {
     // The game's state as it was after: the program in use is all the making changes of it.
     Saved saved;
     save_state(g, saved);
-    const Nanos took = make_conversion(g, context);
+    const Nanos took = make_conversion(context);
     restore_state(g, saved);
     log("player: live: the conversion's program made ahead of a broadcast: %llu us on the render thread", static_cast<unsigned long long>(took / 1000));
     return true;
@@ -440,22 +284,10 @@ bool begin_capture(Capture& c, EGLDisplay d, EGLContext context, EGLSurface s, i
     c.source_height = source_height;
     picture_size(source_width, source_height, step_height(step()), &c.width, &c.height);
     c.fps = step_fps(step());
-    c.scale = source_width >= c.width * 2 && source_height >= c.height * 2 ? 2 : 1;
-    bool ok = target(g, c.width * c.scale, c.height * c.scale, &c.picture, &c.picture_fbo);
-    ok = ok && target(g, c.width / 4, c.height, &c.luma, &c.luma_fbo);
-    ok = ok && target(g, c.width / 4, c.height / 2, &c.chroma, &c.chroma_fbo);
-    // The program, unless warm_up or a capture before made it in this context.
-    if (ok) program_ns = make_conversion(g, context);
-    Conversion& v = g_conversion;
-    ok = ok && v.context == context && v.program;
-    if (ok) {
-        // This capture's scale, set in the program (its state, restored with the rest below).
-        g.use_program(v.program);
-        g.uniform_int(v.scale_uniform, c.scale);
-        c.program = v.program;
-        c.vertex_array = v.vertex_array;
-        c.chroma_uniform = v.chroma_uniform;
-    }
+    bool ok = c.planes.make(source_width, source_height, c.width, c.height, c.fps);
+    // The programs, unless warm_up or a capture before made them in this context.
+    if (ok) program_ns = make_conversion(context);
+    ok = ok && g_conversion.context == context;
     // The pixel buffers, a plane of one NV12 picture each, read back by the CPU.
     const auto luma_bytes = static_cast<GLsizeiptr>(c.width) * c.height;
     for (Slot& slot : c.slots) {
@@ -505,45 +337,28 @@ void take_picture(Capture& c, Nanos now) {
     for (GLenum s : kSwitches) g.disable(s);
     g.color_mask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     phase(1);
-    // The frame as it goes to the screen, scaled to the stream's size.
-    g.bind_framebuffer(GL_READ_FRAMEBUFFER, 0);
-    g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, c.picture_fbo);
-    g.blit(0, 0, c.source_width, c.source_height, 0, 0, c.width * c.scale, c.height * c.scale, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    // The frame as it goes to the screen, as the stream's two planes.
+    c.planes.draw(g_conversion.maker, 0);
     phase(2);
-    // Its two planes.
-    g.use_program(c.program);
-    g.bind_vertex_array(c.vertex_array);
-    g.active_texture(GL_TEXTURE0);
-    g.bind_texture(GL_TEXTURE_2D, c.picture);
-    g.bind_sampler(0, 0);
-    g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, c.luma_fbo);
-    g.viewport(0, 0, c.width / 4, c.height);
-    g.uniform_int(c.chroma_uniform, 0);
-    g.draw_arrays(GL_TRIANGLES, 0, 3);
-    g.bind_framebuffer(GL_DRAW_FRAMEBUFFER, c.chroma_fbo);
-    g.viewport(0, 0, c.width / 4, c.height / 2);
-    g.uniform_int(c.chroma_uniform, 1);
-    g.draw_arrays(GL_TRIANGLES, 0, 3);
-    phase(3);
     // Each plane into its own buffer of the slot: NV12 once they are put one after the other.
     g.pixel_store(GL_PACK_ALIGNMENT, 4);
     g.pixel_store(GL_PACK_ROW_LENGTH, 0);
     g.pixel_store(GL_PACK_SKIP_ROWS, 0);
     g.pixel_store(GL_PACK_SKIP_PIXELS, 0);
     g.bind_buffer(GL_PIXEL_PACK_BUFFER, slot.buffer);
-    g.bind_framebuffer(GL_READ_FRAMEBUFFER, c.luma_fbo);
+    g.bind_framebuffer(GL_READ_FRAMEBUFFER, c.planes.luma_framebuffer());
     g.read_pixels(0, 0, c.width / 4, c.height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     g.bind_buffer(GL_PIXEL_PACK_BUFFER, slot.chroma_buffer);
-    g.bind_framebuffer(GL_READ_FRAMEBUFFER, c.chroma_fbo);
+    g.bind_framebuffer(GL_READ_FRAMEBUFFER, c.planes.chroma_framebuffer());
     g.read_pixels(0, 0, c.width / 4, c.height / 2, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    phase(4);
+    phase(3);
     slot.fence = g.fence(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    phase(5);
+    phase(4);
     slot.pts = now;
     slot.busy = true;
     c.next_slot = (c.next_slot + 1) % kSlots;
     restore_state(g, saved);
-    phase(6);
+    phase(5);
     c.last_picture = now;
 }
 
