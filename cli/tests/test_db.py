@@ -709,7 +709,7 @@ class DumpTest(Case):
         # The second form: the server's secrets in it by their digests alone (DB-157).
         self.assertEqual(json.loads(lines[0]), {"opendmtq-dump": 2, "schema": VERSION})
         self.assertIn({"table": "Member", "columns": ["rowid", "id", "nickname", "guid", "puid", "udid", "code",
-                                                      "slot_item1", "slot_item2", "slot_item3", "slot_item4"]},
+                                                      "slot_item1", "slot_item2", "slot_item3", "slot_item4", "joined_at"]},
                       [json.loads(line) for line in lines if line.startswith("{")])
         self.assertIn(f"lines in {target}", self.place.said())
         # Nothing of the step's own left beside the backups.

@@ -42,8 +42,8 @@ GIVEN = {
     "signin unlink": ["friend", "Office"], "game lock": ["songs"], "game open": ["1", "songs"], "game close": ["1", "songs"],
     "game rule": ["1", "songs"], "game price": ["1", "100"], "game quest on": ["1"], "game quest off": ["1"], "game quest change": ["1"],
     "game quest remove": ["1"], "game quest done": ["1"], "game quest place": ["weekly"], "game quest order": ["weekly", "1"],
-    "game mail send": ["Hello"], "game mail back": ["1"], "game mail opened": ["1"], "game mail on": ["welcome"], "game mail off": ["welcome"],
-    "game player": ["1"],
+    "game mail send": ["Hello"], "game mail change": ["1", "--days", "3"], "game mail back": ["1"], "game mail remove": ["1"],
+    "game mail opened": ["1"], "game mail on": ["welcome"], "game mail off": ["welcome"], "game player": ["1"],
 }
 # Some once more, with what makes them change something, or ask another server.
 AGAIN = {"host 192.168.1.11": ["host", "192.168.1.11"], "name Friends": ["name", "Friends"], "port 18792": ["port", "18792"],
