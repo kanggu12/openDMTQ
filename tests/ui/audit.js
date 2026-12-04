@@ -3120,7 +3120,7 @@ async function replayFlows(contexts) {
   await phone.close();
 }
 
-// The picture made better on the live page (picture.js, LIVE-81..89). The browser here has no graphics card: as it is, it has to
+// The picture made better on the live page (picture.js, LIVE-81..90). The browser here has no graphics card: as it is, it has to
 // show the video as ever and offer nothing. Told that its processor is one (the flag that asks for a real one taken off, as
 // much time as it wants), it draws, and what it draws is held against the video itself, in every state a viewer can bring it
 // to. The recording's own pictures change all over with every one of them, so that a wrong one cannot pass.
@@ -3156,6 +3156,11 @@ async function pictureFlows(contexts) {
     // Its own time, or the little one a check gives it; begun with the lightest, which a processor can do.
     let made;
     Object.defineProperty(window, 'livePicture', { get: () => made, set: f => { f.patience = +sessionStorage.getItem('patience') || 1000; f.first = () => +sessionStorage.getItem('first') || 1; made = f; } });
+    // When the page got its graphics context, when the video began, and what was asked for before it.
+    const at = window.began = { context: 0, plays: 0 };
+    const how = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (...a) { if (this.id === 'live-canvas') at.context = at.context || performance.now(); return how.apply(this, a); };
+    document.addEventListener('playing', () => { at.plays = at.plays || performance.now(); }, true);
   });
   // What is on the canvas against what the video has, both made small: how far apart a colour is on the average and for
   // the whole picture together, of 255; and whether it lies exactly on the video, with one pixel for one of the screen's.
@@ -3184,6 +3189,9 @@ async function pictureFlows(contexts) {
 
   await open();
   check('LIVE-82 with one, the picture is drawn anew over the video', await drawn(), JSON.stringify(await look()));
+  // A browser's first graphics context stops all it draws for a moment, and that is no moment of the video's.
+  const began = await page.evaluate(() => began);
+  check('LIVE-90 the graphics card is awake before the video begins', began.context > 0 && began.context < began.plays, JSON.stringify(began));
   await still();
   let is = await look();
   check('LIVE-82 the very picture the video has, in its colours, in the screen\'s own pixels', right(is), JSON.stringify(is));
@@ -3217,7 +3225,7 @@ async function pictureFlows(contexts) {
   await pause(1200);
   check('LIVE-84 kept on the device: off, and nothing is fetched', (await look()).mode === 'off' && asked.length === before && await visible(page, '#ctl-pic'));
   await page.keyboard.press('KeyQ');
-  check('LIVE-84 turned on again, it comes', await drawn() && asked.length === before + 1);
+  check('LIVE-84 turned on again, it comes', await drawn() && asked.length > before);
 
   // What a viewer does with the video.
   await still();

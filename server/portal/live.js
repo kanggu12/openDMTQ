@@ -203,9 +203,12 @@ ctlWide.onclick = () => setWide(!watchBox.classList.contains('wide'));
 try { if (localStorage.getItem('opendmtq.wide')) watchBox.classList.add('wide'); } catch (_) { /* No storage here. */ }
 // The picture made better, by the viewer's own graphics card (picture.js): off, standard or sharp, kept on this device.
 // Standard until somebody chooses, but for a browser told to save data: that one is not sent another file. The file comes
-// when a video first plays, the page owes nothing to it, and every reason not to do it leaves the video as it is.
+// with the first video, the page owes nothing to it, and every reason not to do it leaves the video as it is.
 const picBox = el('pic-box'), ctlPic = el('ctl-pic'), picPick = el('pic-pick'), picModes = ['off', 'standard', 'sharp'];
 let picMode = navigator.connection && navigator.connection.saveData ? 'off' : 'standard', picture = null, pictureAsked = false;
+// Settled once the graphics card is awake and the page has its part of it, or will not have it: a video's start waits for it, a
+// moment at most (attach()).
+let pictureAwake = Promise.resolve();
 try { const m = localStorage.getItem('opendmtq.picture'); if (picModes.includes(m)) picMode = m; } catch (_) { /* No storage here. */ }
 // Not where the browser has no WebGL 2 or does not say when a video has its next picture. The key is there once it is known to
 // work here, or to turn it on again.
@@ -214,18 +217,30 @@ picBox.hidden = !canPicture || picMode !== 'off';
 function wantPicture() {
   if (pictureAsked || !canPicture || picMode === 'off' || !attached) return;
   pictureAsked = true;
-  const s = document.createElement('script');
-  s.src = livePage.picture;
-  s.onload = () => {
-    picture = window.livePicture(video, el('live-canvas'));
-    // No graphics card for it here: no choice either.
-    if (picture && !picture.works) picture = null;
-    picBox.hidden = !picture;
-    if (picture) picture.set(picMode);
-  };
-  // It did not come: asked for again when a video plays again.
-  s.onerror = () => { pictureAsked = false; };
-  document.head.append(s);
+  pictureAwake = new Promise(awake => {
+    const load = () => {
+      const s = document.createElement('script');
+      s.src = livePage.picture;
+      s.onload = () => {
+        picture = window.livePicture(video, el('live-canvas'));
+        // No graphics card for it here: no choice either.
+        if (picture && !picture.works) picture = null;
+        picBox.hidden = !picture;
+        if (picture) picture.set(picMode);
+        awake();
+      };
+      // It did not come: asked for again when a video plays again.
+      s.onerror = () => { pictureAsked = false; awake(); };
+      document.head.append(s);
+    };
+    // A browser's first graphics context of a visit takes it a tenth of a second, on a busy computer a whole one. A worker
+    // of the same file asks for it, so that the page does not stand still, and the page's own comes at once after that.
+    // Where there are no such workers the page waits for it itself.
+    try {
+      const w = new Worker(livePage.picture);
+      w.onmessage = w.onerror = () => { w.terminate(); load(); };
+    } catch (_) { load(); }
+  });
 }
 video.addEventListener('playing', wantPicture);
 function setPicture(mode) {
@@ -556,8 +571,10 @@ function attach(key, url) {
       clearTimeout(startTimer);
       const have = video.buffered;
       if (have.length && video.currentTime < have.start(0)) video.currentTime = have.start(0);
-      // Sound starts once the page is done with its own start-up work, so that nothing holds up its first moments.
-      if (window.requestIdleCallback) requestIdleCallback(start, { timeout: 400 }); else start();
+      // Sound starts once the page is done with its own start-up work, so that nothing holds up its first moments: the
+      // graphics card woken up too, which would stop the video's first pictures (a second at most: it goes on without).
+      const mine = hls, go = () => { if (hls === mine) start(); };
+      Promise.race([pictureAwake, new Promise(r => setTimeout(r, 1000))]).then(() => { if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 400 }); else go(); });
     };
     stage.classList.add('waiting');
     startTimer = setTimeout(begin, 6000);
@@ -602,6 +619,8 @@ function attach(key, url) {
     return;
   }
   attached = key;
+  // Before the stream's first piece is here, so that it is done by the time there is enough of it to start.
+  wantPicture();
   goneShown = false;
   lostAt = 0;
   el('live-lost').hidden = true;

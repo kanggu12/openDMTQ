@@ -22,7 +22,11 @@
 // PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
 // THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-window.livePicture = (() => {
+self.livePicture = (() => {
+
+// What is asked of the graphics card's context: no alpha and nothing kept between frames, as little as a canvas can cost; and
+// none at all from the processor (the browser says so by this flag): that would take from the video what it needs.
+const ASKED = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: true };
 
 // ---- The passes, each a small program that draws one picture from others. k: four numbers of its own.
 
@@ -359,9 +363,7 @@ function plan(level, sharp, w, h, W, H, left, top) {
 // that is drawn by the processor, or a browser that does not say when a video has its next picture.
 function livePicture(video, canvas) {
   if (!('requestVideoFrameCallback' in video)) return null;
-  // No alpha and nothing kept between frames, as little as a canvas can cost; and none at all from the processor (the
-  // browser says so by this flag): that would take from the video what it needs.
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: true });
+  const gl = canvas.getContext('webgl2', ASKED);
   if (!gl) return null;
 
   let parallel, timer, half, largest;  // what the browser has beyond WebGL 2 itself, and the widest picture it takes
@@ -418,8 +420,10 @@ function livePicture(video, canvas) {
       made.set(name, { program, ready: false, k: null });
     }
   }
-  // Whether they are all there. Where the browser does not say it without waiting, one at a call, so that the page goes on.
+  // Whether they are all there. To be looked over and used the first time takes each a moment of the page's: a few milliseconds
+  // of it at a call, and where the browser does not say without waiting whether one is there, one at a call.
   function ready(names) {
+    const since = performance.now();
     for (const name of names) {
       const p = made.get(name);
       if (p.ready) continue;
@@ -429,7 +433,7 @@ function livePicture(video, canvas) {
       for (let n = 0; n < 8; n++) { const at = gl.getUniformLocation(p.program, `s${n}`); if (at) gl.uniform1i(at, n); }
       p.k = gl.getUniformLocation(p.program, 'k');
       p.ready = true;
-      if (!parallel) return false;
+      if (!parallel || performance.now() - since > 3) return false;
     }
     return true;
   }
@@ -500,7 +504,7 @@ function livePicture(video, canvas) {
       if (names.some(n => made.get(n).bad)) { if (use === LIGHT) { dead = true; hide(); } else if (use === level) lighter(); return; }
       // Until its programs are there: the level before it goes on where one is on the screen, else the video is seen as it
       // is. This looks again soon, also when it is paused.
-      if (canvas.hidden || use >= drawnLevel) { hide(); soon(30); return; }
+      if (canvas.hidden || use >= drawnLevel) { hide(); soon(12); return; }
     }
     // What this level needs at any other size is made ready now, behind it: going to the full screen waits for nothing.
     if (!whole.has(use)) {
@@ -672,5 +676,13 @@ livePicture.patience = 1;
 // Where it begins: a phone's or a tablet's graphics card has a battery to think of, and a screen that hides most of what the
 // networks add.
 livePicture.first = () => (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches ? LIGHT : FULL);
+// The same file as a worker (live.js starts it so, once, before it loads it into the page): a browser's first context of a visit
+// takes a tenth of a second, in which a page that asked for it stands still. Here nothing stands still, and the page's own comes
+// at once after it.
+if (typeof document === 'undefined') {
+  const gl = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(1, 1).getContext('webgl2', ASKED);
+  if (gl) { gl.getExtension('KHR_parallel_shader_compile'); gl.getExtension('EXT_color_buffer_float'); gl.finish(); }
+  postMessage(!!gl);
+}
 return livePicture;
 })();
