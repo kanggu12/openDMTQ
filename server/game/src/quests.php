@@ -31,16 +31,28 @@ function odq_quests(): array
     });
 }
 
-/* The songs with something that is closed for good (odq_shut()): none without a lock or a quest. */
-function odq_quests_shut(): array
+/*
+ * The quests that are on and can be done with what is closed for good (odq_closed_for_good()), their ids. Among many locks and quests that takes
+ * longer than all else of a save, and it is the same at every request until the owner changes one of them: worked out once and kept by what it is
+ * made of, these rules among it.
+ */
+function odq_quests_open(): array
 {
-    if (!odq_locks() || !odq_quests()) {
-        return [];
+    $quests = odq_quests();
+    $on = array_filter($quests, static fn (array $quest): bool => $quest['on']);
+    ['charts' => $charts, 'fits' => $fits, 'mark' => $mark] = odq_song_index();
+    $sound = static fn (array $shut): array => array_keys(array_filter($on, static fn (array $quest): bool => odq_quest_sound($quest, $charts, $fits, $shut)));
+    if (!$on || !odq_locks()) {
+        return $sound([]);
     }
-    ['charts' => $charts, 'fits' => $fits] = odq_song_index();
-    $closed = static fn (array $given): array => odq_closed_for_good(odq_locks(), odq_quests(), $charts, $fits, $given, time(), odq_game_settings()['start_level']);
-    // What a mail gives as well is asked only where something is closed without it.
-    return odq_shut($closed([]) ? $closed(odq_mails_give()) : [], $charts);
+    $now = time();
+    // A lock that is not on yet or no longer closes nothing: the time matters by which ones those are.
+    $locks = array_filter(odq_locks(), static fn (array $lock): bool => odq_is_time($lock, $now));
+    $given = odq_mails_give();
+    $level = odq_game_settings()['start_level'];
+    $rules = __DIR__ . '/quest_rules.php';
+    return odq_made_for('quests', hash('xxh128', serialize([filemtime($rules), filesize($rules), $mark, $locks, $quests, $given, $level])),
+        static fn (): array => $sound(odq_shut(odq_closed_for_good($locks, $quests, $charts, $fits, $given, $now, $level), $charts)));
 }
 
 /*
@@ -51,13 +63,10 @@ function odq_quests_shut(): array
 function odq_quest_lines(): array
 {
     return OdqOnce::get('quest lines', static function (): array {
-        $index = odq_song_index();
         $of = [];
-        $shut = odq_quests_shut();
-        foreach (odq_quests() as $quest) {
-            if ($quest['on'] && odq_quest_sound($quest, $index['charts'], $index['fits'], $shut)) {
-                $of[$quest['place']][] = $quest;
-            }
+        foreach (odq_quests_open() as $id) {
+            $quest = odq_quests()[$id];
+            $of[$quest['place']][] = $quest;
         }
         $lines = [];
         $now = time();

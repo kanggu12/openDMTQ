@@ -131,21 +131,39 @@ function odq_made_of(string $name, string $path, callable $make, ?callable $whol
         fclose($from);
     }
     if ($file !== null && $made) {
-        // Written whole under another name, then put in place: a request that includes it never reads half of it.
-        @mkdir(dirname($file), 0700, true);
-        $part = $file . '.' . getmypid();
-        if (@file_put_contents($part, '<?php return ' . var_export($made, true) . ';') !== false && @rename($part, $file)) {
-            // Those of earlier files go: one file, one of it.
-            foreach (glob(dirname($file) . '/index-*.php') ?: [] as $old) {
-                if ($old !== $file) {
-                    @unlink($old);
-                }
-            }
-        } else {
-            @unlink($part);
-        }
+        odq_made_keep($file, $made);
     }
     return $made;
+}
+
+/* The same for what is made of what the owner has set: kept under $key, a digest of all $make looks at. */
+function odq_made_for(string $name, string $key, callable $make): array
+{
+    $file = odq_run_dir() . "/$name/index-$key.php";
+    $kept = is_file($file) ? @include $file : null;
+    if (!is_array($kept)) {
+        $kept = $make();
+        odq_made_keep($file, $kept);
+    }
+    return $kept;
+}
+
+/* Puts what was made in its file, in place of those of before in its folder. */
+function odq_made_keep(string $file, array $made): void
+{
+    // Written whole under another name, then put in place: a request that includes it never reads half of it.
+    @mkdir(dirname($file), 0700, true);
+    $part = $file . '.' . getmypid();
+    if (@file_put_contents($part, '<?php return ' . var_export($made, true) . ';') !== false && @rename($part, $file)) {
+        // Those of earlier files go: one file, one of it.
+        foreach (glob(dirname($file) . '/index-*.php') ?: [] as $old) {
+            if ($old !== $file) {
+                @unlink($old);
+            }
+        }
+    } else {
+        @unlink($part);
+    }
 }
 
 /* The server's own certificate authority for HTTPS (ca.crt is offered to phones; the key never leaves). */

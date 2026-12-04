@@ -52,7 +52,7 @@ function odq_song_index(): array
     static $index = null;
     return $index ??= odq_made_of('songs', odq_song_list_path(), 'odq_song_index_of',
         // One kept before the first song was in it is made again, as is one from before the locks and quests.
-        static fn (array $kept): bool => isset($kept['kinds'], $kept['lines'], $kept['songs'], $kept['max'], $kept['charts'], $kept['titles'], $kept['fits']) && array_key_exists('first', $kept));
+        static fn (array $kept): bool => isset($kept['kinds'], $kept['lines'], $kept['songs'], $kept['max'], $kept['charts'], $kept['titles'], $kept['fits'], $kept['mark']) && array_key_exists('first', $kept));
 }
 
 /* That index, worked out from the text of a song list. */
@@ -86,6 +86,8 @@ function odq_song_index_of(string $list): array
         }
     }
     $index['fits'] = odq_chart_fits($index['charts'], $hidden);
+    // Which list this is of, for what is worked out of it and kept as well (quests.php's odq_quests_open()).
+    $index['mark'] = hash('xxh128', $list);
     return $index;
 }
 
