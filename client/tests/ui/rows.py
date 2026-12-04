@@ -192,6 +192,27 @@ def main():
     finally:
         bold.configure(size=size)
 
+    # ---- The Screen page's two cards beside each other: their rows one by one on one line, each name's middle (a switch's row
+    # was lower than a drop-down's, and every row after it stood beside no other).
+    def rows_beside(scale):
+        app.changed("render_scale", scale)
+        app.nav_go("screen")
+        shots.settle(app)
+        cards = {}
+        for widget in shots.widgets_of(app.body.inner):
+            if hasattr(widget, "odq_names") and widget.winfo_ismapped() and widget.control.winfo_ismapped():
+                title = widget.winfo_children()[0]
+                cards.setdefault(str(widget.master.master.master), []).append(
+                    (title.cget("text"), title.winfo_rooty() + title.winfo_height() // 2, widget.winfo_rootx()))
+        frames = next(found for found in cards.values() if found[0][0] == w("screen.vsync"))
+        quality = next(found for found in cards.values() if found[0][0] == w("screen.hd"))
+        if frames[0][2] != quality[0][2] and any(abs(a[1] - b[1]) > 1 for a, b in zip(frames, quality)):
+            problems.append("screen at %s %%: the two cards' rows stand at %r" % (scale, [(a[:2], b[:2]) for a, b in zip(frames, quality)]))
+
+    for scale in ("100", "75"):
+        rows_beside(scale)
+    app.changed("render_scale", "75")
+
     # ---- State rows (widgets.check_line: PLAY's ready check and its server card's sign-in): the words' first line and
     # the value or the way to fix it at the right end stand on one line, with its middle on the lamp's (once a value
     # stood 2 px above its words, 5 px at 200 %).

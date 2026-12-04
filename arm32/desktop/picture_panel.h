@@ -18,8 +18,8 @@ constexpr float kPictureTall = kPanelTop + kTitleRow + kTitleLine + kAfterLine +
 
 // The HD textures' two chips: as wide as each other, whichever word is longer, as high as the equaliser's presets.
 constexpr float kSwitchChip = 52;
-// Reset: a chip beside the colour's title, a little higher than its row (4 over it and under it, its line 4 further down).
-constexpr float kResetWide = 72, kResetTall = kTitleRow + 8;
+// Reset colour, the launcher's own words: a chip beside the colour's title, a little higher than its row (4 over it and under it, its line 4 further down).
+constexpr float kResetWide = 100, kResetTall = kTitleRow + 8;
 
 // The Picture button on the bar at 720 lines, as wide as the Sound button and as far from it as the buttons are apart.
 constexpr float kPictureChipWide = kSoundChipWide;

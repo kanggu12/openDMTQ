@@ -1281,8 +1281,8 @@ void sound_look(Paint& p, const audio::Levels& levels, int hover, int held, int 
 
 // The picture panel's words.
 const wchar_t* picture_name(int c) {
-    static const wchar_t* const en[] = {L"Off", L"On", L"Reset", L"Brightness", L"Contrast", L"Saturation", L"Gamma"};
-    static const wchar_t* const ko[] = {L"끄기", L"켜기", L"초기화", L"밝기", L"대비", L"채도", L"감마"};
+    static const wchar_t* const en[] = {L"Off", L"On", L"Reset colour", L"Brightness", L"Contrast", L"Saturation", L"Gamma"};
+    static const wchar_t* const ko[] = {L"끄기", L"켜기", L"원래 색으로", L"밝기", L"대비", L"채도", L"감마"};
     return c >= 0 && c < kPictureControls ? (g_korean ? ko[c] : en[c]) : L"";
 }
 const wchar_t* hd_word() { return g_korean ? L"고해상도 텍스처" : L"HD textures"; }

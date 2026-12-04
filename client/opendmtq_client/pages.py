@@ -935,15 +935,24 @@ def screen_rows(app, parent):
     rows["upscaler_slot"] = picture.add(shown=v["render_scale"] != "100")
     rows["upscaler"] = widgets.setting_row(
         rows["upscaler_slot"].body, ui, w("screen.upscaler"),
-        lambda p: widgets.Select(p, ui, options, v["upscaler"], lambda kind: setter("upscaler", kind), width=22), " ")
+        lambda p: widgets.Select(p, ui, options, v["upscaler"], lambda kind: setter("upscaler", kind), width=22), " ",
+        hints=[w("screen.upscaler.hint." + kind) for kind in choices.UPSCALER])
     rows["upscaler"].pack(fill="x")
     # The edges smoothed, at any scale; its hint says what the chosen one does.
     options = [(kind, w("screen.aa." + kind)) for kind in choices.ANTI_ALIASING]
     rows["aa"] = widgets.setting_row(
         picture.add().body, ui, w("screen.aa"),
         lambda p: widgets.Select(p, ui, options, v["anti_aliasing"], lambda kind: setter("anti_aliasing", kind),
-                                 width=22), " ")
+                                 width=22), " ", hints=[w("screen.aa.hint." + kind) for kind in choices.ANTI_ALIASING])
     rows["aa"].pack(fill="x")
+    # One height for every row of the two cards, so that those beside each other stand on one line: a switch's as tall as a
+    # drop-down's, and under each the room of the longest of all their hints.
+    both = [row for slot in frames.slots + picture.slots for row in slot.body.winfo_children() if hasattr(row, "odq_names")]
+    said = tuple(dict.fromkeys(text for row in both for text in getattr(row.hint, "odq_texts", (row.hint.cget("text"),))))
+    for row in both:
+        row.rowconfigure(0, minsize=ui.px(CONTROL_TALL))
+        row.hint.configure(anchor="nw")
+        row.hint.odq_texts = said
     # The finished picture's colour, across the page at its foot.
     follow_colour = colour_card(app, parent)
 

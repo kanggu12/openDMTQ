@@ -352,7 +352,7 @@ TEXT = {
     "screen.colour.contrast": ("Contrast", "대비"),
     "screen.colour.saturation": ("Saturation", "채도"),
     "screen.colour.gamma": ("Gamma", "감마"),
-    "screen.colour.reset": ("Reset colour", "원래 색으로 되돌리기"),
+    "screen.colour.reset": ("Reset colour", "원래 색으로"),
     "screen.colour.own": ("The game's own", "게임 그대로"),
     "screen.colour.set": ("As set here", "조절한 화면"),
     "screen.aa": ("Anti-aliasing", "안티에일리어싱"),

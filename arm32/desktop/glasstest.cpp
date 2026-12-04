@@ -281,7 +281,7 @@ int main() {
                         const wchar_t* const word = lang ? (i ? L"켜기" : L"끄기") : (i ? L"On" : L"Off");
                         fits(word, wide(word, Weight::kBold, 13), l.hd_chip[i].w, 8);
                     }
-                    const wchar_t* const reset = lang ? L"초기화" : L"Reset";
+                    const wchar_t* const reset = lang ? L"원래 색으로" : L"Reset colour";
                     fits(reset, wide(reset, Weight::kBold, 13), l.reset.w, 8);
                     const wchar_t* const hd = lang ? L"고해상도 텍스처" : L"HD textures";
                     fits(hd, wide(hd, Weight::kRegular, 14), l.hd_label.w, 0);
