@@ -306,8 +306,21 @@ public:
             retry_at_ = {};
         }
         if (!client_ && Clock::now() >= retry_at_) {
-            if (start(false)) tell("player: WASAPI: sound out again");
-            else retry_at_ = Clock::now() + kRetry;
+            if (start(false)) {
+                tell("player: WASAPI: sound out again");
+                // These frames were made in the last device's periods, and the next ones will be in this one's. Silence before them
+                // makes whole periods of them: 240 frames put into periods of 128 left 112 after each one for as long as all went
+                // well, so that the device had one period in hand where it has two when it is the first. Alone, what was over
+                // waited in front of every later frame.
+                if (const std::size_t over = period_ ? frames % period_ : 0) {
+                    whole_.assign((period_ - over) * kChannels, 0.0f);
+                    whole_.insert(whole_.end(), data, data + frames * kChannels);
+                    data = whole_.data();
+                    frames += period_ - over;
+                }
+            } else {
+                retry_at_ = Clock::now() + kRetry;
+            }
         }
         // No device for now: the mixer's time goes on as if it played.
         if (!client_) return keep_time(frames);
@@ -716,6 +729,8 @@ private:
     // thread at a (re)start, read by the reporter's.
     std::atomic<const char*> mode_key_{"none"};
     std::atomic<double> period_ms_{0};
+    // The first frames for a device that is not the first one (write).
+    std::vector<float> whole_;
     // Alone: the mixer's frames not yet in a whole buffer.
     std::vector<float> pending_;
     int rate_ = 48000;

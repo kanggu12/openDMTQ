@@ -645,12 +645,14 @@ int main(int argc, char** argv) {
             const bool heard = plays_on(*to, 700);
             const bool begins = finds_its_sound(*to);
             const int at_first = to->short_periods.load();
+            // After one period the next is there already, as on a device that is the first.
+            const double in_hand = in_hand_ms(*to, to->rate), wants = to->period_ms;
             to->forget();
             const bool on = plays_on(*to, 1500);
             g_log_ms = 0;
-            std::snprintf(what, sizeof what, "Windows' output changed to %s: %d periods short in the first 0.7 s, then %d of %d in 1.5 s (want one in twenty at most; its clock stood still %d times), as %s",
-                          to->what, at_first, to->short_periods.load(), to->periods.load(), to->late.load(), word(mixer.result(), "mode").c_str());
-            check(heard && begins && on && finds_its_sound(*to), what);
+            std::snprintf(what, sizeof what, "Windows' output changed to %s: %.2f ms in hand after one of its periods (want %.2f), %d periods short in the first 0.7 s, then %d of %d in 1.5 s (want one in twenty at most; its clock stood still %d times), as %s",
+                          to->what, in_hand, wants, at_first, to->short_periods.load(), to->periods.load(), to->late.load(), word(mixer.result(), "mode").c_str());
+            check(heard && in_hand > wants - 0.01 && begins && on && finds_its_sound(*to), what);
         }
     }
     // A device another program has alone, and gives back: shared first, then had alone, whose buffers are whole ones of its own.
