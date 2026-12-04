@@ -69,7 +69,7 @@ The player makes the picture better on the viewer's own graphics card: what the 
 the screen's own size with its lines sharp, where a browser only stretches it. **Picture** in the player's bar, or the q
 key, chooses: **Standard**, which it is until somebody chooses, **Sharp**, or **Off**, the video as it was sent. The
 browser keeps the choice. Colours and brightness stay those of the broadcast. The server has nothing to do with it, and
-the page loads 26 kB more, once. A device that is too slow for all of it does less, or leaves the video as it is, and
+the page loads 27 kB more, once. A device that is too slow for all of it does less, or leaves the video as it is, and
 so do picture in picture, an iPhone's own full screen and a browser without WebGL 2 or a graphics card. A browser told
 to save data starts with it off. The connection details say what is being done.
 

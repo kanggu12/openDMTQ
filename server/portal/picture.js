@@ -4,10 +4,10 @@
 // the screen's own pixels with its edges sharp, where the browser only stretches it. A repair and no filter: colours and
 // brightness stay as they were sent, and where nothing was lost nothing is changed.
 //
-// live.js loads this file when a video first plays and the viewer has not turned it off: livePicture(video, canvas) draws
-// each picture of the video on the canvas that lies over it. The video plays on underneath as ever, so that whenever this
-// steps aside (no graphics card for it, too slow a one, picture in picture, a lost context) hiding the canvas is all it
-// takes, and the viewer has what a browser shows by itself.
+// live.js loads this file with the first video, unless the viewer has turned it off (and as a worker before that: see the
+// end). livePicture(video, canvas) draws each picture of the video on the canvas that lies over it. The video plays on
+// underneath as ever, so that whenever this steps aside (no graphics card for it, too slow a one, too many pictures lost,
+// picture in picture, a lost context) hiding the canvas is all it takes, and the viewer has what a browser shows by itself.
 //
 // What is in it that others made, both under the MIT License:
 //   - the edge-adaptive enlarging and the sharpening come from AMD FidelityFX Super Resolution 1 (EASU and RCAS),
@@ -367,16 +367,19 @@ function livePicture(video, canvas) {
   if (!gl) return null;
 
   let parallel, timer, half, largest;  // what the browser has beyond WebGL 2 itself, and the widest picture it takes
-  let made, pictures, frame, ours;   // the programs by name, the pictures by name, the target, and whether the context is ready
+  let made, pictures, ours;          // the programs by name, the pictures by name, and whether the context is ready
   let mode = 'off', level = FULL;    // what the viewer chose, and how much of it this device does
   let waiting = 0, polling = 0;      // the next picture asked for, and the programs being waited for
   let box = [0, 0], scale = 0;       // the video's box in the screen's own pixels, and how many of them one of the page's has
   let dead = false, lost = 0;        // no graphics card for it here; how often the browser took it away
   let trying = null;                 // a level's first pictures, while the canvas is still out of sight
   const proven = new Set();          // the levels this device has done in time
-  // This second: since when, pictures drawn, those the browser showed that we were too late for, our time of the graphics card's
-  // and of the page's.
-  let second = null, badBefore = false, presented = 0;
+  let second = null, presented = 0;  // this second: pictures drawn, our time of the graphics card's and of the page's
+  let tally = null, worse = 0;       // the stream's pictures and those the viewer got, over some seconds; how often too few
+  let aside = 0, asides = 0;         // the video alone for some seconds, to see what it loses by itself, and how often
+  let calm = true;                   // nothing has happened to it meanwhile
+  let plain = 0, plainAt = -Infinity;  // what it lost then, of one, and when that was
+  const bound = [];                  // what is on the context's places for pictures, so that nothing is said to it twice
   const clocks = [];                 // the graphics card's clock, read a few pictures later
   const fences = [];                 // the pictures it has not finished yet
   let drawnLevel = NONE;             // whose pictures are kept
@@ -390,8 +393,7 @@ function livePicture(video, canvas) {
     timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     half = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     largest = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    made = new Map(); pictures = new Map(); clocks.length = fences.length = 0; trying = null; proven.clear(); whole.clear(); drawnLevel = NONE;
-    frame = gl.createFramebuffer();
+    made = new Map(); pictures = new Map(); clocks.length = fences.length = 0; trying = null; proven.clear(); whole.clear(); drawnLevel = NONE; bound.length = 0;
     gl.bindVertexArray(gl.createVertexArray());
     ours = true;
     // What a pass hands on is finer than eight bits and may be below zero.
@@ -417,7 +419,7 @@ function livePicture(video, canvas) {
         gl.deleteShader(s);
       }
       gl.linkProgram(program);
-      made.set(name, { program, ready: false, k: null });
+      made.set(name, { program, ready: false, k: null, last: [] });
     }
   }
   // Whether they are all there. To be looked over and used the first time takes each a moment of the page's: a few milliseconds
@@ -440,26 +442,44 @@ function livePicture(video, canvas) {
   function picture(name, w, h, format) {
     let t = pictures.get(name);
     if (t && t.w === w && t.h === h) return t;
-    if (t) gl.deleteTexture(t.texture);
-    t = { texture: gl.createTexture(), w, h };
+    if (t) drop(t);
+    t = { texture: gl.createTexture(), w, h, frame: null };
     pictures.set(name, t);
-    gl.bindTexture(gl.TEXTURE_2D, t.texture);
+    bind(0, t);
     if (format) gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
     for (const [what, how] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, what, how);
+    // One that is drawn has a target of its own, made once: to change what a target draws has the browser look it all over again.
+    if (format) {
+      t.frame = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.frame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.texture, 0);
+    }
     return t;
+  }
+  function drop(t) {
+    bound.forEach((x, n) => { if (x === t) bound[n] = null; });
+    if (t.frame) gl.deleteFramebuffer(t.frame);
+    gl.deleteTexture(t.texture);
+  }
+  // A picture onto a place, where it is not there already.
+  function bind(place, t) {
+    if (bound[place] === t) return;
+    bound[place] = t;
+    gl.activeTexture(gl.TEXTURE0 + place);
+    gl.bindTexture(gl.TEXTURE_2D, t.texture);
   }
 
   // ---- when it draws
   // A hidden page, a video in a window of its own or in an iPhone's own full screen, or one as small as a stamp: the browser's
   // own picture is the right one, and nothing is done.
   function wanted() {
-    return mode !== 'off' && level > NONE && !dead && ours && !document.hidden && !video.hidden && document.pictureInPictureElement !== video
+    return mode !== 'off' && level > NONE && !aside && !dead && ours && !document.hidden && !video.hidden && document.pictureInPictureElement !== video
       && !video.webkitDisplayingFullscreen && box[0] > 0 && video.videoWidth > 0 && box[0] * 5 > video.videoWidth;
   }
   function hide() {
     canvas.hidden = true;
     state.level = 'off';
-    second = null; presented = 0; badBefore = false;
+    second = null; presented = 0; tally = null; worse = 0;
   }
   // Ask for the video's next picture, once.
   function next() {
@@ -476,17 +496,17 @@ function livePicture(video, canvas) {
     // The time from one picture to the next, at the speed it plays (a picture the stream left out makes it no longer).
     if (presented && !gap && about.mediaTime > at) every = Math.min(50, Math.max(7, 0.8 * every + 0.2 * (about.mediaTime - at) * 1000 / (video.playbackRate || 1)));
     presented = about.presentedFrames; at = about.mediaTime;
-    draw(gap);
+    draw(gap, true);
   }
   // The picture on the screen again, from the video as it stands: at another size, in another mode, after a pause. Without a
   // picture yet, or with one on the way, that one will do it.
   function again() {
     if (!wanted()) { hide(); return; }
     next();
-    if (video.readyState >= 2 && !video.seeking) draw(0);
+    if (video.readyState >= 2 && !video.seeking) draw(0, false);
   }
 
-  function draw(gap) {
+  function draw(gap, fresh) {
     const w = video.videoWidth, h = video.videoHeight;
     // The picture's place in the box, in the screen's own pixels: all of it, but for a full screen of another shape, with
     // black beside or above, as the browser does. At most as many pixels as a 4K screen has; a larger one enlarges the canvas.
@@ -523,19 +543,16 @@ function livePicture(video, canvas) {
     let clock = null;
     if (timer && clocks.length < 8) { clock = gl.createQuery(); gl.beginQuery(timer.TIME_ELAPSED_EXT, clock); }
     // The video's picture, its colours made by the browser as it makes them for the screen.
-    gl.activeTexture(gl.TEXTURE0);
     const t = picture('video', w, h, 0);
-    gl.bindTexture(gl.TEXTURE_2D, t.texture);
+    bound[0] = null; bind(0, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, video);
     for (const [name, reads, writes, sw, sh, k] of steps) {
       const p = made.get(name);
       gl.useProgram(p.program);
-      gl.uniform4f(p.k, k[0] || 0, k[1] || 0, k[2] || 0, k[3] || 0);
+      if (p.last.length !== k.length || k.some((x, n) => x !== p.last[n])) { gl.uniform4f(p.k, k[0] || 0, k[1] || 0, k[2] || 0, k[3] || 0); p.last = k; }
       if (writes) {
-        gl.activeTexture(gl.TEXTURE0);
         const to = picture(writes, sw, sh, gl.RGBA16F);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to.texture, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, to.frame);
         // What was there before is not read: cleared, a phone's graphics card need not fetch it. (To give it up unread, by
         // invalidateFramebuffer, left the first picture of a new size black in some browsers.)
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -545,10 +562,9 @@ function livePicture(video, canvas) {
         if (W < bw || H < bh) { gl.viewport(0, 0, bw, bh); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
         gl.viewport(left, top, sw, sh);
       }
-      reads.forEach((from, n) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, pictures.get(from).texture); });
+      // (What a program reads is put on its places every time, so that the picture it draws is on none of them.)
+      reads.forEach((from, n) => bind(n, pictures.get(from)));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      // None of them stays bound: a picture may not be read while it is written.
-      reads.forEach((from, n) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, null); });
     }
     if (clock) { gl.endQuery(timer.TIME_ELAPSED_EXT); clocks.push([clock, trying ? trying.n : 9]); }
     fences.push(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0));
@@ -561,10 +577,11 @@ function livePicture(video, canvas) {
       state.drawn++;
     }
     judge(performance.now() - began, gap, false);
+    if (fresh && !trying && !canvas.hidden) weigh(performance.now());
   }
   // All of the graphics card's memory back.
   function forget() {
-    for (const t of pictures.values()) gl.deleteTexture(t.texture);
+    for (const t of pictures.values()) drop(t);
     pictures.clear();
     drawnLevel = NONE;
   }
@@ -581,10 +598,10 @@ function livePicture(video, canvas) {
   }
   // Look again in a while, once.
   function soon(ms) { if (!polling) polling = setTimeout(() => { polling = 0; again(); }, ms); }
-  function lighter() {
+  function lighter(to = level - 1) {
     proven.delete(level);
-    level--;
-    trying = null; second = null; badBefore = false;
+    level = to;
+    trying = null; second = null; tally = null; worse = 0;
     if (level === NONE) { hide(); forget(); } else again();
   }
   // After each picture: what it took, by the graphics card's own clock where the browser lets it be read, else by whether it
@@ -615,27 +632,56 @@ function livePicture(video, canvas) {
       } else if (video.paused) soon(16);
       return;
     }
-    if (!second || now - second.since > 4000) second = { since: now, n: 0, missed: 0, late: 0, page: 0, card: 0, cards: 0 };
+    if (!second || now - second.since > 4000) second = { since: now, n: 0, late: 0, page: 0, card: 0, cards: 0 };
     const s = second;
-    s.n++; s.missed += gap; s.page += ms; s.late += late ? 1 : 0;
+    s.n++; s.page += ms; s.late += late ? 1 : 0;
     for (const x of got) { s.card += x; s.cards++; }
     if (now - s.since < 1000 || s.n < 8) return;
     second = null;
     const card = s.cards ? s.card / s.cards : 0;
     state.cost = Math.max(card, s.page / s.n);
-    // Too long, or behind: a second of it is enough. Pictures missed can be the page's own doing (a list drawn anew), or a screen's
-    // that shows fewer than there are: only when it is every third, for two seconds, at the video's own speed, and never where
-    // the clock says that we take little.
-    const some = s.missed > 0.3 * (s.n + s.missed) * livePicture.patience && video.playbackRate <= 1 && (!card || state.cost > 0.5 * allowed());
-    if (card > allowed() || s.page / s.n > allowedPage() || s.late > 0.1 * s.n * livePicture.patience || (some && badBefore)) { lighter(); return; }
-    badBefore = some;
+    // Too long, or behind: a second of it is enough.
+    if (card > allowed() || s.page / s.n > allowedPage() || s.late > 0.1 * s.n * livePicture.patience) lighter();
+  }
+  // What a viewer gets of the stream's pictures, by the browser's own count of them over some seconds: ours may be quick enough
+  // each, and a busy processor still lose some on the way to the screen. Too few twice in a row, or far too few once, and for as
+  // long again the video is seen alone: a screen slower than the stream, or a computer busy with something else, loses as many
+  // without us. Where it does better alone, it has the screen to itself from then on. (A lighter level is no help there: what
+  // such a processor has no time for is the picture's way from the video to the graphics card, and that is the same for all.)
+  function count() {
+    const q = video.getVideoPlaybackQuality && video.getVideoPlaybackQuality();
+    return q && q.totalVideoFrames ? [q.totalVideoFrames, q.droppedVideoFrames] : null;
+  }
+  function weigh(now) {
+    if (!tally) { const q = count(); tally = q && { since: now, total: q[0], n: 0 }; return; }
+    tally.n++;
+    if (now - tally.since < livePicture.during) return;
+    const q = count(), total = q ? q[0] - tally.total : 0, lost = 1 - tally.n / total, known = now - plainAt < 60000 * asides;
+    tally = null;
+    if (total < 40 || video.playbackRate > 1) return;
+    const more = lost - (known ? plain : 0);
+    worse = more < livePicture.losing ? 0 : worse + (more < 4 * livePicture.losing ? 1 : 2);
+    if (worse < 2) return;
+    worse = 0;
+    if (known) { lighter(NONE); return; }
+    asides++; calm = true;
+    aside = setTimeout(() => {
+      const z = count(), all = z ? z[0] - q[0] : 0;
+      aside = 0;
+      if (calm && all >= 40) {
+        plain = (z[1] - q[1]) / all; plainAt = performance.now();
+        if (lost > plain + 0.75 * livePicture.losing) { lighter(NONE); return; }
+      }
+      again();
+    }, livePicture.during);
+    hide();
   }
 
   // ---- what happens around it
-  for (const type of ['loadeddata', 'playing', 'pause', 'seeked', 'resize', 'leavepictureinpicture', 'webkitendfullscreen']) video.addEventListener(type, () => { presented = 0; second = null; again(); });
+  for (const type of ['loadeddata', 'playing', 'pause', 'seeked', 'resize', 'leavepictureinpicture', 'webkitendfullscreen']) video.addEventListener(type, () => { presented = 0; second = null; tally = null; calm = false; again(); });
   for (const type of ['enterpictureinpicture', 'webkitbeginfullscreen', 'emptied']) video.addEventListener(type, hide);
   video.addEventListener('emptied', forget);
-  document.addEventListener('visibilitychange', () => { presented = 0; second = null; again(); });
+  document.addEventListener('visibilitychange', () => { presented = 0; second = null; tally = null; calm = false; again(); });
   // The box in the screen's own pixels, as the browser tells them; where it does not (Safari), or has not heard yet that the
   // window is on a screen of another scale, from the page's, to the nearest pixel edges.
   const sized = list => {
@@ -663,7 +709,8 @@ function livePicture(video, canvas) {
       if (to !== mode && mode !== 'off' && level > NONE) { mode = to; again(); return; }
       mode = to;
       level = livePicture.first();
-      trying = null;
+      trying = null; tally = null; worse = 0; asides = 0; plainAt = -Infinity;
+      clearTimeout(aside); aside = 0;
       // Off, the graphics card's memory is the page's no more.
       if (mode === 'off') forget();
       again();
@@ -673,6 +720,9 @@ function livePicture(video, canvas) {
 // How many times more than its share of the time a picture may take: a check on a computer without a graphics card sets it
 // otherwise.
 livePicture.patience = 1;
+// How many of the stream's pictures, of one, a viewer may lose to us, and over how long that is counted.
+livePicture.losing = 0.04;
+livePicture.during = 4000;
 // Where it begins: a phone's or a tablet's graphics card has a battery to think of, and a screen that hides most of what the
 // networks add.
 livePicture.first = () => (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches ? LIGHT : FULL);

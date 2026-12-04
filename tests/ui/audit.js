@@ -3120,7 +3120,7 @@ async function replayFlows(contexts) {
   await phone.close();
 }
 
-// The picture made better on the live page (picture.js, LIVE-81..90). The browser here has no graphics card: as it is, it has to
+// The picture made better on the live page (picture.js, LIVE-81..91). The browser here has no graphics card: as it is, it has to
 // show the video as ever and offer nothing. Told that its processor is one (the flag that asks for a real one taken off, as
 // much time as it wants), it draws, and what it draws is held against the video itself, in every state a viewer can bring it
 // to. The recording's own pictures change all over with every one of them, so that a wrong one cannot pass.
@@ -3155,7 +3155,7 @@ async function pictureFlows(contexts) {
     };
     // Its own time, or the little one a check gives it; begun with the lightest, which a processor can do.
     let made;
-    Object.defineProperty(window, 'livePicture', { get: () => made, set: f => { f.patience = +sessionStorage.getItem('patience') || 1000; f.first = () => +sessionStorage.getItem('first') || 1; made = f; } });
+    Object.defineProperty(window, 'livePicture', { get: () => made, set: f => { f.patience = +sessionStorage.getItem('patience') || 1000; f.losing = +sessionStorage.getItem('losing') || 9; f.during = 1000; f.first = () => +sessionStorage.getItem('first') || 1; made = f; } });
     // When the page got its graphics context, when the video began, and what was asked for before it.
     const at = window.began = { context: 0, plays: 0 };
     const how = HTMLCanvasElement.prototype.getContext;
@@ -3313,6 +3313,25 @@ async function pictureFlows(contexts) {
   is = await look();
   check('LIVE-89 too slow: the video as ever, and it plays on', is.hidden && !is.paused && is.mode === 'standard' && await page.$eval('#live-video', e => e.currentTime > 5), JSON.stringify(is));
   await page.evaluate(() => { sessionStorage.removeItem('patience'); sessionStorage.removeItem('first'); localStorage.removeItem('opendmtq.picture'); });
+
+  // A device quick enough for each picture that still loses many of them. The browser's count of them is given here: far more
+  // than can be drawn, of which the video by itself loses none, and then as many as are lost with ours.
+  const counted = lost => page.evaluate(lost => { video.getVideoPlaybackQuality = () => ({ totalVideoFrames: Math.round(video.currentTime * 1000), droppedVideoFrames: Math.round(video.currentTime * 1000 * lost) }); }, lost);
+  await page.evaluate(() => { sessionStorage.setItem('losing', '0.04'); });
+  await open();
+  await drawn();
+  await counted(1);
+  const alone = await page.waitForFunction(() => el('live-canvas').hidden, { timeout: 15000 }).then(() => true, () => false);
+  check('LIVE-91 pictures lost: the video by itself for a moment; as many lost by it, ours is back', alone && await drawn() && !(await look()).paused);
+  await pause(4000);
+  check('LIVE-91 and stays', !(await look()).hidden);
+  await open();
+  await drawn();
+  await counted(0);
+  await pause(7000);
+  is = await look();
+  check('LIVE-91 none lost by it: the video has the screen to itself, and the choice stays', is.hidden && !is.paused && is.mode === 'standard', JSON.stringify(is));
+  await page.evaluate(() => { sessionStorage.removeItem('losing'); });
 
   // A browser told to save data: off until the viewer turns it on.
   await page.evaluateOnNewDocument(() => { Object.defineProperty(Navigator.prototype, 'connection', { configurable: true, get: () => ({ saveData: true }) }); });

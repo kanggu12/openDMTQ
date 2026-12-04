@@ -1714,9 +1714,11 @@ The first level does all of it, the second has a smaller network, the third none
 A level shows only once the device has done a picture of it in time: under 45% of the time a picture has, at most 10 ms,
 by the graphics card's own clock where the browser gives one, else by whether the card keeps up, and a quarter of that
 time, at most 5 ms, of the page's. A level that takes longer for a second gives way to the next, and the last to the video
-itself, until the page is opened again or the viewer chooses anew. The video plays on under the canvas all the while; with
-the canvas hidden the viewer has what the browser shows by itself, as in picture in picture, in a hidden tab, or when the
-browser takes the graphics card away.
+itself, until the page is opened again or the viewer chooses anew. Pictures that a viewer loses are counted too: where
+more than 4% of the stream's were not drawn for eight seconds (or more than 16% for four), the video is shown alone for
+four, and if it loses fewer by itself it stays alone. The video plays on under the canvas all the while; with the canvas
+hidden the viewer has what the browser shows by itself, as in picture in picture, in a hidden tab, or when the browser
+takes the graphics card away.
 
 The site's pages name its stylesheet, scripts and icon with their versions (`style.css?v=<the file's time>`), and its
 fonts and hls.js have theirs in their names: browsers keep all of them for a year without asking again, and an
