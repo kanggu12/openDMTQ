@@ -105,6 +105,7 @@ class Workshop:
             mock.patch.object(patch_apk, "patch_label", return_value="TECHNIKA Q (test)"),
             mock.patch.object(patch_apk, "patch_package"),
             mock.patch.object(patch_apk, "patch_target"),
+            mock.patch.object(patch_apk, "patch_entries"),
             mock.patch.object(patch_apk.qr, "write", create=True),
             mock.patch.object(builder, "OUT", self.path("out")),
             # The installer for Windows only where a test puts one, and no release to fetch it from: no test reaches the
@@ -802,6 +803,40 @@ class CodeEditTest(unittest.TestCase):
             before, after = arm_words(old), arm_words(new)
             self.assertEqual([i for i, w in enumerate(before) if after[i] != w], [1], version)
             self.assertEqual((before[1], after[1], after[-1] >> 24), (0xE3A03001, 0xE3A03002, 0xEB), version)
+
+    def test_what_told_others_of_the_player_returns_before_it_says_a_word(self):
+        # Each method's own first words, run: back to its caller at once, with nothing called and the registers as they were.
+        edits = dict(patch_apk.IL2CPP_EDITS)
+        for what, places in (("nobody is told of a start, a sign-in or a purchase", 6), ("nobody is told of a screen, a song or an error", 6),
+                             ("no advertising is started or fetched", 3), ("the second reporter keeps and sends nothing", 1)):
+            for version, parts in edits[what].items():
+                for at, old, new in parts[:places]:
+                    # It is a method's start: it saved registers with where to return to, then set its frame.
+                    saved, frame = arm_words(old)
+                    self.assertEqual((saved & 0xFFFF4000, frame & 0xFFFFFF00), (0xE92D4000, 0xE28DB000), f"{what} ({version})")
+                    run = ArmRun(new, at, {}, r0=1, r1=2, r2=3, r3=4)
+                    self.assertEqual((run.left, run.calls, run.stack, run.r[:4]), (ArmRun.RETURN, [], [], [1, 2, 3, 4]), f"{what} ({version})")
+                    self.assertEqual(arm_words(new)[1], frame)
+                # Only the advertising's and the second reporter's edits have more.
+                self.assertEqual(len(parts) - places, {3: 1, 1: 2}.get(places, 0), f"{what} ({version})")
+
+    def test_the_page_that_shows_an_advertisement_shows_the_games_own_video(self):
+        # The page calls one of two methods, next to each other and alike (0xb4 bytes each): the first asks the network and waits for
+        # its answer, the second plays the video that is in the game.
+        for version, parts in dict(patch_apk.IL2CPP_EDITS)["no advertising is started or fetched"].items():
+            at, old, new = parts[-1]
+            asked, plays = ArmRun(old, at, {}).calls[0], ArmRun(new, at, {}).calls[0]
+            self.assertEqual(plays - asked, 0xB4, version)
+
+    def test_the_second_reporter_looks_for_no_files_and_starts_nothing(self):
+        for version, parts in dict(patch_apk.IL2CPP_EDITS)["the second reporter keeps and sends nothing"].items():
+            _, (_, looked, looks), (_, called, calls) = parts
+            # Past the files whatever its setting says: a branch if equal (0x0a) becomes one for always (0xea), to the same place.
+            self.assertEqual([hex(w) for w in arm_words(looks)], ["0xe5d40021", "0xe3500000", hex(arm_words(looked)[2] | 0xE0000000)], version)
+            self.assertEqual(arm_words(looked)[2] >> 24, 0x0A, version)
+            # Its other half's start, a call with three things given, becomes nothing (mov r0, r0); the words around it stay.
+            self.assertEqual((arm_words(called)[1] >> 24, arm_words(calls)[1]), (0xEB, 0xE1A00000), version)
+            self.assertEqual((arm_words(called)[0], arm_words(called)[2]), (arm_words(calls)[0], arm_words(calls)[2]), version)
 
     def test_the_pause_button_waits_until_the_song_runs(self):
         # The button's method in both versions, run word by word: the scene (r0), what is loaded for it, the part that plays, its state.

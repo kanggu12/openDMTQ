@@ -123,9 +123,10 @@ release's images carry them, and the Windows bundle the runtime and the installe
 a newer launcher, and the same releases when its server hands out none, at each start, every six hours while it is
 open and when **Check for updates** is pressed, and nothing else on its own. Messages go to Discord or Slack only
 through webhooks the owner adds on the admin pages' **Notices** page. `./opendmtq doctor` on a server reachable from the
-internet asks check-host.net to open its page from outside, which tells that site the server's address. The game's own
-app, and Android, also look up a few Google and ad addresses; the game plays the same without them
-([without internet](closed-network.md)).
+internet asks check-host.net to open its page from outside, which tells that site the server's address.
+What the game's makers had put in to count its players and to advertise does not start in the app the server builds.
+Android looks up a few of Google's addresses by itself, with the game or without it, and the game plays the same
+[without internet](closed-network.md).
 
 ## The project
 

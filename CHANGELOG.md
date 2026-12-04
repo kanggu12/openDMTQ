@@ -35,6 +35,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - **Start a new season** on the Server page (`./opendmtq delete-data database`; before, **Players, scores and accounts**)
   deletes the players with their records and the site's accounts, and nothing the owner set up. Before, the chats' webhooks,
   the broadcasts' settings and what new players start with went too.
+- The game on a phone speaks to its server alone: what its makers had put in to count and advertise no longer starts, and when
+  the game ends by an error it sends no report to anybody. A phone has this with the app an updated server builds.
 
 ### Fixed
 
@@ -69,7 +71,6 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - When the server's answer to START was lost on its way, RETRY and CLOSE took no tap and the game had to be ended, in both
   versions of the client. RETRY now begins the song. An updated server builds the app again, and both fixes work in phones
   once they have it.
-- When the game ends by an error it sends no report to anybody.
 - Where new players begin at a low level with no MAX POINT, a player's first achievements were missing from the result screen.
   They are shown like any other.
 - On Windows a setting changed in the PC client and one changed in the running game in the same moment could lose each other,

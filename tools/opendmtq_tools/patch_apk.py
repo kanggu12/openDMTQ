@@ -6,7 +6,8 @@ The client reaches its backend through two layers:
 
 Both are rewritten to http://HOST. The game keeps to plain HTTP: it would not trust the certificate
 of the server's own authority (the HTTPS on the same port is for browsers). The manifest allows
-cleartext HTTP, so the phone needs no hosts app, proxy or certificate.
+cleartext HTTP, so the phone needs no hosts app, proxy or certificate. What the game's makers had put in to count its
+players and to advertise no longer starts (patch_entries, IL2CPP_EDITS): the app speaks to its server alone.
 Besides the addresses, a few edits to the SDK, the game code, the game's screens and its words take out what is of
 no use on this server (smali_edits, IL2CPP_EDITS, ASSET_EDITS, patch_words). What the client calls its servers, its
 package, its SDK's code and its screens' objects is read from client_marks, which keeps them encoded: this file says
@@ -172,6 +173,20 @@ def patch_target(path):
             f.write(axml.set_plain_flag(data, "base-config", "cleartextTrafficPermitted"))
 
 
+def patch_entries(path):
+    """The manifest without what Android starts by itself for what the game's makers had put in to count its players, to send
+    them messages and to show them advertisements (client_marks.QUIET_ENTRIES): one of them ran before the game's own first
+    line, at every start. Returns how many there were."""
+    with open(path, "rb") as f:
+        data = f.read()
+    names = set(client_marks.QUIET_ENTRIES)
+    found = len([name for name in axml.entries(data) if name in names])
+    log(f"  entries   {found}x what Android started for others than this server")
+    with open(path, "wb") as f:
+        f.write(axml.take_out(data, names))
+    return found
+
+
 def runtime_version():
     """Version of the runtime bundle the next build would add, or None without one."""
     try:
@@ -319,9 +334,10 @@ def smali_roles():
     whose sign-in goes straight to the guest login (Google Play Games' cannot succeed for a re-signed app and only put up
     Google's screens at every start before the same guest login), which opens no Play Games screen after OPTION > Google
     Play log out, which leaves the clipboard alone (at every sign-in the game read it for a token an older edition of the
-    game left there, took whatever text it found for one and emptied it, and Android 13 and later said so), and which
+    game left there, took whatever text it found for one and emptied it, and Android 13 and later said so), which
     asks Google Play for no local prices of the game's paid items at every start (its screen for that turned the display
-    for a moment; nothing is sold through this server)."""
+    for a moment; nothing is sold through this server), and which asks for no address to send push messages to, nor
+    follows or leaves any (it goes on as on a phone without Google's services)."""
     return [edit[0] for edit in ENGINE_EDITS] + [edit[0] for edit in client_marks.SDK_EDITS]
 
 
@@ -440,6 +456,12 @@ def _partner_gauge(at, done, addon, table, my, worn, partner, has, has_info, ite
     put("081090e5 040a90ed 030051e3 080a890d 020051e3 0a270d03 232c4303 102a010e 010a200e 090a890d")
     put("0000e0e3 280089e5")
     return code + arm_branch(at + len(code), addon)
+
+
+def _returns_at_once(*places):
+    """The parts of an edit that make methods with no result return before they do anything (bx lr in place of their first
+    word): each the method's start and its first two words, in which it saves registers and sets its frame."""
+    return [(at, bytes.fromhex(words), bytes.fromhex("1eff2fe1") + bytes.fromhex(words)[4:]) for at, words in places]
 
 
 # Code edits in the game's libil2cpp.so: (what it does, {client version: [(offset, bytes there now, bytes to write)]}).
@@ -584,6 +606,51 @@ IL2CPP_EDITS = [
                    bytes.fromhex("0500a0e1 0230a0e3 0c108de5 0810a0e1 10908de5 8a480eeb"))],
         "1.3.5": [(0xB384A8, bytes.fromhex("0500a0e1 0130a0e3 0c108de5 0810a0e1 10908de5 068809eb"),
                    bytes.fromhex("0500a0e1 0230a0e3 0c108de5 0810a0e1 10908de5 068809eb"))],
+    }),
+    # What the game's makers had put in to count its players told its maker of every start, of the player's number at every sign-in and
+    # of what was bought. Its start in the first scene, the four calls the game makes to it and the one call of its own that a page
+    # makes by itself now return at once. None of them has an answer.
+    ("nobody is told of a start, a sign-in or a purchase", {
+        "1.3.4": _returns_at_once((0xFD9454, "704c2de9 10b08de2"), (0xFD9958, "30482de9 08b08de2"),
+                                  (0xFD9A10, "f04b2de9 18b08de2"), (0xFD9BCC, "f0482de9 10b08de2"),
+                                  (0xFD9D6C, "704c2de9 10b08de2"), (0xFD7400, "f04f2de9 1cb08de2")),
+        "1.3.5": _returns_at_once((0x101D020, "704c2de9 10b08de2"), (0x101D524, "30482de9 08b08de2"),
+                                  (0x101D5DC, "f04b2de9 18b08de2"), (0x101D798, "f0482de9 10b08de2"),
+                                  (0x101D938, "704c2de9 10b08de2"), (0x101AFCC, "f04f2de9 1cb08de2")),
+    }),
+    # The second one counted the screens, the songs and the errors of the network, and asked for an address to send push messages to.
+    # Its class's own start (which starts all the rest), its three calls for an event and the one for a screen, and the start of the
+    # messages in the first scene return at once. The last one's two listeners only wrote a line to the log.
+    ("nobody is told of a screen, a song or an error", {
+        "1.3.4": _returns_at_once((0x1017728, "30482de9 08b08de2"), (0x10177E4, "f04d2de9 18b08de2"),
+                                  (0x1017A68, "f0482de9 10b08de2"), (0x1017CE8, "704c2de9 10b08de2"),
+                                  (0x1017F18, "f0482de9 10b08de2"), (0xB89928, "f0482de9 10b08de2")),
+        "1.3.5": _returns_at_once((0x105E1AC, "30482de9 08b08de2"), (0x105E268, "f04d2de9 18b08de2"),
+                                  (0x105E4EC, "f0482de9 10b08de2"), (0x105E76C, "704c2de9 10b08de2"),
+                                  (0x105E99C, "f0482de9 10b08de2"), (0xBF35A8, "f0482de9 10b08de2")),
+    }),
+    # The third was an advertising network, with two more behind it. It was started with the game and fetched its videos at each result
+    # and at a press on the list's free songs; those three return at once. The page that shows one waits for the network's
+    # answer, so it takes the game's other way: the video that is in the game, for when the network had none, and then the same
+    # end (the call goes to the method after it, with the same two things given).
+    ("no advertising is started or fetched", {
+        "1.3.4": _returns_at_once((0xFDBA88, "30482de9 08b08de2"), (0xFDBF90, "30482de9 08b08de2"),
+                                  (0xFDC0B4, "30482de9 08b08de2")) + [
+            (0xE8CA3C, bytes.fromhex("170000eb"), arm_branch(0xE8CA3C, 0xE8CB54, link=True))],
+        "1.3.5": _returns_at_once((0x101F654, "30482de9 08b08de2"), (0x101FB5C, "30482de9 08b08de2"),
+                                  (0x101FC80, "30482de9 08b08de2")) + [
+            (0xED1904, bytes.fromhex("170000eb"), arm_branch(0xED1904, 0xED1A1C, link=True))],
+    }),
+    # A second reporter wrote each error to a file and sent the files at the next start, with the start itself, to a service that
+    # is gone. It no longer writes one (its writing returns at once), looks for none at its start (the branch past them is always
+    # taken) and no longer starts its other half (the call becomes mov r0, r0). It still ends the game after an error, as before.
+    ("the second reporter keeps and sends nothing", {
+        "1.3.4": _returns_at_once((0xB9B7F8, "f04f2de9 1cb08de2")) + [
+            (0xB967B8, bytes.fromhex("2100d4e5 000050e3 2100000a"), bytes.fromhex("2100d4e5 000050e3 210000ea")),
+            (0xB96CA0, bytes.fromhex("001091e5 f80104eb 74009fe5"), bytes.fromhex("001091e5 0000a0e1 74009fe5"))],
+        "1.3.5": _returns_at_once((0xC05F78, "f04f2de9 1cb08de2")) + [
+            (0xC00F38, bytes.fromhex("2100d4e5 000050e3 2100000a"), bytes.fromhex("2100d4e5 000050e3 210000ea")),
+            (0xC01420, bytes.fromhex("001091e5 7d6b04eb 74009fe5"), bytes.fromhex("001091e5 0000a0e1 74009fe5"))],
     }),
 ] + goal_edits.GOAL_EDITS
 
@@ -1323,6 +1390,7 @@ def build(args, host, out_dir):
         patch_words(src)
         label = patch_label(os.path.join(src, "AndroidManifest.xml"), host)
         patch_target(os.path.join(src, "AndroidManifest.xml"))
+        patch_entries(os.path.join(src, "AndroidManifest.xml"))
         package = package_id(keystore_sha256())
         patch_package(src, package)
 

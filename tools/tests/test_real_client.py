@@ -1,16 +1,21 @@
 """Every edit of the patcher against the real clients: its code bytes are where the patcher expects them in the client's
-version, its settings are in their objects, and every object it hides or moves exists in that screen. The game is not in
-this repository, so this only runs where a client is named: OPENDMTQ_BASE_APK, the one tests/qa.sh finds in data/apk/base,
+version, its settings are in their objects, and every object it hides or moves exists in that screen. Then the app itself,
+built from each and read again: what was to be in it is, and what was to go is gone. The game is not in this repository, so this only runs where a client is named: OPENDMTQ_BASE_APK, the one tests/qa.sh finds in data/apk/base,
 and every APK in the folder OPENDMTQ_CLIENTS (tests/qa.sh: CLIENTS=<folder>), other versions or copies changed for another
 server. Each test runs per client, in a subtest of its own, so that one client's failure does not hide another's."""
 
+import contextlib
+import io
 import os
 import re
 import struct
+import subprocess
+import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
-from opendmtq_tools import axml, patch_apk, unity_assets
+from opendmtq_tools import axml, client_marks, patch_apk, unity_assets
 
 # Where the player keeps the places it reaches the game's code at (arm32/desktop/keyplay.cpp reads them).
 KEYBOARD_PLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "arm32", "desktop", "keyboard_play.h")
@@ -64,6 +69,18 @@ class RealClientTest(unittest.TestCase):
                     for offset, old, new in versions[version]:
                         self.assertEqual(code[offset:offset + len(old)], old, what)
                         self.assertEqual(len(old), len(new), what)
+
+    def test_what_android_starts_for_others_is_found_and_goes(self):
+        for path, apk in self.apks.items():
+            with self.subTest(client=os.path.basename(path)):
+                manifest = apk.read("AndroidManifest.xml")
+                before, after = axml.entries(manifest), axml.entries(axml.take_out(manifest, set(client_marks.QUIET_ENTRIES)))
+                # Each is there, once, and what is left is the rest in its order.
+                self.assertEqual(sorted(name for name in before if name in client_marks.QUIET_ENTRIES), sorted(client_marks.QUIET_ENTRIES))
+                self.assertEqual(after, [name for name in before if name not in client_marks.QUIET_ENTRIES])
+                # Nothing of those who count and advertise is among the rest, under another name of theirs.
+                theirs = {name.rpartition(".")[0] for name in client_marks.QUIET_ENTRIES}
+                self.assertFalse([name for name in after if name.rpartition(".")[0] in theirs])
 
     def test_keyboard_plays_table_has_the_clients_own_version_and_its_methods_places(self):
         # WIN-601: the player for Windows reaches the game's input at places of its code that are each version's own
@@ -173,6 +190,42 @@ class RealClientTest(unittest.TestCase):
                     for edit in edits:
                         if edit[0] == "hide" and edit[1] not in off_screen:
                             self.assertTrue(asset.is_active(edit[1]), edit[1])
+
+
+@unittest.skipUnless(clients() and os.path.isfile(patch_apk.APKTOOL), "needs a client (OPENDMTQ_BASE_APK) and the tools' image")
+class FinishedAppTest(unittest.TestCase):
+    """The app as a phone gets it, built from each real client by the patcher itself, then opened and read."""
+
+    def test_the_finished_app_has_every_edit_and_starts_nothing_for_others(self):
+        for path in clients():
+            with self.subTest(client=os.path.basename(path)), tempfile.TemporaryDirectory() as folder:
+                base = os.path.join(folder, "apk", "base")
+                os.makedirs(base)
+                os.symlink(path, os.path.join(base, "client.apk"))
+                said = io.StringIO()
+                with mock.patch.multiple(patch_apk, APK_DIR=os.path.join(folder, "apk"), WORK=os.path.join(folder, "work"),
+                                         RUNTIME_DIR=os.path.join(folder, "none")), contextlib.redirect_stdout(said):
+                    name = patch_apk.main(["--host", "192.0.2.10:8791"])
+                app = os.path.join(folder, "apk", "out", name)
+                with zipfile.ZipFile(app) as apk:
+                    code, manifest = apk.read(patch_apk.CODE_FILE), apk.read("AndroidManifest.xml")
+                # The game's code: every edit's words are there, in the client's version.
+                version = axml.manifest_info(manifest)["version"]
+                for what, versions in patch_apk.IL2CPP_EDITS:
+                    for offset, _, new in versions[version]:
+                        self.assertEqual(code[offset:offset + len(new)], new, what)
+                # The manifest: nothing that Android would start for anybody but this server.
+                self.assertEqual([entry for entry in axml.entries(manifest) if entry in client_marks.QUIET_ENTRIES], [])
+                self.assertTrue(axml.entries(manifest))
+                # The SDK's code, taken apart again: what each edit took out is gone, and what it wrote is there.
+                read = os.path.join(folder, "read")
+                subprocess.run([patch_apk.JAVA, "-jar", patch_apk.APKTOOL, "d", "-q", "-f", "-r", "-o", read, app], check=True)
+                for (rel, old, new, count), role in zip(patch_apk.smali_edits("192.0.2.10:8791"), patch_apk.smali_roles()):
+                    with open(os.path.join(read, "smali", rel), encoding="utf-8") as f:
+                        text = f.read()
+                    self.assertGreaterEqual(text.count(new) if new else count, count, role)
+                    if old not in new:
+                        self.assertNotIn(old, text, role)
 
 
 if __name__ == "__main__":

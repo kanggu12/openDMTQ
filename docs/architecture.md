@@ -385,6 +385,14 @@ fetches the images of its screens from the server), so the server reports itself
 - **SDK screens with no use here** (smali): after OPTION > Google Play log out, the SDK no longer opens Google's Play
   Games screens. It no longer asks Google Play for the local prices of the paid items at every start. The clipboard is
   left alone: at every sign-in the game read it for a token an older edition of the game left there, then emptied it.
+  It asks for no address to send push messages to, and goes on as on a phone without Google's services.
+- **Nobody but this server** (manifest, smali and game code): the game's makers had put in three things that count its
+  players or show them advertisements, and a second reporter of errors beside the engine's. Android started parts of them
+  before the game's first line, and the game told them of every start, sign-in and song. Their entries in the manifest go
+  (`patch_entries`, the classes in `client_marks.QUIET_ENTRIES`), and the game's own calls to them return at once
+  (`IL2CPP_EDITS`), so nothing of them starts. None of those calls has an answer the game waits for, but one: the page
+  that shows an advertisement, which nothing on this server's screens opens, plays the video that is in the game, as it
+  did when the network had none. When the game ends by an error it sends no report to anybody.
 - **Game code** (`lib/armeabi-v7a/libil2cpp.so`, `IL2CPP_EDITS`, with the bytes of clients 1.3.5 and 1.3.4): the main
   menu goes past the event notice popup. The question before the first start's data download answers itself. The shop
   opens on its MAX tab, as its Q tab is gone. A menu left alone keeps its frame rate instead of stepping down to 18 fps.
@@ -395,9 +403,8 @@ fetches the images of its screens from the server), so the server reports itself
   game asked for a state the purchase window never closes in. A song's pause button does nothing until the song runs:
   the loading screen of 1.3.4 lets taps through to it, and RESTART or SELECT MUSIC on the pause page behind it ended the
   game. The "retry?" popup closes the waiting spinner that a song's page and its START lay over the whole screen, so
-  that its buttons take the taps. When the game ends by an error it sends no report to anybody. In a client of another
-  version an edit whose bytes differ is left out whole, with the screen edits that go with it (`ASSET_NEEDS`: the shop
-  keeps its Q tab while it opens on it).
+  that its buttons take the taps. In a client of another version an edit whose bytes differ is left out whole, with the
+  screen edits that go with it (`ASSET_NEEDS`: the shop keeps its Q tab while it opens on it).
 - **Project settings** (`assets/bin/Data/globalgamemanagers`, `SETTING_EDITS`): a 32-bit screen in place of a 16-bit
   one, and textures at full size in place of half, each found in its object (PlayerSettings, QualitySettings) wherever
   the file has it.
