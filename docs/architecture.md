@@ -804,7 +804,9 @@ change in either is the other's next time it looks.
   had the device (shared, shared at Windows' shortest period, or exclusive), the device's period, the time from the
   game's sound to the device's output, and the gaps (the device running dry, or the game's own sound falling behind),
   with a lime light when there were none and a yellow ring when there were. The player writes it beside the settings
-  file (`last-game-sound.txt`) every five seconds and when the game ends; `--status` prints the same line.
+  file (`last-game-sound.txt`) every five seconds and when the game ends; `--status` prints the same line. The device running
+  dry is counted where the device came for a period of its sound and did not find it (`Supply` in `mixer.h`): the player knows
+  when it takes its periods, from its own events, and what it has in hand.
 
 A sound the game starts comes out of the device 38 to 48 ms later shared with the normal buffer and 38 to 47 ms with the low one,
 from one start of the device to the next, measured from the game's own call to the device's own clock, and a song's sounds keep
@@ -822,6 +824,9 @@ between the game and the device is this much:
 - **Room first, then the mix**: the mixer waits until the device has room for its period and mixes it then, so a sound
   started meanwhile is in it. A device held alone with buffers of three milliseconds has no time for that after its event:
   there the next buffer is mixed as soon as the last is in, as before.
+- **Its periods are the device's**: whole buffers with the device alone, the short ones of Windows' low-latency mode, else
+  5 ms. They change with the device when Windows' output does in a song: a low-latency buffer holds hardly more than two of
+  its own periods, and room for a longer one is there only when it is nearly empty.
 
 The game judges a hit by its song's clock less 100 ms, which it allows for a phone's delay whatever the person set, and less
 what they set as calibration. The sound comes sooner than that was set for, so the player moves the moment a hit counts best

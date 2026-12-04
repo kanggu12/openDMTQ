@@ -35,13 +35,20 @@ public:
     const char* name() const override { return "PulseAudio"; }
     int rate() const override { return rate_; }
     double buffer_ms() const override { return buffer_; }
+    std::uint64_t gaps() const override { return gaps_.load(std::memory_order_relaxed); }
     bool write(const float* data, std::size_t frames) override {
         int error = 0;
+        // Away from a server whose buffer was full for longer than that lasts: it ran dry. (A write waits for the room it needs, so
+        // the time between two of them is the mixer's own.)
+        const auto now = std::chrono::steady_clock::now();
+        if (wrote_ != std::chrono::steady_clock::time_point{} && now - wrote_ > std::chrono::duration<double, std::milli>(buffer_))
+            gaps_.fetch_add(1, std::memory_order_relaxed);
         // Waits while the server's buffer for the stream is full.
         if (api_.simple_write(stream_, data, frames * kChannels * sizeof(float), &error) < 0) {
             jvm::log("player: PulseAudio: %s", api_.error_text(error));
             return false;
         }
+        wrote_ = std::chrono::steady_clock::now();
         return true;
     }
 
@@ -50,6 +57,9 @@ private:
     pa_simple* stream_;
     int rate_;
     double buffer_;
+    // When the last write was over, and the times it ran dry.
+    std::chrono::steady_clock::time_point wrote_{};
+    std::atomic<std::uint64_t> gaps_{0};
 };
 
 }  // namespace

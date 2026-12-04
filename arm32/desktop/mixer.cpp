@@ -418,8 +418,7 @@ void set_levels(const Levels& l) {
 }
 
 Mixer::Mixer(std::unique_ptr<Output> output)
-    : output_(std::move(output)), rate_(output_->rate()),
-      period_(output_->period() ? output_->period() : static_cast<std::size_t>(rate_) * kPeriodMs / 1000),
+    : output_(std::move(output)), rate_(output_->rate()), period_(period_now()),
       // The square of the share: amplitude falls faster than the slider, as loudness is heard.
       gain_(percent_gain(options().volume)), ended_(gain_.load()), sum_(rate_), out_(rate_) {
     // The equaliser as the settings had it (set_levels before the mixer started keeps its own in levels()).
@@ -434,6 +433,11 @@ Mixer::Mixer(std::unique_ptr<Output> output)
              std::clamp(start.music, 0, 100), std::clamp(start.effects, 0, 100), eq_name(start.eq), bands.low, bands.mid, bands.high);
     thread_ = std::thread([this] { run(); });
     reporter_ = std::thread([this] { look_back(); });
+}
+
+std::size_t Mixer::period_now() const {
+    const std::size_t own = output_->period();
+    return own ? own : static_cast<std::size_t>(rate_) * kPeriodMs / 1000;
 }
 
 void Mixer::set_levels(const Levels& l) {
@@ -551,9 +555,8 @@ void Mixer::report() {
         // The output's latency since the last look, into the game's.
         const Latency stretch = output_->take_latency();
         merge(latency_, stretch);
-        say("audio: %s at %d Hz: %.1f s in periods of %.2f ms, %llu late", output_->name(), rate_,
-            static_cast<double>(periods_.load() * period_) / rate_, 1000.0 * static_cast<double>(period_) / rate_,
-            static_cast<unsigned long long>(late_.load()));
+        say("audio: %s at %d Hz: %.1f s in periods of %.2f ms, %llu gaps", output_->name(), rate_, static_cast<double>(mixed_.load()) / rate_,
+            1000.0 * static_cast<double>(period_.load()) / rate_, static_cast<unsigned long long>(gaps_before_.load() + output_->gaps()));
         if (stretch.count) {
             say("audio: %s %s, the device's period %.2f ms: %.1f ms out (%.1f to %.1f) over %llu writes, %.1f ms over the game", output_->name(),
                 output_->mode(), output_->period_ms(), stretch.mean_ms(), stretch.min_ms, stretch.max_ms,
@@ -576,7 +579,7 @@ void Mixer::report() {
     const std::uint64_t ran = eq_periods_.exchange(0), ns = eq_ns_.exchange(0);
     if (ran) {
         say("audio: the equaliser took %.2f us a period (%.3f %% of the mixer's time) over %llu periods", static_cast<double>(ns) / 1e3 / static_cast<double>(ran),
-            100.0 * static_cast<double>(ns) / (static_cast<double>(ran) * 1e9 * static_cast<double>(period_) / rate_), static_cast<unsigned long long>(ran));
+            100.0 * static_cast<double>(ns) / (static_cast<double>(ran) * 1e9 * static_cast<double>(period_.load()) / rate_), static_cast<unsigned long long>(ran));
     }
     for (const std::string& l : lines) jvm::log("%s", l.c_str());
 }
@@ -628,7 +631,7 @@ std::string Mixer::result() {
                   when, output_->name(), output_->mode(), asked.exclusive ? "exclusive" : "shared",
                   asked.buffer == 0 ? "low" : asked.buffer == 2 ? "safe" : "normal", rate_, output_->period_ms(), output_->buffer_ms(),
                   latency_.mean_ms(), latency_.min_ms, latency_.max_ms, static_cast<unsigned long long>(latency_.count),
-                  static_cast<double>(periods_.load() * period_) / rate_, static_cast<unsigned long long>(late_.load()),
+                  static_cast<double>(mixed_.load()) / rate_, static_cast<unsigned long long>(gaps_before_.load() + output_->gaps()),
                   static_cast<unsigned long long>(game_gaps));
     return text;
 }
@@ -725,10 +728,10 @@ void Mixer::run() {
     // A check's copy of the sound, when asked for.
     std::unique_ptr<Capture> capture;
     if (const char* path = std::getenv("PLAYER_CAPTURE_AUDIO"); path && *path) capture = std::make_unique<Capture>(path, rate_);
-    std::vector<float> buf(period_ * kChannels);
+    // The frames of this period, and their room.
+    std::size_t period = period_.load();
+    std::vector<float> buf(period * kChannels);
     using Clock = std::chrono::steady_clock;
-    // When the last write was over.
-    Clock::time_point wrote{};
     // The counters and the last game's result are said by a thread of their own (look_back): nothing here waits on a
     // disk.
     // The level's trace (a check's): its sums over the second so far.
@@ -740,26 +743,37 @@ void Mixer::run() {
     // How much faster the game's sound goes by than its rates say, as far as it has come to what is asked (set_hurry).
     double hurry = 0;
     // The equaliser's change, the curve that goes beside the one that comes (a period's worth of it).
-    std::vector<float> before(period_ * kChannels);
+    std::vector<float> before(period * kChannels);
     while (running_.load()) {
+        // The last write may have gone over to another device, which takes its sound in other periods: the mixer's go with them.
+        // Whole 5 ms at a time into a device whose low-latency buffer holds 6 of them left it empty at every second period.
+        if (const std::size_t now = period_now(); now != period) {
+            jvm::log("player: %.2f ms a period from now on (%.2f before): the output has another device", 1000.0 * static_cast<double>(now) / rate_,
+                     1000.0 * static_cast<double>(period) / rate_);
+            period = now;
+            period_.store(now);
+            buf.resize(period * kChannels);
+            before.resize(period * kChannels);
+        }
         // Room first, then the mix: what is mixed is the newest there is.
-        const double held_ms = output_->wait_room(period_);
+        const double held_ms = output_->wait_room(period);
         const Clock::time_point woke = Clock::now();
         // Half of what the output still has is the game's, when its block is late, 20 ms at the most; the rest is the
         // mixer's own.
         const Clock::time_point until = woke + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(std::min(held_ms / 2, 20.0)));
         std::fill(buf.begin(), buf.end(), 0.0f);
-        // A hundred-thousandth a period, 3 cents a second: no ear hears a pitch move that slowly.
-        hurry += std::clamp(g_hurry.load(std::memory_order_relaxed) - hurry, -1e-5, 1e-5);
+        // Two thousandths a second, 3 cents: no ear hears a pitch move that slowly.
+        const double most_hurry = 2e-3 * static_cast<double>(period) / rate_;
+        hurry += std::clamp(g_hurry.load(std::memory_order_relaxed) - hurry, -most_hurry, most_hurry);
         {
             std::lock_guard<std::mutex> l(lock_);
-            for (const auto& s : streams_) s->mix_into(buf.data(), period_, until, hurry);
+            for (const auto& s : streams_) s->mix_into(buf.data(), period, until, hurry);
         }
         // More than full scale in the game's own sum: held down around its peaks.
-        if (const std::size_t over = sum_.run(buf.data(), period_)) over_.fetch_add(over, std::memory_order_relaxed);
+        if (const std::size_t over = sum_.run(buf.data(), period)) over_.fetch_add(over, std::memory_order_relaxed);
         if (const float least = sum_.take_least(); least < least_.load(std::memory_order_relaxed)) least_.store(least, std::memory_order_relaxed);
         // The broadcast takes the mix as the game made it, whatever the player's volume.
-        if (MixTap tap = g_tap.load(std::memory_order_acquire)) tap(buf.data(), period_, rate_);
+        if (MixTap tap = g_tap.load(std::memory_order_acquire)) tap(buf.data(), period, rate_);
         // The equaliser as last set (the panel's change from this period on).
         bool crossing = false;
         Equalizer old_eq;
@@ -776,12 +790,12 @@ void Mixer::run() {
         if (!eq_.flat() || crossing) {
             const Clock::time_point a = Clock::now();
             if (crossing) before = buf;
-            eq_.run(buf.data(), period_);
+            eq_.run(buf.data(), period);
             if (crossing) {
                 // From the old curve to the new one over this period: at once is a click.
-                old_eq.run(before.data(), period_);
-                for (std::size_t i = 0; i < period_ * kChannels; ++i) {
-                    const float way = static_cast<float>(i / kChannels + 1) / static_cast<float>(period_);
+                old_eq.run(before.data(), period);
+                for (std::size_t i = 0; i < period * kChannels; ++i) {
+                    const float way = static_cast<float>(i / kChannels + 1) / static_cast<float>(period);
                     buf[i] = before[i] + (buf[i] - before[i]) * way;
                 }
             }
@@ -791,15 +805,15 @@ void Mixer::run() {
         // The game's volume: a change goes towards the new one frame by frame, from nothing to full in 20 ms at the most.
         const float gain = gain_.load(std::memory_order_relaxed);
         if (gain != ended_) {
-            const float most = static_cast<float>(period_) / (0.02f * static_cast<float>(rate_));
+            const float most = static_cast<float>(period) / (0.02f * static_cast<float>(rate_));
             const float to = ended_ + std::clamp(gain - ended_, -most, most);
-            for (std::size_t i = 0; i < period_ * kChannels; ++i) buf[i] *= ended_ + (to - ended_) * static_cast<float>(i / kChannels + 1) / static_cast<float>(period_);
+            for (std::size_t i = 0; i < period * kChannels; ++i) buf[i] *= ended_ + (to - ended_) * static_cast<float>(i / kChannels + 1) / static_cast<float>(period);
             ended_ = to;
         } else if (gain != 1.0f) {
             for (float& v : buf) v *= gain;
         }
         // What the equaliser raised over full scale, held down the same way; the clamp is for what no rule foresaw.
-        out_.run(buf.data(), period_);
+        out_.run(buf.data(), period);
         for (float& v : buf) v = std::clamp(v, -1.0f, 1.0f);
         // A check's trace of the level (PLAYER_TRACE_AUDIO=1): each second's RMS and peak of what goes out, in dBFS.
         if (trace_level) {
@@ -807,7 +821,7 @@ void Mixer::run() {
                 level_sum += static_cast<double>(v) * static_cast<double>(v);
                 level_peak = std::max(level_peak, std::fabs(v));
             }
-            level_frames += period_;
+            level_frames += period;
             if (level_frames >= static_cast<std::size_t>(rate_)) {
                 const double rms = std::sqrt(level_sum / static_cast<double>(level_frames * kChannels));
                 // Each stream's loudest sample in the second too: what each of them carries.
@@ -829,16 +843,15 @@ void Mixer::run() {
             }
         }
         // The check's copy, as the device gets it.
-        if (capture) capture->add(buf.data(), period_);
-        // Away from the output longer than its buffer lasts: it ran dry.
-        if (wrote != Clock::time_point{} && Clock::now() - wrote > std::chrono::duration<double, std::milli>(output_->buffer_ms())) ++late_;
-        if (!output_->write(buf.data(), period_)) {
+        if (capture) capture->add(buf.data(), period);
+        if (!output_->write(buf.data(), period)) {
             jvm::log("player: %s failed: no sound from here on", output_->name());
             // Under the lock: report() reads the output from another thread.
             std::lock_guard<std::mutex> l(lock_);
+            gaps_before_ += output_->gaps();
             output_ = open_null(rate_);
         }
-        wrote = Clock::now();
+        const Clock::time_point wrote = Clock::now();
         // Nothing in the mix for a while, no song's music under way, and an output whose sound comes later than it did: opened
         // anew, unheard. 100 dB under full scale is nothing.
         bool silent = true;
@@ -848,18 +861,16 @@ void Mixer::run() {
                 break;
             }
         }
-        quiet_ = silent ? quiet_ + 1 : 0;
+        quiet_ = silent ? quiet_ + period : 0;
         const double late = output_->late_ms();
         g_late.store(late, std::memory_order_relaxed);
         g_mode.store(output_->mode(), std::memory_order_relaxed);
-        if (late > 0 && quiet_ * period_ >= static_cast<std::uint64_t>(rate_) * kQuietMs / 1000 &&
+        if (late > 0 && quiet_ >= static_cast<std::uint64_t>(rate_) * kQuietMs / 1000 &&
             wrote - g_song.load(std::memory_order_relaxed) > std::chrono::seconds(1)) {
             output_->open_again();
             quiet_ = 0;
-            // The next write waits for the device to open: not the mixer being late.
-            wrote = {};
         }
-        ++periods_;
+        mixed_ += period;
     }
 }
 
@@ -874,10 +885,15 @@ public:
     const char* name() const override { return "no output"; }
     int rate() const override { return rate_; }
     double buffer_ms() const override { return kBufferMs; }
+    std::uint64_t gaps() const override { return gaps_.load(std::memory_order_relaxed); }
     bool write(const float*, std::size_t frames) override {
         auto now = std::chrono::steady_clock::now();
-        // What was written plays out from where the last write ended, or from now when that is past (the mixer was away).
-        if (due_ < now) due_ = now;
+        // What was written plays out from where the last write ended, or from now when that is past (the mixer was away: a gap,
+        // if there were anything to hear).
+        if (due_ < now) {
+            if (due_ != std::chrono::steady_clock::time_point{}) gaps_.fetch_add(1, std::memory_order_relaxed);
+            due_ = now;
+        }
         due_ += std::chrono::nanoseconds(static_cast<long long>(1e9 * static_cast<double>(frames) / rate_));
         // Full: wait until the buffer has room for what was just put in.
         auto room_at = due_ - std::chrono::microseconds(static_cast<long long>(kBufferMs * 1000));
@@ -901,6 +917,7 @@ private:
     static constexpr double kBufferMs = 20;
     int rate_;
     std::chrono::steady_clock::time_point due_{};
+    std::atomic<std::uint64_t> gaps_{0};
 };
 
 }  // namespace

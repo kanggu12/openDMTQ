@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -674,6 +675,51 @@ int main() {
         check(std::fabs(took - 7.0) < 0.02, what);
         now += std::chrono::seconds(1);
         check(kept.until(now, period) == now + period, "and a second away is not made up by going faster");
+    }
+
+    // Whether a device was left without sound (mixer.h, Supply), from when it is seen to take its periods and from what it holds.
+    {
+        using At = Supply::Clock::time_point;
+        const auto ms = [](double v) { return std::chrono::duration_cast<Supply::Clock::duration>(std::chrono::duration<double, std::milli>(v)); };
+        const At begun{std::chrono::seconds(1000)};
+        // Three minutes of a device had alone in buffers of `length`, its clock 200 ppm off the computer's, a thread that is told of
+        // each taking up to 0.8 of a buffer late, and from time to time not woken for `away` buffers: the gaps counted, and those there are.
+        const auto play = [&](double length, double ppm, int away, int& there) {
+            Supply s;
+            std::mt19937 random(7);
+            const double period = length * (1 + ppm * 1e-6);
+            s.begin(begun, length);
+            s.holds(begun, length);
+            int counted = 0;
+            there = 0;
+            // The buffers the device has come for: one at `at`, and the one for the next must be in by then.
+            for (double at = 0; at < 180000;) {
+                const bool late = away && random() % 1000 == 0;
+                const double told = at + length * (late ? away + 0.3 : 0.8 * static_cast<double>(random() % 1000) / 1000 * (random() % 20 == 0 ? 1 : 0.05));
+                s.taken(begun + ms(told));
+                if (s.ran_dry(begun + ms(told))) ++counted;
+                // Told later than the taking after this one: that one found nothing.
+                if (told > at + period) ++there;
+                s.holds(begun + ms(told), length);
+                while (at <= told) at += period;
+            }
+            return counted;
+        };
+        char what[240];
+        for (const double length : {3.0, 10.0, 20.0}) {
+            int none = 0, some = 0;
+            const int slow = play(length, 200, 0, none), fast = play(length, -200, 0, none), gone = play(length, 200, 3, some);
+            std::snprintf(what, sizeof what, "three minutes of buffers of %.0f ms: %d gaps counted on a slow clock and %d on a fast one (want 0), %d where the mixer was away %d times", length, slow,
+                          fast, gone, some);
+            check(slow == 0 && fast == 0 && some > 0 && gone == some, what);
+        }
+        // Shared: 20 ms in hand, periods of 10. Both are found; the third comes too late for what is written after it.
+        Supply s;
+        s.begin(begun, 10);
+        s.taken(begun + ms(10));
+        s.holds(begun + ms(10.2), 20);
+        const bool before = s.ran_dry(begun + ms(39)), after = s.ran_dry(begun + ms(41)), again = s.ran_dry(begun + ms(45));
+        check(!before && after && !again, "20 ms in hand last for two periods of 10: a gap from the third on, counted once");
     }
 
     // An output whose delay has grown, for a moment the computer was too busy in (mixer.h, Delay): opened anew in a silence

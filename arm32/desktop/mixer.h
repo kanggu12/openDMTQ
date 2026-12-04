@@ -242,14 +242,57 @@ private:
     double sum_ = 0, time_ = 0, least_ = 0, now_ = 0;
 };
 
+// Whether a device was left with too little to play, from what its output knows of it. A device takes its sound a period at a
+// time, by a clock of its own; a period it comes for and does not find is a gap the player hears. The mixer's own time says
+// nothing of it: a mixer that waits for the device to have room is away from it for a whole period at every one.
+class Supply {
+public:
+    using Clock = std::chrono::steady_clock;
+    // The device begins to play at `now`, `period_ms` at a time.
+    void begin(Clock::time_point now, double period_ms) {
+        period_ = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(std::max(period_ms, 1.0)));
+        at_ = now;
+        short_ = Clock::time_point::max();
+    }
+    // Who waited for the device saw it take a period at `now`: at that moment or some time after it (a thread is woken when the
+    // computer gets to it), never before. So the earliest of these moments is right, and it may move on by a hundredth of a
+    // period each time, which no difference between the device's clock and the computer's comes near.
+    void taken(Clock::time_point now) {
+        const auto periods = std::max<std::int64_t>((now - at_ + period_ / 2) / period_, 1);
+        at_ = std::min(now, at_ + periods * period_ + periods * period_ / 100);
+    }
+    // After a write at `now` the device has `ms` of sound it has not taken yet. As many whole periods as are in that it will
+    // find; the one after them not.
+    void holds(Clock::time_point now, double ms) {
+        // Periods it took while nobody waited for it.
+        if (now - at_ >= period_) at_ += (now - at_) / period_ * period_;
+        const double whole = std::floor(ms / std::chrono::duration<double, std::milli>(period_).count() + 0.02);
+        short_ = at_ + (static_cast<std::int64_t>(whole) + 1) * period_;
+    }
+    // Whether the device has come for a period that was not there by `now`. Said once, until it holds something again.
+    bool ran_dry(Clock::time_point now) {
+        if (now <= short_) return false;
+        short_ = Clock::time_point::max();
+        return true;
+    }
+
+private:
+    // The length of a period, when the device last took one, and when it comes for one that is not there.
+    Clock::duration period_ = std::chrono::milliseconds(10);
+    Clock::time_point at_{}, short_ = Clock::time_point::max();
+};
+
 // The computer's sound output, as the mixer writes to it.
 class Output {
 public:
     virtual ~Output() = default;
     virtual const char* name() const = 0;
     virtual int rate() const = 0;
-    // How much the output holds ahead of what is playing, in milliseconds: a mixer away longer than that let it run dry.
+    // How much the output holds ahead of what is playing, in milliseconds.
     virtual double buffer_ms() const = 0;
+    // How many times the output had nothing more to play while it played (it ran dry: what was playing broke off), since it was
+    // made. Read by the reporter's thread too.
+    virtual std::uint64_t gaps() const { return 0; }
     // How the output has the device now, for the last game's result (Mixer::write_result): "shared", "shared-low" (the
     // engine's shortest period, shared), "exclusive" (the device alone), "none" (no device: the time kept alone).
     virtual const char* mode() const { return "none"; }
@@ -259,7 +302,8 @@ public:
     // The latency measured so far (Latency), and from now on only from here: each report says its own stretch.
     virtual Latency take_latency() { return {}; }
     // The frames the output takes at a time, which the mixer then makes a period of (0: the mixer's own 5 ms): a device
-    // held alone plays whole buffers of its own size.
+    // held alone plays whole buffers of its own size, and one in its low-latency mode holds hardly more than two of its short
+    // periods. Asked before each period, as the output may have gone over to another device.
     virtual std::size_t period() const { return 0; }
     // Waits until the output has room for the next `frames`, before they are mixed: frames mixed earlier would only wait
     // for that room themselves, and a sound the game starts meanwhile would have to wait behind them. Then what the output
@@ -278,9 +322,7 @@ public:
     virtual bool write(const float* data, std::size_t frames) = 0;
 };
 
-// The mixer: one thread that mixes every playing stream, a period at a time, and writes the period to the output. It
-// counts the times it came back to the output later than the output's buffer lasts (late: the output ran dry, and
-// what was playing broke off), from the gaps between its writes, which no difference between clocks can fake.
+// The mixer: one thread that mixes every playing stream, a period at a time, and writes the period to the output.
 class Mixer {
 public:
     // The mixer of the player, its output started on first use: PLAYER_AUDIO names it ("pulse", "wasapi", "null");
@@ -319,10 +361,12 @@ private:
     void look_back();
 
     std::unique_ptr<Output> output_;
-    // The output's rate, and its name and buffer, which stay when a failed output is replaced by the null one; the
-    // frames of a period.
+    // The frames of a period for the output as it is now (Output::period).
+    std::size_t period_now() const;
+    // The output's rate, which stays when a failed output is replaced by the null one; the frames of a period, which go with
+    // the output's, read by the reporter's thread too.
     const int rate_;
-    std::size_t period_;
+    std::atomic<std::size_t> period_;
     // The game's volume as a gain on every sample (Options::volume, then set_levels).
     std::atomic<float> gain_;
     // The gain the last period ended at, on the mixer's thread: a change goes over some periods, frame by frame.
@@ -330,8 +374,8 @@ private:
     // What holds a mix over full scale under it: the game's sum, before the broadcast takes it, then what the equaliser
     // made of it. The samples the game's sum had over full scale, and the least gain they were held down with.
     Limiter sum_, out_;
-    // The periods with nothing in them in a row, up to now: a moment without sound (kQuietMs of it) to open an output in
-    // that is late.
+    // The frames with nothing in them in a row, up to now: a moment without sound (kQuietMs of it) to open an output in that
+    // is late.
     std::uint64_t quiet_ = 0;
     std::atomic<std::uint64_t> over_{0};
     std::atomic<float> least_{1.0f};
@@ -347,7 +391,8 @@ private:
     // Streams closed, kept for the report.
     std::vector<std::shared_ptr<Stream>> closed_;
     std::atomic<bool> running_{true};
-    std::atomic<std::uint64_t> periods_{0}, late_{0};
+    // The frames mixed, and the gaps of an output that failed and was replaced.
+    std::atomic<std::uint64_t> mixed_{0}, gaps_before_{0};
     // The output's latency over the whole game (each report adds its stretch), under lock_.
     Latency latency_;
     std::thread thread_;
@@ -375,7 +420,7 @@ Levels levels();
 using MixTap = void (*)(const float* stereo, std::size_t frames, int rate);
 void set_mix_tap(MixTap tap);
 // How much faster the game's sound goes by than its rates say (0.001: a thousandth, 1.7 cents), from the next period on, towards
-// it by a hundred-thousandth a period: what holds a song's music to the song's clock (music_follow.h).
+// it by two thousandths a second: what holds a song's music to the song's clock (music_follow.h).
 void set_hurry(double part);
 // A song's music plays, said again at each of its updates: an output that is late is not opened anew before it is over
 // (what the output has in hand is lost with it, and the music would go on that much ahead of its notes).

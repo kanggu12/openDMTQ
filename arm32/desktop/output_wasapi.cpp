@@ -239,7 +239,6 @@ public:
             retry_at_ = Clock::now() + kRetry;
             jvm::log("player: WASAPI: no sound until there is a device for it");
         }
-        period_ = period_frames_;
         // Told when the default output changes or the named device comes and goes, to move.
         watch_ = new Watch(news_);
         devices_->RegisterEndpointNotificationCallback(watch_);
@@ -249,6 +248,7 @@ public:
     int rate() const override { return rate_; }
     double buffer_ms() const override { return buffer_ms_.load(); }
     std::size_t period() const override { return period_; }
+    std::uint64_t gaps() const override { return gaps_.load(std::memory_order_relaxed); }
     // Shared: until the device's buffer has room for the mixer's next period; alone: until the device has taken the last
     // buffer, which the next write then puts its own in at once. What the device still has to play, then. No device, a
     // device that stopped or one that goes: at once, and write finds out and says so.
@@ -261,7 +261,7 @@ public:
             if (buffer_ms_.load() < kMixedAheadMs) return 2 * buffer_ms_.load();
             // The event of the last buffer, which write_alone would wait for; a quarter of a second without one is its
             // business.
-            if (!event_taken_ && pending_.empty()) event_taken_ = WaitForSingleObject(event_, 250) == WAIT_OBJECT_0;
+            if (!event_taken_ && pending_.empty()) event_taken_ = wait_taken(250);
             return buffer_ms_.load();
         }
         const UINT32 want = std::min<UINT32>(static_cast<UINT32>(frames), frames_);
@@ -269,8 +269,9 @@ public:
         // As long as the device needs for its whole buffer, and no longer: past that it has stopped.
         for (const Clock::time_point since = Clock::now(); Clock::now() - since < std::chrono::milliseconds(100);) {
             if (FAILED(client_->GetCurrentPadding(&padding))) return buffer_ms_.load();
+            look(padding);
             if (frames_ - std::min(padding, frames_) >= want) break;
-            WaitForSingleObject(event_, 20);
+            wait_taken(20);
             if (news_->changed.load()) break;
         }
         return 1000.0 * padding / rate_;
@@ -318,6 +319,7 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
+    // Said once: without a device it is asked for again every second.
     bool fail(const char* why) {
         if (why != failed_) jvm::log("player: WASAPI: %s", why);
         failed_ = why;
@@ -339,6 +341,7 @@ private:
             UINT32 padding = 0;
             HRESULT hr = client_->GetCurrentPadding(&padding);
             if (FAILED(hr)) return lost(hr, frames - done);
+            look(padding);
             // Frames taken by the device or put in by this write move the padding: the time without progress starts again.
             if (!read_once || padding != last_padding) {
                 last_padding = padding;
@@ -351,7 +354,7 @@ private:
                 if (!started_) begin();
                 // Full and still for kStalled: no event is coming, and the wait would never end.
                 if (Clock::now() - since >= kStalled) return lost(E_FAIL, frames - done);
-                WaitForSingleObject(event_, 100);
+                wait_taken(100);
                 continue;
             }
             UINT32 n = static_cast<UINT32>(std::min<std::size_t>(room, frames - done));
@@ -362,6 +365,7 @@ private:
             render_->ReleaseBuffer(n, 0);
             done += n;
             frames_in_ += n;
+            if (started_) supply_.holds(Clock::now(), 1000.0 * (padding + n) / rate_);
         }
         // Playing once the first buffer is in, so that it starts with sound and not with an underrun.
         if (!started_) begin();
@@ -377,11 +381,14 @@ private:
                 // Two seconds without an event: the device stopped, which its padding then says.
                 int waits = 0;
                 // The event wait_room had already is this buffer's.
-                while (!event_taken_ && WaitForSingleObject(event_, 200) != WAIT_OBJECT_0) {
+                while (!event_taken_ && !wait_taken(200)) {
                     UINT32 padding = 0;
                     const HRESULT hr = client_->GetCurrentPadding(&padding);
                     if (FAILED(hr) || ++waits >= 10) return lost(FAILED(hr) ? hr : E_FAIL, pending_.size() / kChannels);
                 }
+                // The device had the buffer it took then, and this one comes before it wants the next, or too late. (Its padding
+                // says nothing of it: alone that is the buffer's length.)
+                look(0);
             }
             event_taken_ = false;
             BYTE* out = nullptr;
@@ -393,9 +400,22 @@ private:
             frames_in_ += frames_;
             // Started once the first buffer is in, as the device alone wants it.
             if (!started_) begin();
+            supply_.holds(Clock::now(), buffer_ms_.load());
             measure();
         }
         return true;
+    }
+    // Until the device took a period (its event), `ms` at the most; whether it did. One it took while nobody waited for it is
+    // there at once, and says nothing of when.
+    bool wait_taken(DWORD ms) {
+        if (WaitForSingleObject(event_, 0) == WAIT_OBJECT_0) return true;
+        if (WaitForSingleObject(event_, ms) != WAIT_OBJECT_0) return false;
+        supply_.taken(Clock::now());
+        return true;
+    }
+    // The device has `padding` frames left: none, and it came for more meanwhile, is a gap.
+    void look(UINT32 padding) {
+        if (started_ && !padding && supply_.ran_dry(Clock::now())) gaps_.fetch_add(1, std::memory_order_relaxed);
     }
     // The latency now, from the device's own clock: the time from what was just written to the moment it plays, which
     // is everything written less what the device has played by now (its position as of a moment, and the time since).
@@ -483,7 +503,7 @@ private:
             return fail("the device refuses stereo floats");
         }
         format_ = Format{};
-        period_frames_ = 0;
+        period_ = 0;
         mode_ = "shared";
         mode_key_ = "shared";
         // The audio engine's own period for the device: what its sound is made in, shared.
@@ -550,7 +570,7 @@ private:
         exclusive_ = true;
         UINT32 frames = 0;
         client_->GetBufferSize(&frames);
-        period_frames_ = frames;
+        period_ = frames;
         mode_ = "alone";
         mode_key_ = "exclusive";
         // The device alone plays whole buffers of this size, one an event: its period.
@@ -579,7 +599,7 @@ private:
             jvm::log("player: WASAPI: no low-latency mode for this device: a short shared buffer");
             return false;
         }
-        period_frames_ = shortest;
+        period_ = shortest;
         mode_ = "shared, low latency";
         mode_key_ = "shared-low";
         // The engine's shortest period, which this stream is made in.
@@ -650,6 +670,9 @@ private:
         client_->Start();
         started_ = true;
         started_at_ = Clock::now();
+        // It comes for its sound every period: the engine's for a shared device, where Windows says it.
+        supply_.begin(started_at_, period_ms_.load() > 0 ? period_ms_.load() : 10);
+        supply_.holds(started_at_, 1000.0 * static_cast<double>(frames_in_) / rate_);
     }
     IMMDeviceEnumerator* devices_ = nullptr;
     Watch* watch_ = nullptr;
@@ -670,10 +693,13 @@ private:
     HANDLE event_ = nullptr;
     // The device's event for the last buffer alone came in wait_room, before the next was mixed.
     bool event_taken_ = false;
-    // The device's buffer in frames, and the frames the output takes at a time from this start's mode (0: any number),
-    // which the first start sets for the mixer (period_).
+    // The device's buffer in frames, and the frames the output takes at a time as it was opened last (0: any number), which the
+    // mixer then makes (Output::period).
     UINT32 frames_ = 0;
-    std::size_t period_frames_ = 0, period_ = 0;
+    std::size_t period_ = 0;
+    // What the device has to play and when it comes for more, and the times it did not find it.
+    Supply supply_;
+    std::atomic<std::uint64_t> gaps_{0};
     // The device's format, and how it is had: alone, or shared (low latency or not), for the log.
     Format format_;
     bool exclusive_ = false;

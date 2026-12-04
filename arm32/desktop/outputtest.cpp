@@ -1,0 +1,569 @@
+// The tests of the sound output on Windows (output_wasapi.cpp) and the mixer before it, on sound devices that are made up here:
+// one that shares its sound in periods of 10 ms, one with a low-latency mode of 128 frames, one that can be had alone, one that
+// Windows mixes at 44,100 Hz. Each takes a period of its sound when its own clock says so, like a real one, notes what was not
+// there, and keeps what it played, so that what is heard is looked at itself. No real device is opened and nothing is heard.
+//
+// The output's file is included here with its one door to Windows' devices, CoCreateInstance, led to the made-up ones.
+#include <windows.h>
+
+#include <audioclient.h>
+#include <avrt.h>
+#include <ksmedia.h>
+#include <mmdeviceapi.h>
+#include <mmsystem.h>
+#include <propidl.h>
+#include <propsys.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+HRESULT WINAPI made_up_devices(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID* out);
+#define CoCreateInstance made_up_devices
+#include "output_wasapi.cpp"
+#undef CoCreateInstance
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+int checks = 0, failed = 0;
+void check(bool ok, const char* what) {
+    ++checks;
+    if (!ok) ++failed;
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    std::fflush(stdout);
+}
+void wait_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+
+// A sound device: the rate Windows mixes it at, the periods of its audio engine in frames, whether a program may have it alone.
+struct Device {
+    Device(const char* name, int its_rate, int its_standard, int its_shortest, bool can_be_alone = false)
+        : what(name), rate(its_rate), standard(its_standard), shortest(its_shortest), alone(can_be_alone) {}
+    const char* const what;
+    const int rate, standard, shortest;
+    const bool alone;
+    // Its buffers alone: the shortest and the usual, in frames.
+    const int alone_shortest = 144, alone_standard = 480;
+    // Another program has it alone now.
+    std::atomic<bool> in_use{false};
+    // What it was asked for that a real one refuses (a write past its buffer, half a buffer alone).
+    std::atomic<int> refused{0};
+    // Its periods, those that found too little, and the moments these came in: several in a row are one to who listens.
+    std::atomic<int> periods{0}, short_periods{0}, moments{0};
+    // What it played, the left side, silence where nothing was there.
+    std::mutex lock;
+    std::vector<float> played;
+    void forget() {
+        std::lock_guard<std::mutex> l(lock);
+        played.clear();
+        periods = short_periods = moments = 0;
+    }
+};
+
+Device g_plain{"a shared device", 48000, 480, 480};
+Device g_low{"a device with a low-latency mode of 128 frames", 48000, 480, 128};
+Device g_alone{"a device had alone", 48000, 480, 480, true};
+Device g_cd{"a device at 44,100 Hz", 44100, 441, 441};
+// Windows' default output (null: none), and who wants to hear of a change.
+std::atomic<Device*> g_default{nullptr};
+std::atomic<IMMNotificationClient*> g_watch{nullptr};
+
+// COM's counting, for each of the classes below.
+template <class I>
+struct Counted : I {
+    std::atomic<ULONG> refs{1};
+    virtual ~Counted() = default;
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = --refs;
+        if (!n) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void** out) override {
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+};
+
+// A stream to a device: the frames in it, and the thread that is the device's clock.
+struct Client final : Counted<IAudioClient3> {
+    Device& device;
+    std::mutex lock;
+    std::vector<float> in;      // what is in and not taken, the left side
+    std::vector<BYTE> room;     // where GetBuffer lets the output write
+    int frames = 0, period = 0, rate = 0, bytes = 8;
+    bool alone = false, over = false, was_short = false;
+    std::uint64_t position = 0;
+    HANDLE event = nullptr;
+    std::thread engine;
+
+    explicit Client(Device& d) : device(d) {}
+    ~Client() override { Stop(); }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (iid != __uuidof(IAudioClient3)) return Counted::QueryInterface(iid, out);
+        *out = static_cast<IAudioClient3*>(this);
+        AddRef();
+        return S_OK;
+    }
+    void opened(const WAVEFORMATEX* w, int its_period, int its_frames) {
+        rate = static_cast<int>(w->nSamplesPerSec);
+        bytes = w->nBlockAlign;
+        period = its_period;
+        frames = its_frames;
+        room.resize(static_cast<std::size_t>(frames * bytes));
+    }
+    HRESULT STDMETHODCALLTYPE Initialize(AUDCLNT_SHAREMODE mode, DWORD, REFERENCE_TIME length, REFERENCE_TIME, const WAVEFORMATEX* w, LPCGUID) override {
+        const int asked = static_cast<int>(std::llround(static_cast<double>(length) * w->nSamplesPerSec / 1e7));
+        if (mode == AUDCLNT_SHAREMODE_EXCLUSIVE) {
+            if (!device.alone) return AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED;
+            if (device.in_use.load()) return AUDCLNT_E_DEVICE_IN_USE;
+            alone = true;
+            opened(w, asked, asked);
+        } else {
+            // The engine's period at the stream's rate; the length asked for, two periods and a bit at least, as Windows gives it.
+            const int its = static_cast<int>(static_cast<std::int64_t>(device.standard) * w->nSamplesPerSec / device.rate);
+            opened(w, its, std::max(asked, its * 22 / 10));
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE InitializeSharedAudioStream(DWORD, UINT32 asked, const WAVEFORMATEX* w, LPCGUID) override {
+        // As much room as a real device gave: 2956 frames for a period of 1344.
+        opened(w, static_cast<int>(asked), static_cast<int>(asked) * 22 / 10);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSharedModeEnginePeriod(const WAVEFORMATEX*, UINT32* standard, UINT32* step, UINT32* shortest, UINT32* longest) override {
+        *standard = *longest = static_cast<UINT32>(device.standard);
+        *step = 32;
+        *shortest = static_cast<UINT32>(device.shortest);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetMixFormat(WAVEFORMATEX** out) override {
+        auto* w = static_cast<WAVEFORMATEXTENSIBLE*>(CoTaskMemAlloc(sizeof(WAVEFORMATEXTENSIBLE)));
+        *w = player::audio::extensible(device.rate, 2, SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT, 4, 32, true);
+        *out = &w->Format;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE IsFormatSupported(AUDCLNT_SHAREMODE, const WAVEFORMATEX* w, WAVEFORMATEX**) override {
+        // Alone it takes 16-bit samples, as most do, and no other rate.
+        return device.alone && w->wBitsPerSample == 16 && static_cast<int>(w->nSamplesPerSec) == device.rate ? S_OK : AUDCLNT_E_UNSUPPORTED_FORMAT;
+    }
+    HRESULT STDMETHODCALLTYPE GetDevicePeriod(REFERENCE_TIME* standard, REFERENCE_TIME* shortest) override {
+        *standard = 10000000LL * device.alone_standard / device.rate;
+        *shortest = 10000000LL * device.alone_shortest / device.rate;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetBufferSize(UINT32* n) override {
+        *n = static_cast<UINT32>(frames);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetStreamLatency(REFERENCE_TIME* t) override {
+        *t = 0;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetCurrentPadding(UINT32* n) override {
+        std::lock_guard<std::mutex> l(lock);
+        *n = static_cast<UINT32>(alone ? static_cast<std::size_t>(frames) : in.size());
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetEventHandle(HANDLE h) override {
+        event = h;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Start() override {
+        engine = std::thread([this] { play(); });
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Stop() override {
+        {
+            std::lock_guard<std::mutex> l(lock);
+            over = true;
+        }
+        if (engine.joinable()) engine.join();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Reset() override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE GetService(REFIID iid, void** out) override;
+    HRESULT STDMETHODCALLTYPE IsOffloadCapable(AUDIO_STREAM_CATEGORY, BOOL*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetClientProperties(const AudioClientProperties*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetBufferSizeLimits(const WAVEFORMATEX*, BOOL, REFERENCE_TIME*, REFERENCE_TIME*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetCurrentSharedModeEnginePeriod(WAVEFORMATEX**, UINT32*) override { return E_NOTIMPL; }
+
+    // The device's clock: a period taken each time one is over, and the output told.
+    void play() {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        Clock::time_point due = Clock::now();
+        for (;;) {
+            // A sleep is as exact as the system's timer: the last of the wait is awake.
+            while (due - Clock::now() > std::chrono::milliseconds(2)) wait_ms(1);
+            while (Clock::now() < due) std::this_thread::yield();
+            {
+                std::lock_guard<std::mutex> l(lock);
+                if (over) return;
+                const std::size_t got = std::min(in.size(), static_cast<std::size_t>(period));
+                const bool lacking = got < static_cast<std::size_t>(period);
+                {
+                    std::lock_guard<std::mutex> d(device.lock);
+                    device.played.insert(device.played.end(), in.begin(), in.begin() + static_cast<std::ptrdiff_t>(got));
+                    device.played.resize(device.played.size() + static_cast<std::size_t>(period) - got, 0.0f);
+                }
+                in.erase(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(got));
+                position += static_cast<std::uint64_t>(period);
+                ++device.periods;
+                if (lacking) ++device.short_periods;
+                if (lacking && !was_short) ++device.moments;
+                was_short = lacking;
+            }
+            if (event) SetEvent(event);
+            due += std::chrono::nanoseconds(1000000000LL * period / rate);
+        }
+    }
+};
+
+struct Render final : Counted<IAudioRenderClient> {
+    Client* client;
+    explicit Render(Client* c) : client(c) { c->AddRef(); }
+    ~Render() override { client->Release(); }
+    HRESULT STDMETHODCALLTYPE GetBuffer(UINT32 n, BYTE** out) override {
+        std::lock_guard<std::mutex> l(client->lock);
+        const std::size_t whole = static_cast<std::size_t>(client->frames);
+        // Alone: whole buffers, two of them at the most. Shared: what there is room for.
+        if (client->alone ? n != whole || client->in.size() > whole : client->in.size() + n > whole) {
+            ++client->device.refused;
+            return AUDCLNT_E_BUFFER_TOO_LARGE;
+        }
+        *out = client->room.data();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE ReleaseBuffer(UINT32 n, DWORD) override {
+        std::lock_guard<std::mutex> l(client->lock);
+        for (UINT32 i = 0; i < n; ++i) {
+            const BYTE* at = client->room.data() + static_cast<std::size_t>(i) * static_cast<std::size_t>(client->bytes);
+            // Two channels of floats, or of 16 bits alone: the left one.
+            float v;
+            if (client->bytes == 4) v = static_cast<float>(static_cast<std::int16_t>(at[0] | at[1] << 8)) / 32767.0f;
+            else std::memcpy(&v, at, 4);
+            client->in.push_back(v);
+        }
+        return S_OK;
+    }
+};
+
+struct DeviceClock final : Counted<IAudioClock> {
+    Client* client;
+    explicit DeviceClock(Client* c) : client(c) { c->AddRef(); }
+    ~DeviceClock() override { client->Release(); }
+    HRESULT STDMETHODCALLTYPE GetFrequency(UINT64* f) override {
+        *f = static_cast<UINT64>(client->rate);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetPosition(UINT64* position, UINT64* at) override {
+        std::lock_guard<std::mutex> l(client->lock);
+        *position = client->position;
+        *at = 0;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetCharacteristics(DWORD*) override { return E_NOTIMPL; }
+};
+
+HRESULT STDMETHODCALLTYPE Client::GetService(REFIID iid, void** out) {
+    if (iid == __uuidof(IAudioRenderClient)) *out = new Render(this);
+    else if (iid == __uuidof(IAudioClock)) *out = new DeviceClock(this);
+    else return E_NOINTERFACE;
+    return S_OK;
+}
+
+struct Endpoint final : Counted<IMMDevice> {
+    Device& device;
+    explicit Endpoint(Device& d) : device(d) {}
+    HRESULT STDMETHODCALLTYPE Activate(REFIID, DWORD, PROPVARIANT*, void** out) override {
+        *out = static_cast<IAudioClient*>(new Client(device));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OpenPropertyStore(DWORD, IPropertyStore**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetId(LPWSTR*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetState(DWORD* state) override {
+        *state = DEVICE_STATE_ACTIVE;
+        return S_OK;
+    }
+};
+
+struct Enumerator final : Counted<IMMDeviceEnumerator> {
+    HRESULT STDMETHODCALLTYPE EnumAudioEndpoints(EDataFlow, DWORD, IMMDeviceCollection**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetDefaultAudioEndpoint(EDataFlow, ERole, IMMDevice** out) override {
+        Device* now = g_default.load();
+        if (!now) return E_FAIL;
+        *out = new Endpoint(*now);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetDevice(LPCWSTR, IMMDevice**) override { return E_FAIL; }
+    HRESULT STDMETHODCALLTYPE RegisterEndpointNotificationCallback(IMMNotificationClient* c) override {
+        g_watch = c;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE UnregisterEndpointNotificationCallback(IMMNotificationClient*) override {
+        g_watch = nullptr;
+        return S_OK;
+    }
+};
+
+// Windows' default output from now on, and Windows saying so.
+void change(Device& to) {
+    g_default = &to;
+    if (IMMNotificationClient* w = g_watch.load()) w->OnDefaultDeviceChanged(eRender, eConsole, L"");
+}
+
+using namespace player::audio;
+
+// The game's OpenAL: a tone in blocks of 5 ms at 44,100 Hz into a buffer of one block, the next made at once.
+constexpr int kRate = 44100, kBlock = 220;
+constexpr double kTone = 441.0;
+class Game {
+public:
+    explicit Game(Mixer& mixer) : mixer_(mixer), stream_(mixer.open(kRate, 2, Encoding::F32, kBlock, "AudioTrack 1")) {
+        stream_->play();
+        thread_ = std::thread([this] {
+            hurry_this_thread();
+            std::vector<float> block(kBlock * 2);
+            for (std::uint64_t at = 0; on_.load();) {
+                for (int i = 0; i < kBlock; ++i, ++at)
+                    block[static_cast<std::size_t>(i) * 2] = block[static_cast<std::size_t>(i) * 2 + 1] = static_cast<float>(0.4 * std::sin(2 * 3.14159265358979 * kTone * static_cast<double>(at) / kRate));
+                stream_->write(block.data(), kBlock);
+            }
+        });
+    }
+    ~Game() {
+        on_ = false;
+        mixer_.close(stream_);
+        thread_.join();
+    }
+    const Stream& stream() const { return *stream_; }
+
+private:
+    Mixer& mixer_;
+    std::shared_ptr<Stream> stream_;
+    std::atomic<bool> on_{true};
+    std::thread thread_;
+};
+
+// The breaks in what a device played: a tone's every sample follows from the two before it, whatever its beginning; one that does
+// not is a break. Those within a twentieth of a second are one.
+int breaks(Device& d, int rate) {
+    std::lock_guard<std::mutex> l(d.lock);
+    const double next = 2 * std::cos(2 * 3.14159265358979 * kTone / rate);
+    int found = 0;
+    std::size_t last = 0;
+    for (std::size_t i = 2; i < d.played.size(); ++i) {
+        const double off = static_cast<double>(d.played[i]) - next * static_cast<double>(d.played[i - 1]) + static_cast<double>(d.played[i - 2]);
+        if (std::fabs(off) < 0.002) continue;
+        if (!found || i - last > static_cast<std::size_t>(rate) / 20) ++found;
+        last = i;
+    }
+    return found;
+}
+
+// How fast the tone went by in what a device played, 1 for as fast as the game made it: from the time twenty of its waves took,
+// the one in the middle of all such times, so that a break leaves it as it is.
+double speed(Device& d, int rate) {
+    std::lock_guard<std::mutex> l(d.lock);
+    // Where it goes up through zero, between two samples.
+    std::vector<double> ups;
+    for (std::size_t i = 1; i < d.played.size(); ++i) {
+        const double a = d.played[i - 1], b = d.played[i];
+        if (a < 0 && b >= 0) ups.push_back(static_cast<double>(i - 1) + a / (a - b));
+    }
+    std::vector<double> took;
+    for (std::size_t i = 20; i < ups.size(); ++i) took.push_back(ups[i] - ups[i - 20]);
+    if (took.empty()) return 0;
+    std::nth_element(took.begin(), took.begin() + static_cast<std::ptrdiff_t>(took.size() / 2), took.end());
+    return 20.0 * rate / took[took.size() / 2] / kTone;
+}
+
+int number(const std::string& result, const char* key) {
+    const std::size_t at = result.find(std::string("\n") + key + "=");
+    return at == std::string::npos ? -1 : std::atoi(result.c_str() + at + std::strlen(key) + 2);
+}
+std::string word(const std::string& result, const char* key) {
+    const std::size_t at = result.find(std::string("\n") + key + "=");
+    if (at == std::string::npos) return "";
+    const std::size_t from = at + std::strlen(key) + 2;
+    return result.substr(from, result.find('\n', from) - from);
+}
+
+// How the settings ask for the device.
+void ask(int buffer, bool alone) {
+    options().buffer = buffer;
+    options().exclusive = alone;
+}
+
+// The broadcast's place in the mixer, on its thread: where a test keeps the mixer away from its device for a moment.
+std::atomic<int> g_hold_ms{0};
+void hold(const float*, std::size_t, int) {
+    if (const int ms = g_hold_ms.exchange(0)) wait_ms(ms);
+}
+
+}  // namespace
+
+HRESULT WINAPI made_up_devices(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID* out) {
+    *out = new Enumerator;
+    return S_OK;
+}
+
+int main(int argc, char** argv) {
+    // Sleeps of a millisecond, as the player asks for them.
+    timeBeginPeriod(1);
+    char what[400];
+    // One part alone when it is named: ways, change, clock, none.
+    const auto part = [&](const char* name) { return argc < 2 || std::strcmp(argv[1], name) == 0; };
+
+    // Each way of having a device: what comes out is whole, and the player counts the gaps there are. On a computer too busy for
+    // its devices there are some: so the count is held against the device's own, which is what it is for.
+    struct Way {
+        Device* device;
+        int buffer;
+        const char* mode;
+    };
+    for (const Way& way : {Way{&g_plain, 1, "shared"}, Way{&g_plain, 2, "shared"}, Way{&g_plain, 0, "shared"}, Way{&g_low, 0, "shared-low"},
+                           Way{&g_alone, 0, "exclusive"}, Way{&g_alone, 1, "exclusive"}, Way{&g_alone, 2, "exclusive"}}) {
+        if (!part("ways")) break;
+        g_default = way.device;
+        ask(way.buffer, way.device == &g_alone);
+        set_mix_tap(&hold);
+        way.device->forget();
+        Mixer mixer(open_wasapi(48000));
+        {
+            Game game(mixer);
+            wait_ms(500);
+            // The beginning of the tone is no break of it.
+            const int began_gaps = number(mixer.result(), "gaps"), began = way.device->moments.load();
+            way.device->forget();
+            wait_ms(2000);
+            const std::string result = mixer.result();
+            const int gaps = number(result, "gaps") - began_gaps, moments = way.device->moments.load();
+            std::snprintf(what, sizeof what, "%s, buffer %d, for 2 s: %d of its %d periods short, %d breaks in what it played, %d gaps counted (%d and %d at its beginning), %s ms out",
+                          way.device->what, way.buffer, way.device->short_periods.load(), way.device->periods.load(), breaks(*way.device, 48000), gaps,
+                          began_gaps, began, word(result, "latency_ms").c_str());
+            check(word(result, "mode") == way.mode && way.device->refused == 0 && std::abs(gaps - moments) <= 1 + moments / 4 &&
+                      way.device->short_periods.load() <= way.device->periods.load() / 20,
+                  what);
+            // The mixer kept away three times for longer than any buffer lasts: three gaps more, whatever the device is had as.
+            const int before = number(mixer.result(), "gaps");
+            way.device->forget();
+            for (int i = 0; i < 3; ++i) {
+                g_hold_ms = 130;
+                wait_ms(400);
+            }
+            const int more = number(mixer.result(), "gaps") - before, there = way.device->moments.load(), heard = breaks(*way.device, 48000);
+            std::snprintf(what, sizeof what, "the mixer away from it three times: %d gaps more, %d by the device, %d places where what it played breaks off or begins (want 3, or one more; 6)", more, there, heard);
+            check(more >= 3 && more <= 4 && std::abs(there - more) <= 1 && heard >= 3, what);
+        }
+        set_mix_tap(nullptr);
+    }
+
+    // Windows' output changes in a song, between devices that take their sound in other periods. A mixer that went on in the first
+    // one's 5 ms filled a buffer of 5.9 ms only once it was nearly empty, and half of the periods found too little.
+    if (part("change")) {
+        g_default = &g_plain;
+        ask(0, false);
+        Mixer mixer(open_wasapi(48000));
+        Game game(mixer);
+        wait_ms(500);
+        for (Device* to : {&g_low, &g_plain, &g_low}) {
+            change(*to);
+            wait_ms(700);
+            to->forget();
+            wait_ms(1500);
+            std::snprintf(what, sizeof what, "Windows' output changed to %s: %d of %d periods short in 1.5 s (want one in twenty at most), as %s", to->what,
+                          to->short_periods.load(), to->periods.load(), word(mixer.result(), "mode").c_str());
+            check(to->periods.load() > 100 && to->short_periods.load() <= to->periods.load() / 20, what);
+        }
+    }
+    // A device another program has alone, and gives back: shared first, then had alone, whose buffers are whole ones of its own.
+    if (part("change")) {
+        g_default = &g_alone;
+        g_alone.in_use = true;
+        ask(0, true);
+        Mixer mixer(open_wasapi(48000));
+        Game game(mixer);
+        wait_ms(500);
+        const std::string before = word(mixer.result(), "mode");
+        g_alone.in_use = false;
+        change(g_alone);
+        wait_ms(700);
+        g_alone.forget();
+        wait_ms(1500);
+        std::snprintf(what, sizeof what, "a device shared as another program had it, then had alone with 3 ms a buffer: %s, then %s; %d of %d periods short (want one in twenty at most)",
+                      before.c_str(), word(mixer.result(), "mode").c_str(), g_alone.short_periods.load(), g_alone.periods.load());
+        check(before == "shared" && word(mixer.result(), "mode") == "exclusive" && g_alone.periods.load() > 300 &&
+                  g_alone.short_periods.load() <= g_alone.periods.load() / 20 && g_alone.refused == 0,
+              what);
+    }
+
+    // The music held to its song's clock (set_hurry) on each rate Windows mixes at: 44,100 Hz is the game's own, and what is
+    // copied goes by at no other speed. From a copy into the faster sound and back there is no step.
+    for (Device* d : {&g_plain, &g_cd}) {
+        if (!part("clock")) break;
+        g_default = d;
+        ask(1, false);
+        Mixer mixer(open_wasapi(48000));
+        Game game(mixer);
+        // The beginning of the tone is no break of it.
+        wait_ms(500);
+        d->forget();
+        wait_ms(500);
+        const double as_it_is = speed(*d, d->rate);
+        // Two thousandths a second towards it, then as fast as asked; and back.
+        set_hurry(0.003);
+        wait_ms(2000);
+        const int under_way = breaks(*d, d->rate), dry_under_way = d->moments.load();
+        d->forget();
+        wait_ms(1000);
+        const double faster = speed(*d, d->rate);
+        set_hurry(0);
+        wait_ms(2000);
+        const int back = breaks(*d, d->rate), dry_back = d->moments.load();
+        d->forget();
+        wait_ms(1000);
+        const double after = speed(*d, d->rate);
+        std::snprintf(what, sizeof what, "%s: the music goes by at %.5f, at %.5f when asked for 3 thousandths more, and at %.5f again; %d and %d breaks on the way, %d and %d by the device",
+                      d->what, as_it_is, faster, after, under_way, back, dry_under_way, dry_back);
+        check(std::fabs(as_it_is - 1) < 1e-4 && std::fabs(faster - 1.003) < 1e-4 && std::fabs(after - 1) < 1e-4 && under_way <= dry_under_way && back <= dry_back, what);
+    }
+
+    // No device when the game begins (a headset not switched on yet): the sound's time goes by, and it is heard once there is one.
+    if (part("none")) {
+        g_default = nullptr;
+        ask(0, false);
+        std::unique_ptr<Output> output = open_wasapi(48000);
+        check(output != nullptr, "no sound device when the game begins: the output waits for one");
+        if (output) {
+            Mixer mixer(std::move(output));
+            Game game(mixer);
+            const std::uint64_t from = game.stream().played();
+            const Clock::time_point began = Clock::now();
+            wait_ms(1500);
+            const double pace = static_cast<double>(game.stream().played() - from) / kRate / std::chrono::duration<double>(Clock::now() - began).count();
+            const std::string before = word(mixer.result(), "mode");
+            g_low.forget();
+            change(g_low);
+            wait_ms(1000);
+            std::snprintf(what, sizeof what, "without a device the sound goes by at %.3f (want 1, within 0.03), as %s; once there is one it plays %d periods in a second, as %s", pace,
+                          before.c_str(), g_low.periods.load(), word(mixer.result(), "mode").c_str());
+            check(std::fabs(pace - 1) < 0.03 && before == "none" && g_low.periods.load() > 200 && word(mixer.result(), "mode") == "shared-low", what);
+        }
+    }
+
+    std::printf("%d checks\n%s\n", checks, failed ? "SOME CHECKS FAILED" : "ALL CHECKS PASSED");
+    std::fflush(stdout);
+    // As the player ends: without the mixer's threads' leave.
+    std::_Exit(failed ? 1 : 0);
+}

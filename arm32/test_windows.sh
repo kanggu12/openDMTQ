@@ -8,14 +8,14 @@
 #   arm32/test_windows.sh
 #
 # The guest programs and the guest's system libraries come from the Android build (arm32/build.sh) in _work/arm32; the
-# Windows programs from arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest livepicturetest glasstest.
+# Windows programs from arm32/build_windows.sh arm32run jvmtest audiotest outputtest mediatest settingstest livenettest casttest livepicturetest glasstest.
 set -eu
 # The repository, wherever this script is called from.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 # Both builds must be there: the Windows programs, and the guest programs the runner runs.
-for exe in arm32run jvmtest audiotest mediatest settingstest livenettest casttest livepicturetest glasstest; do
-  [ -f "$root/_work/arm32/build-windows-x86_64/$exe.exe" ] || { echo "no $exe.exe: run arm32/build_windows.sh arm32run jvmtest audiotest mediatest settingstest livenettest casttest livepicturetest glasstest" >&2; exit 1; }
+for exe in arm32run jvmtest audiotest outputtest mediatest settingstest livenettest casttest livepicturetest glasstest; do
+  [ -f "$root/_work/arm32/build-windows-x86_64/$exe.exe" ] || { echo "no $exe.exe: run arm32/build_windows.sh arm32run jvmtest audiotest outputtest mediatest settingstest livenettest casttest livepicturetest glasstest" >&2; exit 1; }
 done
 [ -f "$root/_work/arm32/guest/basic" ] || { echo "no guest programs: run arm32/build.sh" >&2; exit 1; }
 # The test image, made again only when its file changed (Docker's cache).
@@ -69,6 +69,15 @@ fi
 out=$(timeout 300 wine $b/audiotest.exe 2>&1 | tr -d "\r" || true)
 if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS audio ($(echo "$out" | grep " checks$"))"
 else echo "FAIL audio"; echo "$out" | grep -v "^ok" | tail -n 15 | sed "s/^/    /"; failed=1
+fi
+# The sound output on Windows on sound devices that are made up (arm32/desktop/outputtest.cpp), which keep their own time: a
+# computer too busy for them is given a second try, as the short periods of the devices are part of what is looked at.
+for try in 1 2; do
+  out=$(timeout 300 wine $b/outputtest.exe 2>&1 | tr -d "\r" || true)
+  echo "$out" | grep -q "ALL CHECKS PASSED" && break
+done
+if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS output ($(echo "$out" | grep " checks$"))"
+else echo "FAIL output"; echo "$out" | grep -v "^ok\|^player:" | tail -n 15 | sed "s/^/    /"; failed=1
 fi
 # The PC settings file of the desktop player, as the PC client writes it (arm32/desktop/settingstest.cpp), from /tmp, where it
 # may write its file.
