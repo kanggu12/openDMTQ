@@ -44,6 +44,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - On the PC a song's music stays with its notes from the first bar to the last: it is held to the song's clock, within a
   millisecond, by a change of speed too small to hear. Before, nothing held it, and a moment in which the PC was too busy for the sound
   left the music behind until the song was over.
+- After a moment in which the PC was too busy for its sound, all of it came up to 30 ms later until the game was closed. The PC client sees
+  that and opens the sound output again in the next silence, before the next song at the latest.
 - The PC client's sound is cleaner where a song is loudest: what its notes add over full scale is held under it, where it was cut
   off before, which buzzed. Sounds kept at a lower rate than the rest lose less of their top, and a volume or the equaliser
   moved during a song makes no click ([the sound](docs/architecture.md#the-sound)).

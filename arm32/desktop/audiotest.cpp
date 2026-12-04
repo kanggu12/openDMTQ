@@ -530,7 +530,7 @@ int main() {
     {
         struct Song {
             player::MusicFollow follow;
-            double clock = 0, music = 0, hurry = 0, most_speed = 0;
+            double clock = 0, music = 0, hurry = 0, most_speed = 0, late = 0;
             // `seconds` of it with a card `card` faster than the computer's clock; how far apart the two really are at the end.
             double go(double seconds, double card) {
                 double next = 0;
@@ -543,7 +543,7 @@ int main() {
                     if (t < next) continue;
                     next += 1.0 / 60;
                     // The music's place as OpenAL says it, whole blocks; the clock in whole milliseconds.
-                    follow.look(10 + clock / 1000, std::floor(clock), std::floor(music / 4.9887) * 4.9887 + 2.5);
+                    follow.look(10 + clock / 1000, std::floor(clock), std::floor(music / 4.9887) * 4.9887 + 2.5, late);
                 }
                 return music - clock;
             }
@@ -565,6 +565,11 @@ int main() {
         const double put = slow.go(20, 0);
         std::snprintf(what, sizeof what, "put right by the game after 150 ms: the music %.1f ms from its clock 20 s later (want 2 at most)", put);
         check(std::fabs(put) < 2, what);
+        // The output's own delay 28 ms longer from now on: the music goes ahead by it, and is heard with its notes again.
+        slow.late = 28;
+        const double ahead = slow.go(25, 0);
+        std::snprintf(what, sizeof what, "an output 28 ms later than it was: the music heard %.1f ms from its clock 25 s later (want 2 at most)", ahead - slow.late);
+        check(std::fabs(ahead - slow.late) < 2, what);
         // The resampler goes by what it is told: a minute at 44.1 kHz a ten-thousandth faster is 288 frames less of 48 kHz.
         const auto frames = [](double hurry) {
             Resampler r(44100, 48000);
@@ -585,6 +590,68 @@ int main() {
         const std::size_t plain = frames(0), fast = frames(100e-6);
         std::snprintf(what, sizeof what, "a minute at 44.1 kHz made %zu frames at 48 kHz, and %zu a ten-thousandth faster (want 288 less)", plain, fast);
         check(plain - fast >= 286 && plain - fast <= 290, what);
+    }
+
+    // An output whose delay has grown, for a moment the computer was too busy in (mixer.h, Delay): opened anew in a silence
+    // of the game's, never under a sound, and once.
+    {
+        Delay d;
+        const auto seconds = [&d](int n, double ms) {
+            for (int i = 0; i < n * 200; ++i) d.add(ms + (i & 1 ? 2.5 : -2.5), 0.005);
+        };
+        seconds(20, 37);
+        const double before = d.grown_ms();
+        seconds(1, 52);
+        seconds(1, 62);
+        const double after = d.grown_ms();
+        seconds(3, 37);
+        std::snprintf(what, sizeof what, "an output's delay of 37 ms that is 62 ms for seconds has grown by %.1f ms (want 25), and not before it (%.1f) or once it is 37 ms again (%.1f)",
+                      after, before, d.grown_ms());
+        check(before == 0 && std::fabs(after - 25) < 0.5 && d.grown_ms() == 0, what);
+        struct Late : Output {
+            std::unique_ptr<Output> paced = open_null(48000);
+            std::atomic<bool> late{false};
+            std::atomic<int> opened{0}, under_sound{0};
+            // The frames since the last with something in it.
+            std::size_t quiet = 0;
+            const char* name() const override { return "late"; }
+            int rate() const override { return 48000; }
+            double buffer_ms() const override { return paced->buffer_ms(); }
+            double wait_room(std::size_t frames) override { return paced->wait_room(frames); }
+            double late_ms() const override { return late.load() ? 25 : 0; }
+            void open_again() override {
+                if (quiet < 48000 / 5) ++under_sound;
+                ++opened;
+                late = false;
+            }
+            bool write(const float* data, std::size_t frames) override {
+                for (std::size_t i = 0; i < frames; ++i) quiet = data[i * 2] != 0 || data[i * 2 + 1] != 0 ? 0 : quiet + 1;
+                return paced->write(data, frames);
+            }
+        };
+        auto output = std::make_unique<Late>();
+        Late* late = output.get();
+        Mixer mixer(std::move(output));
+        auto s = mixer.open(48000, 2, Encoding::F32, 48000, "AudioTrack 1");
+        const std::vector<float> sound = tone(500, 48000, 1.0, 0.1);
+        s->write(sound.data(), 48000);
+        s->play();
+        late->late = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        const int during = late->opened.load();
+        // The sound is over, and a song's music goes on with a silence in it.
+        for (int i = 0; i < 100; ++i) {
+            song_plays();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        const int in_song = late->opened.load() - during;
+        const double told = output_late_ms();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        std::snprintf(what, sizeof what, "an output that is late: opened again %d times under a sound (want 0), %d in a song's silence (want 0), %d after the song (want 1)",
+                      during + late->under_sound.load(), in_song, late->opened.load() - during - in_song);
+        check(during == 0 && in_song == 0 && late->under_sound == 0 && late->opened == 1, what);
+        check(told == 25 && output_late_ms() == 0, "and the mixer says how late it is until then");
+        mixer.close(s);
     }
 
     // A game's thread as its OpenAL's is: it mixes a block, writes it (waiting while the buffer, one block long, is full),

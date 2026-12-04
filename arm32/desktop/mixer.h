@@ -195,6 +195,29 @@ struct Latency {
 };
 
 // The computer's sound output, as the mixer writes to it.
+// An output's delay over time, from its measures (one a write): the least it has had for a second, and whether it has had
+// more than that for a second now. A computer too busy for its sound for a moment leaves Windows' audio engine with two or
+// three periods more in hand than before, and every sound after it comes that much later, until the output is opened anew.
+class Delay {
+public:
+    // What a delay has to grow by to be worth it, in milliseconds: more than it moves by itself.
+    static constexpr double kGrownMs = 8;
+    // One measure, `seconds` after the last one.
+    void add(double ms, double seconds) {
+        sum_ += ms * seconds;
+        time_ += seconds;
+        if (time_ < 1) return;
+        now_ = sum_ / time_;
+        least_ = least_ > 0 ? std::min(least_, now_) : now_;
+        sum_ = time_ = 0;
+    }
+    // By how much it has grown, where it has; else 0.
+    double grown_ms() const { return least_ > 0 && now_ > least_ + kGrownMs ? now_ - least_ : 0; }
+
+private:
+    double sum_ = 0, time_ = 0, least_ = 0, now_ = 0;
+};
+
 class Output {
 public:
     virtual ~Output() = default;
@@ -220,6 +243,11 @@ public:
         (void)frames;
         return buffer_ms();
     }
+    // By how many milliseconds the output's delay has grown since it was opened and stays so (Delay; 0: it has not), and the
+    // output opened anew, which brings it back: some hundredths of a second without sound, for the mixer to choose a silent
+    // moment for.
+    virtual double late_ms() const { return 0; }
+    virtual void open_again() {}
     // Plays `frames` stereo float frames, waiting while the output's buffer is full: this is what paces the mixer. False
     // when the output failed and is gone.
     virtual bool write(const float* data, std::size_t frames) = 0;
@@ -256,6 +284,8 @@ public:
     void set_levels(const Levels& levels);
     // A period's length, unless the output takes another (Output::period): what the mixer makes at a time.
     static constexpr std::size_t kPeriodMs = 5;
+    // How long the mix is to have had nothing in it before an output that is late is opened anew, in milliseconds.
+    static constexpr int kQuietMs = 250;
 
 private:
     void run();
@@ -275,6 +305,9 @@ private:
     // What holds a mix over full scale under it: the game's sum, before the broadcast takes it, then what the equaliser
     // made of it. The samples the game's sum had over full scale, and the least gain they were held down with.
     Limiter sum_, out_;
+    // The periods with nothing in them in a row, up to now: a moment without sound (kQuietMs of it) to open an output in
+    // that is late.
+    std::uint64_t quiet_ = 0;
     std::atomic<std::uint64_t> over_{0};
     std::atomic<float> least_{1.0f};
     // The equaliser over the whole mix, on the mixer's thread; its bands as last set, picked up at a period's start.
@@ -319,6 +352,11 @@ void set_mix_tap(MixTap tap);
 // How much faster the game's sound goes by than its rates say (0.001: a thousandth, 1.7 cents), from the next period on, towards
 // it by a hundred-thousandth a period: what holds a song's music to the song's clock (music_follow.h).
 void set_hurry(double part);
+// A song's music plays, said again at each of its updates: an output that is late is not opened anew before it is over
+// (what the output has in hand is lost with it, and the music would go on that much ahead of its notes).
+void song_plays();
+// By how many milliseconds all sound comes later than it did since a moment the computer was too busy in (Output::late_ms).
+double output_late_ms();
 
 // The calling thread is one the sound waits for (the game's OpenAL's): the system runs it ahead of the others, as a phone
 // runs its audio threads. Once a thread; nothing where the system has no such thing.

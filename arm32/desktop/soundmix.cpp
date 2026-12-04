@@ -412,12 +412,13 @@ void follow_music(Thread& t, gaddr player) {
         audio::set_hurry(0);
         return;
     }
+    audio::song_plays();
     t.call(g_get_sourcef, {source, kSecOffset, words});
     const double music = 1000.0 * static_cast<double>(*g().proc.mem.ptr<float>(words));
     std::int64_t clock = 0;
     std::memcpy(&clock, g().proc.mem.host(player + g_off_time), sizeof clock);
     const double now = now_s();
-    audio::set_hurry(g_follow.look(now, static_cast<double>(clock) - g_follow_from, music));
+    audio::set_hurry(g_follow.look(now, static_cast<double>(clock) - g_follow_from, music, audio::output_late_ms()));
     if (now - g_follow_began > 10) {
         const float apart = static_cast<float>(std::fabs(g_follow.apart_ms()));
         g_follow_most.store(std::max(g_follow_most.load(std::memory_order_relaxed), apart), std::memory_order_relaxed);

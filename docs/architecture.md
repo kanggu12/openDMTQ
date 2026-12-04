@@ -822,6 +822,14 @@ what they set as calibration. The sound comes sooner than that was set for, so t
 by the same 30 ms, once for each song (`hit_moment.h`): a hit counts against the music a person hears as it did, with a
 calibration of their own or without, and what they set in the game's options stays what it is there.
 
+A moment in which a computer is too busy for its sound does more than break it off: Windows' audio engine then goes on with
+two or three of its periods more in hand, and every sound comes 13 to 30 ms later from there on, until the output is opened
+anew (seen on Windows while other programs filled the graphics card, with every version of the player). The player knows
+its delay from the device's own clock (`Delay` in `mixer.h`). When it has grown by 8 ms and more for a second, the output is
+opened again in the game's next quarter of a second without sound, unheard: between two screens, before a song. Never while
+a song's music plays, whose rest would go on ahead of its notes; there the music is taken ahead by what the output is later
+(below), so that it is heard with its notes again within seconds.
+
 A song's music is one sound of a hundred seconds and more, which the sound card plays by its own clock, while the notes
 and the judging go by the computer's. The two are apart by some tens of millionths, and a moment in which the computer is
 too busy for the sound leaves the music behind by that moment for the rest of the song. The game itself looks at this only

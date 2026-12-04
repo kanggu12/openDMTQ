@@ -273,6 +273,14 @@ public:
         latency_ = {};
         return out;
     }
+    // Shared alone: a device held alone plays what the mixer gives it, with no engine of Windows' between.
+    double late_ms() const override { return client_ && !exclusive_ ? delay_.grown_ms() : 0; }
+    void open_again() override {
+        jvm::log("player: WASAPI: the sound had come %.0f ms later than at first since a moment in which the computer was too busy for it: the output opened "
+                 "again while nothing plays", delay_.grown_ms());
+        close();
+        retry_at_ = {};
+    }
     bool write(const float* data, std::size_t frames) override {
         if (!thread_ready_) {
             // The mixer's thread: in COM's shared apartment, and scheduled as audio by Windows.
@@ -399,6 +407,9 @@ private:
         // A clock that says what cannot be (its position past what was written, or more than ten seconds behind) is
         // not counted.
         if (ms < 0 || ms > 10000) return;
+        // Its course over the seconds, on this thread alone.
+        delay_.add(ms, std::min(std::chrono::duration<double>(Clock::now() - measured_at_).count(), 0.1));
+        measured_at_ = Clock::now();
         std::lock_guard<std::mutex> l(latency_lock_);
         latency_.add(ms);
     }
@@ -593,6 +604,7 @@ private:
         started_ = false;
         event_taken_ = false;
         pending_.clear();
+        delay_ = {};
         return true;
     }
     // The device, closed: its client and its event.
@@ -637,6 +649,9 @@ private:
     IAudioClock* clock_ = nullptr;
     UINT64 clock_rate_ = 0, frames_in_ = 0;
     Clock::time_point started_at_{};
+    // The delay's course since this start, and when it was measured last.
+    Delay delay_;
+    Clock::time_point measured_at_{};
     std::mutex latency_lock_;
     Latency latency_;
     HANDLE event_ = nullptr;

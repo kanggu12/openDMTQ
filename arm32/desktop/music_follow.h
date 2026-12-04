@@ -15,9 +15,10 @@ public:
     // The music begins, or goes on elsewhere.
     void start() { *this = MusicFollow(); }
     // A look at both, once an update of the game: the computer's seconds, the song's clock and the music's own place, both in
-    // milliseconds from the music's beginning. How much faster the sound is to go by from now on.
-    double look(double now, double clock_ms, double music_ms) {
-        const double apart = music_ms - clock_ms;
+    // milliseconds from the music's beginning, and by how much all sound comes later at the output than it did at first
+    // (audio::output_late_ms), which the music is to be ahead by. How much faster the sound is to go by from now on.
+    double look(double now, double clock_ms, double music_ms, double late_ms = 0) {
+        const double apart = music_ms - late_ms - clock_ms;
         // The first look, or one after the game put the music elsewhere: from there on.
         if (looks_ == 0 || std::fabs(apart - apart_) > kJump) {
             from_ = last_ = now;
