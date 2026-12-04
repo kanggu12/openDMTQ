@@ -21,6 +21,7 @@
  *             the owner's all the same, as the server was told it
  *   PAGE-317  the owner's notice as the admin pages keep it in the database: on every copy of the site, gone at its end
  *   PAGE-318  MY PAGE's changes and the launcher's claims in the server's record of changes, in the database
+ *   PAGE-319  a month that is over, kept while others play this month, and worked out again when one of its plays or a player goes
  *   LIVE-201  the recordings' limits as the Broadcasts page keeps them among the broadcasts' settings
  *   LIVE-202  the in-game maintenance's last change, as the admin pages keep it in the database
  *   PAGE-315  the cookie's key, made once in the database: two copies of the site asking for it at once take the one that
@@ -302,6 +303,43 @@ $claims = (int)$db->value("SELECT COUNT(*) FROM AuditLog WHERE what = 'site:clai
 check('PAGE-318 the launcher\'s claims are there too', $claims >= 4, "$claims");
 check('PAGE-318 one row a change, in the database alone', (int)$db->value('SELECT COUNT(*) FROM AuditLog') === $noted + 1
     && !is_file(odq_state_dir() . '/changes.log'));
+
+// ---------------------------------------------------------------------------------------------- PAGE-319 a month that is over
+$last = [odq_month_start(1), odq_month_start()];
+$plays = function (int $guid, int $chart, int $score, int $at) use ($db): void {
+    $db->run('INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at) VALUES (:g, :c, :s, :r, 900, 0, :t)',
+        [':g' => $guid, ':c' => $chart, ':s' => $score, ':r' => 'A', ':t' => $at]);
+};
+// Three players of last month, the first of them with the most by far.
+foreach ([[5101, 2000000000], [5102, 1900000000], [5103, 1800000000]] as [$guid, $score]) {
+    $db->run("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (:i, :n, :g, :p, :u)", [':i' => $guid, ':n' => "Month $guid", ':g' => (string)$guid, ':p' => (string)$guid, ':u' => "month-$guid"]);
+    $plays($guid, 1, $score, $last[0] + 100);
+    $plays($guid, 2, $score, $last[0] + 200);
+}
+$made = 0;
+$ask = function (array $month) use ($db, &$made): int {
+    return odq_kept_of_month($db, $month[0], $month[1], 'a test', function () use (&$made) {
+        return [++$made];
+    })[0];
+};
+$first = fn(): array => array_map(fn($p) => [$p['id'], $p['score']], month_players($db, $last[0], $last[1], 3));
+$three = [[5101, 4000000000], [5102, 3800000000], [5103, 3600000000]];
+check_same('PAGE-319 last month\'s first three', [$three, 1], [$first(), $ask($last)]);
+$stamp = odq_board_stamp($db);
+$plays(5103, 3, 2000000000, time());
+check('PAGE-319 a play of this month raises the rankings\' change number', odq_board_stamp($db) > $stamp);
+check_same('PAGE-319 and last month is as it was kept', [$three, 1], [$first(), $ask($last)]);
+check_same('PAGE-319 this month is worked out each time it is asked for', [2, 3], [$ask([$last[1], PHP_INT_MAX]), $ask([$last[1], PHP_INT_MAX])]);
+check_same('PAGE-319 with the new play', 2000000000, array_column(month_players($db, $last[1], PHP_INT_MAX), 'score', 'id')[5103] ?? null);
+// A player reset: their plays go, the player stays. Then one deleted.
+$db->run('DELETE FROM PlayLog WHERE user_id = 5101');
+check_same('PAGE-319 a player who was reset is on last month\'s list no more', [[5102, 3800000000], [5103, 3600000000]], array_slice($first(), 0, 2));
+check_same('PAGE-319 for it was worked out again', 4, $ask($last));
+$db->run("DELETE FROM Member WHERE guid = '5102'");
+check_same('PAGE-319 nor one who was deleted', [5103, 3600000000], $first()[0]);
+check_same('PAGE-319 whatever was left of their plays', [5, 5], [$ask($last), $ask($last)]);
+$db->run('DELETE FROM PlayLog WHERE user_id IN (5102, 5103)');
+$db->run("DELETE FROM Member WHERE guid = '5103'");
 
 // ---------------------------------------------------------------------------------------------- LIVE-201 the limits
 // Three closed recordings of 40, 20 and 1 days ago; the owner's limit of 10 days (a limits.json saying 100 is not read).

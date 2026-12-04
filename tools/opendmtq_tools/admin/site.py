@@ -201,6 +201,11 @@ def keys_bests(con):
     return keys_counts(con, KEYS_BESTS)
 
 
+def _dialect(con):
+    """Which database con speaks to: the data layer's says it, a plain sqlite3 connection is SQLite's."""
+    return getattr(con, "dialect", "sqlite")
+
+
 def month_keys(con, since, until, players):
     """How many of the charts of each player's month (from since to before until) had a keyboard play as its best, by guid
     (MONTH_KEYS), for players alone: the guids a list shows of that month's board (a month before shows its first three),
@@ -209,8 +214,9 @@ def month_keys(con, since, until, players):
     if not players:
         return {}
     try:
-        # A month nobody played with the keyboard: that one look, and nothing more is read.
-        if not con.execute(KEYS_IN_MONTH, (since, until)).fetchone()[0]:
+        # A month nobody played with the keyboard: that one look, and nothing more is read. (Not on MySQL and MariaDB: month_keys() in
+        # ranking_lib.php says why.)
+        if _dialect(con) not in ("mysql", "mariadb") and not con.execute(KEYS_IN_MONTH, (since, until)).fetchone()[0]:
             return {}
     except DB_ERRORS:
         # A database that cannot say: every play counts as one by touch.
@@ -218,7 +224,7 @@ def month_keys(con, since, until, players):
     # Each player's count from their plays of the month alone: on SQLite the players as a JSON list of their guids
     # (json_each), elsewhere, which has no json_each, the guids in the statement in its place, whole numbers only
     # (month_keys_sql() in ranking_lib.php).
-    if con.dialect == "sqlite":
+    if _dialect(con) == "sqlite":
         # odq:sqlite: the players as json_each reads them.
         return keys_counts(con, MONTH_KEYS, (json.dumps([int(p) for p in players]), since, until))
     listed = ", ".join(str(int(p)) for p in players)
@@ -277,11 +283,17 @@ def month_players(con, since, until, shown=None):
     month from the play log, the older account first on a tie (month_players() in ranking_lib.php, the game's odq_month_board()),
     and how many of those charts had a keyboard play as that month's best. The first shown of them only when a list shows
     no more (None: all of them)."""
+    named = ""
+    if _dialect(con) != "sqlite":
+        # A network database reads each player's month from the index that holds all a month needs where they are named, as the game's own board
+        # has them (odq_month_board_players() in ranking.php says why); not for more players than a statement should name.
+        guids = [int(r["guid"]) for r in con.execute(core.PLAYER_ROWS, (core.CHECK_UDID,))]
+        named = f" AND l.user_id IN ({', '.join(map(str, guids))})" if 0 < len(guids) <= 5000 else ""
     rows = con.execute(
         f"""SELECT m.guid AS id, m.nickname, b.score, b.charts FROM (
                 SELECT guid, SUM(best) AS score, COUNT(*) AS charts FROM (
                     SELECT l.user_id AS guid, MAX(MIN(MAX(l.score, 0), 2147483647)) AS best FROM PlayLog l
-                     WHERE l.played_at >= ? AND l.played_at < ? GROUP BY l.user_id, l.pattern_id) AS chart_best
+                     WHERE l.played_at >= ? AND l.played_at < ?{named} GROUP BY l.user_id, l.pattern_id) AS chart_best
                  GROUP BY guid) b
               JOIN ({core.PLAYER_ROWS}) m ON m.guid = b.guid
              ORDER BY b.score DESC, m.guid ASC""", (since, until, core.CHECK_UDID)).fetchall()

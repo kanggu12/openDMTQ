@@ -258,8 +258,8 @@ final class OdqSchema
 
     /*
      * The statement that makes one of a table's indexes. MySQL and MariaDB have no partial index: a full one on the same
-     * columns serves the same statements; an unlimited text column is indexed by its first characters. PostgreSQL's are
-     * NULLS FIRST, so that SQLite's two orders (NULLs first going up, last going down) both read them.
+     * columns serves the same statements, or one with other columns where the schema names them (mysql); an unlimited text
+     * column is indexed by its first characters. PostgreSQL's are NULLS FIRST, so that SQLite's two orders (NULLs first going up, last going down) both read them.
      */
     public function indexSql(string $table, array $index, string $dialect): string
     {
@@ -268,9 +268,23 @@ final class OdqSchema
             return "CREATE {$unique}INDEX IF NOT EXISTS {$index['name']} ON $table (" . implode(', ', $index['columns']) . ')'
                 . (isset($index['where']) ? " WHERE {$index['where']}" : '');
         }
+        $where = $dialect === 'pgsql' && isset($index['where']) ? ' WHERE ' . OdqSql::render($index['where'], 'pgsql') : '';
+        return "CREATE {$unique}INDEX " . self::q($dialect, $index['name']) . ' ON ' . self::q($dialect, $table)
+            . ' (' . $this->indexColumnsSql($table, $index, $dialect) . ')' . $where;
+    }
+
+    /* The columns an index has on a network database, by name. */
+    public static function indexColumns(array $index, string $dialect): array
+    {
+        return $dialect !== 'pgsql' && isset($index['mysql']) ? $index['mysql'] : $index['columns'];
+    }
+
+    /* Those as its statement has them. */
+    private function indexColumnsSql(string $table, array $index, string $dialect): string
+    {
         $types = array_column($this->columns($table, $dialect), 'type', 'name');
         $cols = [];
-        foreach ($index['columns'] as $c) {
+        foreach (self::indexColumns($index, $dialect) as $c) {
             [$kind, $arg] = array_pad(explode(':', $types[$c], 2), 2, null);
             if ($dialect === 'pgsql') {
                 $cols[] = self::q($dialect, $c) . ' NULLS FIRST';
@@ -278,9 +292,14 @@ final class OdqSchema
                 $cols[] = self::q($dialect, $c) . ($kind === 'prefix' ? "($arg)" : '');
             }
         }
-        $where = $dialect === 'pgsql' && isset($index['where']) ? ' WHERE ' . OdqSql::render($index['where'], 'pgsql') : '';
-        return "CREATE {$unique}INDEX " . self::q($dialect, $index['name']) . ' ON ' . self::q($dialect, $table)
-            . ' (' . implode(', ', $cols) . ')' . $where;
+        return implode(', ', $cols);
+    }
+
+    /* MySQL's and MariaDB's statement that makes an index of a table again: the one there is used until the new one is whole. */
+    public function remakeIndexSql(string $table, array $index, string $dialect): string
+    {
+        $name = self::q($dialect, $index['name']);
+        return 'ALTER TABLE ' . self::q($dialect, $table) . " DROP INDEX $name, ADD INDEX $name (" . $this->indexColumnsSql($table, $index, $dialect) . ')';
     }
 
     /* The statement that adds a column to a table that lacks it, with its default for the rows there. */

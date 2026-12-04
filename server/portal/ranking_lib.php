@@ -163,13 +163,15 @@ function month_keys(OdqDb $db, int $since, int $until, array $players): array
     return odq_kept($db, 'month keys ' . json_encode([$since, $until, $list]), function () use ($db, $since, $until, $list, $players) {
         // The month's bounds, as both statements take them.
         $bounds = [':since' => $since, ':until' => $until];
-        // A month nobody played with the keyboard: that one look, and nothing more is read.
-        if (!(int)(rows($db, KEYS_IN_MONTH, $bounds)[0]['found'] ?? 0)) {
+        // A month nobody played with the keyboard: that one look, and nothing more is read. Not on MySQL and MariaDB, which have no index of those
+        // plays alone and would read the month's: there the index each player's month is read from has which ones they are.
+        if (!in_array($db->dialect(), ['mysql', 'mariadb'], true) && !(int)(rows($db, KEYS_IN_MONTH, $bounds)[0]['found'] ?? 0)) {
             return [];
         }
         // Each player's count from their plays of the month alone: the JSON list bound on SQLite, the list written into
         // the statement elsewhere (month_keys_sql()).
-        return counts_by_guid($db, month_keys_sql($db, $players), $bounds + ($db->dialect() === 'sqlite' ? [':players' => $list] : []));
+        return odq_kept_of_month($db, $since, $until, "month keys $list", fn() => counts_by_guid($db, month_keys_sql($db, $players),
+            $bounds + ($db->dialect() === 'sqlite' ? [':players' => $list] : [])));
     });
 }
 

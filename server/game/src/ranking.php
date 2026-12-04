@@ -53,8 +53,8 @@ function odq_month_board(?OdqDb $db, int $since, int $until, ?array $patterns): 
     if ($patterns !== NULL && count($patterns) < 50) {
         return odq_month_board_made($db, $since, $until, $patterns);
     }
-    return odq_kept($db, 'month ' . json_encode([$since, $until, $patterns]),
-        fn() => odq_month_board_made($db, $since, $until, $patterns));
+    return odq_kept($db, 'month ' . json_encode([$since, $until, $patterns]), fn() => odq_kept_of_month($db, $since, $until,
+        'month ' . json_encode($patterns), fn() => odq_month_board_made($db, $since, $until, $patterns)));
 }
 
 /*
@@ -75,6 +75,39 @@ function odq_kept(?OdqDb $db, string $name, callable $make)
     }
     // Through the cache store; with none (CACHE_URL unset), or while it is away, the run folder's way, as before.
     return OdqCache::main()->kept($name, $stamp, $make, 3600, fn() => odq_kept_here($db, $name, $make, $stamp));
+}
+
+/*
+ * What $make works out from the plays of one month, kept by $name for longer than odq_kept() keeps it once that month is over: a save adds to the month it
+ * is made in, and the change number rises all the same, so that each month before it was added up anew after every play. Kept for as long as that month
+ * has as many plays (a player's go with their reset) and the server has the same players: both are asked, from indexes alone.
+ */
+function odq_kept_of_month(OdqDb $db, int $since, int $until, string $name, callable $make)
+{
+    // Asked once a request while the change number stays: a page has two things of each month, its board and its keyboard marks.
+    static $asked = [];
+    $stamp = odq_board_stamp($db);
+    $at = json_encode([$stamp, $since, $until]);
+    // This month, and one that cannot be asked: worked out, as before.
+    if ($until <= time() && !isset($asked[$at])) {
+        $plays = odq_try_rows($db, 'SELECT COUNT(*) AS n FROM PlayLog WHERE played_at >= :since AND played_at < :until', [':since' => $since, ':until' => $until]);
+        $players = $plays ? odq_try_rows($db, 'SELECT COUNT(*) AS n, SUM(CAST(guid AS INTEGER)) AS numbers FROM Member WHERE udid IS NOT :check', [':check' => OPENDMTQ_CHECK_UDID]) : NULL;
+        $asked[$at] = $players ? [(int)$plays[0]['n'], (int)$players[0]['n'], (int)$players[0]['numbers']] : NULL;
+    }
+    $is = $asked[$at] ?? NULL;
+    if ($is === NULL || $stamp === NULL) {
+        return $make();
+    }
+    // Kept with what it was made from, whatever the change number was then.
+    $name = "over: $name " . json_encode([$since, $until]);
+    $made = fn() => [$is, $make()];
+    $keep = fn(int $from) => OdqCache::main()->kept($name, $from, $made, 86400, fn() => odq_kept_here($db, $name, $made, $from));
+    $kept = $keep(0);
+    if ($kept[0] !== $is) {
+        // Made from other plays or players: again, under the number of now, in the place of the one before.
+        $kept = $keep($stamp);
+    }
+    return $kept[0] === $is ? $kept[1] : $make();
 }
 
 /*
@@ -142,13 +175,35 @@ function odq_board_kept(string $file): ?array
 /* A month's board as odq_month_board() returns it, worked out from the log now. */
 function odq_month_board_made(OdqDb $db, int $since, int $until, ?array $patterns): array
 {
+    $sql = odq_month_board_sql($patterns);
+    $bound = [':since' => $since, ':until' => $until, ':check' => OPENDMTQ_CHECK_UDID];
+    // Every play of a month on a network database: with the players named.
+    $players = $db->dialect() !== 'sqlite' && ($patterns === NULL || count($patterns) >= 50) ? odq_month_board_players($db) : NULL;
+    if ($players) {
+        // odq:sqlite: the piece of the statement that the guids take the place of (the one that runs has none of it).
+        $sql = str_replace('SELECT CAST(guid AS INTEGER) FROM Member WHERE udid IS NOT :check', implode(', ', $players), $sql);
+        unset($bound[':check']);
+    }
     // A database problem (or one older than the play log) ranks nobody rather than breaking the reply.
-    $rows = odq_try_rows($db, odq_month_board_sql($patterns), [':since' => $since, ':until' => $until, ':check' => OPENDMTQ_CHECK_UDID]) ?? [];
+    $rows = odq_try_rows($db, $sql, $bound) ?? [];
     $board = [];
     foreach ($rows as $row) {
         $board[] = [(int)$row['guid'], (int)$row['score'], (int)$row['charts']];
     }
     return $board;
+}
+
+/*
+ * The players a month's board names one by one (their guids), NULL to leave them to the statement's own question. Named, MySQL and MariaDB read
+ * each one's month in PlayLog_board, which holds all a board needs; with the question they go through the month's plays by their time and look
+ * each up in the table, which for the plays of a month that are on the disk alone takes seconds. SQLite goes by the player either way. Not
+ * for a server with more players than a statement should name.
+ */
+function odq_month_board_players(OdqDb $db): ?array
+{
+    $guids = array_map('intval', array_column(odq_try_rows($db, 'SELECT DISTINCT CAST(guid AS INTEGER) AS guid FROM Member WHERE guid IS NOT NULL AND udid IS NOT :check',
+        [':check' => OPENDMTQ_CHECK_UDID]) ?? [], 'guid'));
+    return $guids && count($guids) <= 5000 ? $guids : NULL;
 }
 
 /*

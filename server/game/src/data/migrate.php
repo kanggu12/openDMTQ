@@ -204,6 +204,16 @@ final class OdqMigrate
                     }
                 }
                 return '';
+            case 'remake_index':
+                // An index the schema has other columns for on MySQL and MariaDB than a release before had: one of these it lacks was
+                // made by the step before, and one made right is left.
+                foreach ($dialect === 'mysql' || $dialect === 'mariadb' ? $schema->table($step['table'])['indexes'] : [] as $index) {
+                    if ($index['name'] === $step['index'] && self::indexColumnsOf($db, $step['table'], $index['name']) !== OdqSchema::indexColumns($index, $dialect)) {
+                        $db->native($schema->remakeIndexSql($step['table'], $index, $dialect));
+                        return "{$index['name']} made again";
+                    }
+                }
+                return '';
             case 'drop_index':
                 if (!in_array($step['index'], self::indexesOf($db, $step['table']), true)) {
                     return '';
@@ -307,6 +317,13 @@ final class OdqMigrate
             default => 'SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :t',
         };
         return array_map(fn($r) => (string)array_values($r)[0], $db->native($sql, [':t' => $table])->all());
+    }
+
+    /* The columns of one index on MySQL or MariaDB, in its order. */
+    public static function indexColumnsOf(OdqDb $db, string $table, string $index): array
+    {
+        $sql = 'SELECT column_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :t AND index_name = :i ORDER BY seq_in_index';
+        return array_map(fn($r) => (string)array_values($r)[0], $db->native($sql, [':t' => $table, ':i' => $index])->all());
     }
 
     // ------------------------------------------------------------------------------------------------- php steps

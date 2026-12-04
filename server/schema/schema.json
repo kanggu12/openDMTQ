@@ -93,7 +93,7 @@
       "sqlite_constraints": [],
       "indexes": [
         {"name": "PlayLog_time", "columns": ["played_at"]},
-        {"name": "PlayLog_board", "columns": ["user_id", "played_at", "pattern_id", "score"]},
+        {"name": "PlayLog_board", "columns": ["user_id", "played_at", "pattern_id", "score"], "mysql": ["user_id", "played_at", "pattern_id", "score", "keys"]},
         {"name": "PlayLog_chart", "columns": ["pattern_id", "played_at"]},
         {"name": "PlayLog_clears", "columns": ["user_id", "pattern_id", "grade"]},
         {"name": "PlayLog_records", "columns": ["played_at", "id"], "where": "is_record = 1"},
@@ -869,7 +869,8 @@
       "name": "0.14.0: what is locked and what opens it, quests and mails",
       "steps": [
         {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays, clears and counted, AchievementDate's counted, LiveSwitch's mail_at, SignIn's prices_at and PlayerDevice's app"},
-        {"do": "php", "name": "play_counts", "about": "how often each player has played and cleared each chart (Play's plays and clears), from the plays kept so far"}
+        {"do": "php", "name": "play_counts", "about": "how often each player has played and cleared each chart (Play's plays and clears), from the plays kept so far"},
+        {"do": "remake_index", "table": "PlayLog", "index": "PlayLog_board", "about": "on MySQL and MariaDB the index a month's ranking is read from with one column more, keys, so that which of its scores a keyboard play set is in it too (the other databases have an index of those plays alone)"}
       ]
     }
   ]

@@ -348,7 +348,8 @@ fi
 # keyboard plays of the month once, and the statement that reads their scores is not even made. Counted by the
 # statements the handle runs: a month nobody played with the keyboard (January 2001), and this month after one keyboard
 # play of player 1 (written here and taken back), which runs one more, the scores' statement. The kept boards' reads of
-# the change number are the same in both, whatever odq_kept() reads.
+# the change number are the same in both, whatever odq_kept() reads. On MySQL and MariaDB, which have no index of those plays
+# alone, the scores' statement has the answer to both from the index it reads: there the two counts are held to what they are.
 # shellcheck disable=SC2016  # PHP code: its $variables are PHP's, not the shell's.
 looked=$(docker exec "$NAME" php -r '
   require "/opt/opendmtq/portal/lib.php";
@@ -359,11 +360,13 @@ looked=$(docker exec "$NAME" php -r '
       return [$counts, $db->statements - $before];
   };
   [$none, $empty] = $count(gmmktime(0, 0, 0, 1, 1, 2001), gmmktime(0, 0, 0, 2, 1, 2001));
-  $db->run("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys) VALUES (1, 1, 1, :g, 1, 0, :t, 1)",
+  // (On a chart of its own number, so that it is the best of the month there.)
+  $db->run("INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys) VALUES (1, 999999, 1, :g, 1, 0, :t, 1)",
       [":g" => "D", ":t" => time()]);
-  [, $some] = $count(odq_month_start(), PHP_INT_MAX);
+  [$one, $some] = $count(odq_month_start(), PHP_INT_MAX);
   $db->run("DELETE FROM PlayLog WHERE user_id = 1 AND keys = 1 AND score = 1");
-  echo json_encode($none), " ", $some - $empty === 1 ? "one look" : "$empty and $some";' 2>&1) || true
+  $looks = in_array($db->dialect(), ["mysql", "mariadb"], true) ? $one === [1 => 1] : $some - $empty === 1;
+  echo json_encode($none), " ", $looks ? "one look" : "$empty and $some, " . json_encode($one);' 2>&1) || true
 if [ "$looked" = "[] one look" ]; then
   echo "PASS a month nobody played with the keyboard costs one look at the keyboard's plays, none of its scores read"
 else

@@ -104,7 +104,7 @@ class Column:
 
 class Index:
     """An index: its name, its columns, whether it is unique, its WHERE (a partial index, SQLite and PostgreSQL), and the
-    columns MySQL and MariaDB index instead (a hash of a long text)."""
+    columns MySQL and MariaDB index instead (a hash of a long text; one column more where a partial index serves the others)."""
 
     def __init__(self, d, unique=False):
         self.name = d["name"]
@@ -294,14 +294,14 @@ class Schema:
 
     def create_index(self, table, index, dialect):
         """The CREATE INDEX of index on dialect. MySQL and MariaDB have no partial index: a full one serves the same
-        statements; a text with no limit is indexed by its first characters there. PostgreSQL's index columns are NULLS
+        statements, or one with other columns where the schema names them; a text with no limit is indexed by its first characters there. PostgreSQL's index columns are NULLS
         FIRST, so that SQLite's two orders (NULLs first going up, last going down) both read them."""
         unique = "UNIQUE " if index.unique else ""
         if dialect == "sqlite":
             where = f" WHERE {index.where}" if index.where else ""
             return f"CREATE {unique}INDEX IF NOT EXISTS {index.name} ON {table.name} ({', '.join(index.columns)}){where}"
         parts = []
-        for c in index.columns:
+        for c in index.mysql if index.mysql and dialect != "pgsql" else index.columns:
             col = table.column(c)
             if dialect == "pgsql":
                 parts.append(quote(c, dialect) + " NULLS FIRST")

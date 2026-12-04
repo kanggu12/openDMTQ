@@ -230,12 +230,22 @@ $later = array_column(array_filter($doc['tables'], fn(array $t) => ($t['since'] 
 $doc['tables'] = array_values(array_filter($doc['tables'], fn(array $t) => ($t['since'] ?? 0) <= 1));
 foreach ($doc['tables'] as &$table) {
     $table['columns'] = array_values(array_filter($table['columns'], fn(array $c) => ($c['since'] ?? 0) <= 1));
+    // MySQL and MariaDB had each index's columns as the other databases have them.
+    foreach ($table['indexes'] as &$index) {
+        unset($index['mysql']);
+    }
+    unset($index);
 }
 unset($table);
 file_put_contents(odq_test_dir() . '/version-1.json', json_encode($doc));
 $old = OdqMigrate::run($db, ['step0' => false, 'state' => $none, 'by' => '0.12.0', 'schema' => OdqSchema::load(odq_test_dir() . '/version-1.json')]);
 check_same('DB-182 a database of 0.12.0 is at version 1, without the sign-in providers\' tables', [1, [], OdqMigrate::BEHIND],
     [$old['to'], array_values(array_intersect($later, OdqMigrate::tablesOf($db))), OdqMigrate::status($db)]);
+$my = in_array($dialect, ['mysql', 'mariadb'], true);
+$board = ['user_id', 'played_at', 'pattern_id', 'score'];
+if ($my) {
+    check_same('DB-231 there the index of a month\'s ranking has no mark of a keyboard play', $board, OdqMigrate::indexColumnsOf($db, 'PlayLog', 'PlayLog_board'));
+}
 // A server's own rows there: an account, its token, a play, a setting; and the keys the version made.
 $db->run("INSERT INTO SiteUser (name, pass, admin, created_at) VALUES ('Ann', 'a-made-up-hash', 1, 1)");
 $db->run("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t1', 'script', 'read', 'h1', 'Ann', 0, 1)");
@@ -253,6 +263,15 @@ $held = fn() => [$db->rows('SELECT name, pass, admin FROM SiteUser'), $db->rows(
 $before = $held();
 $report = OdqMigrate::run($db, ['step0' => false, 'state' => $none, 'by' => '0.13.0']);
 check_same('DB-182 it is brought to this release\'s version', [1, $newest, OdqMigrate::CURRENT], [$report['from'], $report['to'], OdqMigrate::status($db)]);
+if ($my) {
+    check_same('DB-231 the index of a month\'s ranking has it after the update', [...$board, 'keys'], OdqMigrate::indexColumnsOf($db, 'PlayLog', 'PlayLog_board'));
+    $indexes = fn(OdqDb $of) => $of->native('SELECT index_name AS i, GROUP_CONCAT(column_name ORDER BY seq_in_index) AS c FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = :t GROUP BY index_name ORDER BY index_name', [':t' => 'PlayLog'])->all();
+    $new = odq_test_db(true);
+    OdqMigrate::run($new, ['step0' => false, 'state' => $none]);
+    check_same('DB-231 and the play log has the indexes of a new database', $indexes($new), $indexes($db));
+    odq_test_empty($new);
+}
 check_same('DB-182 every version\'s row says which release applied it', ['0.12.0', '0.13.0'],
     array_column($db->rows('SELECT applied_by FROM OdqSchema WHERE version <= 2 ORDER BY version'), 'applied_by'));
 check_same('DB-182 with the sign-in providers\' tables, empty', [$later, 0], [array_values(array_intersect($later, OdqMigrate::tablesOf($db))),
