@@ -103,6 +103,7 @@ class LauncherApp:
         self.server_reached = None      # the ready check's last answer from the server: {"url", "reached", "at"}
         self.update_found = None        # a newer launcher the look at the start found (updates.Result), or None
         self.preset_at = time.monotonic()       # the last look for a server an installer left
+        self.pump_job = None            # the task pump's next look, or None while it looks or before the window stands
         self.page_follow = None         # the page's (or the guide's step's) own update for settings changed from
         #                                 outside: the Sound and Screen pages' controls for what the in-game menu wrote back
         # The settings file's time when the window last looked at it (took_back): as it is now, main.py has taken it.
@@ -140,7 +141,7 @@ class LauncherApp:
         from opendmtq_client import displays
         for line in displays.describe(displays.connected()):
             log.info("display: %s", line)
-        self.root.after(PUMP, self._pump)
+        self.pump_job = self.root.after(PUMP, self._pump)
         self.show()
         if self.hidden_first:
             # Laid out out of sight, which makes Tk's wrapper round the window; its title bar dark, then shown and in
@@ -421,7 +422,7 @@ class LauncherApp:
                 # Python forgets e when the except block ends; the message is taken now, the window shows it later.
                 self.post(lambda error=e: self._failed(error))
 
-        threading.Thread(target=work, daemon=True, name="play").start()
+        self.begin(work, "play")
 
     def _play_step(self, step):
         """What PLAY is doing now, on the status line."""
@@ -528,7 +529,7 @@ class LauncherApp:
                 account, ended = None, e
             self.post(lambda: self._linked_after_game(account, ended))
 
-        threading.Thread(target=work, daemon=True, name="link").start()
+        self.begin(work, "link")
 
     def _linked_after_game(self, account, ended=None):
         """A link made (`account`, or None): said once, after the words of how the game ended while they stand (they stay
@@ -607,7 +608,7 @@ class LauncherApp:
                 answer, error = None, e
             self.post(lambda: self._records_came(key, answer, error))
 
-        threading.Thread(target=work, daemon=True, name="records").start()
+        self.begin(work, "records")
 
     def _records_came(self, key, answer, error):
         """The records' answer: kept for the sign-in it is for, and the PLAY page's card follows. A failure keeps what
@@ -638,7 +639,7 @@ class LauncherApp:
                 url, error = None, e
             self.post(lambda: self._my_page_came(url, error))
 
-        threading.Thread(target=work, daemon=True, name="my-page").start()
+        self.begin(work, "my-page")
 
     def _my_page_came(self, url, error):
         """The link came (or not): the browser opens it, and the status line says how it went."""
@@ -704,7 +705,7 @@ class LauncherApp:
                 going["coming"] = on
                 self.follow_page("online")
 
-        threading.Thread(target=work, daemon=True, name="browser-sign-in").start()
+        self.begin(work, "browser-sign-in")
         self.open_sign_in()
         self.follow_page("online")
 
@@ -731,7 +732,7 @@ class LauncherApp:
                 going["opened"] = opened
                 self.follow_page("online")
 
-        threading.Thread(target=work, daemon=True, name="open-sign-in").start()
+        self.begin(work, "open-sign-in")
 
     def copy_sign_in(self):
         """The address of the sign-in under way on the clipboard, for a browser that did not open by itself."""
@@ -812,7 +813,7 @@ class LauncherApp:
                 result = None
             self.post(lambda: self._test_done(test, result))
 
-        threading.Thread(target=work, daemon=True, name="connection-test").start()
+        self.begin(work, "connection-test")
 
     def _test_step(self, test, step):
         """A step of the test ended: kept, and its row on the card says it, in place."""
@@ -879,7 +880,7 @@ class LauncherApp:
                 log.info("could not move to %s: %s", found, e)
                 self.post(lambda error=e: self.set_status(i18n.Said("status.error", error=error), "bad", sticky=True))
 
-        threading.Thread(target=work, daemon=True, name="move").start()
+        self.begin(work, "move")
 
     def _moved(self, found, move):
         """The move made (`move`, actions.move_server's change), then said, saved, and the test run again on the new
@@ -915,7 +916,7 @@ class LauncherApp:
                 # A newer one than the one said before, or the first: said (each newer version once it comes).
                 self.post(lambda: self._update_on_offer(found))
 
-        threading.Thread(target=work, daemon=True, name="update-look").start()
+        self.begin(work, "update-look")
         # Again later: a launcher left open for days hears of a version that came meanwhile.
         try:
             self.root.after(UPDATE_EVERY * 1000, self.look_for_update)
@@ -958,7 +959,7 @@ class LauncherApp:
                     log.info("the watch could not ask %s for its app", server["url"], exc_info=True)
             self.post(lambda: self._watched(ended, then))
 
-        threading.Thread(target=work, daemon=True, name="watch").start()
+        self.begin(work, "watch")
 
     def _watched(self, ended, then):
         """The watch's answers: a sign-in that ended said (kept until the player acts), the ready check made again
@@ -1043,9 +1044,18 @@ class LauncherApp:
         """Run fn on the Tk thread (the only thread that may touch the window)."""
         self.tasks.put(fn)
 
+    def begin(self, work, name):
+        """Start a worker: its results are looked for soon from now on, also where the window had been standing with nothing to do."""
+        threading.Thread(target=work, daemon=True, name=name).start()
+        if self.pump_job is not None:
+            self.root.after_cancel(self.pump_job)
+            self.pump_job = self.root.after(PUMP, self._pump)
+
     def _pump(self):
         """Run what the worker threads handed over. One failing task is logged and the rest still run: without this the
         window would stop taking results for good (PLAY stuck as busy, nothing shown)."""
+        # None while the tasks run: one that begins a worker leaves the next look to the line at the end.
+        self.pump_job = None
         # Asked first: a worker that ends after this had its last word in the queue before the next look, which is soon.
         at_work = threading.active_count() > 1
         if time.monotonic() - self.preset_at >= PRESET_EVERY:
@@ -1063,7 +1073,8 @@ class LauncherApp:
                 task()
             except Exception:  # noqa: BLE001
                 log.exception("a task for the window failed")
-        self.root.after(PUMP if at_work else PUMP_AT_REST, self._pump)
+        # (Asked again: a task may have begun one.)
+        self.pump_job = self.root.after(PUMP if at_work or threading.active_count() > 1 else PUMP_AT_REST, self._pump)
 
     def _take_preset(self):
         """A server an installer left while this window is open (its "Open OpenDMTQ" with a launcher already open):
@@ -1132,7 +1143,7 @@ class LauncherApp:
                 checks = [actions.Check("server", False, str(e), page="online")]
             self.post(lambda: self._checked(checks, asked))
 
-        threading.Thread(target=work, daemon=True, name="check").start()
+        self.begin(work, "check")
 
     def _reach(self, force):
         """Whether the server PLAY plays on answers (actions.reach), on the ready check's worker thread: asked again
@@ -1189,7 +1200,7 @@ class LauncherApp:
             found = player.audio_devices()
             self.post(lambda: self._devices_loaded(found, then))
 
-        threading.Thread(target=work, daemon=True, name="devices").start()
+        self.begin(work, "devices")
 
     def _devices_loaded(self, found, then):
         self.devices = found
@@ -1228,7 +1239,7 @@ class LauncherApp:
                 log.exception("the app's download failed")
                 self.post(lambda error=e: self._download_ended(error, done_then))
 
-        threading.Thread(target=work, daemon=True, name="download").start()
+        self.begin(work, "download")
 
     def download_words(self):
         """What the download under way is doing, for the status line and the page's bar alike: stopping (said until it

@@ -14,7 +14,7 @@ from opendmtq_client import connection, i18n, main
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
 from tests import stub
-from tests.base import Folder
+from tests.base import Folder, begin
 
 EN, KO = i18n.Words("en"), i18n.Words("ko")
 
@@ -561,7 +561,7 @@ class UseThisAddress(Folder):
             state=state, busy=False, download=None, session=None, words=i18n.Words("en"), status_message=None,
             status_tone="normal", status_action=None, status_transient=False, status_sticky=False, update_found=None,
             checks=[], address_draft="typed", download_error=None, app_note=None, connection_test={"running": False},
-            tasks=[], tests=[], _paint_status=lambda: None, refresh_checks=lambda force=False: None,
+            tasks=[], tests=[], begin=begin, _paint_status=lambda: None, refresh_checks=lambda force=False: None,
             follow_page=lambda *pages: None, keep=state.save)
         app.post = app.tasks.append
         app.test_connection = lambda: app.tests.append(state.current)

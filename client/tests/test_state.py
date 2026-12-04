@@ -14,7 +14,7 @@ from unittest import mock
 from opendmtq_client import errors, preset
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
-from tests.base import Folder, full_disk
+from tests.base import Folder, begin, full_disk
 
 
 class State(Folder):
@@ -398,7 +398,7 @@ class WindowThread(Folder):
         state = st.LauncherState()
         # The window's task pump: what the worker threads hand over (app.post), run on this thread.
         tasks = queue.Queue()
-        app = types.SimpleNamespace(words=i18n.Words("en"), state=state, post=tasks.put, server_check=None,
+        app = types.SimpleNamespace(words=i18n.Words("en"), state=state, post=tasks.put, begin=begin, server_check=None,
                                     download_error=None, app_note=None, user_acted=lambda: None,
                                     refresh_checks=lambda: None, keep=state.save)
         rounds = 50
@@ -489,7 +489,7 @@ class WindowThread(Folder):
             return [actions.Check("server", True, seen)]
 
         # The server is not asked here (actions.reach): whether it answers is not what this test is about.
-        app = types.SimpleNamespace(state=state, checks=None, checks_asked=0, post=tasks.append, status_sticky=True,
+        app = types.SimpleNamespace(state=state, checks=None, checks_asked=0, post=tasks.append, begin=begin, status_sticky=True,
                                     guide=None, check_box=None, _paint_play=lambda: None, _reach=lambda force: None,
                                     page="play", page_follow=None, browser_signin=None, signin_ways=None)
         for name in ("refresh_checks", "_checked", "_say_state"):

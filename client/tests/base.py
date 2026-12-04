@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import textwrap
+import threading
 import unittest
 
 # A stand-in for the player: a script that writes the arguments it was started with and the settings file it was given
@@ -50,6 +51,11 @@ SOUND_RESULT = textwrap.dedent('''\
     gaps=0
     game_gaps=0
 ''')
+
+
+def begin(work, name):
+    """The window's app.begin, for a stand-in without a look of its own: the worker alone."""
+    threading.Thread(target=work, daemon=True, name=name).start()
 
 
 @contextlib.contextmanager

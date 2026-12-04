@@ -8,7 +8,6 @@ the picture's (values.LIVE) while it runs.
 import logging
 import os
 import re
-import threading
 import tkinter as tk
 
 from PIL import ImageTk
@@ -1902,7 +1901,7 @@ def check_server(app, address, then=None):
         if then:
             then()
 
-    threading.Thread(target=work, daemon=True, name="connect").start()
+    app.begin(work, "connect")
 
 
 def server_tone(app):
@@ -2269,7 +2268,7 @@ def signin_rows(app, parent, rerender, named=True):
                 log.info("could not sign in to %s as %s: %s", server["url"], user, e)
                 app.post(lambda error=e, text=w.error(e): refused(error, text))
 
-        threading.Thread(target=work, daemon=True, name="sign-in").start()
+        app.begin(work, "sign-in")
 
     def refused(error, text):
         """The server said no: a wrong ID or password under the password, ready to type again; anything else under the
@@ -3003,7 +3002,7 @@ def _updates_row(app, parent):
             result = updates.check(app.state)
             app.post(lambda: show(result))
 
-        threading.Thread(target=work, daemon=True, name="updates").start()
+        app.begin(work, "updates")
 
     row = widgets.setting_row(parent, ui, w("about.updates"), control, bg=theme.PANEL)
     row.pack(fill="x")

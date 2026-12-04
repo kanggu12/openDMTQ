@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import unittest
 from unittest import mock
 
@@ -9,7 +10,7 @@ from opendmtq_client import actions, apps, i18n, player
 from opendmtq_client import server as srv
 from opendmtq_client import state as st
 from tests import stub
-from tests.base import Folder, full_disk
+from tests.base import Folder, begin, full_disk
 
 
 class Actions(Folder):
@@ -418,10 +419,13 @@ class ThePump(unittest.TestCase):
         import types
         from opendmtq_client import app as launcher
         looks, done = [], []
-        app = types.SimpleNamespace(tasks=queue.Queue(), preset_at=time.monotonic(), root=types.SimpleNamespace(after=lambda ms, fn: looks.append(ms)))
+        gone = []
+        app = types.SimpleNamespace(tasks=queue.Queue(), preset_at=time.monotonic(), pump_job=None,
+                                    root=types.SimpleNamespace(after=lambda ms, fn: looks.append(ms) or "job %d" % len(looks), after_cancel=gone.append))
         app._pump = types.MethodType(launcher.LauncherApp._pump, app)
-        # The window alone; a worker beside it; the worker gone, its last word in the queue; the window alone.
-        with mock.patch.object(launcher.threading, "active_count", side_effect=[1, 2, 1, 1]):
+        # The window alone (asked before its tasks and after them); a worker beside it; the worker gone, its last word in the queue; the
+        # window alone.
+        with mock.patch.object(launcher.threading, "active_count", side_effect=[1, 1, 2, 1, 1, 1, 1]):
             app._pump()
             app._pump()
             app.tasks.put(lambda: done.append(len(looks)))
@@ -431,6 +435,11 @@ class ThePump(unittest.TestCase):
         # Taken by the look that was due soon.
         self.assertEqual(done, [2])
         self.assertGreaterEqual(launcher.PUMP_AT_REST, 4 * launcher.PUMP)
+        # A worker begun while the window rests: the look that was far off is taken back for one that is soon.
+        ran = threading.Event()
+        launcher.LauncherApp.begin(app, ran.set, "test")
+        self.assertTrue(ran.wait(5))
+        self.assertEqual((gone, looks[4:]), (["job 4"], [launcher.PUMP]))
 
 
 class LinkSaidInTheWindow(Folder):
@@ -443,7 +452,7 @@ class LinkSaidInTheWindow(Folder):
         from opendmtq_client import app as launcher
         app = types.SimpleNamespace(state=state, words=i18n.Words("en"), status_message=None, status_tone="normal",
                                     status_action=None, status_transient=False, status_sticky=False, tasks=[],
-                                    asked=[], checked=[], guide=None, not_kept=False, dialog=None, _paint_status=lambda: None)
+                                    asked=[], checked=[], begin=begin, guide=None, not_kept=False, dialog=None, _paint_status=lambda: None)
         app.post = app.tasks.append
         app.refresh_records = lambda force=False: app.asked.append(force)
         app.refresh_checks = lambda force=False: app.checked.append(force)

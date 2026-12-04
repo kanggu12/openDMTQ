@@ -8,7 +8,6 @@ is removal.py's and actions.py's.
 """
 
 import logging
-import threading
 
 from opendmtq_client import actions, dialogs, i18n, updates
 
@@ -45,7 +44,7 @@ def _in_background(app, message, job, then, detail=None):
         # pump would hand the window nothing from the other worker threads meanwhile.
         app.root.after(0, lambda: then(result, error))
 
-    threading.Thread(target=work, daemon=True, name=job.__name__).start()
+    app.begin(work, job.__name__)
 
 
 def save_report(app):
@@ -269,5 +268,5 @@ def update_launcher(app, result):
             detail = w.fault(str(error)) or None
         dialogs.tell(app, "error", w("about.update_failed.title"), w("about.apply_failed"), detail)
 
-    threading.Thread(target=work, daemon=True, name="update").start()
+    app.begin(work, "update")
     return True
