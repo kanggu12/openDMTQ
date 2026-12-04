@@ -624,6 +624,25 @@ same_rows('DB-039 a float against a column of whole numbers', 'SELECT COUNT(*) A
     [':t' => 1000.5, ':u' => 1001.5]);
 // Two columns of one name: each value with its own column's type, the later one naming it.
 same_rows('DB-021 two columns of one name', 'SELECT 1 AS n, COUNT(*) AS n, SUM(score) AS s FROM Play');
+same_rows('DB-021 two columns of one name, the later one a text, with another column after them', 'SELECT score AS n, grade AS n, judgement AS j FROM Play ORDER BY pattern_id');
+// The type of a column is asked by its first value that is there: not by a row without one, nor for a text that only reads as a number.
+same_rows('DB-021 a sum that the first row has not', 'SELECT p.pattern_id AS p, (SELECT SUM(q.score) FROM Play q WHERE q.pattern_id < p.pattern_id) AS s,
+    (SELECT AVG(q.judgement) FROM Play q WHERE q.pattern_id < p.pattern_id) AS a FROM Play p ORDER BY p.pattern_id');
+foreach ([$db, $lite] as $h) {
+    $h->run('DELETE FROM GameSetting');
+    $h->run("INSERT INTO GameSetting (name, value) VALUES ('a', '0012'), ('b', '1.50'), ('c', '1e5'), ('d', '')");
+}
+same_rows('DB-021 texts that read as numbers stay texts', 'SELECT name, value, LENGTH(value) AS n FROM GameSetting ORDER BY name');
+same_rows('DB-021 no row at all', "SELECT name, SUM(LENGTH(value)) AS s FROM GameSetting WHERE name = 'none' GROUP BY name");
+// One row at a time gives what all of them in one go give.
+foreach (['SELECT p.pattern_id AS p, (SELECT SUM(q.score) FROM Play q WHERE q.pattern_id < p.pattern_id) AS s FROM Play p ORDER BY p.pattern_id',
+          'SELECT AVG(judgement) AS a, MIN(grade) AS g, COUNT(*) > 1 AS b FROM Play'] as $sql) {
+    check_same('DB-021 a row at a time as all at once', $db->rows($sql), iterator_to_array($db->run($sql), false));
+}
+// MySQL and MariaDB name a column without a name by its text, which is a number here.
+if (in_array($dialect, ['mysql', 'mariadb'], true)) {
+    check('DB-021 a column whose name is a number', array_map('intval', array_values($db->row('SELECT 1, 2'))) === [1, 2]);
+}
 // Text in byte order, as SQLite sorts and compares it (PostgreSQL's database collation would put a before B).
 foreach ([$db, $lite] as $h) {
     $h->run('DELETE FROM GameSetting');

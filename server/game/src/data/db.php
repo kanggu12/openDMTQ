@@ -159,19 +159,17 @@ final class OdqDbError extends RuntimeException
 /* A statement's rows, read one by one in SQLite's types (foreach works on it), and the rows it changed. */
 final class OdqResult implements IteratorAggregate
 {
-    // The driver's statement, the handle it came from (its dialect decides the types), the columns' types once read.
+    // The driver's statement, the handle it came from (its dialect decides the types).
     private PDOStatement $st;
     private OdqDb $db;
-    private ?array $types = null;
+    // What a network database's columns are beside what PHP has them as, once a value of theirs was seen: 'real', 'number', 'bool', or ''.
+    private array $kinds = [];
 
     public function __construct(PDOStatement $st, OdqDb $db)
     {
         $this->st = $st;
         $this->db = $db;
     }
-
-    // The columns' names by position (the network databases' rows are read by position, then named).
-    private ?array $names = null;
 
     /* The next row (column name => value), or null after the last. */
     public function fetch(): ?array
@@ -181,20 +179,15 @@ final class OdqResult implements IteratorAggregate
             $row = $this->st->fetch(PDO::FETCH_ASSOC);
             return $row === false ? null : $row;
         }
-        // Elsewhere by position, so that each value gets its own column's type even where two columns share a name (the
-        // later one then names the value, as PDO's own named rows have it).
-        $row = $this->st->fetch(PDO::FETCH_NUM);
-        return $row === false ? null : $this->typed($row);
+        // Elsewhere two columns of one name both come, in a list, so that the later one has its own type (typed()).
+        $row = $this->st->fetch(PDO::FETCH_NAMED);
+        return $row === false ? null : $this->typed([$row])[0];
     }
 
-    /* Every row left. */
+    /* Every row left, read in one go: a player's bests are a thousand rows, and a row at a time costs more than the statement. */
     public function all(): array
     {
-        $out = [];
-        while (($row = $this->fetch()) !== null) {
-            $out[] = $row;
-        }
-        return $out;
+        return $this->db->dialect() === 'sqlite' ? $this->st->fetchAll(PDO::FETCH_ASSOC) : $this->typed($this->st->fetchAll(PDO::FETCH_NAMED));
     }
 
     /* foreach ($db->run(...) as $row). */
@@ -206,39 +199,83 @@ final class OdqResult implements IteratorAggregate
     }
 
     /*
-     * A row as SQLite would give it: MySQL's DECIMAL and PostgreSQL's numeric (SUM, AVG) as an int when they have no
+     * Rows as SQLite would give them: MySQL's DECIMAL and PostgreSQL's numeric (SUM, AVG) as an int when they have no
      * point (a sum of integers) and a float when they have one (an average, as SQLite's is a float), PostgreSQL's double
      * precision (which PDO gives as text) as a float, its booleans (a comparison used as a value) as 0 or 1. SQLite's own
      * rows are as they come.
      */
-    private function typed(array $row): array
+    private function typed(array $rows): array
     {
-        if ($this->types === null) {
-            // The columns' native types and names, once per statement, by position.
-            $this->types = [];
-            $this->names = [];
-            for ($i = 0; $i < $this->st->columnCount(); $i++) {
-                $meta = $this->st->getColumnMeta($i) ?: [];
-                $this->types[] = strtolower((string)($meta['native_type'] ?? ''));
-                $this->names[] = (string)($meta['name'] ?? $i);
+        $names = $rows === [] ? [] : array_keys($rows[0]);
+        if (array_filter($names, static fn (int|string $name): bool => is_string($name) && ctype_digit($name))) {
+            // A column named by a number (MySQL's of SELECT 1): these rows have it as a text, which no key of PHP's is.
+            foreach ($rows as &$row) {
+                $row = array_combine(array_map(static fn (int|string $name): int|string => ctype_digit((string)$name) ? (int)$name : $name, $names), array_values($row));
+            }
+            unset($row);
+            $names = array_keys($rows[0]);
+        }
+        // Fewer names than columns: two share one, and a name's place has to be looked for.
+        $placed = count($names) === $this->st->columnCount();
+        foreach ($names as $at => $name) {
+            if (is_array($rows[0][$name])) {
+                // The later one's value has the key, as PDO's own named rows have it.
+                foreach ($rows as &$row) {
+                    $row[$name] = end($row[$name]);
+                }
+                unset($row);
+            }
+            if (!isset($this->kinds[$name])) {
+                // By the column's first value that is one: a row of NULLs says nothing of it yet.
+                foreach ($rows as $row) {
+                    if ($row[$name] !== null) {
+                        $this->kinds[$name] = $this->kindOf($row[$name], $placed ? $at : null, (string)$name);
+                        break;
+                    }
+                }
+            }
+            $kind = $this->kinds[$name] ?? '';
+            if ($kind === '') {
+                continue;
+            }
+            foreach ($rows as &$row) {
+                $v = $row[$name];
+                $row[$name] = match (true) {
+                    $v === null => null,
+                    $kind === 'bool' => $v ? 1 : 0,
+                    // PostgreSQL's double precision comes through PDO as text: a real, as SQLite's.
+                    $kind === 'real' || strpbrk($v, '.eE') !== false => (float)$v,
+                    default => PHP_INT_SIZE >= 8 && preg_match('/^-?[0-9]{1,18}$/', $v) ? (int)$v : (float)$v,
+                };
+            }
+            unset($row);
+        }
+        return $rows;
+    }
+
+    /*
+     * What a column is, by a value of it. The driver is asked for its type only where the value is a text that reads as a number, which a
+     * text column may have as well: PostgreSQL's driver asks the server for a column's table and type, two statements a column, which
+     * took longer than the statement itself. $at: the column's place, null where two have its name and its place has to be looked for.
+     */
+    private function kindOf(mixed $v, ?int $at, string $name): string
+    {
+        if (is_bool($v)) {
+            return 'bool';
+        }
+        if (!is_string($v) || !is_numeric($v) && !in_array($v, ['NaN', 'Infinity', '-Infinity'], true)) {
+            return '';
+        }
+        if ($at === null) {
+            // The last of that name.
+            for ($at = $this->st->columnCount() - 1; $at > 0 && ($this->st->getColumnMeta($at)['name'] ?? null) !== $name; $at--) {
             }
         }
-        $out = [];
-        foreach ($row as $i => $v) {
-            $type = $this->types[$i] ?? '';
-            if (is_string($v) && in_array($type, ['float4', 'float8'], true)) {
-                // PostgreSQL's double precision comes through PDO as text: a real, as SQLite's.
-                $v = (float)$v;
-            } elseif (is_string($v) && in_array($type, ['newdecimal', 'decimal', 'numeric'], true)) {
-                $v = str_contains($v, '.') || str_contains($v, 'e') || str_contains($v, 'E') ? (float)$v
-                    : (PHP_INT_SIZE >= 8 && preg_match('/^-?[0-9]{1,18}$/', $v) ? (int)$v : (float)$v);
-            } elseif (is_bool($v)) {
-                $v = $v ? 1 : 0;
-            }
-            // Named by its column (a later column of the same name takes the key, as PDO's own named rows do).
-            $out[$this->names[$i] ?? $i] = $v;
-        }
-        return $out;
+        return match (strtolower((string)(($this->st->getColumnMeta($at) ?: [])['native_type'] ?? ''))) {
+            'float4', 'float8' => 'real',
+            'newdecimal', 'decimal', 'numeric' => 'number',
+            default => '',
+        };
     }
 }
 
