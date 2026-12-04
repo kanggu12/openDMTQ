@@ -4,8 +4,8 @@
  * one player, a gift given, a notice left for their game, and the words the app's own edits read beside the settings
  * (tools/opendmtq_tools/goal_edits.py). The rules themselves and every sentence are conditions.php's and quest_rules.php's.
  *
- * A server whose owner made no lock, quest or mail answers as one without any of it: each of the three reads its table once
- * a request and goes no further.
+ * A server whose owner made no lock, quest or mail answers as one without any of it: one question a request tells that there is
+ * none (odq_owner_set()), and nothing else is asked.
  */
 
 require_once __DIR__ . '/config.php';
@@ -24,6 +24,19 @@ const OPENDMTQ_WORDS_SPLIT = "\x1e";
 // A locked song is sold as a product of its own: this and the song's number.
 const OPENDMTQ_SONG_PRODUCT = 1000000;
 
+/*
+ * Whether the server has any of what its owner can set: 'locks', 'quests', 'prices' (of charts), 'mails' (there now, for whomever), and 'settled',
+ * something that is open or closed to a player by name. One question a request: a server that uses none of it asks no more, whatever the game asks for.
+ * A database that cannot be read has none.
+ */
+function odq_owner_set(string $what): bool
+{
+    $set = OdqOnce::get('owner set', static fn (): array => (odq_try_rows(odq_db(), 'SELECT EXISTS (SELECT 1 FROM PlayLock) AS locks, EXISTS (SELECT 1 FROM Quest) AS quests,
+        EXISTS (SELECT 1 FROM ChartPrice) AS prices, EXISTS (SELECT 1 FROM PlayerOpen) AS settled,
+        EXISTS (SELECT 1 FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)) AS mails', [':now' => time()]) ?? [])[0] ?? []);
+    return !empty($set[$what]);
+}
+
 /* Both languages of words as one text of a reply: the app's edits show the player's. */
 function odq_both(array $words): string
 {
@@ -33,15 +46,19 @@ function odq_both(array $words): string
     return $ko === $en ? $ko : $ko . OPENDMTQ_WORDS_SPLIT . $en;
 }
 
-/* The player a batch is for: the calls without a player of their own (the settings, the charts' prices) answer for them. */
+/* The player a batch is for ($calls, as it comes in): the calls without a player of their own (the settings, the charts' prices) answer for them. */
 function odq_batch_player(?array $calls = null): int
 {
     static $guid = 0;
+    static $batch = [];
     if ($calls !== null) {
-        // A batch that names nobody is nobody's, whoever the one before it was for.
+        // A batch that names nobody is nobody's, whoever the one before it was for. Looked for when a call asks: most batches have none that does.
         $guid = 0;
+        $batch = $calls;
+        return 0;
     }
-    foreach ($calls ?? [] as $call) {
+    [$calls, $batch] = [$batch, []];
+    foreach ($calls as $call) {
         $params = is_array($call) && is_array($call['params'] ?? null) ? array_values($call['params']) : [];
         $one = is_array($call) ? odq_call_player(odq_method_key($call['method'] ?? null), $params) : 0;
         if ($one > 0) {

@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "fa54aa4f",
+ "commit": "ad5cd37a",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1062,12 +1062,21 @@
    ]
   },
   {
-   "sqlite": "UPDATE PlayerDevice SET app = :a WHERE puid = :p AND app <> :a",
-   "mysql": "UPDATE PlayerDevice SET app = :a WHERE puid = :p AND app <> :a",
-   "mariadb": "UPDATE PlayerDevice SET app = :a WHERE puid = :p AND app <> :a",
-   "pgsql": "UPDATE \"PlayerDevice\" SET app = :a WHERE puid = :p AND app <> :a",
+   "sqlite": "SELECT app FROM PlayerDevice WHERE puid = :p",
+   "mysql": "SELECT app FROM PlayerDevice WHERE puid = :p",
+   "mariadb": "SELECT app FROM PlayerDevice WHERE puid = :p",
+   "pgsql": "SELECT app FROM \"PlayerDevice\" WHERE puid = :p",
    "where": [
-    "server/game/src/device.php:54"
+    "server/game/src/device.php:55"
+   ]
+  },
+  {
+   "sqlite": "UPDATE PlayerDevice SET app = :a WHERE puid = :p",
+   "mysql": "UPDATE PlayerDevice SET app = :a WHERE puid = :p",
+   "mariadb": "UPDATE PlayerDevice SET app = :a WHERE puid = :p",
+   "pgsql": "UPDATE \"PlayerDevice\" SET app = :a WHERE puid = :p",
+   "where": [
+    "server/game/src/device.php:57"
    ]
   },
   {
@@ -1134,12 +1143,21 @@
    ]
   },
   {
+   "sqlite": "SELECT EXISTS (SELECT 1 FROM PlayLock) AS locks, EXISTS (SELECT 1 FROM Quest) AS quests,\n        EXISTS (SELECT 1 FROM ChartPrice) AS prices, EXISTS (SELECT 1 FROM PlayerOpen) AS settled,\n        EXISTS (SELECT 1 FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)) AS mails",
+   "mysql": "SELECT EXISTS (SELECT 1 FROM PlayLock) AS locks, EXISTS (SELECT 1 FROM Quest) AS quests,\n        EXISTS (SELECT 1 FROM ChartPrice) AS prices, EXISTS (SELECT 1 FROM PlayerOpen) AS settled,\n        EXISTS (SELECT 1 FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)) AS mails",
+   "mariadb": "SELECT EXISTS (SELECT 1 FROM PlayLock) AS locks, EXISTS (SELECT 1 FROM Quest) AS quests,\n        EXISTS (SELECT 1 FROM ChartPrice) AS prices, EXISTS (SELECT 1 FROM PlayerOpen) AS settled,\n        EXISTS (SELECT 1 FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)) AS mails",
+   "pgsql": "SELECT EXISTS (SELECT 1 FROM \"PlayLock\") AS locks, EXISTS (SELECT 1 FROM \"Quest\") AS quests,\n        EXISTS (SELECT 1 FROM \"ChartPrice\") AS prices, EXISTS (SELECT 1 FROM \"PlayerOpen\") AS settled,\n        EXISTS (SELECT 1 FROM \"Mail\" WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)) AS mails",
+   "where": [
+    "server/game/src/goals.php:34"
+   ]
+  },
+  {
    "sqlite": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g",
    "mysql": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g",
    "mariadb": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted FROM Play WHERE user_id = :g",
    "pgsql": "SELECT pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays, clears, counted FROM \"Play\" WHERE user_id = :g",
    "where": [
-    "server/game/src/goals.php:93"
+    "server/game/src/goals.php:110"
    ]
   },
   {
@@ -1148,7 +1166,7 @@
    "mariadb": "SELECT achievement_id FROM AchievementDate WHERE user_id = :g AND counted = 1",
    "pgsql": "SELECT achievement_id FROM \"AchievementDate\" WHERE user_id = :g AND counted = 1",
    "where": [
-    "server/game/src/goals.php:101"
+    "server/game/src/goals.php:118"
    ]
   },
   {
@@ -1157,7 +1175,7 @@
    "mariadb": "SELECT DISTINCT quest_id FROM PlayerQuest WHERE guid = :g AND done_at IS NOT NULL",
    "pgsql": "SELECT DISTINCT quest_id FROM \"PlayerQuest\" WHERE guid = :g AND done_at IS NOT NULL",
    "where": [
-    "server/game/src/goals.php:105"
+    "server/game/src/goals.php:122"
    ]
   },
   {
@@ -1166,7 +1184,7 @@
    "mariadb": "SELECT item_id, how FROM PlayerItem WHERE guid = :g AND owned = 1",
    "pgsql": "SELECT item_id, how FROM \"PlayerItem\" WHERE guid = :g AND owned = 1",
    "where": [
-    "server/game/src/goals.php:110"
+    "server/game/src/goals.php:127"
    ]
   },
   {
@@ -1175,7 +1193,7 @@
    "mariadb": "SELECT kind, target, how, hand FROM PlayerOpen WHERE guid = :g AND (state = 'open' OR hand <> '')",
    "pgsql": "SELECT kind, target, how, hand FROM \"PlayerOpen\" WHERE guid = :g AND (state = 'open' OR hand <> '')",
    "where": [
-    "server/game/src/goals.php:115"
+    "server/game/src/goals.php:132"
    ]
   },
   {
@@ -1184,7 +1202,7 @@
    "mariadb": "UPDATE LiveSwitch SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "pgsql": "UPDATE \"LiveSwitch\" SET toast = :t, toast_id = toast_id + 1 WHERE guid = :g AND (toast IS NULL OR toast = '')",
    "where": [
-    "server/game/src/goals.php:178"
+    "server/game/src/goals.php:195"
    ]
   },
   {
@@ -1193,7 +1211,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) /* odq-ignore */",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, toast, toast_id) VALUES (:g, 0, :t, 1) ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/goals.php:180"
+    "server/game/src/goals.php:197"
    ]
   },
   {
@@ -1342,21 +1360,12 @@
    ]
   },
   {
-   "sqlite": "SELECT 1 AS one FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now) LIMIT 1",
-   "mysql": "SELECT 1 AS one FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now) LIMIT 1",
-   "mariadb": "SELECT 1 AS one FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now) LIMIT 1",
-   "pgsql": "SELECT 1 AS one FROM \"Mail\"\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now) LIMIT 1",
-   "where": [
-    "server/game/src/mails.php:13"
-   ]
-  },
-  {
    "sqlite": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
    "mysql": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
    "mariadb": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
    "pgsql": "SELECT gift FROM \"Mail\" WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)",
    "where": [
-    "server/game/src/mails.php:21"
+    "server/game/src/mails.php:20"
    ]
   },
   {
@@ -1365,7 +1374,7 @@
    "mariadb": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
    "pgsql": "SELECT id, words, gift, who, since_guid, players, show_at, until_at FROM \"Mail\"\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM \"PlayerMail\" WHERE \"PlayerMail\".mail_id = \"Mail\".id AND \"PlayerMail\".guid = :g) ORDER BY show_at DESC NULLS LAST, id DESC NULLS LAST",
    "where": [
-    "server/game/src/mails.php:39"
+    "server/game/src/mails.php:38"
    ]
   },
   {
@@ -1374,7 +1383,7 @@
    "mariadb": "SELECT id, who, since_guid, players, show_at, until_at FROM Mail\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM PlayerMail WHERE PlayerMail.mail_id = Mail.id AND PlayerMail.guid = :g) ORDER BY show_at DESC, id DESC",
    "pgsql": "SELECT id, who, since_guid, players, show_at, until_at FROM \"Mail\"\n        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now)\n        AND NOT EXISTS (SELECT 1 FROM \"PlayerMail\" WHERE \"PlayerMail\".mail_id = \"Mail\".id AND \"PlayerMail\".guid = :g) ORDER BY show_at DESC NULLS LAST, id DESC NULLS LAST",
    "where": [
-    "server/game/src/mails.php:52"
+    "server/game/src/mails.php:51"
    ]
   },
   {
@@ -1383,7 +1392,7 @@
    "mariadb": "INSERT INTO PlayerMail (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "pgsql": "INSERT INTO \"PlayerMail\" (guid, mail_id, opened_at, how) VALUES (:g, :m, :now, :h)",
    "where": [
-    "server/game/src/mails.php:142"
+    "server/game/src/mails.php:141"
    ]
   },
   {

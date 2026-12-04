@@ -7,11 +7,10 @@
 
 require_once __DIR__ . '/goals.php';
 
-/* Whether the server has any mail that is there now, for whomever: the game's menu then has MESSAGE. Read once a request. */
+/* Whether the server has any mail that is there now, for whomever: the game's menu then has MESSAGE. */
 function odq_mails_any(): bool
 {
-    return OdqOnce::get('mails', static fn (): bool => (odq_try_rows(odq_db(), 'SELECT 1 AS one FROM Mail
-        WHERE withdrawn_at IS NULL AND show_at <= :now AND (until_at IS NULL OR until_at > :now) LIMIT 1', [':now' => time()]) ?? []) !== []);
+    return odq_owner_set('mails');
 }
 
 /* What the mails that are there now give, "song:12" => true, to whomever. */

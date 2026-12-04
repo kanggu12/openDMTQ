@@ -19,7 +19,7 @@ function odq_locks(): array
     return OdqOnce::get('locks', static function (): array {
         $locks = $rules = [];
         // A database that cannot be read locks nothing.
-        foreach (odq_try_rows(odq_db(), 'SELECT kind, target, mode, rules, keep_played, from_at, until_at FROM PlayLock ORDER BY kind, target') ?? [] as $row) {
+        foreach (odq_owner_set('locks') ? odq_try_rows(odq_db(), 'SELECT kind, target, mode, rules, keep_played, from_at, until_at FROM PlayLock ORDER BY kind, target') ?? [] : [] as $row) {
             $locks[$row['kind'] . ':' . (int)$row['target']] = [
                 'kind' => (string)$row['kind'], 'target' => (int)$row['target'], 'mode' => (string)$row['mode'], 'rules' => $rules[$row['rules']] ??= odq_json_row($row['rules']),
                 // A song can be bought for a price, so its lock's answer is not a chart's.
@@ -45,7 +45,7 @@ function odq_locks_for(int $guid): array
         // With any lock the judge reads all that is settled for them anyway; without one, what was closed is all there is to know.
         $shut = $locks ? array_keys(array_filter(odq_facts_now($guid)->get('open'), static fn (array $settled): bool => $settled[0] === 'closed'))
             : array_map(static fn (array $row): string => $row['kind'] . ':' . (int)$row['target'],
-                odq_try_rows(odq_db(), "SELECT kind, target FROM PlayerOpen WHERE guid = :g AND hand = 'closed'", [':g' => $guid]) ?? []);
+                odq_owner_set('settled') ? odq_try_rows(odq_db(), "SELECT kind, target FROM PlayerOpen WHERE guid = :g AND hand = 'closed'", [':g' => $guid]) ?? [] : []);
         foreach ($shut as $name) {
             [$kind, $target] = explode(':', $name, 2);
             $locks += [$name => ['kind' => $kind, 'target' => (int)$target, 'mode' => 'any', 'rules' => [['type' => 'nobody']], 'same' => "$kind by hand", 'keep_played' => 0,
@@ -168,7 +168,7 @@ function odq_set_prices(): array
 {
     return OdqOnce::get('set prices', static function (): array {
         $set = [];
-        foreach (odq_try_rows(odq_db(), 'SELECT pattern_id, point, changed_at FROM ChartPrice') ?? [] as $row) {
+        foreach (odq_owner_set('prices') ? odq_try_rows(odq_db(), 'SELECT pattern_id, point, changed_at FROM ChartPrice') ?? [] : [] as $row) {
             $set[(int)$row['pattern_id']] = [$row['point'] === null ? null : (int)$row['point'], (int)$row['changed_at']];
         }
         return $set;

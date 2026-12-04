@@ -51,5 +51,9 @@ function odq_device_note(OdqDb $db, string $puid, string $agent): void
  */
 function odq_device_app(string $puid, int $app): void
 {
-    odq_try_run(odq_db(), 'UPDATE PlayerDevice SET app = :a WHERE puid = :p AND app <> :a', [':a' => $app, ':p' => $puid]);
+    // Looked at first: it hardly ever changes, and a write that changes nothing waits for the other writers all the same.
+    $kept = (odq_try_rows(odq_db(), 'SELECT app FROM PlayerDevice WHERE puid = :p', [':p' => $puid]) ?? [])[0] ?? null;
+    if ($kept !== null && (int)$kept['app'] !== $app) {
+        odq_try_run(odq_db(), 'UPDATE PlayerDevice SET app = :a WHERE puid = :p', [':a' => $app, ':p' => $puid]);
+    }
 }

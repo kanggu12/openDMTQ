@@ -16,7 +16,7 @@ function odq_quests(): array
 {
     return OdqOnce::get('quests', static function (): array {
         $quests = [];
-        $rows = odq_try_rows(odq_db(), 'SELECT id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at
+        $rows = !odq_owner_set('quests') ? [] : odq_try_rows(odq_db(), 'SELECT id, place, pos, set_key, is_on, words, goals, gifts, who, since_guid, players, level, from_at, until_at
                                         FROM Quest ORDER BY place, pos, id') ?? [];
         foreach ($rows as $row) {
             $quests[(int)$row['id']] = [
