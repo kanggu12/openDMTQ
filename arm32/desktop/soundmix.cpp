@@ -2,6 +2,8 @@
 // player's that runs a host function, which calls OpenAL's own.
 #include "soundmix.h"
 
+#include "hit_moment.h"
+
 #include "client_names.h"
 
 #include "guest.h"
@@ -315,6 +317,9 @@ constexpr std::uint32_t kVtable = 0xb4;
 // The game's own OnUpdate of its score player and Play of its sounds, and the fields read.
 gaddr g_update_original = 0, g_play_original = 0;
 std::uint32_t g_off_tracks = 0, g_off_is_play = 0, g_off_volume = 0;
+// The score player's offset of the time it judges by (hit_moment.h), 0 for a game whose field is not found: left alone.
+std::uint32_t g_off_judged = 0;
+HitMoment g_hit_moment;
 // Each track's volume as the game set it last, and as it was written here, by the track's object; the score player
 // they belong to (a new one starts them over).
 struct TrackVolume {
@@ -359,9 +364,21 @@ void apply_tracks(gaddr player) {
     g_played_tracks.store(played, std::memory_order_relaxed);
 }
 
+// The moment a hit counts best, sooner by what the sound is (hit_moment.h), before the score player's update that uses it.
+void move_judged_time(gaddr player) {
+    if (!g_off_judged || !readable(player + g_off_judged, 4)) return;
+    std::int32_t& offset = *g().proc.mem.ptr<std::int32_t>(player + g_off_judged);
+    const int moved = g_hit_moment.moved(player, offset);
+    if (moved == offset) return;
+    jvm::log("player: sound: the song's hits are judged %d ms behind its clock (%d as the game and its options have it): its sound comes %d ms sooner",
+             -moved, -offset, kSooner);
+    offset = moved;
+}
+
 // The score player's OnUpdate(mainLoop): the game's own, then the tracks' volumes.
 std::uint64_t on_score_update(Thread& t) {
     const gaddr player = t.arg(0);
+    move_judged_time(player);
     const std::uint64_t r = t.call(g_update_original, {player, t.arg(1), t.arg(2)});
     apply_tracks(player);
     return r;
@@ -462,12 +479,16 @@ void install_score(Thread& th) {
         offset = static_cast<std::uint32_t>(th.call(field_offset, {info}));
         return offset > 0;
     };
-    constexpr std::uint32_t kBool = 0x02, kFloat = 0x0c, kArray = 0x1d;
+    constexpr std::uint32_t kBool = 0x02, kInt = 0x08, kFloat = 0x0c, kArray = 0x1d;
     // The score player's tracks, and each track's flag (whether the player plays it) and volume.
     if (!field(player, client_names::kFieldTracks, kArray, g_off_tracks) || !field(track, client_names::kTrackPlayed, kBool, g_off_is_play) ||
         !field(track, client_names::kTrackVolume, kFloat, g_off_volume)) {
         score_out("the score's tracks are not as the player expects them (the tracks, each one's flag and volume)");
         return;
+    }
+    if (!field(player, client_names::kFieldCalibration, kInt, g_off_judged)) {
+        g_off_judged = 0;
+        jvm::log("player: sound: the score player has not the offset of its judged time: hits are judged as on a phone");
     }
     // The stubs, as OpenAL's: push {r7, lr}; movw r7, #number; movt r7, #number >> 16; svc 0; pop {r7, pc}.
     const std::int64_t page = g().proc.mem.map(0, arm32::kPageSize, arm32::kProtRead | arm32::kProtExec, false, "[soundmix score]");

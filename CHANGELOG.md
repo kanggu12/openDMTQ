@@ -37,6 +37,10 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   grade (in Korean, 등급).
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
+- On the PC every sound of the game comes about 30 ms sooner: 40 ms after its key, its touch or its note in place of
+  61 with the low buffer, and 43 in place of 74 with the normal one, on the device measured. Notes that belong together sound
+  closer together. The moment a hit counts best moves along, so a calibration set in the game's options still fits and nothing has
+  to be set ([the sound](docs/architecture.md#the-sound)).
 - The PC client's sound is cleaner where a song is loudest: what its notes add over full scale is held under it, where it was cut
   off before, which buzzed. Sounds kept at a lower rate than the rest lose less of their top, and a volume or the equaliser
   moved during a song makes no click ([the sound](docs/architecture.md#the-sound)).

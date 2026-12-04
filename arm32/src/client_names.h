@@ -63,10 +63,16 @@ constexpr const char kDragPlace[] = "1b382a1b1200052d0b1103241d1b1c0e3c021d";
 constexpr const char kTickToTime[] = "1f3c323c34080108300a320e050c";
 // The sound class's method that plays a sound of the score.
 constexpr const char kPlay[] = "0c313f26";
+// The sound class's field: the sound's number in its song, 1 the song's own music.
+constexpr const char kSoundNumber[] = "6014302c2e0e5c083b3a24060b0203050b2b070a1c15";
 // The score player's field: the song's tick.
 constexpr const char kFieldTick[] = "601e2b2d340801085a0e39382a0809000503092919141e17";
+// The score player's field: the song's time in milliseconds.
+constexpr const char kFieldTime[] = "601e2b2d2d12360a0900580c3736280a0f06070117371b161811";
 // The score player's field: the song's time as the game judges by, its calibration in it.
 constexpr const char kFieldJudgedTime[] = "601e2b2d23000e0a06170713010604261f390702154f192c2b3717141310141c3a141b13e4";
+// The score player's field: how far the judged time is from the song's own.
+constexpr const char kFieldCalibration[] = "601e3f3309031002100c0909560235342e0c0d04191f15351d101a13";
 // The score player's field: its state (playing, paused, stopped, closed).
 constexpr const char kFieldState[] = "600e2a3e14045c083b3a24060b0203050b2b070a1c15";
 // The score player's field: the first of the tracks played.

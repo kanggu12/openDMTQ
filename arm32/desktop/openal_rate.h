@@ -44,6 +44,11 @@ constexpr std::uint32_t kLinearResampler = 1, kCubicResampler = 2;
 // asks for the smallest buffer (audio.cpp), which it does once, first.
 inline std::atomic<bool> g_openal_floats{false};
 
+// The block OpenAL mixes at a time on its AudioTrack device, and so how long a sound the game starts waits for the next
+// one: what AudioTrack says its smallest buffer is. A phone's is 20 ms and more, and a sound then waits 20 to 40 ms in
+// the library alone, each sound its own: two notes of one moment came up to 20 ms apart.
+constexpr int kOpenAlBlocksPerSecond = 200;
+
 // The attributes for the game's context on `device`, as pairs without the list's closing 0: on OpenAL's AudioTrack
 // device the game's own with the phone's rate in place of a rate it asked for (or after them when it asked for none);
 // on any other device (OpenSL ES sets its own rate) the game's own as they are.

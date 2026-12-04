@@ -445,8 +445,10 @@ is the other's next time it looks.
   Windows does not allow it.
 - **The buffer:** low, the default (Windows' low-latency mode at the shortest period the device has), normal (20 ms) or
   safe (50 ms). From the game's sound to the device's output, on the device measured: 29 to 36 ms shared with the low
-  buffer, 10 ms exclusive ([every mode](architecture.md#the-sound)). Where the notes and their sounds do not meet, the
-  game's own calibration in its options moves one against the other; the player adds no offset of its own.
+  buffer, 10 ms exclusive ([every mode](architecture.md#the-sound)); the game and the player's mixer take 7 to 9 ms before
+  that. Where hits count early or late for you, the game's own calibration in its options moves the moment they count
+  best. One you set with an earlier version still fits: the sound comes about 30 ms sooner than in 0.13.0, and the player
+  moves that moment with it.
 - **Last game's sound**, under the output's choices: how the last game's sound went as the player measured it, how it
   had the device (shared, shared at Windows' shortest period, or exclusive), the device's period, the time from the
   game's sound to the device's output, and the gaps (the device running dry, or the game's own sound falling behind),

@@ -242,6 +242,28 @@ public:
     int rate() const override { return rate_; }
     double buffer_ms() const override { return buffer_ms_.load(); }
     std::size_t period() const override { return period_; }
+    // Shared: until the device's buffer has room for the mixer's next period; alone: until the device has taken the last
+    // buffer, which the next write then puts its own in at once. What the device still has to play, then. No device, a
+    // device that stopped or one that goes: at once, and write finds out and says so.
+    double wait_room(std::size_t frames) override {
+        if (!client_ || !started_ || news_->changed.load()) return buffer_ms_.load();
+        if (exclusive_) {
+            // The event of the last buffer, which write_alone would wait for; a quarter of a second without one is its
+            // business.
+            if (!event_taken_ && pending_.empty()) event_taken_ = WaitForSingleObject(event_, 250) == WAIT_OBJECT_0;
+            return buffer_ms_.load();
+        }
+        const UINT32 want = std::min<UINT32>(static_cast<UINT32>(frames), frames_);
+        UINT32 padding = 0;
+        // As long as the device needs for its whole buffer, and no longer: past that it has stopped.
+        for (const Clock::time_point since = Clock::now(); Clock::now() - since < std::chrono::milliseconds(100);) {
+            if (FAILED(client_->GetCurrentPadding(&padding))) return buffer_ms_.load();
+            if (frames_ - std::min(padding, frames_) >= want) break;
+            WaitForSingleObject(event_, 20);
+            if (news_->changed.load()) break;
+        }
+        return 1000.0 * padding / rate_;
+    }
     // How the device was last had, and the period its sound is made in then (the last game's result).
     const char* mode() const override { return mode_key_.load(); }
     double period_ms() const override { return period_ms_.load(); }
@@ -334,12 +356,14 @@ private:
             if (started_) {
                 // Two seconds without an event: the device stopped, which its padding then says.
                 int waits = 0;
-                while (WaitForSingleObject(event_, 200) != WAIT_OBJECT_0) {
+                // The event wait_room had already is this buffer's.
+                while (!event_taken_ && WaitForSingleObject(event_, 200) != WAIT_OBJECT_0) {
                     UINT32 padding = 0;
                     const HRESULT hr = client_->GetCurrentPadding(&padding);
                     if (FAILED(hr) || ++waits >= 10) return lost(FAILED(hr) ? hr : E_FAIL, pending_.size() / kChannels);
                 }
             }
+            event_taken_ = false;
             BYTE* out = nullptr;
             const HRESULT hr = render_->GetBuffer(frames_, &out);
             if (FAILED(hr)) return lost(hr, pending_.size() / kChannels);
@@ -567,6 +591,7 @@ private:
             jvm::log("player: WASAPI: %s, %u frames buffered (%.1f ms)", mode_, frames_, buffer_ms_.load());
         }
         started_ = false;
+        event_taken_ = false;
         pending_.clear();
         return true;
     }
@@ -615,6 +640,8 @@ private:
     std::mutex latency_lock_;
     Latency latency_;
     HANDLE event_ = nullptr;
+    // The device's event for the last buffer alone came in wait_room, before the next was mixed.
+    bool event_taken_ = false;
     // The device's buffer in frames, and the frames the output takes at a time from this start's mode (0: any number),
     // which the first start sets for the mixer (period_).
     UINT32 frames_ = 0;
@@ -702,6 +729,15 @@ std::string list_devices() {
     release(all);
     release(devices);
     return out;
+}
+
+void hurry_this_thread() {
+    thread_local bool done = false;
+    if (done) return;
+    done = true;
+    // Windows' own class for sound's threads, the mixer's too; it ends with the thread.
+    DWORD task = 0;
+    AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
 }
 
 std::unique_ptr<Output> open_wasapi(int) {

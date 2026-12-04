@@ -1,8 +1,9 @@
 // Tests of the desktop player's mixer (mixer.h), on the host alone: the resampler's accuracy (a tone in the band comes
 // out as the same tone with everything else far below it, a tone above the output's band does not fold back into it),
-// a stream's formats, its write waiting while the buffer is full and its underrun counter, the mix of two streams and
-// what holds it under full scale, no step in the sound where a control moves, and the null output keeping real time.
-// Prints one line per check, then "ALL CHECKS PASSED".
+// a stream's formats, its write waiting while the buffer is full and its underrun counter, a game's thread whose blocks
+// come late and how long a sound it starts waits, the mix of two streams and what holds it under full scale, no step in
+// the sound where a control moves, and the null output keeping real time. Prints one line per check, then "ALL CHECKS PASSED".
+#include "hit_moment.h"
 #include "mixer.h"
 #include "openal_rate.h"
 
@@ -502,6 +503,121 @@ int main() {
         check(over > 0 && most <= 1.0f && rest(loud) < -35, what);
         std::snprintf(what, sizeof what, "and the gain it was held with: %.2f (want 0.67)", static_cast<double>(held.take_least()));
         check(held.take_least() == 1.0f, what);
+    }
+
+    // The moment a hit counts best (hit_moment.h): moved once for each song, however often it is looked at, whatever the
+    // options say, and again when the game sets it for the next song on the same object or for another.
+    {
+        using player::kSooner;
+        player::HitMoment m;
+        int offset = -100;
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x1000, offset);
+        check(offset == -100 + kSooner, "a song's judged time is moved once, not once an update");
+        // RESTART: the game sets its own again, on the same object.
+        offset = -100;
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x1000, offset);
+        check(offset == -100 + kSooner, "and again when the game sets it again for a restart");
+        // Another song, with the options changed to 40 ms less.
+        offset = -60;
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x2000, offset);
+        check(offset == -60 + kSooner, "what the person set in the game's options is kept, moved by as much");
+    }
+
+    // A game's thread as its OpenAL's is: it mixes a block, writes it (waiting while the buffer, one block long, is full),
+    // and mixes the next, into an output with a sound card's 20 ms. Each sample is the moment its block was mixed, so what
+    // comes out says how long a sound that the game starts waits before it is in the mix.
+    {
+        struct Clocked : Output {
+            std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+            std::unique_ptr<Output> paced = open_null(48000);
+            std::mutex lock;
+            std::vector<double> ages;
+            double now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
+            const char* name() const override { return "clocked"; }
+            int rate() const override { return 48000; }
+            double buffer_ms() const override { return paced->buffer_ms(); }
+            double wait_room(std::size_t frames) override { return paced->wait_room(frames); }
+            bool write(const float* data, std::size_t frames) override {
+                {
+                    std::lock_guard<std::mutex> l(lock);
+                    // A period's first and last frame: their age in milliseconds (the moments are kept as parts of 100 s).
+                    for (const std::size_t f : {std::size_t{0}, frames - 1}) {
+                        if (data[f * 2] > 0) ages.push_back(1000 * (now() - 100.0 * static_cast<double>(data[f * 2])));
+                    }
+                }
+                return paced->write(data, frames);
+            }
+        };
+        // Blocks of 5 ms, as the player asks of the game's OpenAL; each made 1 ms late; and the 20 ms it once asked.
+        struct Run {
+            std::size_t block;
+            int late_us;
+        };
+        double middle[3] = {};
+        int which = 0;
+        for (const Run& run : {Run{240, 0}, Run{240, 1000}, Run{960, 0}}) {
+            auto clocked = std::make_unique<Clocked>();
+            Clocked* c = clocked.get();
+            Mixer mixer(std::move(clocked));
+            auto s = mixer.open(48000, 2, Encoding::F32, run.block, "AudioTrack 1");
+            std::atomic<bool> going{true};
+            std::thread game([&] {
+                std::vector<float> block(run.block * kChannels);
+                s->play();
+                while (going.load()) {
+                    if (run.late_us) std::this_thread::sleep_for(std::chrono::microseconds(run.late_us));
+                    std::fill(block.begin(), block.end(), static_cast<float>(c->now() / 100.0));
+                    s->write(block.data(), run.block);
+                }
+            });
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+            const std::uint64_t gaps = s->underruns(), periods = 1500 / Mixer::kPeriodMs;
+            going = false;
+            mixer.close(s);
+            game.join();
+            std::lock_guard<std::mutex> l(c->lock);
+            std::sort(c->ages.begin(), c->ages.end());
+            middle[which] = c->ages.empty() ? 1000 : c->ages[c->ages.size() / 2];
+            std::snprintf(what, sizeof what, "blocks of %zu frames%s: in the mix %.1f ms after they were made in the middle, %llu of %llu periods short, %llu waited for (%.1f ms the longest)",
+                          run.block, run.late_us ? ", each a millisecond late" : "", middle[which], static_cast<unsigned long long>(gaps),
+                          static_cast<unsigned long long>(periods), static_cast<unsigned long long>(s->waits()), s->longest_wait_ms());
+            // A busy machine may hold a thread up for longer than a sound card's buffer: a period in a hundred.
+            check(gaps <= periods / 100 && !c->ages.empty(), what);
+            ++which;
+        }
+        std::snprintf(what, sizeof what, "blocks of 5 ms wait %.1f ms, blocks of 20 ms %.1f ms (want 12 ms less at least)", middle[0], middle[2]);
+        check(middle[0] + 12 < middle[2], what);
+    }
+
+    // A stream whose game stopped writing without stopping it: waited for once, and the other streams' sound goes on in
+    // time; a stop while the mixer waits for a stream lets it go at once, and the next start is a start.
+    {
+        Mixer mixer(open_null(48000));
+        auto dead = mixer.open(48000, 2, Encoding::F32, 240, "dead"), live = mixer.open(48000, 2, Encoding::F32, 96000, "live");
+        const std::vector<float> data(96000 * kChannels, 0.1f);
+        dead->write(data.data(), 240);
+        live->write(data.data(), 96000);
+        dead->play();
+        live->play();
+        const auto t0 = std::chrono::steady_clock::now();
+        std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), played = static_cast<double>(live->played()) / 48000;
+        std::snprintf(what, sizeof what, "a stream left alone by its game: waited for %llu times (want 1 or 2), and the other played %.3f s in %.3f s",
+                      static_cast<unsigned long long>(dead->waits()), played, seconds);
+        check(dead->waits() >= 1 && dead->waits() <= 2 && std::abs(played - seconds) < 0.05, what);
+        // Written to and stopped over and over while it is mixed, as a game that seeks does.
+        std::uint64_t before = dead->played();
+        for (int i = 0; i < 200; ++i) {
+            dead->write(data.data(), 200);
+            dead->stop();
+            dead->play();
+            if (i % 10 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        }
+        dead->write(data.data(), 240);
+        for (int k = 0; k < 200 && dead->played() < before + 240; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        check(dead->played() >= before + 240, "stopped and started again 200 times while it plays: the last start plays");
+        mixer.close(dead);
+        mixer.close(live);
     }
 
     // The equaliser (sound_mix.h): flat passes the mix as it is; each preset lifts its band against the others by its

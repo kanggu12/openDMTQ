@@ -794,14 +794,33 @@ change in either is the other's next time it looks.
   | Exclusive | 10 ms (a 3 ms period) | 31 ms (10 ms) | 61 ms (20 ms) |
 
   Two whole songs each, with no gap in any of them, neither the device running dry nor the game's sound falling
-  behind. Before that, the game's OpenAL mixes 20 ms at a time into a buffer of 20 ms, which adds 20 to 40 ms. Where
-  the notes and their sounds do not meet, the game's own calibration in its options moves one against the other; the
-  player adds no offset of its own.
+  behind. Before that a sound waits for the game's OpenAL and the player's mixer, 7 to 9 ms: the next part says how, and
+  what the game's judging has of it.
 - **Last game's sound**, under the output's choices: how the last game's sound went as the player measured it, how it
   had the device (shared, shared at Windows' shortest period, or exclusive), the device's period, the time from the
   game's sound to the device's output, and the gaps (the device running dry, or the game's own sound falling behind),
   with a lime light when there were none and a yellow ring when there were. The player writes it beside the settings
   file (`last-game-sound.txt`) every five seconds and when the game ends; `--status` prints the same line.
+
+A sound the game starts comes out of the device 43 ms later shared with the normal buffer and 40 ms with the low one, in
+the middle of a song's sounds, measured from the game's own call to the device's own clock, and the same note's sounds
+come out within 3 ms of each other (a standard deviation). Up to 0.13.0 it was 74 and 61 ms, and 6 ms. What is between the
+game and the device is this much:
+
+- **The game's OpenAL** mixes 5 ms at a time, with one such block waiting. On a phone and before, it is 20 ms and one
+  waiting: a sound then waited 20 to 40 ms in the library alone, each its own, and two notes of one moment came up to
+  20 ms apart.
+- **The mixer waits for a block that is late**, as a buffer of one block has nothing to spare: the game's thread has half of
+  what the device still holds (20 ms at the most), runs where Windows runs audio, and on a computer that keeps up is there
+  within microseconds. A game that stops writing is waited for once. In the busiest run measured (three other programs on the same
+  card, the picture at 20 frames a second) no frame of the sound was missing in three and a half minutes.
+- **Room first, then the mix**: the mixer waits until the device has room for its period and mixes it then, so a sound
+  started meanwhile is in it.
+
+The game judges a hit by its song's clock less 100 ms, which it allows for a phone's delay whatever the person set, and less
+what they set as calibration. The sound comes sooner than that was set for, so the player moves the moment a hit counts best
+by the same 30 ms, once for each song (`hit_moment.h`): a hit counts against the music a person hears as it did, with a
+calibration of their own or without, and what they set in the game's options stays what it is there.
 
 The game mixes its sound at 44.1 kHz, as on every phone. On a phone the game's OpenAL opens its OpenSL ES device, which
 mixes at that rate. A PC has no OpenSL ES, and the game's other device would mix at 22.05 kHz, cutting everything above

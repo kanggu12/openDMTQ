@@ -156,7 +156,10 @@ std::size_t Stream::write(const void* data, std::size_t frames) {
         size_ += n;
         done += n;
         fed_ = true;
+        starved_ = false;
         written_ += n;
+        // The mixer may be waiting for these.
+        more_.notify_one();
     }
     return done;
 }
@@ -180,8 +183,17 @@ void Stream::play() {
 }
 
 void Stream::pause() {
-    std::lock_guard<std::mutex> l(lock_);
-    if (state_ == kPlaying) state_ = kPaused;
+    {
+        std::lock_guard<std::mutex> l(lock_);
+        if (state_ == kPlaying) state_ = kPaused;
+    }
+    // Nothing more is coming for a mixer that waits.
+    more_.notify_one();
+}
+
+void Stream::start_over() {
+    if (mixing_) start_over_ = true;
+    else resampler_.reset();
 }
 
 void Stream::stop() {
@@ -194,9 +206,10 @@ void Stream::stop() {
         primed_ = false;
         waits_ = 0;
         ++epoch_;
-        resampler_.reset();
+        start_over();
     }
     room_.notify_all();
+    more_.notify_one();
 }
 
 void Stream::flush() {
@@ -209,9 +222,10 @@ void Stream::flush() {
         primed_ = false;
         waits_ = 0;
         ++epoch_;
-        resampler_.reset();
+        start_over();
     }
     room_.notify_all();
+    more_.notify_one();
 }
 
 void Stream::volume(float left, float right) {
@@ -220,11 +234,12 @@ void Stream::volume(float left, float right) {
     gain_[1] = std::clamp(right, 0.0f, 1.0f);
 }
 
-void Stream::mix_into(float* out, std::size_t frames) {
+void Stream::mix_into(float* out, std::size_t frames, std::chrono::steady_clock::time_point until) {
+    using Clock = std::chrono::steady_clock;
     std::size_t made;
     float gain[kChannels], from[kChannels];
     {
-        std::lock_guard<std::mutex> l(lock_);
+        std::unique_lock<std::mutex> l(lock_);
         if (state_ != kPlaying) return;
         // The stream's start: a period's worth of its own frames there first, and the frames the resampler's filter
         // reaches past them, while more can come (the game's buffer not full yet), one period at most; nothing written
@@ -239,7 +254,31 @@ void Stream::mix_into(float* out, std::size_t frames) {
             start = true;
         }
         scratch_.resize(frames * kChannels);
-        made = resampler_.run(scratch_.data(), frames, [this](float* dst, std::size_t max) { return take(dst, max); });
+        // The frames as the filter asks for them; when the buffer has none, the game's thread has its time for the next
+        // block. Its write is over (and the block after it being made) the moment this one made room for it, so on a
+        // computer that keeps up the wait is a few microseconds.
+        const std::uint64_t epoch = epoch_;
+        mixing_ = true;
+        made = resampler_.run(scratch_.data(), frames, [&](float* dst, std::size_t max) -> std::size_t {
+            const std::size_t got = take(dst, max);
+            if (got || starved_ || epoch_ != epoch) return got;
+            const Clock::time_point since = Clock::now();
+            if (since >= until) return 0;
+            room_.notify_all();
+            const bool came = more_.wait_until(l, until, [&] { return size_ > 0 || epoch_ != epoch || state_ != kPlaying; });
+            waited_.fetch_add(1, std::memory_order_relaxed);
+            const double ms = std::chrono::duration<double, std::milli>(Clock::now() - since).count();
+            if (ms > longest_wait_.load(std::memory_order_relaxed)) longest_wait_.store(ms, std::memory_order_relaxed);
+            if (!came) starved_ = true;
+            // Stopped or flushed meanwhile: what is in the buffer now is another sound's beginning.
+            return epoch_ == epoch ? take(dst, max) : 0;
+        });
+        mixing_ = false;
+        if (start_over_) {
+            resampler_.reset();
+            start_over_ = false;
+        }
+        if (epoch_ != epoch) return;
         if (made < frames && start) {
             // Short at the start (a game's buffer of one period holds no more than a period's worth, without the
             // filter's reach): the frames there go at the period's end, silence before them, and the next period goes on
@@ -468,9 +507,10 @@ void Mixer::report() {
         }
         // Seconds, whatever each stream's rate.
         const auto line = [&say](const Stream& s, const char* state) {
-            say("audio: %s at %d Hz (%s): %.1f s written, %.1f s played, %llu underruns (%.1f ms short)", s.name().c_str(), s.rate(), state,
+            say("audio: %s at %d Hz (%s): %.1f s written, %.1f s played, %llu underruns (%.1f ms short), waited for %llu times (%.1f ms the longest)", s.name().c_str(), s.rate(), state,
                 static_cast<double>(s.written()) / s.rate(), static_cast<double>(s.played()) / s.rate(),
-                static_cast<unsigned long long>(s.underruns()), 1000.0 * static_cast<double>(s.short_frames()) / s.out_rate());
+                static_cast<unsigned long long>(s.underruns()), 1000.0 * static_cast<double>(s.short_frames()) / s.out_rate(), static_cast<unsigned long long>(s.waits()),
+                s.longest_wait_ms());
         };
         for (const auto& s : streams_) line(*s, s->playing() ? "playing" : "not playing");
         for (const auto& s : closed_) line(*s, "closed");
@@ -633,7 +673,8 @@ void Mixer::run() {
     if (const char* path = std::getenv("PLAYER_CAPTURE_AUDIO"); path && *path) capture = std::make_unique<Capture>(path, rate_);
     std::vector<float> buf(period_ * kChannels);
     using Clock = std::chrono::steady_clock;
-    Clock::time_point last{};
+    // When the last write was over.
+    Clock::time_point wrote{};
     // The counters and the last game's result are said by a thread of their own (look_back): nothing here waits on a
     // disk.
     // The level's trace (a check's): its sums over the second so far.
@@ -645,10 +686,16 @@ void Mixer::run() {
     // The equaliser's change, the curve that goes beside the one that comes (a period's worth of it).
     std::vector<float> before(period_ * kChannels);
     while (running_.load()) {
+        // Room first, then the mix: what is mixed is the newest there is.
+        const double held_ms = output_->wait_room(period_);
+        const Clock::time_point woke = Clock::now();
+        // Half of what the output still has is the game's, when its block is late, 20 ms at the most; the rest is the
+        // mixer's own.
+        const Clock::time_point until = woke + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(std::min(held_ms / 2, 20.0)));
         std::fill(buf.begin(), buf.end(), 0.0f);
         {
             std::lock_guard<std::mutex> l(lock_);
-            for (const auto& s : streams_) s->mix_into(buf.data(), period_);
+            for (const auto& s : streams_) s->mix_into(buf.data(), period_, until);
         }
         // More than full scale in the game's own sum: held down around its peaks.
         if (const std::size_t over = sum_.run(buf.data(), period_)) over_.fetch_add(over, std::memory_order_relaxed);
@@ -726,15 +773,14 @@ void Mixer::run() {
         // The check's copy, as the device gets it.
         if (capture) capture->add(buf.data(), period_);
         // Away from the output longer than its buffer lasts: it ran dry.
-        Clock::time_point now = Clock::now();
-        if (last != Clock::time_point{} && now - last > std::chrono::duration<double, std::milli>(output_->buffer_ms())) ++late_;
+        if (wrote != Clock::time_point{} && Clock::now() - wrote > std::chrono::duration<double, std::milli>(output_->buffer_ms())) ++late_;
         if (!output_->write(buf.data(), period_)) {
             jvm::log("player: %s failed: no sound from here on", output_->name());
             // Under the lock: report() reads the output from another thread.
             std::lock_guard<std::mutex> l(lock_);
             output_ = open_null(rate_);
         }
-        last = Clock::now();
+        wrote = Clock::now();
         ++periods_;
     }
 }
@@ -755,10 +801,22 @@ public:
         // What was written plays out from where the last write ended, or from now when that is past (the mixer was away).
         if (due_ < now) due_ = now;
         due_ += std::chrono::nanoseconds(static_cast<long long>(1e9 * static_cast<double>(frames) / rate_));
-        // Full: wait until the buffer has room for the next period.
+        // Full: wait until the buffer has room for what was just put in.
         auto room_at = due_ - std::chrono::microseconds(static_cast<long long>(kBufferMs * 1000));
         if (room_at > now) std::this_thread::sleep_until(room_at);
         return true;
+    }
+    // Room for the next period before it is mixed, as a sound card's buffer has once the card has taken one.
+    double wait_room(std::size_t frames) override {
+        auto now = std::chrono::steady_clock::now();
+        const auto more = std::chrono::nanoseconds(static_cast<long long>(1e9 * static_cast<double>(frames) / rate_));
+        const auto room_at = due_ + more - std::chrono::microseconds(static_cast<long long>(kBufferMs * 1000));
+        if (room_at > now) {
+            std::this_thread::sleep_until(room_at);
+            now = std::chrono::steady_clock::now();
+        }
+        // Nothing written yet, or all of it played: a buffer's time, as at a start.
+        return due_ > now ? std::chrono::duration<double, std::milli>(due_ - now).count() : kBufferMs;
     }
 
 private:

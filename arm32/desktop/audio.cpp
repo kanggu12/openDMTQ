@@ -82,6 +82,8 @@ Value write(Call& c, const void* data, jint bytes) {
     std::shared_ptr<audio::Stream> s = t.current();
     if (!s) return Value::I(kErrorInvalidOperation);
     if (bytes <= 0) return Value::I(0);
+    // A thread the sound waits for: ahead of the game's others from its first write on.
+    audio::hurry_this_thread();
     std::size_t frames = static_cast<std::size_t>(bytes / t.bytes_per_frame);
     std::size_t taken = s->write(data, frames);
     return Value::I(static_cast<jint>(taken) * t.bytes_per_frame);
@@ -105,11 +107,12 @@ void define_track() {
     f.static_field("CHANNEL_OUT_STEREO", "I", Value::I(12));
     f.static_field("CHANNEL_CONFIGURATION_MONO", "I", Value::I(2));
     f.static_field("CHANNEL_CONFIGURATION_STEREO", "I", Value::I(3));
-    // The smallest buffer: 20 ms, a desktop sound card's period.
+    // The smallest buffer: 5 ms, the mixer's period. The game's OpenAL makes its sound in blocks of this size with one
+    // waiting here, so this is what a key sound waits for; the mixer waits for a block that is late (Stream::mix_into).
     c.static_method("getMinBufferSize", "(III)I", [](Call& c) {
         if (c.i(0) <= 0) return Value::I(kErrorBadValue);
         if (audio::g_openal_floats.exchange(false)) t_floats = true;
-        return Value::I(c.i(0) / 50 * (t_floats ? kFloatFrame : frame_bytes(c.i(1), c.i(2))));
+        return Value::I(c.i(0) / audio::kOpenAlBlocksPerSecond * (t_floats ? kFloatFrame : frame_bytes(c.i(1), c.i(2))));
     });
     // The mixer's rate, which a track at it plays without resampling.
     c.static_method("getNativeOutputSampleRate", "(I)I", [](Call&) { return Value::I(audio::Mixer::get().rate()); });

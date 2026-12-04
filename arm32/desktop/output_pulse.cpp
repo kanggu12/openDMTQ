@@ -57,6 +57,9 @@ private:
 // The sound server keeps its own list and picks the device: none of the player's.
 std::string list_devices() { return ""; }
 
+// Linux gives a program's threads no better place without its user's leave: they stay as they are.
+void hurry_this_thread() {}
+
 std::unique_ptr<Output> open_pulse(int rate) {
     // A device by its id and the device alone are Windows' (WASAPI): the server here has its own default and mixes.
     if (!options().device.empty() || options().exclusive) jvm::log("player: PulseAudio: the sound server's own device, shared (the settings' device and mode are Windows')");

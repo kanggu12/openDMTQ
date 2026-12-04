@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -117,8 +118,14 @@ public:
     // stream carries: PLAYER_TRACE_AUDIO); taking it starts over.
     float take_peak() { return peak_.exchange(0.0f, std::memory_order_relaxed); }
 
-    // The mixer's side: adds up to `frames` output frames of this stream to `out`. Not for the game's threads.
-    void mix_into(float* out, std::size_t frames);
+    // The mixer's side: adds up to `frames` output frames of this stream to `out`. A playing stream that has fewer is
+    // waited for until `until`, the time the output can spare: the game's thread writes its next block within a moment of
+    // there being room for it, and a buffer of one block is then no gap. One that let that time go by is waited for
+    // again once it writes again. Not for the game's threads.
+    void mix_into(float* out, std::size_t frames, std::chrono::steady_clock::time_point until = {});
+    // The periods the mixer waited in for this stream's late frames, and the longest wait so far, in milliseconds.
+    std::uint64_t waits() const { return waited_.load(std::memory_order_relaxed); }
+    double longest_wait_ms() const { return longest_wait_.load(std::memory_order_relaxed); }
 
 private:
     enum State { kStopped, kPaused, kPlaying };
@@ -128,8 +135,11 @@ private:
     const int rate_, channels_, out_rate_;
     const Encoding encoding_;
     const std::string name_;
+    // Starts the filter over, or leaves that to mix_into while it is in the middle of it. Under lock_.
+    void start_over();
     std::mutex lock_;
-    std::condition_variable room_;
+    // Told when there is room for the game's write, and when there is more for the mixer.
+    std::condition_variable room_, more_;
     // The buffer: stereo floats, a ring of `capacity` frames from `head_`, `size_` of them full.
     std::vector<float> ring_;
     std::size_t capacity_, head_ = 0, size_ = 0;
@@ -151,6 +161,13 @@ private:
     // The gains the last period ended at: the next goes from them to the new ones frame by frame, as a step between two
     // periods is a click. Negative: none yet, the first period starts at its own.
     float ended_[kChannels] = {-1.0f, -1.0f};
+    // The stream let the time the mixer had for it go by, and has not written since: not waited for meanwhile.
+    bool starved_ = false;
+    // mix_into is in the middle of the filter (it lets lock_ go while it waits): a stop or a flush then leaves the filter's
+    // start over to it.
+    bool mixing_ = false, start_over_ = false;
+    std::atomic<std::uint64_t> waited_{0};
+    std::atomic<double> longest_wait_{0};
     Resampler resampler_;
     // The mixer's scratch for this stream's frames.
     std::vector<float> scratch_;
@@ -193,6 +210,13 @@ public:
     // The frames the output takes at a time, which the mixer then makes a period of (0: the mixer's own 5 ms): a device
     // held alone plays whole buffers of its own size.
     virtual std::size_t period() const { return 0; }
+    // Waits until the output has room for the next `frames`, before they are mixed: frames mixed earlier would only wait
+    // for that room themselves, and a sound the game starts meanwhile would have to wait behind them. Then what the output
+    // still has to play, in milliseconds: how long the mixer may be about its next period.
+    virtual double wait_room(std::size_t frames) {
+        (void)frames;
+        return buffer_ms();
+    }
     // Plays `frames` stereo float frames, waiting while the output's buffer is full: this is what paces the mixer. False
     // when the output failed and is gone.
     virtual bool write(const float* data, std::size_t frames) = 0;
@@ -289,6 +313,10 @@ Levels levels();
 // player's volume, as interleaved stereo floats at the output's rate. It must not block. Null: none.
 using MixTap = void (*)(const float* stereo, std::size_t frames, int rate);
 void set_mix_tap(MixTap tap);
+
+// The calling thread is one the sound waits for (the game's OpenAL's): the system runs it ahead of the others, as a phone
+// runs its audio threads. Once a thread; nothing where the system has no such thing.
+void hurry_this_thread();
 
 // The outputs this host has, by name: nullptr when that one cannot start here. WASAPI takes the device's own rate.
 std::unique_ptr<Output> open_null(int rate);
