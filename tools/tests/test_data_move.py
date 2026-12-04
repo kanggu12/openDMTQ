@@ -112,6 +112,30 @@ class Dumps(FreshDatabases):
         self.assertNotIn("url_hash", text)
         self.assertIn('"김하늘"', text)
 
+    def test_how_long_one_statement_is(self):
+        # The INSERTs of a batch, by what each holds: as many rows as ever of short ones, long ones by their text, one that is too long alone.
+        sent = []
+
+        class Taken:
+            q = staticmethod(lambda name: name)
+            _raw = staticmethod(lambda statement, values: sent.append((statement.count("(%s, %s)"), len(values))))
+
+        class Table:
+            name = "T"
+
+        def counts(*lengths):
+            sent.clear()
+            move.network_insert(Taken, Table, ["a", "b"], [(n, "x" * length) for n, length in enumerate(lengths)])
+            self.assertTrue(all(values == 2 * rows for rows, values in sent))
+            return [rows for rows, _ in sent]
+
+        half = move.INSERT_TEXT // 2
+        self.assertEqual(counts(*[10] * 1100), [500, 500, 100])
+        self.assertEqual(counts(half, half, half, 1, 1), [2, 3])
+        self.assertEqual(counts(1, 5 * half, 1, half), [1, 1, 2])
+        self.assertEqual(counts(5 * half), [1])
+        self.assertEqual(counts(), [])
+
     def test_a_dump_for_support_holds_no_secret(self):
         # DB-157: ./opendmtq db dump and GET /server/database/dump hold none of the server's secrets: its keys, the admin
         # pages' sessions, the one-time links and values shown once as each table's count and digest; a password's hash,
@@ -237,6 +261,14 @@ class Moves(FreshDatabases):
         self.assertEqual(copied, self.lite.value("SELECT MAX(rowid) FROM Member"))
         self.net.execute("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (77, 'new', '77', '77', 'x')")
         self.assertGreater(self.net.value(f"SELECT MAX({rowid}) FROM Member"), copied)
+
+    def test_more_pictures_than_one_statement_takes(self):
+        # A server with forty-five mails with a picture, 24 MB in all: more than MariaDB takes in one statement as it comes (16 MB).
+        picture = "Zm9ydHk=" * 67500
+        self.lite.executemany("INSERT INTO MailPicture (mail_id, type, width, height, digest, data) VALUES (?, 'image/webp', 1200, 800, ?, ?)",
+                              [(n, f"{n:016x}", f"{n:08d}" + picture) for n in range(1, 46)])
+        self.assertEqual(move.copy(self.lite, self.net, work=self.folder)["MailPicture"], 45)
+        self.assertEqual(dump_text(self.net), dump_text(self.lite))
 
     def test_the_tables_that_changed_copied_again_alone(self):
         # DB-175: a move's copy again under its hold: the tables that changed alone, snapshotted and loaded without the

@@ -37,6 +37,9 @@ from .db import DbError
 # database.
 READ_BATCH = 5000
 INSERT_ROWS = 500
+# And as much text in one INSERT, where the rows are long (the mails' pictures, half a megabyte each): MariaDB takes no statement of more than
+# 16 MB as it comes (max_allowed_packet), and a text can be twice as long in it.
+INSERT_TEXT = 2 * 1024 * 1024
 
 # How far a restore moves the rankings' change number past the live database's (admin/backups.py STAMP_MARGIN): more
 # saves than a server takes in the time a restore takes, so that no board kept before it is taken for the restored data.
@@ -270,14 +273,24 @@ def snapshot(db, path, whole=False, progress=None, tables=None):
 
 
 def network_insert(db, table, columns, rows):
-    """rows into a network database's table in INSERTs of INSERT_ROWS rows each, ids and row numbers included."""
+    """rows into a network database's table in INSERTs of INSERT_ROWS rows each, or of INSERT_TEXT where those are longer, ids and row numbers
+    included."""
     q = db.q
     names = ", ".join(q(c) for c in columns)
     one = "(" + ", ".join("%s" for _ in columns) + ")"
-    for start in range(0, len(rows), INSERT_ROWS):
-        part = rows[start:start + INSERT_ROWS]
+    start = 0
+    while start < len(rows):
+        # (A row that is longer alone goes alone.)
+        end, text = start, 0
+        while end < len(rows) and end - start < INSERT_ROWS:
+            text += sum(len(v) for v in rows[end] if isinstance(v, (str, bytes)))
+            if text > INSERT_TEXT and end > start:
+                break
+            end += 1
+        part = rows[start:end]
         statement = f"INSERT INTO {q(table.name)} ({names}) VALUES " + ", ".join(one for _ in part)
         db._raw(statement, [v for r in part for v in r])
+        start = end
 
 
 def set_identities(db, tables):

@@ -1701,6 +1701,7 @@ DB-139 the game's port, DB-140 to DB-219 the crowd, the move, the restore and th
 | DB-048 | What runs out, the jobs, the record of changes | Run out gone, the rest kept; the running job and the newest twenty; the newest 5,000 changes | `tests/data/php/maintenance.php#DB-048` | db |
 | DB-049 | Every account's game sign-ins | The newest eight by time then row; nothing more the second time | `tests/data/php/maintenance.php#DB-049` | db |
 | DB-230 | Quests of a day left undone for more than a month and for less, one done, one that is done once for good | The first gone, the others kept | `tests/data/php/maintenance.php#DB-230` | db |
+| DB-232 | Mails with forty-five pictures, 24 MB in all, moved to another database (MariaDB takes no statement of more than 16 MB as it comes) | All there, the dumps alike; a batch's statements are no longer than 2 MB of text, or one row | `tools/tests/test_data_move.py#test_more_pictures_than_one_statement_takes`, `tools/tests/test_data_move.py#test_how_long_one_statement_is` | db |
 | DB-050 | A database from nothing | Migrated to the schema's version with its row, nothing done the second time | `tests/data/php/migrate.php#DB-050` | db |
 | DB-051 | Two starts at once | The second waits, then finds nothing to do; a migration gives its lock back as it ends, its connection still open | `tests/data/php/migrate.php#DB-051` | db |
 | DB-052 | A start killed while it holds the migration lock | The lock free at once | `tests/data/php/migrate.php#DB-052` | db |
