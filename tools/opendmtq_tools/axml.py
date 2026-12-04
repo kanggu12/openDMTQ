@@ -15,8 +15,9 @@ It also replaces the app's name, set_application_label(manifest_bytes, "Some nam
 set_package(manifest_bytes, old, new) with set_table_package(table_bytes, old, new) for the resources. And it sets the
 Android version the app says it was made for, set_target_sdk(manifest_bytes, 28), and adds a library it asks the system
 for, add_optional_library(manifest_bytes, "some.library"). In the network security config, set_plain_flag(document_bytes,
-"base-config", "cleartextTrafficPermitted") turns on a plain attribute. manifest_info(manifest_bytes) only reads: the
-package name and the version of the app.
+"base-config", "cleartextTrafficPermitted") turns on a plain attribute. take_out(manifest_bytes, {"some.Receiver"}) leaves out
+what the system would start by itself. Two only read: manifest_info(manifest_bytes), the package name and the version of the
+app, and entries(manifest_bytes), the classes of the parts it names to the system.
 """
 
 import struct
@@ -254,6 +255,60 @@ def add_optional_library(manifest, library):
     map_bytes = struct.pack("<HHI", RES_XML_RESOURCE_MAP_TYPE, 8, 8 + 4 * len(ids)) + struct.pack(f"<{len(ids)}I", *ids)
     body = pool.build() + map_bytes + bytes(out)
     return struct.pack("<HHI", RES_XML_TYPE, header_size, header_size + len(body)) + body
+
+
+# The parts of an app that Android starts by itself, at a broadcast, for another app or with the app's process.
+ENTRY_ELEMENTS = ("receiver", "service", "provider")
+
+
+def _entries(manifest):
+    """(first chunk's place, last chunk's end, class) of each part of the app that Android starts by itself, in their order."""
+    ctype, header_size, size = struct.unpack_from("<HHI", manifest, 0)
+    if ctype != RES_XML_TYPE or size != len(manifest):
+        raise ValueError("not a binary XML document")
+    parts = list(chunks(manifest, header_size))
+    pool_at = next(c for c in parts if c[1] == RES_STRING_POOL_TYPE)
+    pool = StringPool(manifest[pool_at[0]:pool_at[0] + pool_at[3]])
+    map_at = next((c for c in parts if c[1] == RES_XML_RESOURCE_MAP_TYPE), None)
+    ids = struct.unpack_from(f"<{(map_at[3] - 8) // 4}I", manifest, map_at[0] + 8) if map_at else ()
+    # What is open right now: the element's name, its first chunk's place and its class (None for all other elements).
+    opened = []
+    for at, ctype, hsize, csize in parts:
+        if ctype == RES_XML_START_ELEMENT_TYPE:
+            _ns, el_name, attr_start, attr_size, count = struct.unpack_from("<IIHHH", manifest, at + hsize)
+            named = None
+            if pool.strings[el_name] in ENTRY_ELEMENTS:
+                for i in range(count):
+                    a = at + hsize + attr_start + i * attr_size
+                    _ns, name, raw = struct.unpack_from("<III", manifest, a)
+                    # android:name by its resource ID, as the framework reads it; its text is the class.
+                    if name < len(ids) and ids[name] == ATTR_NAME and raw != NO_INDEX:
+                        named = pool.strings[raw]
+            opened.append((at, named))
+        elif ctype == RES_XML_END_ELEMENT_TYPE:
+            start, named = opened.pop()
+            if named is not None:
+                yield start, at + csize, named
+
+
+def entries(manifest):
+    """The classes of the parts of the app that Android starts by itself (receivers, services, providers). Read only."""
+    return [named for _start, _end, named in _entries(manifest)]
+
+
+def take_out(manifest, names):
+    """The manifest without the receivers, services and providers of these classes, each with all that is in it. A class that has
+    no such entry is nothing to take out. The strings stay where they are, so no index moves."""
+    out = bytearray()
+    kept = 0
+    for start, end, named in _entries(manifest):
+        if named in names:
+            out += manifest[kept:start]
+            kept = end
+    out += manifest[kept:]
+    # The document's own size is all that says how much there is.
+    struct.pack_into("<I", out, 4, len(out))
+    return bytes(out)
 
 
 def set_plain_flag(document, element, attribute):

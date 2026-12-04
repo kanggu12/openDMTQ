@@ -31,10 +31,11 @@ def pool(strings, utf8):
 
 
 def element(ns, name, attrs, idx):
-    """A start-element chunk; attrs are (name, type, data) with the android namespace."""
+    """A start-element chunk; attrs are (name, type, data) with the android namespace, a text's data its string's index."""
     body = struct.pack("<IIHHHHHH", 0xFFFFFFFF, idx[name], 20, 20, len(attrs), 0, 0, 0)
     for aname, atype, adata in attrs:
-        body += struct.pack("<IIIHBBI", idx[ns], idx[aname], 0xFFFFFFFF, 8, 0, atype, adata)
+        raw = adata if atype == axml.TYPE_STRING else 0xFFFFFFFF
+        body += struct.pack("<IIIHBBI", idx[ns], idx[aname], raw, 8, 0, atype, adata)
     return struct.pack("<HHIII", 0x0102, 16, 16 + len(body), 1, 0xFFFFFFFF) + body
 
 
@@ -99,6 +100,55 @@ def with_sdk(target):
     resmap = struct.pack("<HHI", 0x0180, 8, 8 + 4 * len(ids)) + struct.pack(f"<{len(ids)}I", *ids)
     body = pool(strings, True) + resmap + nodes
     return struct.pack("<HHI", 3, 8, 8 + len(body)) + body
+
+
+def with_entries(*entries):
+    """<manifest><application>, an activity, then each (element, class), with an <intent-filter> and an <action> in it."""
+    strings = ["name", "label", "android", NS, "manifest", "application", "activity", "intent-filter", "action", "receiver", "service",
+               "provider", "com.example.Screen", "com.example.BOOT"] + [cls for _, cls in entries]
+    idx = {s: i for i, s in enumerate(strings)}
+    named = lambda what, cls: element(NS, what, [("name", axml.TYPE_STRING, idx[cls])], idx)
+    nodes = struct.pack("<HHIIIII", 0x0100, 16, 24, 1, 0xFFFFFFFF, idx["android"], idx[NS])
+    nodes += element(NS, "manifest", [], idx) + element(NS, "application", [("label", 0x01, 0x7F05013C)], idx)
+    nodes += named("activity", "com.example.Screen") + end("activity", idx)
+    for what, cls in entries:
+        nodes += named(what, cls) + element(NS, "intent-filter", [], idx) + named("action", "com.example.BOOT")
+        nodes += end("action", idx) + end("intent-filter", idx) + end(what, idx)
+    nodes += end("application", idx) + end("manifest", idx)
+    nodes += struct.pack("<HHIIIII", 0x0101, 16, 24, 1, 0xFFFFFFFF, idx["android"], idx[NS])
+    resmap = struct.pack("<HHI", 0x0180, 8, 16) + struct.pack("<2I", axml.ATTR_NAME, LABEL)
+    body = pool(strings, True) + resmap + nodes
+    return struct.pack("<HHI", 3, 8, 8 + len(body)) + body
+
+
+def elements_in_order(doc):
+    """Every start and end of a document, by its element's name, as they come."""
+    strings = read(doc)[0]
+    return [("" if ctype == 0x0102 else "/") + strings[struct.unpack_from("<I", doc, at + hsize + 4)[0]]
+            for at, ctype, hsize, _ in axml.chunks(doc, 8) if ctype in (0x0102, 0x0103)]
+
+
+class EntriesTest(unittest.TestCase):
+    """What Android starts by itself, read and taken out (patch_apk.patch_entries)."""
+
+    DOC = [("receiver", "a.Counter"), ("service", "b.Own"), ("provider", "c.Starter"), ("receiver", "d.Own")]
+
+    def test_they_are_read_in_their_order_and_nothing_else_is(self):
+        # An activity is opened by a person or by the game, and an action in a filter has a name too.
+        self.assertEqual(axml.entries(with_entries(*self.DOC)), ["a.Counter", "b.Own", "c.Starter", "d.Own"])
+
+    def test_one_goes_with_all_that_is_in_it(self):
+        out = axml.take_out(with_entries(*self.DOC), {"a.Counter", "c.Starter"})
+        self.assertEqual(axml.entries(out), ["b.Own", "d.Own"])
+        self.assertEqual(struct.unpack_from("<I", out, 4)[0], len(out))
+        # What is left is the document with those two alone, tag by tag, with the text unchanged.
+        self.assertEqual(elements_in_order(out), elements_in_order(with_entries(*self.DOC[1::2])))
+        self.assertEqual(read(out)[0], read(with_entries(*self.DOC))[0])
+
+    def test_a_class_with_no_entry_changes_nothing(self):
+        doc = with_entries(*self.DOC)
+        self.assertEqual(axml.take_out(doc, {"com.example.Screen", "com.example.BOOT", "e.Nobody"}), doc)
+        self.assertEqual(axml.take_out(doc, set()), doc)
 
 
 class TargetTest(unittest.TestCase):
