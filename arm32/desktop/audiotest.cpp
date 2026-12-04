@@ -857,9 +857,11 @@ int main() {
             std::atomic<bool> going{true};
             std::thread game([&] {
                 std::vector<float> block(run.block * kChannels);
+                // A millisecond is one here: a sleep of it is up to 16 on Windows, longer than three of the blocks.
+                Bell late;
                 s->play();
                 while (going.load()) {
-                    if (run.late_us) std::this_thread::sleep_for(std::chrono::microseconds(run.late_us));
+                    if (run.late_us) late.wait(std::chrono::steady_clock::now() + std::chrono::microseconds(run.late_us));
                     std::fill(block.begin(), block.end(), static_cast<float>(c->now() / 100.0));
                     s->write(block.data(), run.block);
                 }
