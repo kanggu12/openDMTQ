@@ -100,6 +100,10 @@ jobs:
       # The colours of a computer's broadcast in its stream's sequence header (arm32/src/live_sps.cpp).
       - name: Broadcast colours
         run: c++ -std=c++20 -Wall -Wextra -Iarm32/src arm32/tests/host/live_sps_test.cpp arm32/src/live_sps.cpp -o "$RUNNER_TEMP/live_sps_test" && "$RUNNER_TEMP/live_sps_test"
+      # The broadcast's sound from the game's rate to the stream's (arm32/src/live_sound.h): its top, its folds, its place
+      # beside the picture over half an hour with a sound device whose clock is off.
+      - name: Broadcast sound
+        run: c++ -std=c++20 -O2 -Wall -Wextra -Iarm32/src arm32/tests/host/live_sound_test.cpp -o "$RUNNER_TEMP/live_sound_test" && "$RUNNER_TEMP/live_sound_test"
       # The broadcast's requests to the server (arm32/src/live_net.cpp), against stand-in servers on this machine: each
       # within its deadline whatever the server or the name's lookup does, the server's answers read as meant and odd
       # ones as nothing, the ids that go in a URL, the upload queue and the quality steps the uploads take.

@@ -36,6 +36,7 @@
 
 #include "host.h"
 #include "live_net.h"
+#include "live_sound.h"
 #include "live_ts.h"
 
 #include <EGL/eglext.h>
@@ -335,8 +336,8 @@ struct AudioSource {
     std::atomic<int> rate{0}, channels{2};
     std::unique_ptr<std::uint8_t[]> ring;
     std::atomic<std::size_t> head{0}, tail{0};  // running counts of bytes in and out
-    double phase = 0;                           // the encoder's place between two samples
-    bool buffering = true;                      // silent until the source has built up kAudioDelay again
+    // The encoder thread's way from this player's rate and clock to the stream's, kAudioDelay behind it.
+    live::SoundFeed feed{kAudioRate, static_cast<double>(kAudioDelay) / kSecond};
     std::atomic<bool> restart{false};           // a new source: the reader skips what is in the ring
     std::atomic<int> short_rounds{0}, last_have{0}, peak{0};
 };
@@ -501,8 +502,7 @@ private:
         // From here on the mixers' buffers come in; what is left in the rings is from another time.
         for (AudioSource& source : g_sources) {
             source.tail.store(source.head.load());
-            source.phase = 0;
-            source.buffering = true;
+            source.feed.restart();
         }
         g_audio_gate.store(true);
     }
@@ -617,8 +617,8 @@ private:
     std::uint64_t to_90khz(std::int64_t pts_us) const { return static_cast<std::uint64_t>((pts_us - first_pts_us_) * 9 / 100 + 90000); }
 
     // One source's next kAudioChunk frames at the stream's rate, added into `mix`; nothing when it has
-    // not got that much.
-    static void mix_source(AudioSource& source, std::int32_t* mix) {
+    // not got that much (live_sound.h: the change of rate, and the source's clock kept beside the system's).
+    static void mix_source(AudioSource& source, float* mix) {
         const int rate = source.rate.load(std::memory_order_relaxed);
         const int channels = source.channels.load(std::memory_order_relaxed);
         if (rate <= 0 || (channels != 1 && channels != 2)) return;
@@ -627,54 +627,23 @@ private:
         std::size_t tail = source.tail.load(std::memory_order_relaxed);
         if (source.restart.exchange(false)) {
             tail = head;
-            source.phase = 0;
-            source.buffering = true;
+            source.feed.restart();
         }
-        std::size_t have = (head - tail) / frame_bytes;
-        const auto target = static_cast<std::size_t>(rate * kAudioDelay / kSecond);
-        // Far ahead (the reader was held up): back to the target at once, so the sound keeps up with
-        // the picture.
-        if (have > target + static_cast<std::size_t>(rate) * 2 / 5) {
-            tail = head - target * frame_bytes;
-            have = target;
-        }
+        const std::size_t have = (head - tail) / frame_bytes;
         source.last_have.store(static_cast<int>(have), std::memory_order_relaxed);
-        // Built up again after running dry, or still silent. A short gap once beats a click each round,
-        // and without this the source would stay right at empty: it never gets ahead by itself.
-        if (source.buffering && have < target) {
-            source.tail.store(tail, std::memory_order_release);
-            return;
-        }
-        source.buffering = false;
-        // The source's clock is not ours: a tiny change of speed (at most half a percent, not audible)
-        // brings what is in hand back to the target, so it neither runs dry nor needs a jump.
-        const double off = (static_cast<double>(have) - static_cast<double>(target)) / rate;
-        const double step = static_cast<double>(rate) / kAudioRate * (1.0 + std::clamp(off * 0.02, -0.005, 0.005));
-        const auto needed = static_cast<std::size_t>(source.phase + kAudioChunk * step) + 2;
-        if (have < needed) {
-            source.short_rounds.fetch_add(1, std::memory_order_relaxed);
-            source.buffering = true;
-            source.tail.store(tail, std::memory_order_release);
-            return;
-        }
+        const std::uint8_t* ring = source.ring.get();
+        int loudest = 0;
         auto sample = [&](std::size_t frame, int channel) {
             // Bytes one at a time: a sample can straddle the end of the ring.
             const std::size_t at = tail + frame * frame_bytes + static_cast<std::size_t>(channels == 2 ? channel : 0) * 2;
-            const std::uint8_t lo = source.ring[at % kRingBytes], hi = source.ring[(at + 1) % kRingBytes];
-            return static_cast<std::int32_t>(static_cast<std::int16_t>(static_cast<std::uint16_t>(lo | (hi << 8))));
+            const std::uint8_t lo = ring[at % kRingBytes], hi = ring[(at + 1) % kRingBytes];
+            const int v = static_cast<std::int16_t>(static_cast<std::uint16_t>(lo | (hi << 8)));
+            loudest = std::max(loudest, std::abs(v));
+            return static_cast<float>(v) * static_cast<float>(kMixGain / 32768.0);
         };
-        double place = source.phase;
-        for (int out = 0; out < kAudioChunk; ++out, place += step) {
-            const auto whole = static_cast<std::size_t>(place);
-            const double fraction = place - static_cast<double>(whole);
-            for (int channel = 0; channel < 2; ++channel) {
-                const std::int32_t a = sample(whole, channel), b = sample(whole + 1, channel);
-                if (g_stats && std::abs(a) > source.peak.load(std::memory_order_relaxed)) source.peak.store(std::abs(a), std::memory_order_relaxed);
-                mix[out * 2 + channel] += static_cast<std::int32_t>((a + static_cast<double>(b - a) * fraction) * kMixGain);
-            }
-        }
-        const auto used = static_cast<std::size_t>(place);
-        source.phase = place - static_cast<double>(used);
+        const std::size_t used = source.feed.take(rate, have, sample, mix, kAudioChunk);
+        if (g_stats && loudest > source.peak.load(std::memory_order_relaxed)) source.peak.store(loudest, std::memory_order_relaxed);
+        if (source.feed.was_short()) source.short_rounds.fetch_add(1, std::memory_order_relaxed);
         source.tail.store(tail + used * frame_bytes, std::memory_order_release);
     }
 
@@ -705,11 +674,11 @@ private:
                 if (m.queue_input(audio_, static_cast<std::size_t>(index), 0, 0, 0, 0) != kMediaOk) fail("the AAC encoder broke");
                 return any;
             }
-            std::int32_t mix[kAudioChunk * 2] = {};
+            float mix[kAudioChunk * 2] = {};
             for (AudioSource& source : g_sources)
                 if (source.ring) mix_source(source, mix);
             auto* out = reinterpret_cast<std::int16_t*>(in);
-            for (int i = 0; i < kAudioChunk * 2; ++i) out[i] = static_cast<std::int16_t>(std::clamp(mix[i], -32768, 32767));
+            for (int i = 0; i < kAudioChunk * 2; ++i) out[i] = static_cast<std::int16_t>(std::lround(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f));
             // The time these samples were made, by the same clock the pictures have. Not taken: broken.
             if (m.queue_input(audio_, static_cast<std::size_t>(index), 0, bytes, static_cast<std::uint64_t>((audio_next_ - kAudioDelay) / 1000), 0) !=
                 kMediaOk) {

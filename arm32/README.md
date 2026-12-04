@@ -247,7 +247,8 @@ and only the encoder thread can block on the encoder; a picture with no free tex
 On a Galaxy S26 Ultra at 120 fps, one play of the same song each, with and without live view: 0 of 237 frames
 late per two seconds both ways, 0 underrun frames, process CPU 125 % without and 130 to 133 % with it, the
 swap 170 us longer for each picture (worst seen 2.3 ms). `arm32/tests/host/live_ts_test.cpp` checks the
-segment writer without a phone (`debug.arm32.liveserver <host:port>` asks another server, with `adb
+segment writer without a phone, and `arm32/tests/host/live_sound_test.cpp` the sound's way to the stream's rate
+(`src/live_sound.h`: a windowed sinc, held to the picture's clock) (`debug.arm32.liveserver <host:port>` asks another server, with `adb
 reverse` a test server on the computer). Encoding from a surface takes Android 8 or newer.
 
 The player for Windows broadcasts too (`desktop/live_desktop.cpp`, with its capture in `live_capture.cpp` and its encoder

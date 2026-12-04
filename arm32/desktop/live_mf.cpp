@@ -3,6 +3,7 @@
 // sound (mix_tap), and cuts the MPEG-TS segments the upload thread sends (live_ts.cpp, src/live_net.cpp).
 #include "live_state.h"
 
+#include "live_sound.h"
 #include "live_sps.h"
 #include "live_ts.h"
 
@@ -35,18 +36,19 @@ constexpr int kAudioChunk = 1024;
 constexpr UINT32 kAudioBytesPerSecond = 16000;
 // How much of the mix is kept in hand: the mixer writes a period at a time, and an empty round is a click.
 constexpr Nanos kAudioDelay = 150000000;
-// The ring of the mixer's sound: two seconds of the highest rate a device mixes at (192 kHz, 16-bit stereo).
-constexpr std::size_t kRingBytes = 1u << 21;
+// The ring of the mixer's sound: over two seconds of the highest rate a device mixes at (192 kHz, two floats a frame, as
+// the mixer makes them: the encoder's 16 bits are cut once, after the change of rate).
+constexpr std::size_t kRingFrames = 1u << 19;
 
 // ---- the sound: the mixer's ring, one writer (the mixer's thread) and one reader (the encoder thread)
 
 struct Ring {
-    std::unique_ptr<std::uint8_t[]> bytes{new std::uint8_t[kRingBytes]};
-    std::atomic<std::size_t> head{0}, tail{0};  // running counts of bytes in and out
+    std::unique_ptr<float[]> samples{new float[kRingFrames * 2]};
+    std::atomic<std::size_t> head{0}, tail{0};  // running counts of frames in and out
     std::atomic<int> rate{0};                   // the mixer's rate (0: no sound yet)
     std::atomic<bool> restart{false};           // the reader skips what is in the ring
-    double phase = 0;                           // the encoder's place between two samples
-    bool buffering = true;                      // silent until the mix has built up kAudioDelay again
+    // The encoder thread's way from the mixer's rate and clock to the stream's, kAudioDelay behind the mix.
+    live::SoundFeed feed{kAudioRate, static_cast<double>(kAudioDelay) / kSecond};
     std::atomic<int> short_rounds{0}, last_have{0};
 } g_ring;
 // Open while an encoder takes the sound: the mixer's thread does nothing here otherwise.
@@ -54,7 +56,7 @@ std::atomic<bool> g_audio_gate{false};
 
 }  // namespace
 
-// The mixer's period, as 16-bit stereo, into the ring (Mixer::run, on its thread). Never blocks: without room it is left
+// The mixer's period into the ring (Mixer::run, on its thread). Never blocks: without room it is left
 // out of the broadcast only.
 void mix_tap(const float* stereo, std::size_t frames, int rate) {
     if (!g_audio_gate.load(std::memory_order_acquire) || frames == 0) return;
@@ -63,18 +65,14 @@ void mix_tap(const float* stereo, std::size_t frames, int rate) {
         g_ring.rate.store(rate, std::memory_order_relaxed);
         g_ring.restart.store(true, std::memory_order_release);
     }
-    const std::size_t size = frames * 4;
     const std::size_t head = g_ring.head.load(std::memory_order_relaxed);
     const std::size_t tail = g_ring.tail.load(std::memory_order_acquire);
-    if (size > kRingBytes - (head - tail)) return;
-    std::uint8_t* ring = g_ring.bytes.get();
-    for (std::size_t i = 0; i < frames * 2; ++i) {
-        const auto v = static_cast<std::int16_t>(std::lround(std::clamp(stereo[i], -1.0f, 1.0f) * 32767.0f));
-        const std::size_t at = (head + i * 2) % kRingBytes;
-        ring[at] = static_cast<std::uint8_t>(v & 0xff);
-        ring[(at + 1) % kRingBytes] = static_cast<std::uint8_t>((v >> 8) & 0xff);
-    }
-    g_ring.head.store(head + size, std::memory_order_release);
+    if (frames > kRingFrames - (head - tail)) return;
+    // In two pieces where the ring's end comes between.
+    const std::size_t at = head % kRingFrames, first = std::min(frames, kRingFrames - at);
+    std::memcpy(g_ring.samples.get() + at * 2, stereo, first * 2 * sizeof(float));
+    std::memcpy(g_ring.samples.get(), stereo + first * 2, (frames - first) * 2 * sizeof(float));
+    g_ring.head.store(head + frames, std::memory_order_release);
 }
 
 // ---- Media Foundation: from mfplat.dll when Windows has it (the N editions have none until their Media Feature Pack
@@ -423,61 +421,27 @@ private:
         release(audio_);
     }
 
-    // The next chunk of the mix at the stream's rate, into `out`: silence while the mix builds up after a gap. The mix's
-    // clock (the sound device's) is not the system's: a tiny change of speed, half a percent at most and not audible,
-    // keeps what is in hand at the target, so it neither runs dry nor needs a jump.
+    // The next chunk of the mix at the stream's rate, into `out`: silence while the mix builds up after a gap
+    // (live_sound.h: the change of rate, and the mix's clock, which is the sound device's, kept beside the system's).
     void take_sound(std::int16_t* out) {
         Ring& r = g_ring;
-        const int rate = r.rate.load(std::memory_order_relaxed);
-        if (rate <= 0) return;
         const std::size_t head = r.head.load(std::memory_order_acquire);
         std::size_t tail = r.tail.load(std::memory_order_relaxed);
         if (r.restart.exchange(false, std::memory_order_acq_rel)) {
             tail = head;
-            r.phase = 0;
-            r.buffering = true;
+            r.feed.restart();
         }
-        std::size_t have = (head - tail) / 4;
-        const auto target = static_cast<std::size_t>(static_cast<Nanos>(rate) * kAudioDelay / kSecond);
-        // Far ahead (this thread was held up): back to the target at once, so the sound keeps up with the picture.
-        if (have > target + static_cast<std::size_t>(rate) * 2 / 5) {
-            tail = head - target * 4;
-            have = target;
-        }
+        const std::size_t have = head - tail;
         r.last_have.store(static_cast<int>(have), std::memory_order_relaxed);
-        if (r.buffering && have < target) {
-            r.tail.store(tail, std::memory_order_release);
-            return;
-        }
-        r.buffering = false;
-        const double off = (static_cast<double>(have) - static_cast<double>(target)) / rate;
-        const double step = static_cast<double>(rate) / kAudioRate * (1.0 + std::clamp(off * 0.02, -0.005, 0.005));
-        const auto needed = static_cast<std::size_t>(r.phase + kAudioChunk * step) + 2;
-        if (have < needed) {
-            r.short_rounds.fetch_add(1, std::memory_order_relaxed);
-            r.buffering = true;
-            r.tail.store(tail, std::memory_order_release);
-            return;
-        }
-        const std::uint8_t* ring = r.bytes.get();
-        auto sample = [&](std::size_t frame, int channel) {
-            // Bytes one at a time: a sample can straddle the end of the ring.
-            const std::size_t at = tail + frame * 4 + static_cast<std::size_t>(channel) * 2;
-            const std::uint8_t lo = ring[at % kRingBytes], hi = ring[(at + 1) % kRingBytes];
-            return static_cast<double>(static_cast<std::int16_t>(static_cast<std::uint16_t>(lo | (hi << 8))));
-        };
-        double place = r.phase;
-        for (int i = 0; i < kAudioChunk; ++i, place += step) {
-            const auto whole = static_cast<std::size_t>(place);
-            const double fraction = place - static_cast<double>(whole);
-            for (int channel = 0; channel < 2; ++channel) {
-                const double a = sample(whole, channel), b = sample(whole + 1, channel);
-                out[i * 2 + channel] = static_cast<std::int16_t>(std::clamp(a + (b - a) * fraction, -32768.0, 32767.0));
-            }
-        }
-        const auto used = static_cast<std::size_t>(place);
-        r.phase = place - static_cast<double>(used);
-        r.tail.store(tail + used * 4, std::memory_order_release);
+        const float* ring = r.samples.get();
+        float mix[kAudioChunk * 2] = {};
+        tail += r.feed.take(
+            r.rate.load(std::memory_order_relaxed), have,
+            [ring, tail](std::size_t i, int channel) { return ring[((tail + i) % kRingFrames) * 2 + static_cast<std::size_t>(channel)]; }, mix, kAudioChunk);
+        if (r.feed.was_short()) r.short_rounds.fetch_add(1, std::memory_order_relaxed);
+        r.tail.store(tail, std::memory_order_release);
+        // To the encoder's 16 bits. The mixer holds its sum within full scale; the change of rate may step over by a hair.
+        for (int i = 0; i < kAudioChunk * 2; ++i) out[i] = static_cast<std::int16_t>(std::lround(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f));
     }
 
     void on_video(Output& o) {
