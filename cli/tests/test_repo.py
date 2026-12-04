@@ -2157,7 +2157,7 @@ class HostRemoveTest(unittest.TestCase):
 
 
 @unittest.skipIf(sys.platform in ("win32", "darwin"), "the Linux start with the computer")
-class HostServiceTest(unittest.TestCase):
+class HostServiceWithoutSystemdTest(unittest.TestCase):
     """A host install's start with the computer on a Linux without systemd (a container, a system with another init):
     `service` and `uninstall` say so in words and go on, where they ended with a traceback (CLI-94)."""
 
