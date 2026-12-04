@@ -263,8 +263,9 @@ KEPT_WHOLE = ("/players", "/accounts", "/tokens", "/recordings", "/recordings/li
               "/backups/auto", "/broadcasts", "/site/songs", "/site/rankings", "/site/rankings/month", "/site/plays/recent",
               "/site/live")
 # Fields of those answers that are not the data folder's: the disk's free space, and the hours of broadcast that still fit,
-# an estimate from that space (and, from 0.8, from the quality the phones are asked for).
-CHANGING = {"/recordings/limits": ("free", "hours_left")}
+# an estimate from that space (and, from 0.8, from the quality the phones are asked for). And what a quality takes, which is the
+# release's own sum of its picture and its sound.
+CHANGING = {"/recordings/limits": ("free", "hours_left"), "/broadcasts": ("hour_bytes", "viewer_bits")}
 
 
 def lost(old, new, where, skip=()):
