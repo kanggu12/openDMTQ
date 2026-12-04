@@ -62,9 +62,10 @@ KEPT_TABLES = (
     # recordings kept under that number would show under the newcomer's name.
     "MemberNumber")
 
-# The mails that stay: those for new players that wait for them (the ready-made welcome among them), as whoever comes now is one. A
-# mail to the players there were, or to some of them by name, goes with them, and so does what is over or taken back.
-KEPT_MAILS = "who = 'new' AND withdrawn_at IS NULL AND (until_at IS NULL OR until_at > ?)"
+# The mails that stay: those for new players that wait for them (the ready-made welcome among them), as whoever comes now is one, and those
+# for everybody whose time is still to come. A mail the players there were have already, or one to some of them by name, goes with them,
+# and so does what is over or taken back.
+KEPT_MAILS = "withdrawn_at IS NULL AND (until_at IS NULL OR until_at > ?) AND (who = 'new' OR (who = 'all' AND show_at > ?))"
 
 
 def database_settings(environ=None):
@@ -340,7 +341,7 @@ def new_database(layout):
 
 
 def _empty_database(layout, say):
-    """Every row of the database goes but those of KEPT_TABLES and the mails that wait for new players (KEPT_MAILS); its tables stay,
+    """Every row of the database goes but those of KEPT_TABLES and the mails that are for whoever comes (KEPT_MAILS); its tables stay,
     so the game server and the admin pages go on with it as with a new server that is set up. All of it in one transaction (under
     the restore guard: every other writer waits for it); then, on SQLite, it is made small again. A damaged file, which nothing can
     be emptied in, is kept beside a new one."""
@@ -369,7 +370,7 @@ def _empty_database(layout, say):
             highest = move.numbers_handed_out(tx)
             for table in emptied:
                 if table == "Mail":
-                    tx.execute(f"DELETE FROM {tx.q(table)} WHERE NOT ({KEPT_MAILS})", (int(time.time()),))
+                    tx.execute(f"DELETE FROM {tx.q(table)} WHERE NOT ({KEPT_MAILS})", (int(time.time()), int(time.time())))
                 elif table == "MailPicture":
                     # A mail's picture stays with its mail (after Mail here: in the schema's order).
                     tx.execute(f"DELETE FROM {tx.q(table)} WHERE mail_id NOT IN (SELECT id FROM Mail)")

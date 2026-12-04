@@ -106,10 +106,12 @@ def season(con):
         ("INSERT INTO Quest (place, pos, set_key, is_on, words, goals, gifts, players, made_at, changed_at) VALUES (?, ?, ?, ?, '{}', '[]', '[]', '[]', 1, 1)",
          [("weekly", 1, "weekly", 1), ("game", 1, "", 0)]),
         ("INSERT INTO Mail (set_key, words, gift, who, since_guid, players, show_at, until_at, made_at, made_by, withdrawn_at) "
-         "VALUES (?, ?, '', ?, ?, '[]', 1, ?, 1, 'admin', ?)",
-         [("welcome", "stays: the ready-made one", "new", 0, None, None), ("", "stays: for new players, with days left", "new", 2, later, None),
-          ("", "over", "new", 0, 5, None), ("", "taken back", "new", 0, None, 7), ("", "to everybody", "all", 0, None, None),
-          ("", "to some", "some", 0, later, None)]),
+         "VALUES (?, ?, '', ?, ?, '[]', ?, ?, 1, 'admin', ?)",
+         [("welcome", "stays: the ready-made one", "new", 0, 1, None, None), ("", "stays: for new players, with days left", "new", 2, 1, later, None),
+          ("", "over", "new", 0, 1, 5, None), ("", "taken back", "new", 0, 1, None, 7), ("", "to everybody", "all", 0, 1, None, None),
+          ("", "to some", "some", 0, 1, later, None), ("", "stays: to everybody, to come", "all", 0, later, None, None),
+          ("", "stays: to new players, to come", "new", 2, later, later + 9, None), ("", "to some, to come", "some", 0, later, None, None),
+          ("", "not sent", "all", 0, later, None, 7)]),
         ("INSERT INTO Webhook (url, kind, lang, events, made_at) VALUES (?, 'discord', 'en', '[]', 1)", [("https://chat.example/hook",)]),
         ("INSERT INTO WebhookTop (pattern_id, user_id, score, judgement) VALUES (?, 7, 1, 1)", [(120,)]),
         ("INSERT INTO PlayerState (guid, mpoint, qpoint, exp, changed_at) VALUES (?, 5, 5, 5, 1)", [(7,)]),
@@ -129,7 +131,8 @@ def check_season(test, rows):
     test.assertEqual(rows("SELECT pattern_id, point FROM ChartPrice"), [(120, 500)])
     test.assertEqual(rows("SELECT name, value FROM GameSetting ORDER BY name"), [("quest_rule_weekly", '{"each": "week"}'), ("start_mpoint", "700")])
     test.assertEqual(rows("SELECT place, set_key, is_on FROM Quest ORDER BY id"), [("weekly", "weekly", 1), ("game", "", 0)])
-    test.assertEqual(rows("SELECT words FROM Mail ORDER BY id"), [("stays: the ready-made one",), ("stays: for new players, with days left",)])
+    test.assertEqual(rows("SELECT words FROM Mail ORDER BY id"), [("stays: the ready-made one",), ("stays: for new players, with days left",),
+                                                                              ("stays: to everybody, to come",), ("stays: to new players, to come",)])
     test.assertEqual(rows("SELECT url FROM Webhook"), [("https://chat.example/hook",)])
     for table in ("Member", "Play", "PlayerState", "PlayerOpen", "PlayerQuest", "PlayerMail", "PlayerBan", "WebhookTop"):
         test.assertEqual(rows(f"SELECT COUNT(*) FROM {table}"), [(0,)], table)
