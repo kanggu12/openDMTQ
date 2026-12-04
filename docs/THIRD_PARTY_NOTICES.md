@@ -11,6 +11,8 @@ tools, the container images and the Windows bundle. None of them is the game: Op
 | DMTQ Condensed and DMTQ Wide, cut down from Saira | SIL Open Font License 1.1 | `server/portal/fonts`, with `OFL-Saira.txt` |
 | DMTQ Text, cut down from Pretendard 1.3.9 | SIL Open Font License 1.1 | `server/portal/fonts`, with `OFL-Pretendard.txt` |
 | hls.js 1.5.17, the video player | Apache License 2.0 | `server/portal/hls`, with its `LICENSE` |
+| AMD FidelityFX Super Resolution 1 | MIT License | `server/portal/picture.js`, its enlarging and its sharpening ported to WebGL 2, with its notice |
+| Anime4K's networks Restore M, Upscale x2 M and Upscale x2 S | MIT License | `server/portal/picture.js`, their weights kept as half floats and run by its own shaders, with its notice |
 
 A cut-down font is a modified version, and both fonts' licenses reserve the original name, so each file has a name of its
 own (`server/portal/fonts/README.md`).

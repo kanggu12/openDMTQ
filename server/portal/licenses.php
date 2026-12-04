@@ -8,6 +8,8 @@ page_header(t('lic.title'));
 // Part, what it is used for, and its license with a link where a page of ours has the text.
 $parts = [
     ['hls.js 1.5.17', t('lic.use.player'), '<a href="/opendmtq/hls/LICENSE">Apache License 2.0</a>'],
+    // Their notices are at the top of the file itself, which every viewer's browser receives.
+    ['FSR 1, Anime4K', t('lic.use.picture'), '<a href="/opendmtq/picture.js">MIT</a>'],
     ['Saira, Pretendard', t('lic.use.fonts'), 'SIL Open Font License 1.1'],
     ['Dynarmic', t('lic.use.cpu'), '0BSD'],
     ['fmt, mcl, oaknut, robin-map', t('lic.use.cpu_libs'), 'MIT'],

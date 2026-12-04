@@ -63,6 +63,9 @@ function drawControls() {
   face(ctlStats, 'stats', words.ctl_stats);
   face(ctlPip, 'pip', words.ctl_pip);
   face(ctlWide, 'wide', words.ctl_wide);
+  // The key's word stays, and needs no other under a pointer; its name says what is chosen, for a screen reader.
+  ctlPic.setAttribute('aria-label', `${words.ctl_picture}: ${words[`pic_${picMode}`]}`);
+  for (const b of picPick.querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.pic === picMode);
   ctlWide.setAttribute('aria-pressed', watchBox.classList.contains('wide'));
 }
 // The same player for both. Live: the LIVE mark, nothing that seeks. A recording: the REPLAY mark and the timeline.
@@ -198,6 +201,60 @@ function setWide(on) {
 }
 ctlWide.onclick = () => setWide(!watchBox.classList.contains('wide'));
 try { if (localStorage.getItem('opendmtq.wide')) watchBox.classList.add('wide'); } catch (_) { /* No storage here. */ }
+// The picture made better, by the viewer's own graphics card (picture.js): off, standard or sharp, kept on this device.
+// Standard until somebody chooses, but for a browser told to save data: that one is not sent another file. The file comes
+// when a video first plays, the page owes nothing to it, and every reason not to do it leaves the video as it is.
+const picBox = el('pic-box'), ctlPic = el('ctl-pic'), picPick = el('pic-pick'), picModes = ['off', 'standard', 'sharp'];
+let picMode = navigator.connection && navigator.connection.saveData ? 'off' : 'standard', picture = null, pictureAsked = false;
+try { const m = localStorage.getItem('opendmtq.picture'); if (picModes.includes(m)) picMode = m; } catch (_) { /* No storage here. */ }
+// Not where the browser has no WebGL 2 or does not say when a video has its next picture. The key is there once it is known to
+// work here, or to turn it on again.
+const canPicture = !!(window.WebGL2RenderingContext && window.ResizeObserver && video.requestVideoFrameCallback);
+picBox.hidden = !canPicture || picMode !== 'off';
+function wantPicture() {
+  if (pictureAsked || !canPicture || picMode === 'off' || !attached) return;
+  pictureAsked = true;
+  const s = document.createElement('script');
+  s.src = livePage.picture;
+  s.onload = () => {
+    picture = window.livePicture(video, el('live-canvas'));
+    // No graphics card for it here: no choice either.
+    if (picture && !picture.works) picture = null;
+    picBox.hidden = !picture;
+    if (picture) picture.set(picMode);
+  };
+  // It did not come: asked for again when a video plays again.
+  s.onerror = () => { pictureAsked = false; };
+  document.head.append(s);
+}
+video.addEventListener('playing', wantPicture);
+function setPicture(mode) {
+  picMode = mode;
+  try { localStorage.setItem('opendmtq.picture', mode); } catch (_) { /* No storage here. */ }
+  if (picture) picture.set(mode); else wantPicture();
+  drawControls();
+  drawStats();
+}
+function openPick(on) {
+  picPick.hidden = !on;
+  ctlPic.setAttribute('aria-expanded', on);
+  wake();
+}
+ctlPic.onclick = () => openPick(picPick.hidden);
+// It stays, and the bar with it, while somebody compares the three; a press elsewhere on the picture puts it away, and does
+// nothing else.
+for (const b of picPick.querySelectorAll('button')) b.onclick = () => setPicture(b.dataset.pic);
+let pickClosed = 0;
+stage.addEventListener('pointerdown', e => {
+  if (picPick.hidden || picBox.contains(e.target)) return;
+  openPick(false);
+  pickClosed = e.timeStamp;
+}, true);
+picBox.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || picPick.hidden) return;
+  openPick(false);
+  ctlPic.focus();
+});
 // Connection details on the picture, once a second while they are open.
 let fragRate = 0;
 function drawStats() {
@@ -210,6 +267,8 @@ function drawStats() {
   if (hls && hls.bandwidthEstimate) lines.push([words.stats_rate, `${(hls.bandwidthEstimate / 1e6).toFixed(1)} Mbit/s`]);
   if (edge) lines.push([words.stats_behind, `${Math.max(0, edge - video.currentTime).toFixed(1)} s`]);
   if (q) lines.push([words.stats_frames, `${q.droppedVideoFrames} / ${q.totalVideoFrames}`]);
+  // What is done to the picture right now, which is not always what was chosen, and the size it is brought to.
+  if (!picBox.hidden) lines.push([words.stats_picture, picture && picture.state.level !== 'off' ? `${words[`pic_${picMode}`]}, ${picture.state.size.join('×')}` : words.pic_off]);
   stats.replaceChildren(...lines.flatMap(([k, v]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = k;
@@ -226,7 +285,7 @@ let idleTimer = 0;
 function wake() {
   stage.classList.remove('idle');
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { if (!video.paused && !autoMuted) stage.classList.add('idle'); }, 3000);
+  idleTimer = setTimeout(() => { if (!video.paused && !autoMuted && picPick.hidden) stage.classList.add('idle'); }, 3000);
 }
 for (const type of ['pointermove', 'pointerdown', 'focusin']) stage.addEventListener(type, wake);
 // After the end of a recording, from its start.
@@ -250,6 +309,8 @@ stage.addEventListener('pointerdown', () => {
 }, true);
 video.addEventListener('click', e => {
   const now = performance.now();
+  // This press only put the picture's line away.
+  if (now - pickClosed < 600) { pickClosed = 0; return; }
   if (now - tapAt < twice) {
     clearTimeout(tapTimer);
     tapAt = 0;
@@ -283,6 +344,10 @@ document.addEventListener('keydown', e => {
   else if (e.code === 'KeyI') ctlStats.click();
   else if (e.code === 'KeyT') ctlWide.click();
   else if (e.code === 'KeyS' && replay) nextRate();
+  else if (e.code === 'KeyQ' && !picBox.hidden) {
+    setPicture(picModes[(picModes.indexOf(picMode) + 1) % picModes.length]);
+    flash(`${words.ctl_picture}: ${words[`pic_${picMode}`]}`);
+  }
   else return;
   e.preventDefault();
   wake();

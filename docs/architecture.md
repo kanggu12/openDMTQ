@@ -1637,6 +1637,26 @@ hls.js, the live and recording pages' video player, is in `server/portal/hls/` (
 License 2.0), served by the site (`server/portal`), and by the admin pages from a copy they keep. Video therefore works on a server
 without internet.
 
+`server/portal/picture.js` makes the player's picture better on the viewer's graphics card, by WebGL 2. `live.js` loads it
+when a video first plays and the viewer has not turned it off. Each picture of the video (`requestVideoFrameCallback`)
+goes through a few passes onto a canvas that lies over the video:
+
+1. Steps between the encoder's blocks and in dark gradients are evened, and the rest of the picture is left.
+2. The ringing beside strong edges is calmed, lines are made even along themselves, and the colours, sent once for every
+   four pixels, are drawn to the brightness's edges.
+3. Shown at more than 1.2 times its size, the picture is mended and doubled by two small networks (Anime4K's). Only
+   their brightness is taken, within what lies around each pixel, so that no edge gets a halo and no colour changes.
+4. It is brought to the screen's own pixels (FSR 1's EASU, or a Catmull-Rom filter for a smaller size), sharpened by what
+   the enlarging has cost, and spread over the screen's eight bits.
+
+The first level does all of it, the second has a smaller network, the third none, which is where phones and tablets
+start. A level shows only once the device has done a picture of it in time: under 45% of the time a picture has, at most
+10 ms, by the graphics card's own clock where the browser gives one, else by whether the card keeps up, and a quarter of
+that time, at most 5 ms, of the page's. A level that takes longer for a second gives way to the next, and the last to the
+video itself, until the page is opened again or the viewer chooses anew. The video plays on under the canvas all the
+while; with the canvas hidden the viewer has what the browser shows by itself, as in picture in picture, in a hidden tab,
+or when the browser takes the graphics card away.
+
 The site's pages name its stylesheet, scripts and icon with their versions (`style.css?v=<the file's time>`), and its
 fonts and hls.js have theirs in their names: browsers keep all of them for a year without asking again, and an
 upgrade's pages come with the new files' addresses. Asked for without a version, as the admin pages ask for the

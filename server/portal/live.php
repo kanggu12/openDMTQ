@@ -142,6 +142,9 @@ page_header($replay !== '' ? t('live.replay') : t('live.title'), 'live');
       <?php // One player for both, with the site's own controls: a broadcast has no timeline, a recording has (see liveMode()). ?>
       <div class="live-stage<?= $player ? ' waiting' : '' ?>" id="live-stage"<?= $player ? '' : ' hidden' ?>>
         <video class="live-video" id="live-video" playsinline<?= $player ? '' : ' hidden' ?>></video>
+        <?php // The same picture made better by the viewer's own graphics card, over the video and never in its way (picture.js):
+              // nothing to press and nothing to read, the video under it is what a press and a screen reader find. ?>
+        <canvas class="live-canvas" id="live-canvas" aria-hidden="true" hidden></canvas>
         <?php // On the picture: the mark that stays (LIVE, or REPLAY for a recording) and how long a broadcast has run. Who it
               // is and what they play are right under the picture; they come onto it only in full screen, where nothing is
               // under it, and step back with the controls so as not to sit on the game. ?>
@@ -179,6 +182,11 @@ page_header($replay !== '' ? t('live.replay') : t('live.title'), 'live');
             <span class="ctl-time" id="ctl-time" hidden></span>
             <span class="ctl-gap"></span>
             <button type="button" id="ctl-rate" class="vod-only ctl-word" aria-label="<?= h(tp('live.ctl_speed')) ?>" data-tip="<?= h(tp('live.ctl_speed')) ?>" hidden>1×</button>
+            <?php // How the picture is made better: one line of three, over the bar. Not where the browser cannot (live.js). ?>
+            <span class="ctl-pic" id="pic-box" hidden>
+              <span class="pic-pick" id="pic-pick" role="group" aria-label="<?= h(tp('live.ctl_picture')) ?>" hidden><span class="pic-name"><?= t('live.ctl_picture') ?></span><?php foreach (['off', 'standard', 'sharp'] as $m): ?><button type="button" data-pic="<?= $m ?>"><?= t("live.pic_$m") ?></button><?php endforeach; ?></span>
+              <button type="button" id="ctl-pic" class="ctl-word" aria-expanded="false" aria-controls="pic-pick"><?= t('live.picture') ?></button>
+            </span>
             <button type="button" id="ctl-stats"></button>
             <button type="button" id="ctl-pip" hidden></button>
             <button type="button" id="ctl-wide"></button>
@@ -231,8 +239,8 @@ page_header($replay !== '' ? t('live.replay') : t('live.title'), 'live');
   <?php // What the server knows at page load (with the sign of its list of recordings, which the page's looks compare),
         // and the page's words as plain text (tp()), for the page's script (live.js), which sets them as text: data, never
         // run. JSON_HEX_TAG keeps a name with </script> in it from ending the block. ?>
-  <script type="application/json" id="live-data"><?= json_encode(['cards' => $cards, 'past' => $past, 'past_rev' => live_past_rev_of(array_column($past, 'key')), 'current' => $current, 'pinned' => $pinned, 'replay' => $replay,
-      'words' => ['title' => tp('live.title'), 'replay' => tp('live.replay'), 'ended' => tp('live.ended'), 'ended_of' => tp('live.ended_of', ['name' => '{name}']), 'reconnecting' => tp('live.reconnecting'), 'count' => tp('live.count', ['n' => '{n}']), 'nav' => tp('live.nav'), 'profile' => tp('live.profile', ['name' => '{name}']), 'gone' => tp('live.gone'), 'unsupported' => tp('live.unsupported'), 'watch' => tp('live.watch'), 'playing' => tp('live.playing'), 'ctl_play' => tp('live.ctl_play'), 'ctl_pause' => tp('live.ctl_pause'), 'ctl_mute' => tp('live.ctl_mute'), 'ctl_unmute' => tp('live.ctl_unmute'), 'ctl_full' => tp('live.ctl_full'), 'ctl_exit' => tp('live.ctl_exit'), 'ctl_back' => tp('live.ctl_back'), 'ctl_fwd' => tp('live.ctl_fwd'), 'ctl_pip' => tp('live.ctl_pip'), 'ctl_wide' => tp('live.ctl_theater'), 'ctl_stats' => tp('live.ctl_stats'), 'resume' => tp('live.resume', ['time' => '{time}']), 'share' => tp('live.share'), 'stats_size' => tp('live.stats_size'), 'stats_buffer' => tp('live.stats_buffer'), 'stats_rate' => tp('live.stats_rate'), 'stats_stream' => tp('live.stats_stream'), 'stats_frames' => tp('live.stats_frames'), 'stats_behind' => tp('live.stats_behind')]], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?></script>
+  <script type="application/json" id="live-data"><?= json_encode(['cards' => $cards, 'past' => $past, 'past_rev' => live_past_rev_of(array_column($past, 'key')), 'current' => $current, 'pinned' => $pinned, 'replay' => $replay, 'picture' => asset_url('picture.js'),
+      'words' => ['title' => tp('live.title'), 'replay' => tp('live.replay'), 'ended' => tp('live.ended'), 'ended_of' => tp('live.ended_of', ['name' => '{name}']), 'reconnecting' => tp('live.reconnecting'), 'count' => tp('live.count', ['n' => '{n}']), 'nav' => tp('live.nav'), 'profile' => tp('live.profile', ['name' => '{name}']), 'gone' => tp('live.gone'), 'unsupported' => tp('live.unsupported'), 'watch' => tp('live.watch'), 'playing' => tp('live.playing'), 'ctl_play' => tp('live.ctl_play'), 'ctl_pause' => tp('live.ctl_pause'), 'ctl_mute' => tp('live.ctl_mute'), 'ctl_unmute' => tp('live.ctl_unmute'), 'ctl_full' => tp('live.ctl_full'), 'ctl_exit' => tp('live.ctl_exit'), 'ctl_back' => tp('live.ctl_back'), 'ctl_fwd' => tp('live.ctl_fwd'), 'ctl_pip' => tp('live.ctl_pip'), 'ctl_wide' => tp('live.ctl_theater'), 'ctl_stats' => tp('live.ctl_stats'), 'resume' => tp('live.resume', ['time' => '{time}']), 'share' => tp('live.share'), 'stats_size' => tp('live.stats_size'), 'stats_buffer' => tp('live.stats_buffer'), 'stats_rate' => tp('live.stats_rate'), 'stats_stream' => tp('live.stats_stream'), 'stats_frames' => tp('live.stats_frames'), 'stats_behind' => tp('live.stats_behind'), 'stats_picture' => tp('live.ctl_picture'), 'ctl_picture' => tp('live.ctl_picture'), 'pic_off' => tp('live.pic_off'), 'pic_standard' => tp('live.pic_standard'), 'pic_sharp' => tp('live.pic_sharp')]], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?></script>
   <?php // The script itself, the same for every visit: its address changes with the file (asset_url()), so that a browser
         // that kept it gets the new one with a new page. ?>
   <script src="<?= asset_url('live.js') ?>"></script>
