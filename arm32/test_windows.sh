@@ -70,11 +70,13 @@ out=$(timeout 300 wine $b/audiotest.exe 2>&1 | tr -d "\r" || true)
 if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS audio ($(echo "$out" | grep " checks$"))"
 else echo "FAIL audio"; echo "$out" | grep -v "^ok" | tail -n 15 | sed "s/^/    /"; failed=1
 fi
-# The sound output on Windows on sound devices that are made up (arm32/desktop/outputtest.cpp), which keep their own time: a
-# computer too busy for them is given a second try, as the short periods of the devices are part of what is looked at.
+# The sound output on Windows on sound devices that are made up (arm32/desktop/outputtest.cpp). Their clocks stand still while the
+# computer has no processor for the player; what it takes in the middle of a period they do not see, and for that there is
+# a second try, the same as in test_windows.ps1. What the first one said is shown, and what the computer is.
 for try in 1 2; do
   out=$(timeout 300 wine $b/outputtest.exe 2>&1 | tr -d "\r" || true)
   echo "$out" | grep -q "ALL CHECKS PASSED" && break
+  if [ $try = 1 ]; then echo "output: a second try after"; echo "$out" | grep "^FAIL\|processors, " | sed "s/^/    /"; fi
 done
 if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS output ($(echo "$out" | grep " checks$"))"
 else echo "FAIL output"; echo "$out" | grep -v "^ok\|^player:" | tail -n 15 | sed "s/^/    /"; failed=1
