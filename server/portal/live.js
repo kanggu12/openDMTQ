@@ -225,7 +225,7 @@ function wantPicture() {
         picture = window.livePicture(video, el('live-canvas'));
         // No graphics card for it here: no choice either.
         if (picture && !picture.works) picture = null;
-        picBox.hidden = !picture;
+        showPic(!!picture);
         if (picture) picture.set(picMode);
         awake();
       };
@@ -251,24 +251,50 @@ function setPicture(mode) {
   drawStats();
 }
 function openPick(on) {
+  if (picPick.hidden === !on) return;
+  // Whoever is at one of the three with the keyboard goes on at the key that opened them.
+  if (!on && picPick.contains(document.activeElement)) ctlPic.focus({ preventScroll: true });
   picPick.hidden = !on;
   ctlPic.setAttribute('aria-expanded', on);
+  makeRoom();
   wake();
 }
+// The key is there, or goes and its line with it: left open out of sight, that would keep the bar on the picture for good.
+// Whoever just chose by it goes on at the key beside it, and is told what the picture is now.
+function showPic(on) {
+  if (!on && !picBox.hidden) {
+    const here = picBox.contains(document.activeElement);
+    openPick(false);
+    if (here) ctlStats.focus({ preventScroll: true });
+    flash(`${words.ctl_picture}: ${words.pic_off}`);
+  }
+  picBox.hidden = !on;
+}
+// On a small picture the line, the word of where a recording goes on from and the connection details want the same place. None
+// lies over another: the word waits out of sight for the line, and the details for both.
+function meet(one, other) {
+  const a = one.getBoundingClientRect(), b = other.getBoundingClientRect();
+  return a.height > 0 && b.height > 0 && a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right;
+}
+function makeRoom() {
+  const word = el('live-resume'), later = meet(word, picPick);
+  word.classList.toggle('waits', later);
+  stats.classList.toggle('waits', meet(stats, picPick) || (!later && meet(stats, word)));
+}
 ctlPic.onclick = () => openPick(picPick.hidden);
-// It stays, and the bar with it, while somebody compares the three; a press elsewhere on the picture puts it away, and does
-// nothing else.
+// It stays, and the bar with it, while somebody compares the three. A press anywhere else on the page puts it away (one on the
+// picture does nothing else), and so do the keyboard's way out of the player and Escape from anywhere in it. (Some browsers give
+// a pressed button no focus: the page has it then.)
 for (const b of picPick.querySelectorAll('button')) b.onclick = () => setPicture(b.dataset.pic);
 let pickClosed = 0;
-stage.addEventListener('pointerdown', e => {
+document.addEventListener('pointerdown', e => {
   if (picPick.hidden || picBox.contains(e.target)) return;
   openPick(false);
-  pickClosed = e.timeStamp;
+  if (stage.contains(e.target)) pickClosed = e.timeStamp;
 }, true);
-picBox.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || picPick.hidden) return;
-  openPick(false);
-  ctlPic.focus();
+document.addEventListener('focusin', e => { if (!stage.contains(e.target)) openPick(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && (e.target === document.body || stage.contains(e.target))) openPick(false);
 });
 // Connection details on the picture, once a second while they are open.
 let fragRate = 0;
@@ -290,8 +316,17 @@ function drawStats() {
     dd.textContent = v;
     return [dt, dd];
   }));
+  makeRoom();
 }
-ctlStats.onclick = () => { stats.hidden = !stats.hidden; ctlStats.classList.toggle('on', !stats.hidden); drawStats(); };
+ctlStats.onclick = () => {
+  // With the keyboard the line can still be open.
+  openPick(false);
+  stats.hidden = !stats.hidden;
+  ctlStats.classList.toggle('on', !stats.hidden);
+  drawStats();
+  // Who asks for the details now has seen that word.
+  if (meet(stats, el('live-resume'))) offerResume(0);
+};
 setInterval(drawStats, 1000);
 
 // The controls leave the picture after a few seconds, but stay while paused or while the browser has refused sound: the
@@ -463,6 +498,8 @@ let retryTimer = 0;
 let startTimer = 0;
 function detach() {
   el('live-muted').hidden = true;
+  // The line of three was opened for this stream's picture.
+  openPick(false);
   // What the browser refused for one stream it may allow for the next, chosen with a tap; if not, start() says so again.
   if (autoMuted) video.muted = false;
   clearTimeout(retryTimer);
@@ -521,11 +558,13 @@ let resumeTimer = 0;
 function offerResume(at) {
   el('live-resume').hidden = !at;
   clearTimeout(resumeTimer);
-  if (!at) return;
-  el('resume-word').textContent = words.resume.replace('{time}', timeText(at));
-  resumeTimer = setTimeout(() => { el('live-resume').hidden = true; }, 8000);
+  if (at) {
+    el('resume-word').textContent = words.resume.replace('{time}', timeText(at));
+    resumeTimer = setTimeout(() => offerResume(0), 8000);
+  }
+  makeRoom();
 }
-el('resume-restart').onclick = () => { video.currentTime = 0; el('live-resume').hidden = true; };
+el('resume-restart').onclick = () => { video.currentTime = 0; offerResume(0); };
 
 // key says what is attached: 'p<guid>' or 'r<recording>'.
 function attach(key, url) {
@@ -959,7 +998,7 @@ video.addEventListener('ended', () => {
       // Held down, or the middle button: a new tab is what is asked for. Otherwise on in this page.
       el('end-next').onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); goRecording(next.key); };
     }
-    el('live-resume').hidden = true;
+    offerResume(0);
     ending.hidden = false;
     savePlace(true);
     return;

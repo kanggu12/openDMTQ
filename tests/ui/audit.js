@@ -3120,7 +3120,7 @@ async function replayFlows(contexts) {
   await phone.close();
 }
 
-// The picture made better on the live page (picture.js, LIVE-81..92). The browser here has no graphics card: as it is, it has to
+// The picture made better on the live page (picture.js, LIVE-81..95). The browser here has no graphics card: as it is, it has to
 // show the video as ever and offer nothing. Told that its processor is one (the flag that asks for a real one taken off, as
 // much time as it wants), it draws, and what it draws is held against the video itself, in every state a viewer can bring it
 // to. The recording's own pictures change all over with every one of them, so that a wrong one cannot pass.
@@ -3146,6 +3146,20 @@ async function pictureFlows(contexts) {
   await pause(1500);
   const plain = await page.evaluate(() => ({ canvas: el('live-canvas').hidden, key: picBox.getClientRects().length, plays: !video.paused, real: !!document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }) }));
   check('LIVE-81 without a graphics card the video is as ever, with nothing to choose', plain.real || (plain.canvas && !plain.key && plain.plays), JSON.stringify(plain));
+  // Off from before, its key is there to turn it on again; only then does the page find out that there is no card.
+  if (!plain.real) {
+    await page.evaluate(() => localStorage.setItem('opendmtq.picture', 'off'));
+    await open();
+    await page.$eval('#live-video', e => { e.muted = false; return e.play(); });
+    await page.mouse.move(600, 400);
+    await page.click('#ctl-pic');
+    await page.click('[data-pic=standard]');
+    const went = await page.waitForFunction(() => picBox.hidden, { timeout: 10000 }).then(() => true, () => false);
+    const gone = await page.evaluate(() => ({ line: !picPick.hidden, at: document.activeElement.id, word: el('live-flash').textContent }));
+    check('LIVE-95 no graphics card for it: the line goes with its key, the focus to the key beside it, and the page says Off', went && !gone.line && gone.at === 'ctl-stats' && gone.word === 'Picture enhancement: Off', JSON.stringify(gone));
+    check('LIVE-95 and the bar leaves the picture as ever', await page.waitForFunction(() => stage.classList.contains('idle'), { timeout: 9000 }).then(() => true, () => false));
+    await page.evaluate(() => localStorage.removeItem('opendmtq.picture'));
+  }
 
   // From here on, a processor passes for one. (The canvas keeps what is drawn on it, for this check to read.)
   await page.evaluateOnNewDocument(() => {
@@ -3234,6 +3248,44 @@ async function pictureFlows(contexts) {
   check('LIVE-84 kept on the device: off, and nothing is fetched', (await look()).mode === 'off' && asked.length === before && await visible(page, '#ctl-pic'));
   await page.keyboard.press('KeyQ');
   check('LIVE-84 turned on again, it comes', await drawn() && asked.length > before);
+
+  // With the keyboard: its key, its three, and then the key beside it.
+  const here = () => page.evaluate(() => document.activeElement.dataset.pic || document.activeElement.id);
+  const lineOpen = () => visible(page, '#pic-pick');
+  await page.focus('#ctl-pic');
+  await page.keyboard.press('Enter');
+  const way = [];
+  for (let n = 0; n < 4; n++) { await page.keyboard.press('Tab'); way.push(await here()); }
+  check('LIVE-93 with the keyboard the three come after their key, and then the key beside it', way.join() === 'off,standard,sharp,ctl-stats' && await lineOpen(), way.join());
+  await page.keyboard.press('Escape');
+  check('LIVE-93 Escape puts the line away from another key of the player, which keeps the focus', !(await lineOpen()) && await here() === 'ctl-stats', await here());
+  await page.focus('#ctl-pic');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  check('LIVE-93 and from one of the three, with the focus on their key', !(await lineOpen()) && await here() === 'ctl-pic', await here());
+  await page.keyboard.press('Enter');
+  await page.focus('#ctl-full');
+  const wasOpen = await lineOpen();
+  await page.keyboard.press('Tab');
+  check('LIVE-93 on the way out of the player it goes', wasOpen && !(await lineOpen()), await here());
+  // A press anywhere else on the page, and another stream without any press: the browser's Back.
+  await page.mouse.move(600, 400);
+  await page.click('#ctl-pic');
+  const opened = await lineOpen();
+  await page.click('#mast');
+  check('LIVE-94 a press on the page beside the player puts the line away', opened && !(await lineOpen()));
+  const other = await page.$$eval('#past-list .past', (links, k) => links.map(a => a.dataset.key).find(x => x && x !== k), key);
+  await page.evaluate(k => goRecording(k), other);
+  await page.waitForFunction(k => attached === `r${k}` && video.readyState > 2, { timeout: 20000 }, other);
+  await page.mouse.move(600, 400);
+  await page.click('#ctl-pic');
+  const again = await lineOpen();
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(k => attached === `r${k}` && video.readyState > 2, { timeout: 20000 }, key);
+  check('LIVE-94 so does another stream', again && !(await lineOpen()));
+  await open();
+  await drawn();
 
   // What a viewer does with the video.
   await still();
@@ -3364,6 +3416,39 @@ async function pictureFlows(contexts) {
   await phone.screenshot({ path: path.join(OUT, 'shots', 'flows-replay-picture-360.jpg'), type: 'jpeg', quality: 72 });
   await noFindings(phone, "the picture's line on a phone");
   check('LIVE-83 on a phone the line lies on the picture, its keys wide enough for a finger', line.inside && line.keys.length === 3 && line.keys.every(([w, h]) => w >= 34 && h >= 34), JSON.stringify(line));
+  // The connection details are nearly as tall as such a picture: what of them can be seen has nothing over it.
+  const details = () => phone.evaluate(() => {
+    const a = picPick.getBoundingClientRect(), seen = !stats.hidden && getComputedStyle(stats).visibility === 'visible';
+    return { line: a.height > 0, seen, under: seen && a.height > 0 ? [...stats.children].filter(x => { const r = x.getBoundingClientRect(); return r.bottom > a.top && r.top < a.bottom; }).length : 0 };
+  });
+  await phone.evaluate(() => wake());
+  await phone.tap('#ctl-stats');
+  await pause(300);
+  const one = await details();
+  await phone.tap('#ctl-pic');
+  await pause(1300);
+  const two = await details();
+  await phone.screenshot({ path: path.join(OUT, 'shots', 'flows-replay-picture-details-360.jpg'), type: 'jpeg', quality: 72 });
+  await phone.tap('#mast');
+  await pause(300);
+  const three = await details();
+  check('LIVE-94 on a phone nothing lies over the connection details, and they are back when the line is away', !one.line && one.seen && two.line && !two.under && !three.line && three.seen, JSON.stringify([one, two, three]));
+  // The word of where a recording goes on from wants that place too, for its few seconds: each in its turn.
+  const turns = [], turn = async () => { await pause(300); turns.push(await phone.evaluate(() => ['pic-pick', 'live-resume', 'live-stats'].filter(id => el(id).getClientRects().length && getComputedStyle(el(id)).visibility === 'visible').join('+'))); };
+  await phone.evaluate(() => { wake(); offerResume(29); });
+  await turn();
+  await phone.tap('#ctl-pic');
+  await turn();
+  await phone.tap('#mast');
+  await turn();
+  await phone.evaluate(() => wake());
+  await phone.tap('#ctl-stats');
+  await phone.tap('#ctl-stats');
+  await turn();
+  check('LIVE-94 nor the word of where it goes on from: each in its turn', turns.join() === 'live-resume,pic-pick,live-resume,live-stats', turns.join());
+  // What the picture is now, said in its middle: on one line here too, for the longest of the three.
+  const said = await phone.evaluate(() => { flash(`${words.ctl_picture}: ${words.pic_standard}`); const f = el('live-flash'), r = f.getBoundingClientRect(), s = stage.getBoundingClientRect(); return { lines: Math.round((r.height - 16) / parseFloat(getComputedStyle(f).lineHeight)), inside: r.left >= s.left && r.right <= s.right }; });
+  check('LIVE-95 on a phone the word for it is on one line', said.lines === 1 && said.inside, JSON.stringify(said));
   await phone.evaluate(() => { localStorage.removeItem('opendmtq.picture'); });
   await phone.close();
 }

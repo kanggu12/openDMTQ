@@ -1812,8 +1812,10 @@ button.way-button { width: 100%; font: inherit; border: 0; border-radius: 0; cur
 .live-stats { position: absolute; right: 10px; top: 10px; display: grid; grid-template-columns: auto auto; gap: 1px 12px; margin: 0; padding: 8px 11px; font-size: var(--t-xs); line-height: 1.5; color: #fff; background: rgba(12, 15, 19, 0.82); box-shadow: var(--glass-rim); }
 .live-stats dt { color: #c5ced7; }
 .live-stats dd { margin: 0; font: 700 var(--t-sm)/1.4 var(--display); font-variant-numeric: tabular-nums; text-align: right; }
+/* On a small picture, while something else has their place (live.js, makeRoom). */
+.live-stats.waits, .live-resume.waits { visibility: hidden; }
 /* A short word in the picture's middle: where a tap went, the speed now. */
-.live-flash { position: absolute; left: 50%; top: 50%; padding: 8px 16px; font: 800 22px/1 var(--display); color: #fff; background: rgba(12, 15, 19, 0.72); opacity: 0; transform: translate(-50%, -50%); transition: opacity 0.18s; pointer-events: none; }
+.live-flash { position: absolute; left: 50%; top: 50%; width: max-content; max-width: calc(100% - 24px); padding: 8px 16px; text-align: center; font: 800 22px/1 var(--display); color: #fff; background: rgba(12, 15, 19, 0.72); opacity: 0; transform: translate(-50%, -50%); transition: opacity 0.18s; pointer-events: none; }
 .live-flash.on { opacity: 1; }
 /* A recording that came to its end. */
 .live-end { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; background: rgba(8, 10, 13, 0.6); }

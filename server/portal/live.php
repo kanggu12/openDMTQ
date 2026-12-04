@@ -182,10 +182,11 @@ page_header($replay !== '' ? t('live.replay') : t('live.title'), 'live');
             <span class="ctl-time" id="ctl-time" hidden></span>
             <span class="ctl-gap"></span>
             <button type="button" id="ctl-rate" class="vod-only ctl-word" aria-label="<?= h(tp('live.ctl_speed')) ?>" data-tip="<?= h(tp('live.ctl_speed')) ?>" hidden>1×</button>
-            <?php // How the picture is made better: one line of three, over the bar. Not where the browser cannot (live.js). ?>
+            <?php // How the picture is made better: a key, and over the bar its line of three, which the keyboard comes to next. Not
+            // where the browser cannot (live.js). ?>
             <span class="ctl-pic" id="pic-box" hidden>
-              <span class="pic-pick" id="pic-pick" role="group" aria-label="<?= h(tp('live.ctl_picture')) ?>" hidden><span class="pic-name"><?= t('live.ctl_picture') ?></span><?php foreach (['off', 'standard', 'sharp'] as $m): ?><button type="button" data-pic="<?= $m ?>"><?= t("live.pic_$m") ?></button><?php endforeach; ?></span>
               <button type="button" id="ctl-pic" class="ctl-word" aria-expanded="false" aria-controls="pic-pick"><?= t('live.picture') ?></button>
+              <span class="pic-pick" id="pic-pick" role="group" aria-label="<?= h(tp('live.ctl_picture')) ?>" hidden><span class="pic-name"><?= t('live.ctl_picture') ?></span><?php foreach (['off', 'standard', 'sharp'] as $m): ?><button type="button" data-pic="<?= $m ?>"><?= t("live.pic_$m") ?></button><?php endforeach; ?></span>
             </span>
             <button type="button" id="ctl-stats"></button>
             <button type="button" id="ctl-pip" hidden></button>
