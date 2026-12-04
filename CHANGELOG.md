@@ -52,6 +52,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - An API token that was revoked stays revoked. Before, it worked again when the players, scores and accounts were deleted and a
   backup from before was restored.
 - `./opendmtq up` fetches a release's image that `.env` names and that is not on the computer. Before, it stopped there.
+- After a crash or a power cut, a command of a host install or of `OpenDMTQ.exe` could take itself for the running server: `start` said
+  that it ran, and `stop` ended itself.
 - A full disk is said as one by a start, a backup and a restore. Before, some said "disk I/O error", or nothing that helps.
 - Every command of `./opendmtq` and `OpenDMTQ.exe` says the same before the setup (what to run first), and every one that needs
   Docker the same where Docker is missing, does not run or may not be used by this user. Before, many ended in a Python error, or

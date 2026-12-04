@@ -19,7 +19,7 @@ import urllib.request
 
 from opendmtq_cli import ended, env, look, one_file, ports
 from opendmtq_cli.db import damaged_words
-from .paths import ADMIN_WAIT, APP, CLI, DATA, LOGS, PYTHON, ROOT, RUN, START_WAIT, WINDOWS
+from .paths import ADMIN_WAIT, APP, CLI, DATA, HERE, LOGS, PYTHON, ROOT, RUN, START_WAIT, WINDOWS
 from .output import die, say, warn
 from .programs import programs
 from .settings import (DEFAULT_PORT, admin_port, admin_url, choose_admin_port, forget_old_admin_port, leave_port_80, listen_port,
@@ -280,6 +280,8 @@ def leftover_pids():
 
 def command_of(pid):
     """The command line of a process, or "" when there is none (or it cannot be read)."""
+    if WINDOWS:
+        return ports.command_of(pid)
     try:
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             return f.read().replace(b"\0", b" ").decode(errors="replace")
@@ -678,10 +680,29 @@ def running_pid():
             pid = int(f.read().strip())
     except (OSError, ValueError):
         return None
-    # A process of this program, not whatever got the number since (a PC switched off at the wall leaves the file there).
-    if WINDOWS:
-        return pid if same_folder(windows_program_of(pid), sys.executable) else None
-    return pid if "opendmtq_host" in command_of(pid) else None
+    # A PC switched off at the wall leaves the file there, and any process may have got the number since: this command itself, another of
+    # this program's, another program's.
+    if pid == os.getpid():
+        return None
+    if WINDOWS and not same_folder(ports.program_of(pid), sys.executable):
+        return None
+    command = command_of(pid)
+    # (A Windows that does not tell: its program is this install's Python, at least.)
+    return pid if serves(command) or WINDOWS and not command else None
+
+
+def serves(command):
+    """True for the command line of this program where it runs the server: `run`, or the Windows window's, which names no command or
+    `setup`. The program is a folder Python is given (HERE), however that is written."""
+    before, program, after = command.rpartition("opendmtq_host")
+    if not program or "python" not in before.lower() or after[:1].strip(" \"'"):
+        return False
+    word = (after.strip(" \"'").split() or [""])[0]
+    if word not in (("", "run", "setup") if WINDOWS else ("run",)):
+        return False
+    # Another copy's, where the command line tells: a path without blanks in it that is there.
+    path = (before.split() or [""])[-1].strip("\"'") + program
+    return not os.path.isdir(path) or not os.path.isdir(HERE) or os.path.samefile(path, HERE)
 
 
 def note_port(values):
@@ -697,32 +718,6 @@ def running_port():
             return int(f.read().strip()) if running_pid() else None
     except (OSError, ValueError):
         return None
-
-
-def windows_program_of(pid):
-    """The program a Windows process runs, by its whole path; "" when there is none, or one Windows does not let this user
-    ask (a service's, or another user's: not this install's server)."""
-    import ctypes
-    from ctypes import wintypes
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    # Handles are 64 bits: see end_with_this_program().
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
-    k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    # PROCESS_QUERY_LIMITED_INFORMATION: the little that is asked below, which a program of the same user always allows.
-    handle = k32.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return ""
-    try:
-        code, size = wintypes.DWORD(), wintypes.DWORD(32768)
-        path = ctypes.create_unicode_buffer(size.value)
-        # One that has ended is still there while anybody holds it: 259 is what a running one answers.
-        running = k32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value == 259
-        return path.value if running and k32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)) else ""
-    finally:
-        k32.CloseHandle(handle)
 
 
 def same_folder(one, other):

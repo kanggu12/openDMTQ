@@ -810,20 +810,48 @@ class WindowsBundleTest(HostCase):
             self.assertEqual(apache.log_settings({"PUBLIC_HOST": "192.168.1.10:8791"}, {"php": "/usr/bin/php"}), ("text", "info"))
 
     def test_a_number_an_earlier_run_left_is_not_a_running_server(self):
-        # A PC switched off at the wall leaves host.pid, and Windows may have given its number to any program since.
+        # A PC switched off at the wall leaves host.pid, and Windows may have given its number to any program since: another, or a command
+        # of this program's own, which `stop` would end itself by.
         server = self.server
         python = os.path.join(self.root, "runtime", "python", "python.exe")
         os.makedirs(os.path.dirname(python))
         with open(os.path.join(self.root, "host.pid"), "w", encoding="ascii") as f:
             f.write("4321")
-        for runs, want in ((python, 4321), (os.path.join(self.root, "runtime", "python", "pythonw.exe"), 4321),
-                           (os.path.join(self.root, "notepad.exe"), None), ("C:/Windows/System32/services.exe", None), ("", None)):
-            # (tasklist names the number, whatever program has it.)
-            with self.subTest(runs), mock.patch.multiple(server, WINDOWS=True, RUN=self.root), \
-                    mock.patch.object(server, "windows_program_of", lambda pid, runs=runs: runs, create=True), \
-                    mock.patch.object(server.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "x.exe 4321 Console", "")), \
+        pythonw = os.path.join(self.root, "runtime", "python", "pythonw.exe")
+        host = f'"{python}" -I -X utf8 "{os.path.join(self.root, "app", "host", "opendmtq_host")}" '
+        for runs, command, want in ((python, host, 4321), (pythonw, host, 4321), (python, host + "setup --songs", 4321), (python, host + "run", 4321),
+                                    (python, host + "stop", None), (python, host + "import C:/game", None),
+                                    (python, f'"{python}" -I -m opendmtq_tools.builder', None),
+                                    # A Windows that does not tell a command line: the program alone.
+                                    (python, "", 4321),
+                                    (os.path.join(self.root, "notepad.exe"), "notepad.exe", None),
+                                    ("C:/Windows/System32/services.exe", "", None), ("", "", None)):
+            with self.subTest(f"{runs} {command}"), mock.patch.multiple(server, WINDOWS=True, RUN=self.root), \
+                    mock.patch.object(server.ports, "program_of", lambda pid, runs=runs: runs), \
+                    mock.patch.object(server.ports, "command_of", lambda pid, command=command: command), \
                     mock.patch.object(server.sys, "executable", python):
                 self.assertEqual(server.running_pid(), want)
+                # This command's own number is never the server's, whatever it runs.
+                with mock.patch.object(server.os, "getpid", lambda: 4321):
+                    self.assertIsNone(server.running_pid())
+
+    def test_the_server_is_told_from_this_programs_other_commands(self):
+        # The same on Linux and macOS, where a killed server's number comes round within days.
+        server = self.server
+        here, python = server.HERE, "/usr/bin/python3"
+        with open(os.path.join(self.root, "host.pid"), "w", encoding="ascii") as f:
+            f.write("4321")
+        with tempfile.TemporaryDirectory() as tmp:
+            other = os.path.join(tmp, "opendmtq_host")
+            os.mkdir(other)
+            for command, want in ((f"{python} -X utf8 {here} run --log-to-file", 4321), (f"{python} -I {here} run", 4321),
+                                  ("/Library/Open DMTQ/.host/venv/bin/python3 -X utf8 /Library/Open DMTQ/host/opendmtq_host run", 4321),
+                                  (f"{python} {here} start", None), (f"{python} {here} status", None), (f"{python} {here}", None),
+                                  (f"{python} {other} run", None), (f"vim {here}/server.py", None), (f"grep -r run {here}", None), ("", None)):
+                with self.subTest(command), mock.patch.multiple(server, WINDOWS=False, RUN=self.root, command_of=lambda pid, command=command: command):
+                    self.assertEqual(server.running_pid(), want)
+                    with mock.patch.object(server.os, "getpid", lambda: 4321):
+                        self.assertIsNone(server.running_pid())
 
     def test_a_change_of_the_log_settings_restarts_apache_gracefully(self):
         # MON-064: the running server looks again every ten seconds: a change writes Apache's configuration again and
