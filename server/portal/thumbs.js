@@ -6,7 +6,8 @@
  */
 (function () {
   'use strict';
-  const HLS_JS = '/opendmtq/hls/hls-1.5.17.min.js';
+  // The video player, and what puts its pictures in the order they are decoded (it needs the player there first).
+  const HLS_JS = ['/opendmtq/hls/hls-1.5.17.min.js', '/opendmtq/hls/order-1.js'];
   // How old a picture may get before the next one is taken. Each costs a whole segment of the stream (300 KB and more at
   // the standard quality): at the half minute it was, a home page left open with two players on air took 46 MB an hour.
   const PICTURE_AGE = 150000;
@@ -107,12 +108,12 @@
   function loadHls() {
     if (window.Hls) return Promise.resolve();
     if (!hlsLoaded) {
-      hlsLoaded = new Promise(done => {
+      hlsLoaded = HLS_JS.reduce((before, src) => before.then(() => new Promise(done => {
         const s = document.createElement('script');
-        s.src = HLS_JS;
+        s.src = src;
         s.onload = s.onerror = () => done();
         document.head.append(s);
-      });
+      })), Promise.resolve());
     }
     return hlsLoaded;
   }

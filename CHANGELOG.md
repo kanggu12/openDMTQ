@@ -116,6 +116,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - `OpenDMTQ-cmd.exe --set` beside a running game put back the volumes and the equaliser that were set in the game's Sound
   panel, and what it changed itself was lost when a game started with `--play` ended. It changes what it names, and that
   stays.
+- Broadcasts and recordings of the PC client had broken pictures wherever something moved, with parts of the picture before or after in
+  them. The site and the admin pages play the recordings there are rightly too.
 - On a full disk the PC client's window could not be closed, a command ended in an error of Python's, and a new app that did not
   fit was said as a server that did not answer. Each says what is wrong, PLAY starts the game with the app and the settings
   there are, and a game without room for its own files says so.

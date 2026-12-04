@@ -2370,6 +2370,11 @@ class VideoPlayerCopyTest(unittest.TestCase):
             with mock.patch("urllib.request.urlopen", mock.mock_open(read_data=b"var Hls;")):
                 r = inst.client.get("/opendmtq/hls/hls-1.5.17.min.js")
             self.assertEqual((r.status_code, r.get_data()), (200, b"var Hls;"))
+            # What goes with it, by its own name.
+            with mock.patch("urllib.request.urlopen", mock.mock_open(read_data=b"(order)")) as asked:
+                r = inst.client.get("/opendmtq/hls/order-1.js")
+            self.assertEqual((r.status_code, r.get_data()), (200, b"(order)"))
+            self.assertTrue(asked.call_args.args[0].full_url.endswith("/opendmtq/hls/order-1.js"))
             admin.assets._css.clear()
             # The server is down now: the copy on the data disk serves.
             with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("down")):
@@ -2377,7 +2382,7 @@ class VideoPlayerCopyTest(unittest.TestCase):
                 self.assertEqual(inst.client.get("/opendmtq/hls/other.js").status_code, 404)
             # Nothing but the player's own name: a backslash is a separator on Windows, where the copy is a file too.
             with mock.patch("urllib.request.urlopen") as asked:
-                for name in ("hls-..%5C..%5Cx.min.js", "hls-1.5.17.min.js%5Cx.min.js", "hls-a.min.js", "hls-.min.jsx"):
+                for name in ("hls-..%5C..%5Cx.min.js", "hls-1.5.17.min.js%5Cx.min.js", "hls-a.min.js", "hls-.min.jsx", "order-.js", "order-1.js%5Cx.js", "order-1.jsx"):
                     self.assertEqual(inst.client.get("/opendmtq/hls/" + name).status_code, 404, name)
             asked.assert_not_called()
 

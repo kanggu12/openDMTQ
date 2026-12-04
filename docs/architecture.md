@@ -1696,7 +1696,9 @@ A host install (`host/install.sh`, then `./opendmtq setup`) and the Windows bund
 
 hls.js, the live and recording pages' video player, is in `server/portal/hls/` (version 1.5.17 as published, Apache
 License 2.0), served by the site (`server/portal`), and by the admin pages from a copy they keep. Video therefore works on a server
-without internet.
+without internet. Beside it is `order-1.js`, the project's own: the PC client up to 0.13.0 sent pictures made from later ones without
+the times they are decoded at, and hls.js then hands the browser a wrong order. It puts those times into each piece as it is fetched,
+so old recordings play rightly too.
 
 `server/portal/picture.js` makes the player's picture better on the viewer's graphics card, by WebGL 2. `live.js` loads it
 with the first video, if the viewer has not turned it off: first as a worker, which asks for a graphics context and ends

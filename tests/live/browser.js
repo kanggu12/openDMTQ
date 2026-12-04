@@ -35,6 +35,10 @@ async function playing(page, selector, name) {
   await page.type('input[name=password]', 'smoke-site');
   await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.keyboard.press('Enter')]);
   await playing(page, '#live-video', 'the VOD playlist plays on the portal');
+  // Its pieces came with one time for each picture, and were mended on their way to the player.
+  const mended = await page.evaluate(() => window.liveOrder ? window.liveOrder.mended : -1);
+  console.log(`${mended > 0 ? 'PASS' : 'FAIL'} its pictures were given the times they are decoded at | ${mended} pieces`);
+  if (!(mended > 0)) process.exitCode = 1;
   // A recording has the site's own controls with the timeline, its own mark, and says it is no broadcast.
   const recording = await page.evaluate(() => ({ native: document.getElementById('live-video').controls, own: !document.getElementById('live-ctl').hidden, seek: !document.getElementById('ctl-seek').hidden, mark: document.getElementById('pill-word').textContent, time: document.getElementById('ctl-time').textContent, heading: document.querySelector('#mast .word').textContent, title: document.title }));
   const vod = !recording.native && recording.own && recording.seek && recording.mark === 'REPLAY' && /\d:\d\d \/ \d:\d\d/.test(recording.time) && recording.heading === 'REPLAY' && /Replay/.test(recording.title);

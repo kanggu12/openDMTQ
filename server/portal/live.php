@@ -235,6 +235,7 @@ page_header($replay !== '' ? t('live.replay') : t('live.title'), 'live');
   <?php // hls.js at an exact version, served from here: a server on a local network without internet
         // must play video too. Copied as it was published (see hls/LICENSE, docs/architecture.md). ?>
   <script src="/opendmtq/hls/hls-1.5.17.min.js"></script>
+  <script src="/opendmtq/hls/order-1.js"></script>
   <script src="<?= asset_url('thumbs.js') ?>"></script>
   <?php // What the server knows at page load (with the sign of its list of recordings, which the page's looks compare),
         // and the page's words as plain text (tp()), for the page's script (live.js), which sets them as text: data, never

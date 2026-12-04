@@ -78,9 +78,15 @@ if [ -n "${BROWSER:-}" ]; then
   mkdir -p "$DATA/ts"
   docker run --rm --network none --cpus 2 --memory 1g -v "$DATA/ts:/o" mwader/static-ffmpeg:7.1 -hide_banner -loglevel error -y \
     -f lavfi -i testsrc2=size=1280x720:rate=30 -itsoffset 0.155 -f lavfi -i anoisesrc=color=pink:amplitude=0.25:seed=7 -t 40 -map 0:v -map 1:a \
-    -c:v libx264 -preset veryfast -profile:v main -pix_fmt yuv420p -g 60 -keyint_min 60 -sc_threshold 0 -b:v 2M \
+    -c:v libx264 -preset veryfast -profile:v main -pix_fmt yuv420p -g 60 -keyint_min 60 -sc_threshold 0 -bf 1 -b_strategy 0 -b:v 2M \
     -c:a aac -b:a 128k -ac 2 -aac_pns 0 -f segment -segment_time 2 -segment_format mpegts /o/%d.ts
-  export LIVE_TS_DIR="$DATA/ts"
+  # What the site shows is the same stream as the PC client up to 0.13.0 sent it, every other picture made from a later one
+  # and one time for each. The page's player
+  # puts the other back (order-1.js), which is looked at by itself first.
+  python3 "$ROOT/tests/live/one_time.py" "$DATA/ts" "$DATA/ts-one"
+  docker run --rm --network none --cpus 2 --memory 1g -u 0 -v "$ROOT:/r:ro" -v "$DATA:/o:ro" --entrypoint node \
+    zenika/alpine-chrome:with-puppeteer /r/tests/live/order.js /r/server/portal/hls/order-1.js /o/ts /o/ts-one
+  export LIVE_TS_DIR="$DATA/ts-one"
 fi
 
 OUT=$DATA/smoke.txt
