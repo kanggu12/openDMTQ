@@ -198,7 +198,8 @@ and the server does not start on it: "This database was prepared by a newer Open
   SQLite file at this release's tables (a move, a restore), which has them already.
 - The clean-ups at every start (a year of plays and purchases kept, the sign-ins, links and tries that ran out). The
   worker runs them once a day on every database (`setup-db.php --maintenance`), which is all a database server gets,
-  whatever the number of pods.
+  whatever the number of pods. With them go the plays a pod of 0.13.0 saved while an update replaced the pods one by one:
+  it knew nothing of how often a chart was played, and they are counted from the play log.
 - A backup's database, always a SQLite file.
 - The Helm chart's Litestream, which copies the file to S3-compatible storage.
 

@@ -74,7 +74,7 @@
     },
     {
       "name": "PlayLog",
-      "about": "Every saved play, for the monthly rankings, the achievements' dates and the web pages; a year of it is kept.",
+      "about": "Every saved play, for the monthly rankings, the achievements' dates and the web pages; a year of it is kept. counted: whether Play's plays and clears have it, 0 for a save no START began; NULL for a play of 0.13.0 or before, whose plays all count.",
       "backup": true,
       "stamp": true,
       "sqlite_triggers": ["CREATE TRIGGER IF NOT EXISTS PlayLog_stamp_insert AFTER INSERT ON PlayLog BEGIN UPDATE BoardStamp SET n = n + 1; END", "CREATE TRIGGER IF NOT EXISTS PlayLog_stamp_update AFTER UPDATE ON PlayLog BEGIN UPDATE BoardStamp SET n = n + 1; END", "CREATE TRIGGER IF NOT EXISTS PlayLog_stamp_delete AFTER DELETE ON PlayLog BEGIN UPDATE BoardStamp SET n = n + 1; END"],
@@ -87,7 +87,8 @@
         {"name": "judgement", "type": "int", "sqlite": "INTEGER"},
         {"name": "is_record", "type": "int", "sqlite": "INTEGER"},
         {"name": "played_at", "type": "int", "sqlite": "INTEGER"},
-        {"name": "keys", "type": "int", "null": false, "default": "0", "sqlite": "INTEGER NOT NULL DEFAULT 0"}
+        {"name": "keys", "type": "int", "null": false, "default": "0", "sqlite": "INTEGER NOT NULL DEFAULT 0"},
+        {"name": "counted", "type": "int", "since": 3}
       ],
       "primary": ["id"],
       "sqlite_constraints": [],
@@ -868,7 +869,7 @@
       "version": 3,
       "name": "0.14.0: what is locked and what opens it, quests and mails",
       "steps": [
-        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays, clears and counted, AchievementDate's counted, LiveSwitch's mail_at, SignIn's prices_at and PlayerDevice's app"},
+        {"do": "create", "about": "PlayLock, PlayerOpen, Quest, PlayerQuest, Mail, MailPicture and PlayerMail with their indexes, and Play's plays, clears and counted, PlayLog's counted, AchievementDate's counted, LiveSwitch's mail_at, SignIn's prices_at and PlayerDevice's app"},
         {"do": "php", "name": "play_counts", "about": "how often each player has played and cleared each chart (Play's plays and clears), from the plays kept so far"},
         {"do": "remake_index", "table": "PlayLog", "index": "PlayLog_board", "about": "on MySQL and MariaDB the index a month's ranking is read from with one column more, keys, so that which of its scores a keyboard play set is in it too (the other databases have an index of those plays alone)"}
       ]

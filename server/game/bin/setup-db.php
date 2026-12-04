@@ -83,10 +83,10 @@ try {
         exit(OdqMigrate::status($db));
     }
     if ($options['maintenance']) {
-        // The worker's daily run: what each clean-up deleted.
+        // The worker's daily run: what each clean-up deleted, and for how many records it found plays that were not counted.
         foreach (OdqMaintenance::run($db) as $what => $n) {
             if ($n > 0) {
-                echo "opendmtq: deleted $n $what\n";
+                echo $what === OdqMaintenance::COUNTED ? "opendmtq: plays an older copy of the server saved are counted now (records: $n)\n" : "opendmtq: deleted $n $what\n";
             }
         }
         $db->close();

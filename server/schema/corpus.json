@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "08a4db05",
+ "commit": "ff26e423",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1116,12 +1116,12 @@
    ]
   },
   {
-   "sqlite": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
-   "mysql": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
-   "mariadb": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
-   "pgsql": "INSERT INTO \"PlayLog\" (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)",
+   "sqlite": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys, counted)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys, :counted)",
+   "mysql": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`, counted)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys, :counted)",
+   "mariadb": "INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, `keys`, counted)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys, :counted)",
+   "pgsql": "INSERT INTO \"PlayLog\" (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys, counted)\n                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys, :counted)",
    "where": [
-    "server/game/src/game.php:568"
+    "server/game/src/game.php:569"
    ]
   },
   {
@@ -1130,7 +1130,7 @@
    "mariadb": "SELECT pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, clears, counted,\n                                      (SELECT SUM(plays) FROM Play WHERE user_id = :g) AS played FROM Play WHERE pattern_id = :p AND user_id = :g",
    "pgsql": "SELECT pattern_id, grade, score, judgement, \"isAllCombo\", \"isPerfectPlay\", plays, clears, counted,\n                                      (SELECT SUM(plays) FROM \"Play\" WHERE user_id = :g) AS played FROM \"Play\" WHERE pattern_id = :p AND user_id = :g",
    "where": [
-    "server/game/src/game.php:584"
+    "server/game/src/game.php:585"
    ]
   },
   {
@@ -1139,7 +1139,7 @@
    "mariadb": "UPDATE Member SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "pgsql": "UPDATE \"Member\" SET slot_item1 = :s1, slot_item2 = :s2, slot_item3 = :s3, slot_item4 = :s4 WHERE guid = :guid",
    "where": [
-    "server/game/src/game.php:676"
+    "server/game/src/game.php:677"
    ]
   },
   {

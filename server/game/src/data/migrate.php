@@ -359,7 +359,8 @@ final class OdqMigrate
     /*
      * How often each player has played each chart and cleared it (Play's plays and clears), counted from the plays kept so
      * far, at least once for a record: the saves count on from there (game.php), so that a year later, when the play log has
-     * let go of these plays, the numbers stay. A best that has its numbers already keeps them.
+     * let go of these plays, the numbers stay. A best that has its numbers already keeps them. What another copy of 0.13.0 still
+     * saves after this is counted by the daily clean-up (OdqMaintenance::countPlays()).
      */
     private static function php_play_counts(OdqDb $db, array $options): string
     {

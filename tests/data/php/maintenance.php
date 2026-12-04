@@ -4,7 +4,8 @@
  * gone, the ones a day inside it kept), what has run out deleted and what has not kept, the jobs and the record of changes
  * kept to their newest, every account's game sign-ins kept to its newest eight (by time, then by row), and nothing more
  * the second time. DB-191: the sign-ins under way at a provider that ran out, and the record of the ones that came back: a
- * month of it, and each provider's newest 1,000.
+ * month of it, and each provider's newest 1,000. DB-233: the plays an older copy of the server saved after the update, counted
+ * once more for the charts they were on, and nothing else.
  *
  * Usage: php tests/data/php/maintenance.php      (OPENDMTQ_TEST_DATABASE_URL: the backend; SQLite without it)
  */
@@ -95,5 +96,50 @@ check_same('DB-049 what each clean-up deleted', ['plays' => 1, 'purchases' => 1,
     'provider sign-ins' => 2, 'leases' => 1, 'jobs' => 5, 'game sign-ins' => 3, 'changes' => 3], $done);
 $again = OdqMaintenance::run($db, $now);
 check_same('DB-049 the second time deletes nothing', 0, array_sum($again));
+
+// DB-233: an update at $now - 5000, and a copy of 0.13.0 that went on saving: its plays say nothing of the count (NULL).
+$db->run('UPDATE OdqSchema SET applied_at = :t WHERE version = 3', [':t' => $now - 5000]);
+$log = fn(int $who, int $chart, string $grade, int $ago, ?int $counted) => $db->run('INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, counted)
+    VALUES (:u, :p, 1, :g, 1, 0, :t, :c)', [':u' => $who, ':p' => $chart, ':g' => $grade, ':t' => $now - $ago, ':c' => $counted]);
+$best = fn(int $who, int $chart, int $plays, int $clears) => $db->run("INSERT INTO Play (pattern_id, user_id, score, grade, isAllCombo, isPerfectPlay, judgement, plays, clears)
+    VALUES (:p, :u, 1, 'A', 'N', 'N', 1, :n, :c)", [':p' => $chart, ':u' => $who, ':n' => $plays, ':c' => $clears]);
+// Chart 1: two plays before the update; one of the new copy, one no START began there, and one of the old copy.
+foreach ([['A', 90000, null], ['F', 80000, null], ['A', 900, 1], ['A', 800, 0], ['B', 700, null]] as [$grade, $ago, $counted]) {
+    $log(21, 1, $grade, $ago, $counted);
+}
+$best(21, 1, 3, 2);
+// Chart 2: the old copy's alone, the best among it; one of them failed.
+$log(21, 2, 'A', 600, null);
+$log(21, 2, 'F', 500, null);
+$best(21, 2, 0, 0);
+// Chart 3: played more often than the log still knows; another player's chart, saved while the update was counting, which took a while.
+$log(21, 3, 'A', 400, null);
+$best(21, 3, 40, 30);
+$log(22, 1, 'A', 7000, null);
+$best(22, 1, 0, 0);
+// And what is none of it: plays from before the update, and a chart whose saves no START began.
+$log(23, 1, 'A', 90000, null);
+$best(23, 1, 5, 1);
+$log(23, 2, 'A', 300, 0);
+$best(23, 2, 0, 0);
+// One whose plays from before are a year old now: they go with this clean-up, and count all the same.
+$log(24, 1, 'A', $year + 60, null);
+$log(24, 1, 'A', 200, null);
+$best(24, 1, 1, 1);
+// What every start of SQLite asks first goes by the time, not through a log of a million plays.
+preg_match_all("/'(SELECT [^']*played_at >= :from AND counted IS NULL)'/", file_get_contents(ODQ_REPO . '/server/game/src/data/maintenance.php'), $first);
+check_same('DB-233 one statement looks for them', 1, count($first[1]));
+if (!odq_test_network()) {
+    $plan = implode('; ', array_column($db->rows('EXPLAIN QUERY PLAN ' . $first[1][0], [':from' => $now]), 'detail'));
+    check('DB-233 SQLite finds them by the time', str_contains($plan, 'PlayLog_time') && !str_contains($plan, 'SCAN'), $plan);
+}
+$counts = fn() => array_map(fn(array $r) => array_map('intval', array_values($r)), $db->rows('SELECT user_id, pattern_id, plays, clears FROM Play WHERE user_id > 20 ORDER BY user_id, pattern_id'));
+$right = [[21, 1, 4, 3], [21, 2, 2, 1], [21, 3, 40, 30], [22, 1, 1, 1], [23, 1, 5, 1], [23, 2, 0, 0], [24, 1, 2, 2]];
+$done = OdqMaintenance::run($db, $now);
+check_same('DB-233 the plays an older copy saved are counted, and no save that counts for nothing', [$right, 4], [$counts(), $done[OdqMaintenance::COUNTED] ?? 0]);
+$stamp = (int)$db->value('SELECT SUM(n) FROM BoardStamp');
+$done = OdqMaintenance::run($db, $now);
+check_same('DB-233 the same the next day, and the rankings are not worked out again for it', [$right, 0, $stamp],
+    [$counts(), $done[OdqMaintenance::COUNTED] ?? 0, (int)$db->value('SELECT SUM(n) FROM BoardStamp')]);
 
 finish();

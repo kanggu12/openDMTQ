@@ -4,7 +4,8 @@
  * sign-ins, the one-time links, the values shown once, the sign-in tries past their half hour, the leases), the jobs and
  * the record of changes kept to their newest, every account's game sign-ins kept to its newest eight. One statement each,
  * through the data layer: SQLite's start runs them as it ran the year's clean-up (setup-db.php), and on a network database
- * the worker runs them once a day (php setup-db.php --maintenance), whatever the number of replicas.
+ * the worker runs them once a day (php setup-db.php --maintenance), whatever the number of replicas. With them, the plays an
+ * older copy of the server saved beside this version's are counted (countPlays()).
  */
 
 require_once __DIR__ . '/db.php';
@@ -22,15 +23,24 @@ final class OdqMaintenance
     public const SIGN_INS = 8;
     public const PROVIDER_DAYS = 30 * 86400;
     public const PROVIDER_ROWS = 1000;
+    // So far back plays an older copy saved are looked for: a worker that was away for days still finds them.
+    public const WEEK = 7 * 86400;
+    // What run() has the number of those records by.
+    public const COUNTED = 'records with plays counted';
 
     /*
-     * Every clean-up, on $db at the time $now (the program's clock, bound: never the database's): what each deleted, by
-     * name. A table the database does not have yet (an SQLite file before its migration) is passed over.
+     * Every clean-up and the late count of plays (COUNTED), on $db at the time $now (the program's clock, bound: never the
+     * database's): what each deleted, by name. A table the database does not have yet (an SQLite file before its migration) is
+     * passed over.
      */
     public static function run(OdqDb $db, ?int $now = null): array
     {
         $now ??= time();
         $done = [];
+        // Before the plays of more than a year ago go: they count.
+        if ($db->tableExists('OdqSchema') && ($counted = self::countPlays($db, $now)) > 0) {
+            $done[self::COUNTED] = $counted;
+        }
         $steps = [
             // A year of plays and of purchases (the rankings, the pages and the shop's history read no further back).
             'plays' => ['PlayLog', 'DELETE FROM PlayLog WHERE played_at < :t', [':t' => $now - self::YEAR]],
@@ -78,5 +88,49 @@ final class OdqMaintenance
             }
         }
         return $done;
+    }
+
+    /*
+     * An update that replaces a server's copies one by one has the first new one bring the database to its version and count
+     * the plays so far (OdqMigrate's php_play_counts()), while an old copy still saves: 0.13.0 knows nothing of Play's plays
+     * and clears, and its play is in the log alone, where counted is NULL. Each chart such a play was on is counted once
+     * more: every play of it in the log but those that count for nothing (counted 0). Only ever up, and the same however often
+     * it is done: a best whose plays from more than a year ago are gone from the log keeps its number. Returns how many bests
+     * were short.
+     */
+    private static function countPlays(OdqDb $db, int $now): int
+    {
+        // From an hour before the update, which may have counted for minutes; a week back at most.
+        $since = $db->value('SELECT applied_at FROM OdqSchema WHERE version = 3');
+        if ($since === null) {
+            return 0;
+        }
+        // Who played what since then, by the log's index of the time: with more than this in one statement SQLite goes through the whole log.
+        $late = [];
+        foreach ($db->rows('SELECT user_id, pattern_id FROM PlayLog WHERE played_at >= :from AND counted IS NULL',
+            [':from' => max((int)$since - 3600, $now - self::WEEK)]) as $row) {
+            $late[(int)$row['user_id']][(int)$row['pattern_id']] = true;
+        }
+        $counted = 0;
+        foreach ($late as $guid => $charts) {
+            $charts = implode(', ', array_keys($charts));
+            // Only a best that is short is written: a write alone has the rankings worked out again.
+            $short = $db->rows("SELECT p.pattern_id FROM Play p
+                JOIN PlayLog l ON l.user_id = p.user_id AND l.pattern_id = p.pattern_id AND (l.counted IS NULL OR l.counted = 1)
+                WHERE p.user_id = :g AND p.pattern_id IN ($charts) GROUP BY p.pattern_id, p.plays, p.clears
+                HAVING COUNT(*) > p.plays OR SUM(CASE WHEN l.grade <> 'F' THEN 1 ELSE 0 END) > p.clears", [':g' => $guid]);
+            if ($short === []) {
+                continue;
+            }
+            $counted += count($short);
+            $charts = implode(', ', array_map('intval', array_column($short, 'pattern_id')));
+            // Behind the player's guard, as a save of theirs: what it adds meanwhile is in both numbers or in neither.
+            $db->write("player:$guid", fn (OdqDb $db) => $db->run("UPDATE Play SET
+                plays = max(plays, (SELECT COUNT(*) FROM PlayLog WHERE PlayLog.user_id = Play.user_id AND PlayLog.pattern_id = Play.pattern_id AND (PlayLog.counted IS NULL OR PlayLog.counted = 1))),
+                clears = max(clears, (SELECT COUNT(*) FROM PlayLog WHERE PlayLog.user_id = Play.user_id AND PlayLog.pattern_id = Play.pattern_id AND (PlayLog.counted IS NULL OR PlayLog.counted = 1)
+                                      AND PlayLog.grade <> 'F'))
+                WHERE user_id = :g AND pattern_id IN ($charts)", [':g' => $guid]));
+        }
+        return $counted;
     }
 }

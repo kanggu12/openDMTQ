@@ -565,10 +565,11 @@ function odq_game_save_play(array $p)
             // statement the transaction may lose: the layer's soft(), under a savepoint on PostgreSQL, which keeps nothing of
             // a transaction one statement failed in otherwise). With the keyboard's mark: the site marks the play itself,
             // and the month's best when this play set it.
-            $db->soft('INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys)
-                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys)',
+            // And whether the counts above have it: a play that says neither is one of a copy of 0.13.0 (maintenance.php's countPlays()).
+            $db->soft('INSERT INTO PlayLog (user_id, pattern_id, score, grade, judgement, is_record, played_at, keys, counted)
+                       VALUES (:g, :p, :score, :grade, :ratio, :record, :at, :keys, :counted)',
                 [':g' => $guid, ':p' => $pattern, ':score' => $total, ':grade' => $grade, ':ratio' => $ratio, ':record' => $record ? 1 : 0,
-                 ':at' => time(), ':keys' => $keys]);
+                 ':at' => time(), ':keys' => $keys, ':counted' => $took ? 1 : 0]);
             // What the play earns, kept with it (player.php): MAX POINT and experience, the level following the experience.
             // The state before it too, for the reply's figures of what was earned (none past the most the game shows).
             $before = odq_player_state($guid, $db);
