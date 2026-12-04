@@ -64,12 +64,18 @@ void exit_now(int code) {
 }
 
 void log(const char* fmt, ...) {
-    char buf[1024];
+    // One more than a line has, for its end.
+    char buf[1024 + 1];
     va_list ap;
     va_start(ap, fmt);
-    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    std::vsnprintf(buf, sizeof buf - 1, fmt, ap);
     va_end(ap);
-    std::fprintf(stderr, "%s\n", buf);
+    // The line and its end in one write: stderr has no buffer, and there the Windows build's printf writes each letter by itself, a
+    // call of Windows and a piece of the log's file for every one.
+    const std::size_t length = std::strlen(buf);
+    buf[length] = '\n';
+    std::fwrite(buf, 1, length + 1, stderr);
+    buf[length] = 0;
 #ifdef __ANDROID__
     __android_log_write(ANDROID_LOG_INFO, "arm32", buf);
 #endif

@@ -23,13 +23,19 @@ void (*g_sink)(const char*) = nullptr;
 
 void log(const char* fmt, ...) {
     // One line, cut at the runtime log's own line size.
-    char buf[1024];
+    char buf[1024 + 1];
     va_list ap;
     va_start(ap, fmt);
-    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    std::vsnprintf(buf, sizeof buf - 1, fmt, ap);
     va_end(ap);
-    if (g_sink) g_sink(buf);
-    else std::fprintf(stderr, "%s\n", buf);
+    if (g_sink) {
+        g_sink(buf);
+        return;
+    }
+    // In one write with its end, as the runtime's log does (log.cpp says why).
+    const std::size_t length = std::strlen(buf);
+    buf[length] = '\n';
+    std::fwrite(buf, 1, length + 1, stderr);
 }
 
 void set_log_sink(void (*sink)(const char* line)) { g_sink = sink; }

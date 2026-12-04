@@ -2,8 +2,6 @@
 // when the player starts rather than linked, so that the player still runs, without sound, on a computer without it.
 #include "mixer.h"
 
-#include "jvm.h"
-
 #include <dlfcn.h>
 #include <pulse/error.h>
 #include <pulse/simple.h>
@@ -45,7 +43,7 @@ public:
             gaps_.fetch_add(1, std::memory_order_relaxed);
         // Waits while the server's buffer for the stream is full.
         if (api_.simple_write(stream_, data, frames * kChannels * sizeof(float), &error) < 0) {
-            jvm::log("player: PulseAudio: %s", api_.error_text(error));
+            tell("player: PulseAudio: %s", api_.error_text(error));
             return false;
         }
         wrote_ = std::chrono::steady_clock::now();
@@ -93,7 +91,7 @@ void Bell::wait(std::chrono::steady_clock::time_point until) {
 
 std::unique_ptr<Output> open_pulse(int rate) {
     // A device by its id and the device alone are Windows' (WASAPI): the server here has its own default and mixes.
-    if (!options().device.empty() || options().exclusive) jvm::log("player: PulseAudio: the sound server's own device, shared (the settings' device and mode are Windows')");
+    if (!options().device.empty() || options().exclusive) tell("player: PulseAudio: the sound server's own device, shared (the settings' device and mode are Windows')");
     // pa_strerror is in libpulse itself, which libpulse-simple uses.
     void* simple = dlopen("libpulse-simple.so.0", RTLD_NOW | RTLD_LOCAL);
     void* pulse = simple ? dlopen("libpulse.so.0", RTLD_NOW | RTLD_LOCAL) : nullptr;
@@ -121,7 +119,7 @@ std::unique_ptr<Output> open_pulse(int rate) {
     int error = 0;
     pa_simple* stream = api.simple_new(nullptr, "OpenDMTQ", PA_STREAM_PLAYBACK, nullptr, "game", &spec, nullptr, &attr, &error);
     if (!stream) {
-        jvm::log("player: PulseAudio: %s", api.error_text(error));
+        tell("player: PulseAudio: %s", api.error_text(error));
         return nullptr;
     }
     return std::make_unique<PulseOutput>(api, stream, rate, buffer);

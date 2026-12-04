@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -471,6 +472,32 @@ Mixer::~Mixer() {
     looked_.notify_all();
     if (thread_.joinable()) thread_.join();
     if (reporter_.joinable()) reporter_.join();
+    // What the mixer's thread had to say last.
+    std::unique_lock<std::mutex> l(look_lock_);
+    write_lines(l);
+}
+
+namespace {
+// The mixer whose thread this is; none on any other.
+thread_local Mixer* t_mixer = nullptr;
+}  // namespace
+
+void tell(const char* fmt, ...) {
+    // Cut at the log's own line size.
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (!t_mixer) {
+        jvm::log("%s", line);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> l(t_mixer->look_lock_);
+        t_mixer->lines_.emplace_back(line);
+    }
+    t_mixer->looked_.notify_all();
 }
 
 namespace {
@@ -602,14 +629,27 @@ void Mixer::look_back() {
     const char* stats = std::getenv("ARM32_STATS");
     const bool report_often = stats && std::atoi(stats) > 0;
     std::unique_lock<std::mutex> l(look_lock_);
+    auto next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (running_.load()) {
-        // Five seconds, or at once when the mixer goes.
-        if (looked_.wait_for(l, std::chrono::seconds(5), [this] { return !running_.load(); })) break;
+        // Five seconds, or at once for a line of the mixer's and when it goes.
+        const bool called = looked_.wait_until(l, next, [this] { return !running_.load() || !lines_.empty(); });
+        write_lines(l);
+        if (called) continue;
         l.unlock();
         if (report_often) report();
         write_result();
         l.lock();
+        next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     }
+}
+
+void Mixer::write_lines(std::unique_lock<std::mutex>& l) {
+    std::vector<std::string> lines;
+    lines.swap(lines_);
+    // The mixer's thread takes the lock for its next line: it is not held while a disk has its time.
+    l.unlock();
+    for (const std::string& line : lines) jvm::log("%s", line.c_str());
+    l.lock();
 }
 
 std::string Mixer::result() {
@@ -734,6 +774,8 @@ private:
 void Mixer::run() {
     // Its name for the stats and a debugger (the mixer's tests run without the player's thread helpers).
     prctl(PR_SET_NAME, "mixer");
+    // What it says from here on is written by the thread beside it (tell).
+    t_mixer = this;
     // A check's copy of the sound, when asked for.
     std::unique_ptr<Capture> capture;
     if (const char* path = std::getenv("PLAYER_CAPTURE_AUDIO"); path && *path) capture = std::make_unique<Capture>(path, rate_);
@@ -741,8 +783,8 @@ void Mixer::run() {
     std::size_t period = period_.load();
     std::vector<float> buf(period * kChannels);
     using Clock = std::chrono::steady_clock;
-    // The counters and the last game's result are said by a thread of their own (look_back): nothing here waits on a
-    // disk.
+    // The counters, the last game's result and this thread's own lines are written by a thread of their own (look_back): nothing
+    // here waits on a disk.
     // The level's trace (a check's): its sums over the second so far.
     const char* trace = std::getenv("PLAYER_TRACE_AUDIO");
     const bool trace_level = trace && *trace == '1';
@@ -757,8 +799,8 @@ void Mixer::run() {
         // The last write may have gone over to another device, which takes its sound in other periods: the mixer's go with them.
         // Whole 5 ms at a time into a device whose low-latency buffer holds 6 of them left it empty at every second period.
         if (const std::size_t now = period_now(); now != period) {
-            jvm::log("player: %.2f ms a period from now on (%.2f before): the output has another device", 1000.0 * static_cast<double>(now) / rate_,
-                     1000.0 * static_cast<double>(period) / rate_);
+            tell("player: %.2f ms a period from now on (%.2f before): the output has another device", 1000.0 * static_cast<double>(now) / rate_,
+                 1000.0 * static_cast<double>(period) / rate_);
             period = now;
             period_.store(now);
             buf.resize(period * kChannels);
@@ -845,8 +887,8 @@ void Mixer::run() {
                         streams += part;
                     }
                 }
-                jvm::log("audio: level %.1f dBFS, peak %.1f dBFS%s", rms > 0 ? 20 * std::log10(rms) : -200.0,
-                         level_peak > 0 ? 20 * std::log10(static_cast<double>(level_peak)) : -200.0, streams.c_str());
+                tell("audio: level %.1f dBFS, peak %.1f dBFS%s", rms > 0 ? 20 * std::log10(rms) : -200.0,
+                     level_peak > 0 ? 20 * std::log10(static_cast<double>(level_peak)) : -200.0, streams.c_str());
                 level_sum = 0;
                 level_peak = 0;
                 level_frames = 0;
@@ -855,7 +897,7 @@ void Mixer::run() {
         // The check's copy, as the device gets it.
         if (capture) capture->add(buf.data(), period);
         if (!output_->write(buf.data(), period)) {
-            jvm::log("player: %s failed: no sound from here on", output_->name());
+            tell("player: %s failed: no sound from here on", output_->name());
             // Under the lock: report() reads the output from another thread.
             std::lock_guard<std::mutex> l(lock_);
             gaps_before_ += output_->gaps();

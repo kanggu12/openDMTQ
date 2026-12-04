@@ -17,8 +17,6 @@
 // back. Its writes never fail: the mixer keeps it for the whole run.
 #include "mixer.h"
 
-#include "jvm.h"
-
 #include <windows.h>
 #include <audioclient.h>
 #include <avrt.h>
@@ -237,7 +235,7 @@ public:
         if (!start(true)) {
             rate_ = rate;
             retry_at_ = Clock::now() + kRetry;
-            jvm::log("player: WASAPI: no sound until there is a device for it");
+            tell("player: WASAPI: no sound until there is a device for it");
         }
         // Told when the default output changes or the named device comes and goes, to move.
         watch_ = new Watch(news_);
@@ -288,8 +286,8 @@ public:
     // Shared alone: a device held alone plays what the mixer gives it, with no engine of Windows' between.
     double late_ms() const override { return client_ && !exclusive_ ? delay_.grown_ms() : 0; }
     void open_again() override {
-        jvm::log("player: WASAPI: the sound had come %.0f ms later than at first since a moment in which the computer was too busy for it: the output opened "
-                 "again while nothing plays", delay_.grown_ms());
+        tell("player: WASAPI: the sound had come %.0f ms later than at first since a moment in which the computer was too busy for it: the output opened "
+             "again while nothing plays", delay_.grown_ms());
         close();
         retry_at_ = {};
     }
@@ -303,12 +301,12 @@ public:
         }
         if (news_->changed.exchange(false)) {
             // The default output changed, or the named device came or went: to the one to play on now.
-            jvm::log("player: WASAPI: the devices changed: opening the output again");
+            tell("player: WASAPI: the devices changed: opening the output again");
             close();
             retry_at_ = {};
         }
         if (!client_ && Clock::now() >= retry_at_) {
-            if (start(false)) jvm::log("player: WASAPI: sound out again");
+            if (start(false)) tell("player: WASAPI: sound out again");
             else retry_at_ = Clock::now() + kRetry;
         }
         // No device for now: the mixer's time goes on as if it played.
@@ -321,7 +319,7 @@ private:
 
     // Said once: without a device it is asked for again every second.
     bool fail(const char* why) {
-        if (why != failed_) jvm::log("player: WASAPI: %s", why);
+        if (why != failed_) tell("player: WASAPI: %s", why);
         failed_ = why;
         return false;
     }
@@ -454,7 +452,7 @@ private:
                 return true;
             }
             release(device_);
-            if (!named_missing_logged_) jvm::log("player: WASAPI: the chosen device is not there: the default output until it is");
+            if (!named_missing_logged_) tell("player: WASAPI: the chosen device is not there: the default output until it is");
             named_missing_logged_ = true;
         }
         news_->on_default.store(true);
@@ -552,7 +550,7 @@ private:
             }
         }
         if (!found || !format_of(&fmt.Format, format_)) {
-            jvm::log("player: WASAPI: the device takes no format at %d Hz alone: shared instead", rate_);
+            tell("player: WASAPI: the device takes no format at %d Hz alone: shared instead", rate_);
             return false;
         }
         REFERENCE_TIME standard = 0, shortest = 0;
@@ -572,7 +570,7 @@ private:
             const char* why = hr == AUDCLNT_E_DEVICE_IN_USE ? "another program has it alone"
                               : hr == AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED ? "Windows' sound settings do not let programs have it alone"
                                                                            : "it refused";
-            jvm::log("player: WASAPI: the device cannot be had alone (%s, %#lx): shared instead", why, static_cast<unsigned long>(hr));
+            tell("player: WASAPI: the device cannot be had alone (%s, %#lx): shared instead", why, static_cast<unsigned long>(hr));
             // A failed Initialize leaves the client unusable: shared starts on a new one.
             activate();
             return false;
@@ -585,8 +583,8 @@ private:
         mode_key_ = "exclusive";
         // The device alone plays whole buffers of this size, one an event: its period.
         period_ms_ = 1000.0 * frames / rate_;
-        jvm::log("player: WASAPI: the device alone, %d channels of %d-bit %s, %u frames a buffer", format_.channels, format_.valid_bits,
-                 format_.floats ? "floats" : "integers", frames);
+        tell("player: WASAPI: the device alone, %d channels of %d-bit %s, %u frames a buffer", format_.channels, format_.valid_bits,
+             format_.floats ? "floats" : "integers", frames);
         return true;
     }
     // The low-latency shared mode: the engine's shortest period for the device, in the engine's own format, which must be
@@ -606,7 +604,7 @@ private:
         if (!ok) {
             // No shorter period than the standard one (most drivers' case), or no such mode: the plain shared one, with
             // the low buffer, on a new client.
-            jvm::log("player: WASAPI: no low-latency mode for this device: a short shared buffer");
+            tell("player: WASAPI: no low-latency mode for this device: a short shared buffer");
             return false;
         }
         period_ = shortest;
@@ -614,7 +612,7 @@ private:
         mode_key_ = "shared-low";
         // The engine's shortest period, which this stream is made in.
         period_ms_ = 1000.0 * shortest / rate_;
-        jvm::log("player: WASAPI: low-latency shared mode, %u frames a period (the standard one %u)", shortest, standard);
+        tell("player: WASAPI: low-latency shared mode, %u frames a period (the standard one %u)", shortest, standard);
         return true;
     }
     // The client opened: its event, its buffer and its render client.
@@ -636,12 +634,12 @@ private:
         REFERENCE_TIME latency = 0, engine = 0, shortest = 0;
         client_->GetStreamLatency(&latency);
         if (latency > 0) {
-            jvm::log("player: WASAPI: %s, %u frames buffered (%.1f ms), stream latency %.1f ms", mode_, frames_, buffer_ms_.load(), static_cast<double>(latency) / 1e4);
+            tell("player: WASAPI: %s, %u frames buffered (%.1f ms), stream latency %.1f ms", mode_, frames_, buffer_ms_.load(), static_cast<double>(latency) / 1e4);
         } else if (SUCCEEDED(client_->GetDevicePeriod(&engine, &shortest)) && engine > 0) {
-            jvm::log("player: WASAPI: %s, %u frames buffered (%.1f ms), the audio engine's period %.1f ms (Windows gives no stream latency)", mode_,
-                     frames_, buffer_ms_.load(), static_cast<double>(engine) / 1e4);
+            tell("player: WASAPI: %s, %u frames buffered (%.1f ms), the audio engine's period %.1f ms (Windows gives no stream latency)", mode_,
+                 frames_, buffer_ms_.load(), static_cast<double>(engine) / 1e4);
         } else {
-            jvm::log("player: WASAPI: %s, %u frames buffered (%.1f ms)", mode_, frames_, buffer_ms_.load());
+            tell("player: WASAPI: %s, %u frames buffered (%.1f ms)", mode_, frames_, buffer_ms_.load());
         }
         started_ = false;
         event_taken_ = false;
@@ -666,7 +664,7 @@ private:
     // The device went (unplugged, its format changed, taken by another program alone): closed, asked for again soon,
     // and the frames left this time given their time.
     bool lost(HRESULT hr, std::size_t left) {
-        jvm::log("player: WASAPI: the output went (%#lx): opening it again soon", static_cast<unsigned long>(hr));
+        tell("player: WASAPI: the output went (%#lx): opening it again soon", static_cast<unsigned long>(hr));
         close();
         retry_at_ = Clock::now() + kRetry;
         return keep_time(left);

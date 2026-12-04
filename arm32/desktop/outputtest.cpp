@@ -33,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+#include "jvm.h"
+
 HRESULT WINAPI made_up_devices(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID* out);
 DWORD WINAPI wait_for_device(HANDLE event, DWORD ms);
 #define CoCreateInstance made_up_devices
@@ -393,6 +395,14 @@ void change(Device& to) {
     if (IMMNotificationClient* w = g_watch.load()) w->OnDefaultDeviceChanged(eRender, eConsole, L"");
 }
 
+// How long the log takes for a line, where a test has it slow: a disk may, and a reader of the player's output. (Two tenths of a
+// second is what a shared computer took for one.)
+std::atomic<int> g_log_ms{0};
+void log_line(const char* line) {
+    if (const int ms = g_log_ms) wait_ms(ms);
+    std::fprintf(stderr, "%s\n", line);
+}
+
 using namespace player::audio;
 
 // The game's OpenAL: a tone in blocks of 5 ms at 44,100 Hz into a buffer of one block, the next made at once.
@@ -540,7 +550,8 @@ DWORD WINAPI wait_for_device(HANDLE event, DWORD ms) {
 }
 
 int main(int argc, char** argv) {
-    char what[400];
+    char what[500];
+    jvm::set_log_sink(log_line);
     // What this computer is, for who reads of a failure: its processors, and whether Windows gives the sound's threads their place.
     std::thread([] {
         DWORD task = 0;
@@ -619,7 +630,8 @@ int main(int argc, char** argv) {
     }
 
     // Windows' output changes in a song, between devices that take their sound in other periods. A mixer that went on in the first
-    // one's 5 ms filled a buffer of 5.9 ms only once it was nearly empty, and half of the periods found too little.
+    // one's 5 ms filled a buffer of 5.9 ms only once it was nearly empty, and half of the periods found too little. The device finds
+    // them from its first one on, however slow the log is: the player has lines for it as it changes, and wrote them in between.
     if (part("change")) {
         g_default = &g_plain;
         ask(0, false);
@@ -628,13 +640,17 @@ int main(int argc, char** argv) {
         wait_ms(500);
         for (Device* to : {&g_low, &g_plain, &g_low}) {
             to->forget();
+            g_log_ms = 200;
             change(*to);
             const bool heard = plays_on(*to, 700);
+            const bool begins = finds_its_sound(*to);
+            const int at_first = to->short_periods.load();
             to->forget();
             const bool on = plays_on(*to, 1500);
-            std::snprintf(what, sizeof what, "Windows' output changed to %s: %d of %d periods short in 1.5 s (want one in twenty at most; its clock stood still %d times), as %s",
-                          to->what, to->short_periods.load(), to->periods.load(), to->late.load(), word(mixer.result(), "mode").c_str());
-            check(heard && on && finds_its_sound(*to), what);
+            g_log_ms = 0;
+            std::snprintf(what, sizeof what, "Windows' output changed to %s: %d periods short in the first 0.7 s, then %d of %d in 1.5 s (want one in twenty at most; its clock stood still %d times), as %s",
+                          to->what, at_first, to->short_periods.load(), to->periods.load(), to->late.load(), word(mixer.result(), "mode").c_str());
+            check(heard && begins && on && finds_its_sound(*to), what);
         }
     }
     // A device another program has alone, and gives back: shared first, then had alone, whose buffers are whole ones of its own.
@@ -647,15 +663,20 @@ int main(int argc, char** argv) {
         wait_ms(500);
         const std::string before = word(mixer.result(), "mode");
         g_alone.in_use = false;
+        g_log_ms = 200;
         change(g_alone);
         // What it played shared is behind it when it is had alone.
-        for (int i = 0; i < 2000 && word(mixer.result(), "mode") != "exclusive"; ++i) wait_ms(5);
+        for (int i = 0; i < 2000 && word(mixer.result(), "mode") != "exclusive"; ++i) wait_ms(1);
+        g_alone.forget();
         const bool heard = plays_on(g_alone, 700);
+        const bool begins = finds_its_sound(g_alone);
+        const int at_first = g_alone.short_periods.load();
         g_alone.forget();
         const bool on = plays_on(g_alone, 1500);
-        std::snprintf(what, sizeof what, "a device shared as another program had it, then had alone with 3 ms a buffer: %s, then %s; %d of %d periods short (want one in twenty at most; its clock stood still %d times)",
-                      before.c_str(), word(mixer.result(), "mode").c_str(), g_alone.short_periods.load(), g_alone.periods.load(), g_alone.late.load());
-        check(before == "shared" && word(mixer.result(), "mode") == "exclusive" && heard && on &&
+        g_log_ms = 0;
+        std::snprintf(what, sizeof what, "a device shared as another program had it, then had alone with 3 ms a buffer: %s, then %s; %d periods short in the first 0.7 s, then %d of %d (want one in twenty at most; its clock stood still %d times)",
+                      before.c_str(), word(mixer.result(), "mode").c_str(), at_first, g_alone.short_periods.load(), g_alone.periods.load(), g_alone.late.load());
+        check(before == "shared" && word(mixer.result(), "mode") == "exclusive" && heard && begins && on &&
                   finds_its_sound(g_alone) && g_alone.refused == 0,
               what);
     }
@@ -717,10 +738,12 @@ int main(int argc, char** argv) {
             const double pace = paces[4];
             const std::string before = word(mixer.result(), "mode");
             g_low.forget();
+            g_log_ms = 200;
             change(g_low);
             const bool heard = plays_on(g_low, 1000);
-            std::snprintf(what, sizeof what, "without a device the sound goes by at %.3f (want 1, within a tenth), as %s; once there is one it plays %d periods in a second of its own, %d of them short, as %s", pace,
-                          before.c_str(), g_low.periods.load(), g_low.short_periods.load(), word(mixer.result(), "mode").c_str());
+            g_log_ms = 0;
+            std::snprintf(what, sizeof what, "without a device the sound goes by at %.3f (want 1, within a tenth), as %s; once there is one it plays %d periods in a second of its own, %d of them short (its clock stood still %d times), as %s", pace,
+                          before.c_str(), g_low.periods.load(), g_low.short_periods.load(), g_low.late.load(), word(mixer.result(), "mode").c_str());
             check(std::fabs(pace - 1) < 0.1 && before == "none" && heard && finds_its_sound(g_low) && word(mixer.result(), "mode") == "shared-low", what);
         }
     }

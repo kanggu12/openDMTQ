@@ -391,9 +391,12 @@ public:
 
 private:
     void run();
-    // The thread that says the counters (with ARM32_STATS) and writes the last game's result every five seconds, off the
-    // mixer's own thread, which must never wait on a disk.
+    // The thread that says the counters (with ARM32_STATS) and writes the last game's result every five seconds, and the lines the
+    // mixer's own thread has for the log as they come, off that thread, which must never wait on a disk.
     void look_back();
+    // The lines kept so far (tell), into the log; `l` holds look_lock_, and not while they are written.
+    void write_lines(std::unique_lock<std::mutex>& l);
+    friend void tell(const char* fmt, ...);
 
     std::unique_ptr<Output> output_;
     // The frames of a period for the output as it is now (Output::period).
@@ -431,10 +434,12 @@ private:
     // The output's latency over the whole game (each report adds its stretch), under lock_.
     Latency latency_;
     std::thread thread_;
-    // look_back's thread, and what wakes it when the mixer goes.
+    // look_back's thread, and what wakes it when the mixer goes or has a line for the log.
     std::thread reporter_;
     std::mutex look_lock_;
     std::condition_variable looked_;
+    // The mixer's thread's lines that are not in the log yet, under look_lock_.
+    std::vector<std::string> lines_;
 };
 
 // Where the mixer writes the last game's sound result (Mixer::write_result): the PC client's folder, beside the settings
@@ -449,6 +454,10 @@ constexpr const char* kResultFile = "last-game-sound.txt";
 // Kept for a mixer started later. The levels now.
 void set_levels(const Levels& levels);
 Levels levels();
+
+// A line for the log from the mixer's thread, its output's lines too: kept there for the thread beside it to write, as a log waits for
+// a disk or for who reads it, and a device that has just begun to play does not. From any other thread it is written at once.
+void tell(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // Another taker of the mix, the computer's broadcast (live_mf.cpp): each period on the mixer's thread, before the
 // player's volume, as interleaved stereo floats at the output's rate. It must not block. Null: none.
