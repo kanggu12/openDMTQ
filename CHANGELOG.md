@@ -33,6 +33,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   grade (in Korean, 등급).
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
+- The browser's Back, a phone's too, closes the sheet that is open on an admin page. Before, it left the page.
 - **Start a new season** on the Server page (`./opendmtq delete-data database`; before, **Players, scores and accounts**)
   deletes the players with their records and the site's accounts, and nothing the owner set up. Before, the chats' webhooks,
   the broadcasts' settings and what new players start with went too.

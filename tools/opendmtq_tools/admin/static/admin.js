@@ -36,6 +36,9 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   // Nothing else hears of this press: no question opens, no button says it is busy.
   e.stopPropagation();
+  // One of another step of its sheet: that step is shown first, where the words can be read.
+  const step = wrong.closest('.step'), sheet = step && step.closest('dialog.sheet');
+  if (sheet && sheet.showStep) sheet.showStep(step);
   sayWrong(form, wrong);
 }, true);
 // What is wrong with a field, said in the page's look under it (or above its form), the field marked and focused: for a
@@ -222,12 +225,147 @@ for (const box of document.querySelectorAll('.drop')) {
   button.style.transition = '';
 }
 
+// The question's words in its box: in bold the words up to the first question mark, then what it means under them ("Delete the ticked
+// parts of the server's data? They cannot be brought back but from a backup."); words with no question are all the question. Returns
+// the button that goes ahead.
+function askWords(words) {
+  const ask = document.getElementById('ask'), split = words.match(/^(.*?\?)\s+(\S[\s\S]*)$/);
+  ask.querySelector('.ask-q').textContent = split ? split[1] : words;
+  ask.querySelector('.ask-more').textContent = split ? split[2] : '';
+  ask.querySelector('.ask-also').hidden = true;
+  const no = ask.querySelector('[value=no]');
+  // Its own word again, after a question that had another one for it.
+  no.dataset.word = no.dataset.word || no.textContent;
+  no.textContent = no.dataset.word;
+  return ask.querySelector('[value=yes]');
+}
+
+// The sheets that are open, one over the other. The browser's Back, a phone's too, closes the topmost one and not the page: each has a
+// step of its own in the browser's history while it is open. And what is written in one is not lost by a slip: a form marked
+// data-written that is not as it was when its sheet opened asks before the sheet closes by Escape, its cross, a press beside it or Back,
+// and the browser asks in its own words before the page is left.
+const sheetsUp = (() => {
+  const up = [];
+  // Going back through the history is not done at once; until it is, nothing else is done with it.
+  let going = false, then = [];
+  // How many sheets the browser's place in its history stands for.
+  const kept = () => (history.state && history.state.sheets) || 0;
+  const level = () => {
+    if (going) return;
+    for (let n = kept() + 1; n <= up.length; n++) history.pushState({ ...history.state, sheets: n }, '');
+    if (kept() > up.length) { going = true; history.go(up.length - kept()); return; }
+    for (const work of then.splice(0)) work();
+  };
+  addEventListener('popstate', () => {
+    if (going) { going = false; level(); return; }
+    if (kept() >= up.length) return;
+    const ask = document.getElementById('ask');
+    // A question over the sheet is answered by it: no.
+    if (ask.open) { ask.close('no'); level(); return; }
+    if (leave(up[up.length - 1])) return;
+    level();
+  });
+  // A page that was loaded anew while a sheet was open: without it now.
+  if (kept()) level();
+
+  // What a form says, without what only shows it another way (the language being written, a search).
+  const quiet = ['csrf', 'tongue', 'find', 'seen', 'free'];
+  const says = form => JSON.stringify([...new FormData(form)].filter(([name]) => !quiet.includes(name)).map(([name, v]) => [name, typeof v === 'string' ? v : `${v.name} ${v.size}`]));
+  const was = new WeakMap();
+  const clean = form => was.set(form, says(form));
+  const written = sheet => [...sheet.querySelectorAll('form[data-written]')].some(form => was.has(form) && !form.hidden && was.get(form) !== says(form));
+  // Closes a sheet, or asks first. Returns whether it is closed.
+  const leave = sheet => {
+    if (!written(sheet)) { sheet.close(); return true; }
+    const ask = document.getElementById('ask');
+    if (ask.open) return false;
+    const yes = askWords(ask.dataset.written);
+    ask.querySelector('[value=no]').textContent = ask.dataset.writtenNo;
+    ask.querySelector('.lamp').className = 'lamp wait';
+    yes.className = 'btn';
+    yes.textContent = ask.dataset.writtenYes;
+    yes.disabled = false;
+    ask.querySelector('.ask-type').hidden = true;
+    ask.returnValue = '';
+    ask.onclose = () => { if (ask.returnValue === 'yes') sheet.close(); };
+    ask.showModal();
+    return false;
+  };
+  // The keyboard's place goes back to what opened the sheet; to the same one of a part that came anew meanwhile; else where the page
+  // says it goes on (home).
+  const controls = part => (part ? [...part.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')] : []);
+  const from = new WeakMap();
+  const seen = el => !!el && el.isConnected && !el.disabled && el.getClientRects().length > 0;
+  const home = sheet => {
+    const at = from.get(sheet);
+    if (!at) return;
+    const there = [at.el, controls(document.getElementById(at.part))[at.n], api.home && api.home(sheet)].find(seen);
+    if (there) there.focus({ preventScroll: there === at.el });
+  };
+  const show = (sheet, opener) => {
+    if (!sheet.open) {
+      const part = opener && opener.closest('[data-region][id]');
+      if (opener) from.set(sheet, { el: opener, part: part ? part.id : '', n: part ? controls(part).indexOf(opener) : -1 }); else from.delete(sheet);
+      sheet.showModal();
+    }
+    if (!up.includes(sheet)) up.push(sheet);
+    for (const form of sheet.querySelectorAll('form[data-written]')) clean(form);
+    level();
+    if (sheet.dataset.upReady) return;
+    sheet.dataset.upReady = '1';
+    sheet.addEventListener('keydown', e => {
+      // (A list that is open over a field closes first: its own part stops the key.)
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault();
+      leave(sheet);
+    });
+    // A phone's own way back, which is no key.
+    sheet.addEventListener('cancel', e => {
+      if (e.target !== sheet || !written(sheet)) return;
+      e.preventDefault();
+      leave(sheet);
+    });
+    sheet.addEventListener('close', e => {
+      if (e.target !== sheet) return;
+      up.splice(up.indexOf(sheet), 1);
+      sheet.querySelector('.sheet-said')?.remove();
+      home(sheet);
+      level();
+    });
+  };
+  // A press on the dark beside one closes it, as Escape does: one that began there (words marked past the sheet's edge do not).
+  let pressed = null;
+  document.addEventListener('pointerdown', e => { pressed = e.target; }, true);
+  document.addEventListener('click', e => {
+    const sheet = e.target;
+    if (sheet === pressed && sheet.matches && sheet.matches('dialog.sheet[data-own], dialog.sheet[data-fresh]') && e.clientX < sheet.getBoundingClientRect().left) leave(sheet);
+  });
+  // Kept by the server, or sent the usual way: nothing is lost by going on.
+  let sent = false;
+  document.addEventListener('odq:swapped', e => {
+    const form = e.detail && e.detail.form;
+    for (const sheet of up) for (const one of sheet.querySelectorAll('form[data-written]')) if (!was.has(one) || (one === form && !document.querySelector('[data-wrong][data-form]'))) clean(one);
+  });
+  addEventListener('submit', e => { if (!e.defaultPrevented && e.target.method !== 'dialog') sent = true; });
+  addEventListener('beforeunload', e => { if (!sent && up.some(written)) e.preventDefault(); });
+  addEventListener('pageshow', () => { sent = false; });
+  const api = {
+    show, leave, clean, top: () => [...up].reverse().find(sheet => sheet.open) || null, sent: () => { sent = true; },
+    // What is done once the browser is back at the page's own place in its history; the page is left without a question.
+    after: work => { sent = true; then.push(work); level(); },
+    home: null,
+  };
+  return api;
+})();
+
 // What cannot be undone asks first, in the site's own look: data-ask on the button or its form says what is lost, data-yes
 // names the button that goes ahead. A form that was asked about comes back through here with its answer.
 // What deletes for good asks for a word to be typed as well (data-type on the button, data-type-label its label): the
 // button that goes ahead waits for it, Enter in the field goes ahead once it is right, and the word goes with the form
 // (its confirm field), which the server checks again. A button with data-need asks only once a box of that name is
-// ticked; without one, its form says so (data-need-words) and nothing opens.
+// ticked; without one, its form says so (data-need-words) and nothing opens. What else is lost with it is a line of its own
+// (data-ask-more), and what can be done about that a choice in the same question, on (data-ask-tick): the form's "free", or the
+// field that data-ask-name says. data-ask-names: what is ticked is named in it.
 document.addEventListener('submit', e => {
   const form = e.target, button = e.submitter, ask = document.getElementById('ask');
   if (form.method === 'dialog') return;
@@ -241,19 +379,12 @@ document.addEventListener('submit', e => {
     form.querySelector(`input[name="${need}"]`)?.focus({ preventScroll: true });
     return;
   }
-  // The question in bold, what it means under it: the words up to the first question mark, then the rest ("Delete the
-  // ticked parts of the server's data? They cannot be brought back but from a backup."); words with no question are all
-  // the question.
-  const words = question.replace('{n}', form.querySelectorAll('input[name=sel]:checked').length);
-  const split = words.match(/^(.*?\?)\s+(\S[\s\S]*)$/);
-  ask.querySelector('.ask-q').textContent = split ? split[1] : words;
-  ask.querySelector('.ask-more').textContent = split ? split[2] : '';
+  const yes = askWords(question.replace('{n}', form.querySelectorAll('input[name=sel]:checked').length));
   // What it is about, by the look of the button pressed (or data-tone="danger" where a plain button deletes): red where it
   // removes or stops something, its button the red one; amber for a change, its button the page's main colour.
   const danger = Boolean((button && (button.classList.contains('btn-danger') || button.dataset.tone === 'danger'))
     || form.dataset.tone === 'danger');
   ask.querySelector('.lamp').className = `lamp ${danger ? 'bad' : 'wait'}`;
-  const yes = ask.querySelector('[value=yes]');
   yes.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
   yes.textContent = (button && button.dataset.yes) || form.dataset.yes || yes.dataset.word;
   // The word to type, when there is one; otherwise the field stays hidden and the button ready.
@@ -276,9 +407,18 @@ document.addEventListener('submit', e => {
       if (!yes.disabled) ask.close('yes');
     };
   }
+  const more = (button && button.dataset.askMore) || form.dataset.askMore || '', tick = (button && button.dataset.askTick) || form.dataset.askTick || '';
+  const under = ask.querySelector('.ask-more'), also = ask.querySelector('.ask-also'), tickName = (button && button.dataset.askName) || 'free';
+  const named = button && 'askNames' in button.dataset ? [...form.querySelectorAll(`input[name="${need}"]:checked`)].map(box => box.labels[0].textContent.trim()).join(', ') : '';
+  under.textContent = [named, under.textContent, more].filter(Boolean).join('\n');
+  also.hidden = !tick;
+  also.querySelector('span').textContent = tick;
+  also.querySelector('input').checked = true;
+  form.querySelector(`input[type=hidden][name=${tickName}]`)?.remove();
   ask.returnValue = '';
   ask.onclose = () => {
     if (ask.returnValue !== 'yes') return;
+    if (tick && also.querySelector('input').checked) form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: tickName, value: 'yes' }));
     if (word) {
       const confirm = form.querySelector('input[name=confirm]');
       if (confirm) confirm.value = field.value.trim();
@@ -673,7 +813,10 @@ for (const search of document.querySelectorAll('input[type=search][data-rows]'))
     }
     const count = document.querySelector(search.dataset.count);
     count.textContent = q || wanted.length ? (count.dataset.of || '{shown} / {all}').replace('{shown}', shown).replace('{all}', rows.length) : rows.length;
-    document.querySelector(search.dataset.none).hidden = shown > 0;
+    const none = document.querySelector(search.dataset.none);
+    none.hidden = shown > 0;
+    // Nothing was searched: what there is none of, by what is chosen beside the search.
+    if (none.dataset.of) none.textContent = (!q && JSON.parse(none.dataset.of)[wanted[0]]) || none.dataset.words;
     // No empty table under the message.
     if (search.dataset.scroll) document.querySelector(search.dataset.scroll).hidden = !shown;
     // Who goes by what is shown (the Songs page's ticks) hears of it.
@@ -1078,6 +1221,9 @@ for (const el of document.querySelectorAll('[data-reload]')) setTimeout(() => lo
 // foot), when there was one: at the screen's foot the band stands at the screen's top for this answer instead, where it
 // would have covered that button and what it changed.
 function band(said, pressed) {
+  // With a sheet open over the page: a line of its own over the sheet's foot, beside nothing it could cover.
+  const sheet = sheetsUp.top();
+  if (sheet) { sheetSays(sheet, said); return; }
   const words = document.createElement('span');
   words.className = 'wrap';
   words.append(...said.childNodes);
@@ -1108,6 +1254,21 @@ function band(said, pressed) {
   clearTimeout(stack.leaving);
   stack.leaving = setTimeout(() => stack.remove(), wait);
 }
+// What was done, said in the sheet that stays open: over its buttons, or at its end where it has none. What is above it stays where it is.
+function sheetSays(sheet, said) {
+  let line = sheet.querySelector('.sheet-said');
+  if (!line) {
+    line = document.createElement('div');
+    line.className = 'sheet-said';
+    const foot = sheet.querySelector(':scope > .sheet-foot, :scope > form > .sheet-foot');
+    if (foot) foot.before(line); else sheet.append(line);
+  }
+  line.append(said);
+  const lines = line.querySelectorAll('.flash');
+  clearTimeout(line.leaving);
+  line.leaving = setTimeout(() => { for (const one of line.querySelectorAll('.flash')) one.remove(); if (!line.childElementCount) line.remove(); },
+    ([...lines].every(m => m.classList.contains('ok')) ? 5000 : 15000) + 2000 * (lines.length - 1));
+}
 // The band shown, or shown again, on the top of the page's top layer: over whatever opened there before it (a question).
 function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
   if (!stack || !stack.popover) return;
@@ -1128,6 +1289,7 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
   // itself, a good one sooner.
   const say = (doc, pressed) => {
     for (const old of document.querySelectorAll('.flash[data-said]')) old.remove();
+    // What was undone, or can be (goals.js), is said in a line of its own.
     for (const m of doc.querySelectorAll('.flash[data-said]')) band(document.importNode(m, true), pressed);
   };
   // The parts that changed, put in place; the focus kept on the same control of a part that was replaced.
@@ -1159,6 +1321,9 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const all = part ? [...part.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')] : [];
       const next = all[refocus[1]] || all[0];
       if (next) next.focus({ preventScroll: true });
+      // That control is gone with what it changed (everything is unlocked): in a sheet, on with the first one at its foot.
+      const sheet = part && part.closest('dialog[open]');
+      if (sheet && !sheet.contains(document.activeElement)) ([...sheet.querySelectorAll('.sheet-foot button, .sheet-foot a[href]')].find(b => b.checkVisibility() && !b.disabled) || sheet.querySelector('.sheet-close')).focus({ preventScroll: true });
     }
   };
   document.addEventListener('submit', async e => {
@@ -1206,22 +1371,24 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     const load = doc.querySelector('[data-load]');
     if (load) {
       if (back) sessionStorage.setItem('odq-back', back);
+      sheetsUp.sent();
       location.assign(new URL(load.dataset.load, location.href).href);
       return;
     }
     // A job to follow, or another page: that page, as it would have come.
-    if (doc.querySelector('[data-job]') || there.pathname !== location.pathname) { location.assign(there.href); return; }
+    if (doc.querySelector('[data-job]') || there.pathname !== location.pathname) { sheetsUp.sent(); location.assign(there.href); return; }
     // An answer without any of the parts this changes in place (the service's own error page, or a list now empty): the
     // page as it would have come.
     if (!doc.querySelector('[data-region][id]')) { document.open(); document.write(html); document.close(); window.odqChanges = (window.odqChanges || 0) + 1; return; }
     // Where the button pressed stands (the page does not move, and its new self stands there too).
     const pressed = button && button.isConnected ? button.getBoundingClientRect() : null;
     swap(doc);
+    // The page's own parts that follow what changed (the Settings card's sheets) hear of it, with the form that was sent and the answer.
+    document.dispatchEvent(new CustomEvent('odq:swapped', { detail: { form, doc } }));
+    // Said once the sheet that is done with is closed: on the page then, and in the one that stays open.
     say(doc, pressed);
     // How many changes the page has made in place: the pages' tests wait for the next one.
     window.odqChanges = (window.odqChanges || 0) + 1;
-    // The page's own parts that follow what changed (the Settings card's sheets) hear of it, with the form that was sent.
-    document.dispatchEvent(new CustomEvent('odq:swapped', { detail: { form } }));
   });
   // A trial sign-in made in a window of its own: back on this page, its tile says what came of it.
   let away = false;
@@ -1322,7 +1489,6 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
   document.querySelector('.set-tile.moved')?.scrollIntoView({ block: 'nearest' });
   // Code to copy: the page's one copy button (data-copy with no element named copies the code in its own box).
   if (!sheets.length) return;
-  let opener = null;
   for (const sheet of sheets) setUp(sheet);
   // A tile's button: its sheet, at the page it was left on (or its first). A sheet the address names (its link followed
   // before this script ran) opens too, as does the database's while a move it started runs (its stages).
@@ -1332,7 +1498,6 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
     const sheet = document.getElementById(a.dataset.sheet);
     if (!sheet || !sheet.openSheet) return;
     e.preventDefault();
-    opener = a;
     // Some buttons name the step they are about (a service's secret to type again: data-at).
     sheet.openSheet(a.dataset.at, a);
   });
@@ -1451,7 +1616,7 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const room = list.getBoundingClientRect().right - parseFloat(getComputedStyle(list).paddingRight);
       const past = el => el && el.getBoundingClientRect().right > room + 1;
       const squeezed = () => past(shown[shown.length - 1])
-        || shown.some(li => [...li.children].some(part => part.getBoundingClientRect().right > li.getBoundingClientRect().right + 1));
+        || shown.some(li => [...li.querySelectorAll('.n, .name')].some(part => part.getBoundingClientRect().right > li.getBoundingClientRect().right + 1));
       if (squeezed()) list.classList.add('tight');
       if (squeezed()) list.classList.add('tighter');
     };
@@ -1595,14 +1760,25 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
       const i = steps.indexOf(at);
       if (i > 0) show(steps[i - 1]);
     });
-    sheet.querySelector('[data-close]').addEventListener('click', () => sheet.close());
-    sheet.addEventListener('close', () => {
+    sheet.querySelector('[data-close]').addEventListener('click', () => sheetsUp.leave(sheet));
+    // A field's step, shown for what is said at the field (a form sent from another step).
+    sheet.showStep = page => { if (page !== at && onPath(page)) show(page); };
+    // The steps' names, where they are keys (data-fresh): back to any, and ahead as Next goes, past steps that hold what they need.
+    if (list) list.addEventListener('click', e => {
+      const li = e.target.closest('button') && e.target.closest('li');
+      const to = li && pages.find(p => p.dataset.page === li.dataset.for);
+      if (!to || to === at) return;
+      const steps = route(), short = steps.slice(steps.indexOf(at), steps.indexOf(to)).find(page => [...page.querySelectorAll('input, select, textarea')].some(f => f.willValidate && !f.validity.valid));
+      if (short && short !== at) show(short);
+      if (short) valid(short); else show(to);
+    });
+    sheet.addEventListener('close', e => {
+      if (e.target !== sheet) return;
       leave(null);
-      // The address without the sheet's name, and the keyboard's place back on the button that opened it.
-      if (location.hash === `#${sheet.id}`) history.replaceState(null, '', location.pathname + location.search);
-      if (opener && opener.isConnected) opener.focus();
+      // The address without the sheet's name.
+      if (location.hash === `#${sheet.id}`) history.replaceState(history.state, '', location.pathname + location.search);
       // What its steps kept on their way has a tile of its own, which the page shows once it comes anew.
-      if (sheet.querySelector('[data-draft] input')) location.assign(location.pathname);
+      if (sheet.querySelector('[data-draft] input')) sheetsUp.after(() => location.assign(location.pathname));
     });
     // A step asked for on the way (Give certificates): on the path from now, and shown.
     sheet.addEventListener('click', e => {
@@ -1874,7 +2050,9 @@ function bandOnTop(stack = document.querySelector('.bar > .said-stack')) {
         }
         at = null;
       }
-      if (!sheet.open) sheet.showModal();
+      // One that is filled anew each time (a quest, a mail) begins at its first step each time.
+      if ('fresh' in sheet.dataset && !sheet.open) at = null;
+      sheetsUp.show(sheet, from);
       // The step asked for, with the change it belongs to chosen on the first page.
       const asked = where && pages.find(p => p.dataset.page === where);
       const flow = asked && sheet.querySelector(`input[data-flow][value="${asked.dataset.path}"]`);

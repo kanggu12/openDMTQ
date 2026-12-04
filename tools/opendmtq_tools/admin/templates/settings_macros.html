@@ -15,6 +15,7 @@
     <symbol id="set-ico-swap" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4"/><path d="M20 16H7M11 12l-4 4 4 4"/></symbol>
     <symbol id="set-ico-key" viewBox="0 0 24 24"><path d="M4 14l3-3h4l3 3-3 3H7z"/><path d="M14 14h7M18 14v3"/></symbol>
     <symbol id="set-ico-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="set-ico-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
     <symbol id="set-ico-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="set-ico-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/></symbol>
     <symbol id="set-ico-upload" viewBox="0 0 24 24"><path d="M5 15v5h14v-5"/><path d="M12 15V4M8 8l4-4 4 4"/></symbol>
@@ -42,7 +43,8 @@
 {% macro copy(text, block=False) %}<div class="copy-box">{% if block %}<pre>{{ text|placeholders }}</pre>{% else %}<code class="line">{{ text|placeholders }}</code>{% endif %}<button type="button" class="btn btn-sm" data-copy data-done="{{ t('copy.done') }}" data-fail="{{ t('copy.failed') }}">{{ t('set.copy') }}</button></div>{% endmacro %}
 {% macro head(id, title) %}<div class="sheet-head"><h2 id="{{ id }}-title">{{ title }}</h2><button type="button" class="sheet-close" data-close aria-label="{{ t('set.close') }}">{{ icon('close') }}</button></div>{% endmacro %}
 {% macro foot() %}<div class="sheet-foot"><button type="button" class="btn" data-back>{{ t('set.back') }}</button><span class="grow"></span><button type="button" class="btn btn-primary" data-next>{{ t('set.next') }}</button></div>{% endmacro %}
-{% macro steps(pages) %}<ol class="sheet-steps">{% for key, name in pages %}<li data-for="{{ key }}"><span class="n">{{ loop.index }}</span><span class="name">{{ name }}</span></li>{% endfor %}</ol>{% endmacro %}
+{# keys: each step's name takes there, in a sheet whose steps can be filled in any order (data-fresh). #}
+{% macro steps(pages, keys=False) %}<ol class="sheet-steps">{% for key, name in pages %}<li data-for="{{ key }}">{% if keys %}<button type="button">{% endif %}<span class="n">{{ loop.index }}</span><span class="name">{{ name }}</span>{% if keys %}</button>{% endif %}</li>{% endfor %}</ol>{% endmacro %}
 {% set tls_facts = {'off': t('db.tls_off'), 'prefer': t('db.tls_prefer'), 'on': t('db.tls_on'), 'verify': t('db.tls_verify')} %}
 {% set db_tls = [('off', t('db.tls_pill_off')), ('prefer', t('db.tls_pill_prefer')), ('on', t('db.tls_pill_on')), ('verify', t('db.tls_pill_verify'))] %}
 {% set db_checks = [t('db.check_reach'), t('db.check_tls'), t('db.check_login'), t('db.check_version'), t('db.check_data')] %}

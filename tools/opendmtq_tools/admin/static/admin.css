@@ -801,7 +801,7 @@ table.sortable :is(th.r, th.rank)[data-sort]::after { position: absolute; margin
 .ask > .lamp { grid-column: 1; grid-row: 1; margin-top: calc((1lh - 9px) / 2); font-size: var(--t-lg); line-height: 1.4; }
 .ask p { grid-column: 2; grid-row: 1; margin: 0; overflow-wrap: anywhere; }
 .ask-q { display: block; color: #fff; font-size: var(--t-lg); font-weight: 700; line-height: 1.4; text-wrap: pretty; }
-.ask-more { display: block; margin-top: 8px; color: var(--ash); font-size: var(--t-md); line-height: 1.55; text-wrap: pretty; }
+.ask-more { display: block; white-space: pre-line; margin-top: 8px; color: var(--ash); font-size: var(--t-md); line-height: 1.55; text-wrap: pretty; }
 .ask-more:empty { display: none; }
 .ask > .ask-type, .ask > .btn-line { grid-column: 2; }
 .ask .btn-line { justify-content: flex-end; margin-top: 24px; }
@@ -999,6 +999,9 @@ table.data-parts .runtime { font-weight: 400; }
    section's ring (the pages' own field). */
 .ask-type { display: grid; gap: 8px; margin-top: 18px; font-size: var(--t-sm); color: var(--ash); }
 .ask-type[hidden] { display: none; }
+.ask > .ask-also { display: flex; align-items: center; gap: 10px; grid-column: 2; min-height: 28px; margin: 13px 0 -3px; font-size: var(--t-md); font-weight: 600; color: #fff; cursor: pointer; }
+.ask-also input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.ask > .ask-also[hidden] { display: none; }
 .ask-type b { color: #fff; font-family: var(--mono); }
 .ask-type .input { width: 100%; font: 600 var(--t-md)/1 var(--mono); color: #fff; }
 .ask .btn[disabled] { opacity: 0.42; cursor: not-allowed; }
@@ -1362,9 +1365,17 @@ dialog.sheet:target:not([open]) { display: flex; flex-direction: column; z-index
 .sheet-close .ico { width: 18px; height: 18px; stroke-width: 2.2; }
 /* Where the change is among its steps: each a number (a check once done) and its name, the one now in the section's
    colour; joined by a line that fills as they are done. On a narrow sheet only the step now keeps its name. */
+/* What was just done, in a sheet that stays open (admin.js: sheetSays): a line of its own over the sheet's foot. */
+.sheet-said { flex: none; max-height: 40%; overflow: auto; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); }
+.sheet-said .flash { margin: 0; padding: 11px 24px; border-width: 0 0 0 3px; border-radius: 0; }
 .sheet-steps { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 24px 16px; list-style: none; counter-reset: step; box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07); }
 .sheet-steps li { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ash); font-size: var(--t-sm); font-weight: 600; white-space: nowrap; }
 .sheet-steps li[hidden] { display: none; }
+/* A step's name that takes there. */
+.sheet-steps li > button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 34px; margin: -4px 0; padding: 0; border: 0; color: inherit; background: none; font: inherit; white-space: inherit; text-align: left; cursor: pointer; }
+.sheet-steps li > button:hover .name { color: #fff; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.sheet-steps li.is-now > button { cursor: default; }
+.sheet-steps li.is-now > button:hover .name { text-decoration: none; }
 .sheet-steps li + li::before { content: ""; flex: none; width: 18px; height: 2px; margin-right: 0; background: #3a434d; }
 .sheet-steps li.joined::before { background: var(--accent); }
 .sheet-steps li.first::before { content: none; }

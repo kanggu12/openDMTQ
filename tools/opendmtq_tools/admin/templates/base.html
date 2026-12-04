@@ -76,10 +76,13 @@
    means under it, the word to type in a sunk field where one is asked, and the buttons at its foot, the one that goes ahead
    last (on a phone each across the dialog's text, that one on top). Its words are one paragraph, the question and the rest
    each on its own line; the lamp comes after them, drawn in its column before them. #}
-<dialog id="ask" class="ask" aria-labelledby="ask-q">
+{# data-written: the question before a sheet with something written in it closes (admin.js: sheetsUp). #}
+<dialog id="ask" class="ask" aria-labelledby="ask-q" data-written="{{ tp('sheet.written') }}" data-written-no="{{ tp('sheet.written_no') }}" data-written-yes="{{ tp('sheet.written_yes') }}">
   <p><b class="ask-q" id="ask-q"></b><span class="ask-more"></span></p>
   <span class="lamp bad" aria-hidden="true"></span>
   {# For what deletes for good: the word to type, which the button that goes ahead waits for (data-type on the button). #}
+  {# What goes with it, chosen in the same question (data-ask-tick on the button): sent as the form's "free". #}
+  <label class="ask-also" hidden><input type="checkbox" checked><span></span></label>
   <label class="ask-type" hidden><span></span><input class="input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
   <form method="dialog" class="btn-line"><button class="btn" value="no">{{ t('btn.cancel') }}</button><button class="btn btn-danger" value="yes" data-word="{{ t('btn.continue') }}">{{ t('btn.continue') }}</button></form>
 </dialog>
