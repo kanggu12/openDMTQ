@@ -176,9 +176,10 @@ one consistent read while the server goes on. A restore takes a backup of any re
 tables, and loads it into whichever database the server uses now, keeping what a restore keeps on SQLite: today's API
 tokens, accounts, webhooks, sign-in services, the game's sign-ins, broadcast switches and settings
 ([backups](install.md#backups-and-a-new-computer)). A database with nothing of its own yet (no account, player or
-play: a new PC, the new database of a move by backup and restore) keeps the backup's, with any API token or sign-in
-service made on it since, and the backup's webhooks where it has none. `./opendmtq backup` and `./opendmtq restore` do it on the server PC, on any database, with Docker
-Compose in the tools container.
+play) keeps the backup's accounts, services and game sign-ins. Where nobody ever was (a new PC, the new database of a move by
+backup and restore) it keeps the backup's API tokens, webhooks and broadcast settings too, with any API token or sign-in service
+made on it since. An API token that was revoked on the server stays revoked whatever is restored. `./opendmtq backup` and `./opendmtq restore` do it on the server PC, on any database, with Docker
+Compose in the tools container. A damaged SQLite file has [its own way back](troubleshooting.md#restoring).
 
 ## The tables and their version
 

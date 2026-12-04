@@ -36,7 +36,7 @@ if HAVE_FLASK:
     from opendmtq_tools.admin import api, api_routes, setup, tokens
     # The Settings card's modules, whose handlers are in the route table (api.py imports them where it names them).
     from opendmtq_tools.admin import settings as settings_card  # noqa: F401
-    from opendmtq_tools import shared
+    from opendmtq_tools import server_data, shared
     from opendmtq_tools.signin import handoff, ldap, links, owner, providers, trial
     from opendmtq_tools.signin.errors import SignInError
     from opendmtq_tools.signin.mapping import Person
@@ -513,7 +513,7 @@ def port_free_host(inst):
 def moved_off_80(inst):
     """A server that moved off port 80 at its first start with this version a moment ago, as cli/opendmtq_cli/env.py
     note_move_off_80 notes it: its notice open."""
-    from opendmtq_tools import shared
+    from opendmtq_tools import server_data, shared
     # Kept in the database as the start's migrations keep it (ServerState's port_moved).
     with admin.core.db() as con:
         shared.put_value(con, "port_moved", {"from": 80, "to": 8791, "address": HOST, "at": int(time.time()), "said": ["start"]})
@@ -1894,6 +1894,29 @@ class JobTest(unittest.TestCase):
             self.assertEqual(seen, [["after", "helper", "owner"]])
             self.assertEqual(inst.ask("GET", "/status", token="reader").get_json()["error"]["code"], "bad_token")
             self.assertEqual(inst.ask("GET", "/status", token=made["secret"]).status_code, 200)
+
+    def test_a_token_revoked_since_stays_revoked_after_the_players_were_deleted(self):
+        # ADM-663: the owner revokes a token, starts the season over (the players, scores and accounts deleted), and restores a backup of
+        # before: that token opened the API again.
+        with Server() as inst:
+            self.assertEqual(inst.ask("DELETE", f"/tokens/{Server.names['token:reader']}").status_code, 200)
+            # Another one by way of its account, which goes with it.
+            self.assertEqual(inst.ask("DELETE", "/accounts/helper").status_code, 200)
+            with mock.patch.dict(os.environ, {"OPENDMTQ_DB": admin.core.DB, "DATABASE_URL": ""}):
+                self.assertEqual(server_data.delete(server_data.Layout(), ["database"], say=lambda line: None), {"database": True})
+            # An older server's, which has no highest number kept, is as a new one: what was ended is known all the same.
+            for numbers in (True, False):
+                with self.subTest(numbers):
+                    if not numbers:
+                        with sqlite3.connect(admin.core.DB) as con:
+                            for statement in ("DELETE FROM MemberNumber", "DELETE FROM Member", "DELETE FROM Play", "DELETE FROM SiteUser", "DELETE FROM SignIn"):
+                                con.execute(statement)
+                    r = inst.ask("POST", f"/backups/{Server.names['backup']}/restore")
+                    done = wait_job(inst, r.get_json()["job"]["id"])
+                    self.assertEqual(done["state"], "done", done)
+                    self.assertEqual([t["name"] for t in inst.ask("GET", "/tokens").get_json()["items"]], ["owner"])
+                    for name in ("reader", "helper"):
+                        self.assertEqual(inst.ask("GET", "/status", token=name).get_json()["error"]["code"], "bad_token")
 
     def test_a_restore_keeps_todays_accounts(self):
         # An account deleted since the backup stays deleted, a password made since stays the one that works, an account

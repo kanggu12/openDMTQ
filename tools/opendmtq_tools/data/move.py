@@ -47,6 +47,9 @@ CHECK_UDID = "opendmtq-check"
 # ServerState's row that a restore takes from the backup (the site's notice); every other row stays today's.
 BACKUP_STATE = ("notice",)
 
+# What the names of its rows for the API tokens that were ended begin with, the token's id after it (shared.py).
+TOKEN_ENDED = "token_ended:"
+
 # The dump's first line: what it is and which schema it is of (2: the server's secrets by their digests, SECRET_COLUMNS).
 DUMP_FORMAT = 2
 
@@ -456,6 +459,16 @@ def has_plays(db):
     return False
 
 
+def anyone_was_here(db):
+    """True when a player's number was ever handed out but to the server's own check: a server whose players were all deleted (a season
+    started over) is no new one."""
+    try:
+        check = db.value("SELECT MAX(id) FROM Member WHERE udid = ?", (CHECK_UDID,))
+    except DbError:
+        check = None
+    return numbers_handed_out(db) > int(check or 0)
+
+
 def numbers_handed_out(db):
     """The highest player number db shows was handed out (account.php's odq_numbers_seen: MemberNumber, Member's ids,
     the numbers sign-ins and site accounts name), 0 for none; a table or a column it does not have counts as nothing."""
@@ -511,8 +524,9 @@ def read_kept(live):
     """What of the live server a restored database keeps, read from live (admin/backups.py's rules): the API's tokens, the
     sign-in providers, the accounts (None when there is none of the server's own: the backup's then stay) with whose person
     each is at a provider, the accounts that first sign-ins made where it has no other (only_signed_in()), the webhooks,
-    whether the server has nothing of its own yet (no account, player or play: it keeps the backup's webhooks where it has none,
-    its API tokens, sign-in providers, game sign-ins and broadcast switches and settings then), the game's sign-ins in their order,
+    whether the server has nobody (no account, player or play: it takes the backup's sign-in providers and game sign-ins then) and
+    whether nobody ever was there (a new one, which takes the backup's webhooks where it has none, its API tokens and its broadcast
+    switches and settings too: where a season was started over, those are the owner's of today), the game's sign-ins in their order,
     the broadcast switches and settings, ServerState's rows but the notice, the highest player number handed out, the change
     number, and every table a backup leaves out (the keys, the sessions: a restore signs nobody out)."""
     tokens = table_rows(live, "ApiToken")
@@ -521,6 +535,9 @@ def read_kept(live):
     hooks = table_rows(live, "Webhook")
     private = {t.name: table_rows(live, t.name) for t in schema_of(live).tables
                if not t.backup and t.name not in schema_module.PROCESS_TABLES and t.on(live.dialect)}
+    # Webhooks say nothing of that: they stay where the players and their records were deleted, and a new server's owner may
+    # add one before the restore.
+    empty = accounts is None and not has_players(live) and not has_plays(live)
     return {
         "tokens": tokens,
         "providers": table_rows(live, "IdentityProvider"),
@@ -528,9 +545,8 @@ def read_kept(live):
         "signed_in": [] if accounts else there,
         "links": table_rows(live, "IdentityLink"),
         "webhooks": hooks,
-        # Webhooks say nothing of that: they stay where the players and their records were deleted, and a new server's owner may
-        # add one before the restore.
-        "empty": accounts is None and not has_players(live) and not has_plays(live),
+        "empty": empty,
+        "new": empty and not anyone_was_here(live),
         "sign_ins": table_rows(live, "SignIn", order="rowid" if live.dialect == "sqlite" else live.q("rowid")),
         "switches": table_rows(live, "LiveSwitch"),
         "settings": table_rows(live, "LiveSetting"),
@@ -543,18 +559,19 @@ def read_kept(live):
 
 # What a damaged live database (set aside) leaves to keep: nothing; the backup's accounts, webhooks, tokens, sign-in
 # providers, sign-ins and broadcast switches then stay.
-KEPT_NOTHING = {"tokens": [], "providers": [], "accounts": None, "signed_in": [], "links": [], "webhooks": [], "empty": True, "sign_ins": [],
+KEPT_NOTHING = {"tokens": [], "providers": [], "accounts": None, "signed_in": [], "links": [], "webhooks": [], "empty": True, "new": True, "sign_ins": [],
                 "switches": [], "settings": [], "state": [], "number": 0, "stamp": 0, "private": {}}
 
 
 def put_tokens(db, kept):
     """The API's tokens today's, and only them: an old backup brings back no token revoked since and ends none made since.
-    A server with nothing of its own yet (a new PC, the new database of a move by backup and restore, a damaged one set
+    A new server (a new PC, the new database of a move by backup and restore, a damaged one set
     aside) keeps the backup's, with any made here since beside them (the one a restore through the API was asked with):
-    else the owner's tokens would be lost by the move."""
-    if kept["empty"]:
-        made_here = {r["id"] for r in kept["tokens"]}
-        put_rows(db, "ApiToken", [r for r in table_rows(db, "ApiToken") if r["id"] not in made_here] + kept["tokens"])
+    else the owner's tokens would be lost by the move. But for those that were ended here, which stay so."""
+    if kept["new"]:
+        ended = {r["name"][len(TOKEN_ENDED):] for r in kept["state"] if r["name"].startswith(TOKEN_ENDED)}
+        not_theirs = {r["id"] for r in kept["tokens"]} | ended
+        put_rows(db, "ApiToken", [r for r in table_rows(db, "ApiToken") if r["id"] not in not_theirs] + kept["tokens"])
         return
     put_rows(db, "ApiToken", kept["tokens"])
 
@@ -695,9 +712,9 @@ def unread_secrets(db):
 
 
 def put_webhooks(db, kept):
-    """The webhooks today's (a webhook deleted since posts nothing more), or the backup's on a server with nothing of
-    its own yet, no webhook either; the loop's memory and queue gone either way, so that nothing restored is sent again."""
-    if kept["webhooks"] or not kept["empty"]:
+    """The webhooks today's (a webhook deleted since posts nothing more), or the backup's on a new server with no webhook
+    either; the loop's memory and queue gone either way, so that nothing restored is sent again."""
+    if kept["webhooks"] or not kept["new"]:
         put_rows(db, "Webhook", kept["webhooks"])
     for name in ("WebhookMessage", "WebhookState", "WebhookTop"):
         db.execute(f"DELETE FROM {db.q(name)}")
@@ -725,10 +742,10 @@ def put_numbers(db, kept):
 
 def put_live(db, kept):
     """Who is shown live, and the broadcasts' settings, today's: an old backup starts nobody broadcasting and never turns
-    broadcasts on. A server with nothing of its own yet keeps the backup's switches and settings: they are its own then (a
+    broadcasts on. A new server keeps the backup's switches and settings: they are its own then (a
     move by a backup and its restore). What such a server holds of them is no choice of anyone's: the settings' first
     rows its pages write at their first look (broadcasts off), no switch without a player."""
-    if not kept["empty"]:
+    if not kept["new"]:
         put_rows(db, "LiveSwitch", kept["switches"])
         put_rows(db, "LiveSetting", kept["settings"])
 

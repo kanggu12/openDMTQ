@@ -58,12 +58,13 @@ tokens. A new password for the account leaves its tokens as they are. A token re
 
 A restore, on the Backups page, through `POST /backups/{backup}/restore` and with `./opendmtq restore`, leaves the
 tokens as they are now: a token revoked since the backup stays revoked, and one made since keeps working. It leaves the
-accounts as they are now too, so each token goes on following its account. A server with nothing of its own yet (no
-webhook, account, player or play: a new PC, or the new database of a move by a backup and its restore) takes the
-backup's tokens instead, beside any made on it since, so the owner's tokens go on working after such a move; one with
-no account yet (people who only signed in through a service have none of their own there) takes the backup's accounts.
-The owner's tokens follow the password in `.env`. Where the live database was too damaged to copy and was set aside, the
-backup's tokens and accounts are the ones that stay. The job's log says what of the backup's accounts and sign-in
+accounts as they are now too, so each token goes on following its account. A server nobody was ever on (a new PC, or the
+new database of a move by a backup and its restore) takes the backup's tokens instead, beside any made on it, so the
+owner's tokens go on working after such a move. Those revoked on that server stay revoked there too. A server whose
+players, scores and accounts were deleted is no new one: its tokens stay as they are. One with no account yet (people
+who only signed in through a service have none of their own there) takes the backup's accounts. The owner's tokens
+follow the password in `.env`. Where the live database was damaged and was set aside, the backup's tokens and accounts
+are the ones that stay, also a token revoked since. The job's log says what of the backup's accounts and sign-in
 services did not come, and which services need their secret entered again.
 
 The token is looked at first, and a token that works is never held back. A wrong one counts as a failed sign-in of the

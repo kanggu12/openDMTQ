@@ -83,6 +83,24 @@ def put_value(db, name, kept):
                (name, text, int(time.time())))
 
 
+# The API tokens that were ended on this server, a row each by the token's id: what a backup brings back of them stays ended, also on a
+# server with nothing else of its own (data/move.py put_tokens()). Kept through a deletion of the players and a restore, as the rest of
+# ServerState.
+TOKEN_ENDED = "token_ended:"
+
+
+def end_tokens(db, ids):
+    """API tokens ended for good, in the caller's transaction."""
+    for one in ids:
+        db.execute("DELETE FROM ApiToken WHERE id = ?", (one,))
+        put_value(db, TOKEN_ENDED + one, 1)
+
+
+def end_tokens_of(db, account):
+    """Those an account made, as end_tokens()."""
+    end_tokens(db, [r[0] for r in db.rows("SELECT id FROM ApiToken WHERE owner = 0 AND admin = ?", (account,))])
+
+
 def drop_value(db, name):
     """No value under name any more: True when there was one (its row gone by this call, not by another's)."""
     db.execute("DELETE FROM ServerState WHERE name = ?", (name,))

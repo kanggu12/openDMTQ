@@ -41,6 +41,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   `dmtq.db3` that was copied or put aside alone lacked it; the guide's way back to the release before moves them together now.
 - An update with Docker takes away the images it replaced, and `uninstall` every image built or downloaded for the server. Before, each
   release left about a gigabyte behind, and each start built images of the same programs that nothing used.
+- An API token that was revoked stays revoked. Before, it worked again when the players, scores and accounts were deleted and a
+  backup from before was restored.
 - Every command of `./opendmtq` and `OpenDMTQ.exe` says the same before the setup (what to run first), and every one that needs
   Docker the same where Docker is missing, does not run or may not be used by this user. Before, many ended in a Python error, or
   named an image that could not be built.

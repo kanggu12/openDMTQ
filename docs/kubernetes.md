@@ -188,7 +188,7 @@ it:
 2. `helm upgrade` with the database's values, as in the install above (`--reuse-values --set database.driver=postgres
    --set database.host=192.168.1.20 --set database.existingSecret=opendmtq-db`).
 3. On the **Backups** page of the release on its new database, restore that backup (the backups' folder is on the data
-   volume, which both keep). The new database has nothing of its own yet (no webhook, account, player or play), so the
+   volume, which both keep). The new database has nothing of its own yet (no account, player or play), so the
    restore keeps the backup's accounts, webhooks, API tokens, broadcast switches and settings and the game's sign-ins:
    the owner's tokens go on working, and the players' games need not sign in again.
 4. With [sign-in services](sign-in.md): enter each one's client secret or password again on the **Sign-in** page. The

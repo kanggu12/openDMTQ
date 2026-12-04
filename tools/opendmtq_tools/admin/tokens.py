@@ -12,6 +12,7 @@ import time
 
 from flask import session
 
+from .. import shared
 from . import auth, core
 from .core import DB_ERRORS, Refused, changed, db, t
 
@@ -123,14 +124,14 @@ def revoke(token_id):
         row = con.execute("SELECT name FROM ApiToken WHERE id = ?", (str(token_id),)).fetchone()
         if not row:
             raise Refused(404, "token_not_found", t("tok.gone"))
-        con.execute("DELETE FROM ApiToken WHERE id = ?", (str(token_id),))
+        shared.end_tokens(con, [str(token_id)])
     changed("accounts_page:revoke", row["name"])
     return row["name"]
 
 
 def drop_for(con, name):
     """An account's tokens, gone with the account (in the same transaction): the ID may be given to someone else later."""
-    con.execute("DELETE FROM ApiToken WHERE owner = 0 AND admin = ?", (name,))
+    shared.end_tokens_of(con, name)
 
 
 def check(sent):

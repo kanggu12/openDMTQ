@@ -1371,9 +1371,10 @@ restore brings the backup's file to the release's tables by the SQLite path ever
 --snapshot`), then swaps it in on SQLite, or loads it into the database server in one transaction under the `restore`
 guard; either way today's tokens, accounts, webhooks, sign-in services, sign-ins, broadcast switches and settings and
 the tables a backup leaves out (the keys, the sessions) stay. A database with nothing of its own yet (no account,
-player or play: a new PC, the new database of a move by backup and restore) keeps the backup's tokens, accounts,
-services, sign-ins, switches and settings instead, with any token or service made on it since beside them, and the
-backup's webhooks where it has none. A service's secret that came from a server with another key cannot be read: it is asked for again. A move is a
+player or play) keeps the backup's accounts, services and sign-ins instead, with any service made on it beside them. One
+where no player's number was ever handed out (a new PC, the new database of a move by backup and restore) keeps the backup's
+tokens, switches and settings too, and its webhooks where it has none. A token that was revoked leaves its id in `ServerState`
+(`token_ended:<id>`), so that no backup brings it back. A service's secret that came from a server with another key cannot be read: it is asked for again. A move is a
 snapshot of every table, a load into the new database, and the two databases' canonical dumps compared byte for byte
 (`move.dump`: every table in its key's order, each row as JSON of its schema's types).
 

@@ -15,6 +15,7 @@ import time
 import unittest
 from unittest import mock
 
+from opendmtq_tools import shared
 from opendmtq_tools.data import db as dbm
 from opendmtq_tools.data import move
 from opendmtq_tools.data import settings as st
@@ -858,6 +859,56 @@ class KeepRules(FreshDatabases):
         restored.write("restore", lambda tx: move.put_kept(tx, kept))
         self.assertEqual([tuple(r) for r in restored.rows("SELECT id, name FROM ApiToken ORDER BY id")],
                          [("t0", "old"), ("t9", "move")])
+
+    def test_a_token_revoked_here_stays_revoked(self):
+        # DB-214: on a server with nothing of its own but that the owner ended the backup's token here, the backup's other tokens come and that
+        # one does not; nor does a second restore bring it.
+        restored = dbm.Database.connect(sqlite_settings(self.folder, "revoked.db3"), "test", schema=self.schema, create=True)
+        self.addCleanup(restored.close)
+        make_schema(restored, self.schema)
+        keep_fixture(self._scratch(), restored)
+        restored.execute("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t5', 'other', 'read', 'h5', 'admin', 1, 1)")
+        self.lite.execute("INSERT INTO ApiToken (id, name, scope, hash, admin, owner, created_at) VALUES ('t0', 'old', 'write', 'h0', 'Ann', 0, 1)")
+        self.lite.write("revoke", lambda tx: shared.end_tokens(tx, ["t0"]))
+        self.assertEqual(self.lite.value("SELECT COUNT(*) FROM ApiToken"), 0)
+        kept = move.read_kept(self.lite)
+        self.assertTrue(kept["new"])
+        restored.write("restore", lambda tx: move.put_kept(tx, kept))
+        self.assertEqual([r[0] for r in restored.rows("SELECT id FROM ApiToken")], ["t5"])
+        # What says so is the server's from then on.
+        self.assertEqual(restored.value("SELECT value FROM ServerState WHERE name = 'token_ended:t0'"), "1")
+
+    def test_a_server_whose_season_was_started_over_is_no_new_one(self):
+        # DB-214: its players, plays and accounts deleted, it has nobody: the backup's accounts come, as the way to have them again, but its API
+        # tokens, webhooks and broadcasts are the owner's of today, those that are no more among them.
+        server = {"a number handed out": "INSERT INTO MemberNumber (last) VALUES (50)",
+                  "a player's phone, its number in text": "INSERT INTO SignIn (access, puid, at, key, guid) VALUES ('s', 'p', 1, 'k', 12)"}
+        for what, statement in server.items():
+            with self.subTest(what):
+                live = dbm.Database.connect(sqlite_settings(self.folder, f"live {len(what)}.db3"), "test", schema=self.schema, create=True)
+                self.addCleanup(live.close)
+                make_schema(live, self.schema)
+                restored = dbm.Database.connect(sqlite_settings(self.folder, f"season {len(what)}.db3"), "test", schema=self.schema, create=True)
+                self.addCleanup(restored.close)
+                make_schema(restored, self.schema)
+                keep_fixture(self._scratch(), restored)
+                live.execute(statement)
+                live.execute("INSERT INTO LiveSetting (name, value) VALUES ('on', '0')")
+                kept = move.read_kept(live)
+                self.assertEqual((kept["empty"], kept["new"]), (True, False))
+                restored.write("restore", lambda tx: move.put_kept(tx, kept))
+                self.assertEqual([r[0] for r in restored.rows("SELECT name FROM SiteUser ORDER BY name")], ["Ann", "bob"])
+                for table in ("ApiToken", "Webhook", "LiveSwitch"):
+                    self.assertEqual(restored.value(f"SELECT COUNT(*) FROM {table}"), 0, table)
+                self.assertEqual(restored.value("SELECT value FROM LiveSetting WHERE name = 'on'"), "0")
+
+    def test_the_servers_own_check_makes_no_server_an_old_one(self):
+        # The health check's account is a player's row with the first number: a server nobody ever played on takes everything of the backup.
+        self.lite.execute("INSERT INTO Member (id, nickname, guid, puid, udid) VALUES (1, '', '1', 'p', ?)", (move.CHECK_UDID,))
+        self.lite.execute("INSERT INTO MemberNumber (last) VALUES (1)")
+        self.assertFalse(move.anyone_was_here(self.lite))
+        self.lite.execute("UPDATE MemberNumber SET last = 2")
+        self.assertTrue(move.anyone_was_here(self.lite))
 
     def test_a_new_server_keeps_a_provider_set_up_on_it_beside_the_backups(self):
         # DB-185: an owner who set up a sign-in provider on the new server before the restore signs in through it after;

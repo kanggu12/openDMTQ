@@ -22,6 +22,7 @@ import secrets
 import time
 import unicodedata
 
+from .. import shared
 from . import links
 from .errors import SignInError
 
@@ -274,7 +275,7 @@ def _linked(tx, provider, person, account, role, door, owner):
         had, admin = admin and (until is None or until > now or by == provider.id), role == "admin"
         if admin and not had:
             # What was made under rights that someone had to this account before is not to work again by these.
-            tx.execute("DELETE FROM ApiToken WHERE owner = 0 AND admin = ?", (name,))
+            shared.end_tokens_of(tx, name)
         tx.execute("UPDATE SiteUser SET admin = ?, admin_by = ?, admin_until = ? WHERE name = ?",
                    (int(admin), provider.id if admin else "", now + RIGHTS_LAST if admin else None, name))
     elif until is not None and (until <= now or by != provider.id):
@@ -285,7 +286,7 @@ def _linked(tx, provider, person, account, role, door, owner):
         # gave them their admin rights. An account with a password of its own keeps it, as that way in is not the provider's.
         if is_external(kept):
             tx.execute("UPDATE SiteUser SET pass = ? WHERE name = ?", (external_pass(), name))
-            tx.execute("DELETE FROM ApiToken WHERE owner = 0 AND admin = ?", (name,))
+            shared.end_tokens_of(tx, name)
         return "rules_refuse"
     if off:
         return "account_off"
