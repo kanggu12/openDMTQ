@@ -354,6 +354,9 @@ int main() {
         b->write(quarter.data(), 2400);
         b->write(loud.data(), 2400);
         a->write(loud.data(), 2400);
+        // The mixer's first period, made before either plays, is in and holds it at the shut output: on a busy machine its thread
+        // starts late, and that period would have the one stream that plays already.
+        for (int k = 0; k < 400 && cap->taken().empty(); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         a->play();
         b->play();
         cap->open();
@@ -411,6 +414,8 @@ int main() {
         l.effects = 50;
         l.music = 0;
         mixer.set_levels(l);
+        // The mixer held at the shut output first, as above: both streams then start in one period.
+        for (int k = 0; k < 400 && cap->taken().empty(); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         fmod->play();
         track->play();
         cap->open();
