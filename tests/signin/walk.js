@@ -243,7 +243,10 @@ const at_client = async change => {
     const someone = await look_up('hara');
     check('one person is looked up by their ID', someone.includes('hara'), someone);
     // Closed here and gone on with from its tile: after the check it passed.
-    await Promise.all([owner.waitForNavigation({ waitUntil: 'networkidle0', timeout: LONG }).catch(() => {}), owner.click(`${S} [data-close]`)]);
+    // (A page of its own comes, not only the step back in the history that a sheet makes as it closes.)
+    await owner.evaluate(() => { window.asItWas = true; });
+    await owner.click(`${S} [data-close]`);
+    await owner.waitForFunction(() => !window.asItWas && document.readyState === 'complete', { timeout: LONG }).catch(() => {});
     check('closed before its end, it is a tile that says so', (await tiles()).join().endsWith(':unfinished'), await tiles());
     await owner.$$eval('.set-tile[data-state=unfinished] [data-sheet]', all => all[0].click());
     await pause(400);

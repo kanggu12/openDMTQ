@@ -137,7 +137,14 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
     };
     const pick = async value => { await page.$eval(`dialog.sheet[open] input[value="${value}"]`, f => f.closest('.pick-card').scrollIntoView({ block: 'center' })); await page.click(`dialog.sheet[open] .pick-card:has(input[value="${value}"]) b`); await pause(120); };
     // What loads the page anew, done and waited for.
-    const anew = async work => { await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), work()]); await pause(250); };
+    // The page come anew after it: a page of its own, not a step back in the history, which a sheet makes as it closes.
+    const anew = async work => {
+      await page.evaluate(() => { window.asItWas = true; });
+      await work();
+      await page.waitForFunction(() => !window.asItWas && document.readyState === 'complete', { timeout: 20000 });
+      await page.waitForNetworkIdle({ idleTime: 300 }).catch(() => {});
+      await pause(250);
+    };
     // The open sheet's one main button.
     const mainButton = async () => (await page.evaluateHandle(() => [...document.querySelectorAll('dialog.sheet[open] .btn-primary')].find(b => b.getClientRects().length))).asElement();
     // Each tile's state, in their order.
