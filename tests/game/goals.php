@@ -11,6 +11,12 @@
 $app = getenv('OPENDMTQ_APP') ?: '/opt/opendmtq';
 require_once "$app/game/src/goals.php";
 [$_, $path, $base] = $argv;
+// A quest's days are the server's: the entrypoint gives its PHP the zone TZ names, and this runs by docker exec without that setting (as
+// moved.php and signin.php do).
+$zone = getenv('TZ');
+if ($zone && in_array($zone, timezone_identifiers_list(), true)) {
+    date_default_timezone_set($zone);
+}
 
 // One line per check, as protocol.py prints them; the count of failures decides the exit status.
 $failures = 0;
@@ -507,6 +513,15 @@ check('GAME-320 one whose row is damaged stands aside', call('game.getOwnQuestLi
 foreach (['Quest', 'PlayerQuest', 'PlayLock', 'PlayerOpen'] as $table) {
     $db->run("DELETE FROM $table");
 }
+$db->run("DELETE FROM GameSetting WHERE name LIKE 'quest_%'");
+
+// A week's quest with days of its own within the week: today alone.
+$now = time();
+$own = quest('weekly', 0, [['what' => 'play', 'count' => 1]], [['type' => 'max', 'value' => 1]]);
+$db->run('UPDATE Quest SET from_at = ?, until_at = ? WHERE id = ?', [$now - 60, $now + 60, $own]);
+$own = call('game.getOwnQuestList', [9571])['period_quest'];
+check('GAME-320 one that begins or ends within its round says its own days', $own['start_date'] === date('Ymd', $now - 60) . '000000' && $own['end_date'] === date('Ymd', $now + 59) . '235959', $own);
+$db->run('DELETE FROM Quest');
 $db->run("DELETE FROM GameSetting WHERE name LIKE 'quest_%'");
 
 // ------------------------------------------------------------------ GAME-321: mails

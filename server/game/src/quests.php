@@ -148,12 +148,13 @@ function odq_quest_reply(string $place, array $now): array
     // A round's days, the first and the last that is whole: a week from Monday 05:00 ends on a Sunday.
     $round = $now['round'] > 0 ? odq_quest_lines()[$place]['round'] ?? null : null;
     $shown = odq_quest_detail(count($quest['goals']), $round !== null, $words['text']);
-    // Noon of the day before the next round's: its own day whatever the clocks did.
-    $last = $round === null ? 0 : $round['until'] - 3600 * (int)date('G', $round['until']) - 43200;
+    // Noon of the day before the next round's: its own day whatever the clocks did. The quest's own days where they are fewer.
+    $last = $round === null ? 0 : min($round['until'] - 3600 * (int)date('G', $round['until']) - 43200, ($quest['until_at'] ?? PHP_INT_MAX) - 1);
+    $first = $round === null ? 0 : max($round['from'], $quest['from_at'] ?? 0);
     return ['quest_order' => $place === 'level' ? max(1, min(99, (int)($quest['level'] ?? 1))) : $now['at'] + 1, 'quest_id' => $id, 'quest_type' => 'P',
             'quest_name' => odq_both($words['name']),
             'description' => $shown['text'] ? odq_both($words['text']) : '',
-            'start_date' => $shown['dates'] ? date('Ymd', $round['from']) . '000000' : null,
+            'start_date' => $shown['dates'] ? date('Ymd', $first) . '000000' : null,
             'end_date' => $shown['dates'] ? date('Ymd', $last) . '235959' : null,
             'quest_complete_yn' => $now['done'] ? 'Y' : 'N', 'own_quest_missions' => $missions, 'quest_rewards' => $rewards];
 }
