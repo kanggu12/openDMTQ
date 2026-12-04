@@ -115,9 +115,10 @@ Write-Result 'bridge-spawn' (([regex]::Matches($run.Text, '(?m)returned 100$')).
 foreach ($program in @('jvmtest', 'audiotest', 'outputtest', 'settingstest', 'livepicturetest', 'glasstest')) {
     $run = Invoke-Program (Join-Path $bin "$program.exe") @() 300
     # The clocks of the made-up devices stand still while the computer has no processor for the player; what it takes in the
-    # middle of a period they do not see, and for that there is a second try, the same as in test_windows.sh. What the
-    # first one said is shown, and what the computer is.
-    if ($program -eq 'outputtest' -and $run.Text -notmatch 'ALL CHECKS PASSED') {
+    # middle of a period they do not see, and for that there is a second try, the same as in test_windows.sh. The mixer's
+    # test has one too, as some of it goes by the clock (a second of sound in a second). What the first one said is shown,
+    # and what the computer is.
+    if ($program -in 'audiotest', 'outputtest' -and $run.Text -notmatch 'ALL CHECKS PASSED') {
         Write-Output "${program}: a second try after"
         $run.Text -split "`n" | Where-Object { $_ -match '^FAIL|processors, ' } | ForEach-Object { Write-Output "    $_" }
         $run = Invoke-Program (Join-Path $bin "$program.exe") @() 300

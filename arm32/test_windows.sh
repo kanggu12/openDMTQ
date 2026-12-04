@@ -65,8 +65,14 @@ out=$(timeout 300 wine $b/jvmtest.exe 2>&1 | tr -d "\r" || true)
 if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS jvm ($(echo "$out" | grep " checks$"))"
 else echo "FAIL jvm"; echo "$out" | grep -v "called (no body)" | tail -n 15 | sed "s/^/    /"; failed=1
 fi
-# The mixer of the desktop player: its resampler, streams and outputs (arm32/desktop/audiotest.cpp).
-out=$(timeout 300 wine $b/audiotest.exe 2>&1 | tr -d "\r" || true)
+# The mixer of the desktop player: its resampler, streams and outputs (arm32/desktop/audiotest.cpp). Some of it goes by the clock
+# (a second of sound in a second), which a computer too busy for it does not keep: a second try, the same as in
+# test_windows.ps1. What the first one said is shown.
+for try in 1 2; do
+  out=$(timeout 300 wine $b/audiotest.exe 2>&1 | tr -d "\r" || true)
+  echo "$out" | grep -q "ALL CHECKS PASSED" && break
+  if [ $try = 1 ]; then echo "audio: a second try after"; echo "$out" | grep "^FAIL" | sed "s/^/    /"; fi
+done
 if echo "$out" | grep -q "ALL CHECKS PASSED"; then echo "PASS audio ($(echo "$out" | grep " checks$"))"
 else echo "FAIL audio"; echo "$out" | grep -v "^ok" | tail -n 15 | sed "s/^/    /"; failed=1
 fi

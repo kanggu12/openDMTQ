@@ -125,6 +125,19 @@ private:
     std::vector<float> frames_;
 };
 
+// What an output got of two streams, once it has the last of both: `length` frames of each. A stream counts a period as the mixer takes
+// it, before the output has it, and on a busy computer the mixer's thread may stand between the two: the sound is there as a whole
+// when there is silence behind it.
+std::vector<float> all_of(Capture* out, const Stream& a, const Stream& b, std::uint64_t length) {
+    for (int k = 0; k < 2000; ++k) {
+        const bool mixed = a.played() >= length && b.played() >= length;
+        std::vector<float> got = out->taken();
+        if (mixed && !got.empty() && got.back() == 0.0f) return got;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return out->taken();
+}
+
 // An output as WASAPI reports itself for the last game's result: shared, a 10 ms engine period, 22 ms buffered, and
 // latencies of 17, 18 and 22 ms measured (its clock's); a period's time a write, as a device keeps it.
 class Measured : public Output {
@@ -232,8 +245,13 @@ int main() {
         auto s = mixer.open(48000, 2, Encoding::F32, 100, "blocking");
         std::vector<float> data(300 * kChannels, 0.25f);
         std::atomic<std::size_t> taken{0};
+        // Until a thread that writes is in its wait: the buffer is full. A busy computer may take longer to begin it than any fixed time.
+        const auto full = [](const Stream& of) {
+            for (int k = 0; k < 2000 && of.written() < 100; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        };
         std::thread writer([&] { taken = s->write(data.data(), 300); });
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        full(*s);
         std::snprintf(what, sizeof what, "a write of 300 frames into a buffer of 100 waits: %zu frames in", static_cast<std::size_t>(s->written()));
         check(taken.load() == 0 && s->written() == 100, what);
         // Playing: the mixer takes a period at a time, and the rest goes in.
@@ -242,8 +260,9 @@ int main() {
         check(taken.load() == 300, "once the stream plays, the write takes all 300");
         // A stop lets a waiting write go with what it got in.
         auto t = mixer.open(48000, 2, Encoding::F32, 100, "stopped");
+        // (A stop before the write would leave it waiting for the next one.)
         std::thread second([&] { taken = t->write(data.data(), 300); });
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        full(*t);
         t->stop();
         second.join();
         std::snprintf(what, sizeof what, "a stop lets a waiting write go: %zu frames taken (want 100)", taken.load());
@@ -361,9 +380,7 @@ int main() {
         a->play();
         b->play();
         cap->open();
-        // Until both have been mixed whole.
-        for (int k = 0; k < 400 && (a->played() < 4800 || b->played() < 4800); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        std::vector<float> got = cap->taken();
+        const std::vector<float> got = all_of(cap, *a, *b, 4800);
         // Somewhere in the first half both quarters, in the second both loud ones.
         std::size_t halves = 0, clipped = 0, over = 0;
         for (std::size_t n = 0; n < got.size(); ++n) {
@@ -420,8 +437,7 @@ int main() {
         fmod->play();
         track->play();
         cap->open();
-        for (int k = 0; k < 400 && (fmod->played() < 10800 || track->played() < 10800); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        std::vector<float> got = cap->taken();
+        const std::vector<float> got = all_of(cap, *fmod, *track, 10800);
         // Master 50 % is 0.25 of amplitude; effects 50 % another 0.25 on Unity's stream: 0.5 x 0.25 x 0.25; the track
         // 0.5 x 0.25 (its music share is OpenAL's own, not the mixer's).
         std::size_t unity = 0, game = 0;
@@ -686,8 +702,9 @@ int main() {
     }
 
     // A wait for another thread's word that ends when it is to (mixer.h, Bell): 3 ms are not the 16 of Windows' timer, and a word in
-    // between ends it at once.
-    {
+    // between ends it at once. On a thread as the mixer's is, one for sound: another may wait for its turn behind busy programs.
+    std::thread([&] {
+        hurry_this_thread();
         Bell bell;
         std::vector<double> over;
         for (int i = 0; i < 21; ++i) {
@@ -707,7 +724,7 @@ int main() {
         char what[240];
         std::snprintf(what, sizeof what, "a wait of 3 ms ends %.2f ms after its time in the middle (want under 1.5), and one of 5 s at the word 20 ms later (%.0f ms)", over[10], rung);
         check(over[10] >= -0.05 && over[10] < 1.5 && rung < 1000, what);
-    }
+    }).join();
 
     // Whether a device was left without sound (mixer.h, Supply), from when it is seen to take its periods and from what it holds.
     {
