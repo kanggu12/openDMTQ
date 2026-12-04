@@ -824,8 +824,9 @@ between the game and the device is this much:
 - **Room first, then the mix**: the mixer waits until the device has room for its period and mixes it then, so a sound
   started meanwhile is in it. A device held alone with buffers of three milliseconds has no time for that after its event:
   there the next buffer is mixed as soon as the last is in, as before.
-- **Its periods are the device's**: whole buffers with the device alone, the short ones of Windows' low-latency mode, else
-  5 ms. They change with the device when Windows' output does in a song: a low-latency buffer holds hardly more than two of
+- **Its periods are the device's**: whole buffers with the device alone, the short ones of Windows' low-latency mode, else the
+  largest whole part of the audio engine's period that is 5 ms or less (3.3 ms on a device at 44.1 kHz, whose engine takes 441
+  frames at a time: with 220 the delay went up and down by 5 ms every two seconds). They change with the device when Windows' output does in a song: a low-latency buffer holds hardly more than two of
   its own periods, and room for a longer one is there only when it is nearly empty.
 
 The game judges a hit by its song's clock less 100 ms, which it allows for a phone's delay whatever the person set, and less

@@ -302,8 +302,9 @@ public:
     // The latency measured so far (Latency), and from now on only from here: each report says its own stretch.
     virtual Latency take_latency() { return {}; }
     // The frames the output takes at a time, which the mixer then makes a period of (0: the mixer's own 5 ms): a device
-    // held alone plays whole buffers of its own size, and one in its low-latency mode holds hardly more than two of its short
-    // periods. Asked before each period, as the output may have gone over to another device.
+    // held alone plays whole buffers of its own size, one in its low-latency mode holds hardly more than two of its short
+    // periods, and one shared otherwise takes its sound in periods that 5 ms need not be a part of. Asked before each
+    // period, as the output may have gone over to another device.
     virtual std::size_t period() const { return 0; }
     // Waits until the output has room for the next `frames`, before they are mixed: frames mixed earlier would only wait
     // for that room themselves, and a sound the game starts meanwhile would have to wait behind them. Then what the output

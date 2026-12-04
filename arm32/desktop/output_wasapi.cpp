@@ -503,13 +503,23 @@ private:
             return fail("the device refuses stereo floats");
         }
         format_ = Format{};
-        period_ = 0;
         mode_ = "shared";
         mode_key_ = "shared";
         // The audio engine's own period for the device: what its sound is made in, shared.
         REFERENCE_TIME engine = 0, least = 0;
         period_ms_ = SUCCEEDED(client_->GetDevicePeriod(&engine, &least)) && engine > 0 ? static_cast<double>(engine) / 1e4 : 0.0;
+        period_ = part_of(static_cast<std::size_t>(std::llround(period_ms_.load() * rate_ / 1000)), static_cast<std::size_t>(rate_) * Mixer::kPeriodMs / 1000);
         return ready();
+    }
+    // The mixer's period for an engine that takes `engine` frames at a time: a whole part of that, `most` frames at the most (0
+    // for an engine that says none). Then the buffer is as full after each of the engine's periods as after the last. At
+    // 44,100 Hz the engine takes 441, and 220 at a time left the buffer a frame emptier each time until a third 220 fitted:
+    // the sound came out up to 5 ms sooner or later, over and over, and the device had 7 ms in hand at the least in place of 10.
+    static std::size_t part_of(std::size_t engine, std::size_t most) {
+        for (std::size_t parts = 1; parts <= engine && parts <= 16; ++parts) {
+            if (engine % parts == 0 && engine / parts <= most) return engine / parts;
+        }
+        return 0;
     }
     // The device alone, in the first format it takes at the mixer's rate, with the period the buffer setting asks for.
     bool start_alone(int buffer) {

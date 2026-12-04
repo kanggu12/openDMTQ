@@ -52,21 +52,26 @@ struct Device {
     const char* const what;
     const int rate, standard, shortest;
     const bool alone;
-    // Its buffers alone: the shortest and the usual, in frames.
-    const int alone_shortest = 144, alone_standard = 480;
+    // Its shortest buffer alone, in frames; the usual one is the engine's period.
+    const int alone_shortest = 144;
     // Another program has it alone now.
     std::atomic<bool> in_use{false};
     // What it was asked for that a real one refuses (a write past its buffer, half a buffer alone).
     std::atomic<int> refused{0};
     // Its periods, those that found too little, and the moments these came in: several in a row are one to who listens.
     std::atomic<int> periods{0}, short_periods{0}, moments{0};
-    // What it played, the left side, silence where nothing was there.
+    // The periods its own clock was late for by half of one and more, on a computer too busy for the test's threads: the player
+    // may take those for gaps, as a real device's that comes that late is one.
+    std::atomic<int> late{0};
+    // What it played, the left side, silence where nothing was there, and what it had left after each period.
     std::mutex lock;
     std::vector<float> played;
+    std::vector<std::size_t> left;
     void forget() {
         std::lock_guard<std::mutex> l(lock);
         played.clear();
-        periods = short_periods = moments = 0;
+        left.clear();
+        periods = short_periods = moments = late = 0;
     }
 };
 
@@ -158,7 +163,7 @@ struct Client final : Counted<IAudioClient3> {
         return device.alone && w->wBitsPerSample == 16 && static_cast<int>(w->nSamplesPerSec) == device.rate ? S_OK : AUDCLNT_E_UNSUPPORTED_FORMAT;
     }
     HRESULT STDMETHODCALLTYPE GetDevicePeriod(REFERENCE_TIME* standard, REFERENCE_TIME* shortest) override {
-        *standard = 10000000LL * device.alone_standard / device.rate;
+        *standard = 10000000LL * device.standard / device.rate;
         *shortest = 10000000LL * device.alone_shortest / device.rate;
         return S_OK;
     }
@@ -206,6 +211,7 @@ struct Client final : Counted<IAudioClient3> {
             // A sleep is as exact as the system's timer: the last of the wait is awake.
             while (due - Clock::now() > std::chrono::milliseconds(2)) wait_ms(1);
             while (Clock::now() < due) std::this_thread::yield();
+            if (Clock::now() - due > std::chrono::nanoseconds(500000000LL * period / rate)) ++device.late;
             {
                 std::lock_guard<std::mutex> l(lock);
                 if (over) return;
@@ -217,7 +223,12 @@ struct Client final : Counted<IAudioClient3> {
                     device.played.resize(device.played.size() + static_cast<std::size_t>(period) - got, 0.0f);
                 }
                 in.erase(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(got));
-                position += static_cast<std::uint64_t>(period);
+                {
+                    std::lock_guard<std::mutex> d(device.lock);
+                    device.left.push_back(in.size());
+                }
+                // Alone its clock goes on over what was not there; a shared stream's stands still with the stream.
+                position += alone ? static_cast<std::uint64_t>(period) : got;
                 ++device.periods;
                 if (lacking) ++device.short_periods;
                 if (lacking && !was_short) ++device.moments;
@@ -371,6 +382,15 @@ int breaks(Device& d, int rate) {
     return found;
 }
 
+// What a device had left after a period, in milliseconds: the least but for one period in ten, which a busy computer may have.
+double in_hand_ms(Device& d, int rate) {
+    std::lock_guard<std::mutex> l(d.lock);
+    if (d.left.empty()) return 0;
+    std::vector<std::size_t> left = d.left;
+    std::nth_element(left.begin(), left.begin() + static_cast<std::ptrdiff_t>(left.size() / 10), left.end());
+    return 1000.0 * static_cast<double>(left[left.size() / 10]) / rate;
+}
+
 // How fast the tone went by in what a device played, 1 for as fast as the game made it: from the time twenty of its waves took,
 // the one in the middle of all such times, so that a break leaves it as it is.
 double speed(Device& d, int rate) {
@@ -426,13 +446,14 @@ int main(int argc, char** argv) {
     const auto part = [&](const char* name) { return argc < 2 || std::strcmp(argv[1], name) == 0; };
 
     // Each way of having a device: what comes out is whole, and the player counts the gaps there are. On a computer too busy for
-    // its devices there are some: so the count is held against the device's own, which is what it is for.
+    // its devices there are some: so the count is held against the device's own, which is what it is for, with one more or less at
+    // the ends of the time looked at.
     struct Way {
         Device* device;
         int buffer;
         const char* mode;
     };
-    for (const Way& way : {Way{&g_plain, 1, "shared"}, Way{&g_plain, 2, "shared"}, Way{&g_plain, 0, "shared"}, Way{&g_low, 0, "shared-low"},
+    for (const Way& way : {Way{&g_plain, 1, "shared"}, Way{&g_plain, 2, "shared"}, Way{&g_plain, 0, "shared"}, Way{&g_cd, 1, "shared"}, Way{&g_low, 0, "shared-low"},
                            Way{&g_alone, 0, "exclusive"}, Way{&g_alone, 1, "exclusive"}, Way{&g_alone, 2, "exclusive"}}) {
         if (!part("ways")) break;
         g_default = way.device;
@@ -448,12 +469,14 @@ int main(int argc, char** argv) {
             way.device->forget();
             wait_ms(2000);
             const std::string result = mixer.result();
-            const int gaps = number(result, "gaps") - began_gaps, moments = way.device->moments.load();
-            std::snprintf(what, sizeof what, "%s, buffer %d, for 2 s: %d of its %d periods short, %d breaks in what it played, %d gaps counted (%d and %d at its beginning), %s ms out",
-                          way.device->what, way.buffer, way.device->short_periods.load(), way.device->periods.load(), breaks(*way.device, 48000), gaps,
+            const int gaps = number(result, "gaps") - began_gaps, moments = way.device->moments.load(), late = way.device->late.load(), rate = way.device->rate;
+            // Shared, a period of the device's own is there when it has taken one, at every one of them.
+            const double in_hand = in_hand_ms(*way.device, rate), want = way.device == &g_alone || way.device == &g_low ? 0 : 1000.0 * way.device->standard / rate - 0.05;
+            std::snprintf(what, sizeof what, "%s, buffer %d, for 2 s: %d of its %d periods short, %.1f ms in hand after one, %d breaks in what it played, %d gaps counted (%d by the device, %d of its periods late; %d and %d at its beginning), %s ms out",
+                          way.device->what, way.buffer, way.device->short_periods.load(), way.device->periods.load(), in_hand, breaks(*way.device, rate), gaps, moments, late,
                           began_gaps, began, word(result, "latency_ms").c_str());
-            check(word(result, "mode") == way.mode && way.device->refused == 0 && std::abs(gaps - moments) <= 1 + moments / 4 &&
-                      way.device->short_periods.load() <= way.device->periods.load() / 20,
+            check(word(result, "mode") == way.mode && way.device->refused == 0 && gaps >= moments - moments / 4 - 1 && gaps <= moments + late + 1 &&
+                      way.device->short_periods.load() <= way.device->periods.load() / 20 && in_hand >= want,
                   what);
             // The mixer kept away three times for longer than any buffer lasts: three gaps more, whatever the device is had as.
             const int before = number(mixer.result(), "gaps");
@@ -462,9 +485,9 @@ int main(int argc, char** argv) {
                 g_hold_ms = 130;
                 wait_ms(400);
             }
-            const int more = number(mixer.result(), "gaps") - before, there = way.device->moments.load(), heard = breaks(*way.device, 48000);
-            std::snprintf(what, sizeof what, "the mixer away from it three times: %d gaps more, %d by the device, %d places where what it played breaks off or begins (want 3, or one more; 6)", more, there, heard);
-            check(more >= 3 && more <= 4 && std::abs(there - more) <= 1 && heard >= 3, what);
+            const int more = number(mixer.result(), "gaps") - before, there = way.device->moments.load(), slow = way.device->late.load(), heard = breaks(*way.device, rate);
+            std::snprintf(what, sizeof what, "the mixer away from it three times: %d gaps more, %d by the device, %d places where what it played breaks off or begins (want 3, 3 and 6, or a few more on a busy computer)", more, there, heard);
+            check(more >= 3 && more <= there + slow + 1 && there >= 3 && heard >= 3, what);
         }
         set_mix_tap(nullptr);
     }
@@ -529,17 +552,20 @@ int main(int argc, char** argv) {
             }
         };
         ask_for(0.003, 2000);
-        const int under_way = breaks(*d, d->rate), dry_under_way = d->moments.load();
+        // A moment without sound has a beginning and an end, whether the device or the game's own thread was too late for it.
+        const auto there = [&](std::uint64_t before) { return 2 * (d->moments.load() + static_cast<int>(game.stream().underruns() - before)); };
+        const std::uint64_t at_first = game.stream().underruns();
+        const int under_way = breaks(*d, d->rate), dry_under_way = there(0);
         d->forget();
         ask_for(0.003, 1000);
         const double faster = speed(*d, d->rate);
         // The song is left: nobody says a speed any more, and the menus' music has its own again after a second and the way back.
         wait_ms(3000);
-        const int back = breaks(*d, d->rate), dry_back = d->moments.load();
+        const int back = breaks(*d, d->rate), dry_back = there(at_first);
         d->forget();
         wait_ms(1000);
         const double after = speed(*d, d->rate);
-        std::snprintf(what, sizeof what, "%s: the music goes by at %.5f, at %.5f when asked for 3 thousandths more, and at %.5f once nobody asks; %d and %d breaks on the way, %d and %d by the device",
+        std::snprintf(what, sizeof what, "%s: the music goes by at %.5f, at %.5f when asked for 3 thousandths more, and at %.5f once nobody asks; %d and %d breaks on the way, %d and %d at the most by the device's and the game's short periods",
                       d->what, as_it_is, faster, after, under_way, back, dry_under_way, dry_back);
         check(std::fabs(as_it_is - 1) < 1e-4 && std::fabs(faster - 1.003) < 1e-4 && std::fabs(after - 1) < 1e-4 && under_way <= dry_under_way && back <= dry_back, what);
     }
