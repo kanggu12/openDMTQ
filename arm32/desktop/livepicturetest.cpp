@@ -1,5 +1,6 @@
 // How a broadcast's picture is made from the game's frame (live_picture.h), by itself on Windows with ANGLE's DLLs beside it, in
-// a context as the game's: the graphics card's planes against the same sums done here.
+// a context as the game's: the graphics card's planes against the same sums done here. How long the card takes for a picture, by
+// which the maker picks its way, is given here: on a computer without a card the processor draws, a hundred times as slowly.
 //
 //   livepicturetest                                  drawn frames: the checks below, and what the work takes the card
 //   livepicturetest <frame> <w> <h> <w> <h> <out>    a frame's RGBA bytes from a file, top row first, made NV12 of the second
@@ -14,17 +15,44 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <vector>
 
-// What the picture's making asks of the player.
-namespace arm32 {
-void* gl_proc(const char* name) {
+namespace {
+
+// The driver's own function of this name.
+void* driver(const char* name) {
     static const HMODULE lib = LoadLibraryW(L"libGLESv2.dll");
     static const auto get = reinterpret_cast<void* (*)(const char*)>(reinterpret_cast<void*>(GetProcAddress(LoadLibraryW(L"libEGL.dll"), "eglGetProcAddress")));
     void* p = lib ? reinterpret_cast<void*>(GetProcAddress(lib, name)) : nullptr;
     return p ? p : get ? get(name) : nullptr;
+}
+
+// What the maker hears the card took for a picture, in milliseconds. None at all: it makes them the better way, however slow
+// the computer is. Less than nothing: the card's own time.
+double g_card_ms = 0;
+// Between the maker and the driver: whether a picture's time is there yet, and the time.
+void GL_APIENTRY time_there(GLuint query, GLenum what, GLuint* there) {
+    static const auto own = reinterpret_cast<PFNGLGETQUERYOBJECTUIVEXTPROC>(driver("glGetQueryObjectuivEXT"));
+    if (g_card_ms < 0) own(query, what, there);
+    else *there = 1;
+}
+void GL_APIENTRY time_taken(GLuint query, GLenum what, GLuint64* ns) {
+    static const auto own = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(driver("glGetQueryObjectui64vEXT"));
+    if (g_card_ms < 0) own(query, what, ns);
+    else *ns = static_cast<GLuint64>(g_card_ms * 1e6);
+}
+
+}  // namespace
+
+// What the picture's making asks of the player.
+namespace arm32 {
+void* gl_proc(const char* name) {
+    if (!std::strcmp(name, "glGetQueryObjectuivEXT")) return reinterpret_cast<void*>(&time_there);
+    if (!std::strcmp(name, "glGetQueryObjectui64vEXT")) return reinterpret_cast<void*>(&time_taken);
+    return driver(name);
 }
 void log(const char* format, ...) {
     va_list a;
@@ -153,8 +181,8 @@ Bytes expected(const Bytes& rgba, int sw, int sh, int w, int h) {
     return out;
 }
 
-// The frame through the graphics card, its rows as the game's are there: the last one first.
-Bytes made(PictureMaker& maker, const Bytes& rgba, int sw, int sh, int w, int h, double* ms, int fps = 1) {
+// The frame through the graphics card, its rows as the game's are there: the last one first. `ms`: what a picture takes.
+Bytes made(PictureMaker& maker, const Bytes& rgba, int sw, int sh, int w, int h, double* ms) {
     GLFN(PFNGLGENTEXTURESPROC, glGenTextures);
     GLFN(PFNGLBINDTEXTUREPROC, glBindTexture);
     GLFN(PFNGLTEXIMAGE2DPROC, glTexImage2D);
@@ -178,17 +206,17 @@ Bytes made(PictureMaker& maker, const Bytes& rgba, int sw, int sh, int w, int h,
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     PicturePlanes planes;
     Bytes out(at(w, 0, h) * 3 / 2);
-    if (planes.make(sw, sh, w, h, fps)) {
+    if (planes.make(sw, sh, w, h, 30)) {
         planes.draw(maker, framebuffer);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, planes.luma_framebuffer());
         glReadPixels(0, 0, w / 4, h, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
         glBindFramebuffer(GL_READ_FRAMEBUFFER, planes.chroma_framebuffer());
         glReadPixels(0, 0, w / 4, h / 2, GL_RGBA, GL_UNSIGNED_BYTE, out.data() + at(w, 0, h));
-        // What it takes the card: many, one after another, with nothing between them.
+        // What it takes the card: many, one after another, with nothing between them. Ten are enough of a slow one.
         if (ms) {
             const double began = now_ms();
             int rounds = 0;
-            for (; rounds < 200 || (rounds < 1000 && now_ms() - began < 300); rounds += 10) {
+            for (; rounds < 10 || (rounds < 1000 && now_ms() - began < 300); rounds += 10) {
                 for (int i = 0; i < 10; ++i) planes.draw(maker, framebuffer);
                 glFinish();
             }
@@ -199,6 +227,51 @@ Bytes made(PictureMaker& maker, const Bytes& rgba, int sw, int sh, int w, int h,
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteTextures(1, &texture);
     return out;
+}
+
+// A broadcast's first `most` pictures from a small frame, so many a second, with `took` the time heard at the nth: after how
+// many of them the maker goes over to the quick way, 0 if it does not. From there on the card has nothing to do, and the way is
+// to stay the quick one: less than 0 if it does not.
+template <typename Took>
+int quick_after(PictureMaker& maker, int fps, int most, Took took) {
+    GLFN(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers);
+    GLFN(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer);
+    GLFN(PFNGLGENTEXTURESPROC, glGenTextures);
+    GLFN(PFNGLBINDTEXTUREPROC, glBindTexture);
+    GLFN(PFNGLTEXSTORAGE2DPROC, glTexStorage2D);
+    GLFN(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D);
+    GLFN(PFNGLDELETETEXTURESPROC, glDeleteTextures);
+    GLFN(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers);
+    GLFN(PFNGLFINISHPROC, glFinish);
+    GLuint texture = 0, framebuffer = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 192, 108);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    // Nothing known of the card yet, as in a context that is new.
+    maker.timer = {};
+    maker.looked_ms = 0, maker.looked = 0, maker.slow = 0;
+    PicturePlanes::set_quick(false);
+    PicturePlanes planes;
+    int after = 0;
+    if (planes.make(192, 108, 128, 72, fps)) {
+        for (int n = 1; n <= most; ++n) {
+            g_card_ms = after ? 0 : took(n);
+            planes.draw(maker, framebuffer);
+            if (!after && PicturePlanes::quick()) after = n;
+            // The card done with them, as it is between a game's frames: its own times are there when they are asked for.
+            if (n % 10 == 0) glFinish();
+        }
+    }
+    const bool stayed = !after || PicturePlanes::quick();
+    planes.end();
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    g_card_ms = 0;
+    PicturePlanes::set_quick(false);
+    return stayed ? after : -after;
 }
 
 }  // namespace
@@ -284,27 +357,42 @@ int main(int argc, char** argv) {
         low = std::min(low, light), high = std::max(high, light);
     }
     check(low > 40 && high < low * 1.35, "a thin line is as bright wherever it stands (" + std::to_string(std::lround(low)) + " to " + std::to_string(std::lround(high)) + ")");
-    // Never so many a second that this card could not: the better way all along, above. And so many that none could: the
-    // quick one, from some pictures on, which is still the frame.
-    check(!PicturePlanes::quick(), "a card that has the time for it makes them so for good");
-    const Bytes frame = drawn(1920, 1080);
-    double ms = 0;
-    made(maker, frame, 1920, 1080, 1280, 720, &ms, 1000000);
-    const bool went = PicturePlanes::quick();
-    double off = 0, quick_ms = 0;
+    check(!PicturePlanes::quick(), "all of them were made the better way");
+
+    // The quick way by itself: a frame less than twice the picture's size is copied once, a larger one twice. Both are still the
+    // frame, near what the better way makes of it and not the same.
     for (const bool large : {false, true}) {
         const int sw = large ? 3840 : 1920, sh = large ? 2160 : 1080;
-        PicturePlanes::set_quick(false);
-        const Bytes big = drawn(sw, sh), better = made(maker, big, sw, sh, 1280, 720, nullptr);
+        const Bytes frame = drawn(sw, sh), better = made(maker, frame, sw, sh, 1280, 720, nullptr);
+        double ms = 0, sum = 0;
         PicturePlanes::set_quick(true);
-        const Bytes plain = made(maker, big, sw, sh, 1280, 720, &quick_ms);
-        double sum = 0;
-        for (std::size_t i = 0; i < plain.size(); ++i) sum += std::abs(plain[i] - better[i]);
-        off = std::max(off, sum / static_cast<double>(plain.size()));
-        std::printf("     the quick way takes %.3f ms\n", quick_ms);
+        const Bytes quick = made(maker, frame, sw, sh, 1280, 720, &ms);
+        PicturePlanes::set_quick(false);
+        for (std::size_t i = 0; i < quick.size(); ++i) sum += std::abs(quick[i] - better[i]);
+        const double off = sum / static_cast<double>(quick.size());
+        check(off > 0.5 && off < 4, std::to_string(sw) + "x" + std::to_string(sh) + " to 1280x720: the quick way makes the same picture (" + std::to_string(off) + " off the better one's on average)");
+        std::printf("     a picture takes %.3f ms\n", ms);
     }
-    PicturePlanes::set_quick(false);
-    check(went && off > 0 && off < 6, "one that takes too long makes them the quick way, the same picture (" + std::to_string(off) + " off it on average)");
+
+    // Which of the two a card gets: the quick one for good once the pictures take over 8 % of its time, and never below that.
+    struct Card {
+        int fps;
+        double ms;
+        bool enough;
+    };
+    for (const Card& c : {Card{30, 2.6, true}, Card{30, 2.7, false}, Card{60, 1.3, true}, Card{60, 1.4, false}, Card{30, 100, false}}) {
+        const int after = quick_after(maker, c.fps, 300, [&c](int) { return c.ms; });
+        char said[192];
+        std::snprintf(said, sizeof said, "%.1f ms for a picture, %d a second: %s (%d)", c.ms, c.fps,
+                      c.enough ? "a card that has the time makes them the better way for good" : "one that has not goes over to the quick way, and stays", after);
+        // Its times come 64 pictures late, and it is judged by twice thirty of them.
+        check(c.enough ? after == 0 : after > 0 && after <= 150, said);
+    }
+    // One that takes long now and then, as with another program's work in between.
+    check(quick_after(maker, 30, 450, [](int n) { return n % 90 == 0 ? 100.0 : 0.5; }) == 0, "a picture that takes long now and then changes nothing");
+    // The card's own time, with none given: so many a second that no card could.
+    const int own = quick_after(maker, 1000000, 400, [](int) { return -1.0; });
+    check(own > 0, "what the card itself takes is what counts (after " + std::to_string(own) + " pictures)");
     check(glGetError() == GL_NO_ERROR, "no error of OpenGL's");
     std::printf("%d checks\n%s\n", g_checks, g_failed ? "SOME CHECKS FAILED" : "ALL CHECKS PASSED");
     return g_failed ? 1 : 0;
