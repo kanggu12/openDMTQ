@@ -1,7 +1,8 @@
 {# What opens something that is locked: the songs, charts or items ticked on the page it was opened from (their numbers come with
    the button that opened it, data-targets). At its top what the player will see, as it is now, and for how many it is open
    (lock_look.html, asked for as the form changes); then what opens it: locked and nothing else, or one condition or several, each
-   with its own few fields once it is chosen. k: game_page.lock_view(). #}
+   with its own few fields once it is chosen. A quest or a song that is gone is in its field where a lock still asks for it, and not to
+   choose. k: game_page.lock_view(). #}
 {% from "settings_macros.html" import icon, head with context %}
 {% from "goals_macros.html" import number, keys, tile, song_field, stars, songs_all with context %}
 {# On which songs a record or plays are asked: any, the locked chart's own song (its other charts), or another one. #}
@@ -22,7 +23,7 @@
           {{ tile('checkbox', 'rule', 'q', 'q', 'Q POINT', only='song') }}
           {{ tile('checkbox', 'rule', 'record', 'record', t('goals.rule_record')) }}
           {{ tile('checkbox', 'rule', 'plays', 'play', t('goals.rule_plays')) }}
-          {% if k.quests %}{{ tile('checkbox', 'rule', 'quest', 'quest', t('goals.rule_quest')) }}{% endif %}
+          {% if k.quests or k.gone.quests %}{{ tile('checkbox', 'rule', 'quest', 'quest', t('goals.rule_quest'), had=not k.quests) }}{% endif %}
           {{ tile('checkbox', 'rule', 'achievement', 'medal', t('goals.rule_achievement')) }}
           {{ tile('checkbox', 'rule', 'date', 'day', t('goals.rule_date')) }}
           {{ tile('checkbox', 'rule', 'given', 'gift', t('goals.rule_given')) }}
@@ -54,7 +55,7 @@
           <span class="field-name">{{ t('goals.record_on') }}</span>
           {{ on_which('plays') }}
         </div>
-        <label class="field" data-show="rule=quest" hidden>{{ t('goals.rule_quest') }}<select class="input" name="quest">{% for q in k.quests %}<option value="{{ q.id }}">{{ q.name }}</option>{% endfor %}</select></label>
+        <label class="field" data-show="rule=quest" hidden>{{ t('goals.rule_quest') }}<select class="input" name="quest">{% for q in k.quests %}<option value="{{ q.id }}">{{ q.name }}</option>{% endfor %}{% for n in k.gone.quests %}<option value="{{ n }}" hidden>{{ tp('goals.quest_gone') }}</option>{% endfor %}</select></label>
         <label class="field" data-show="rule=achievement" hidden>{{ t('goals.rule_achievement') }}<select class="input" name="achievement">{% for a in k.achievements %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
         <label class="field" data-show="rule=date" hidden>{{ t('goals.rule_date') }}<input class="input" type="datetime-local" name="date" value="{{ k.date }}" data-bad="{{ tp('goals.bad_moment') }}"></label>
       </div>
@@ -67,4 +68,4 @@
     <div class="sheet-foot"><button class="btn" name="action" value="open" data-if-locked hidden>{{ t('goals.unlock') }}</button><span class="grow"></span><button class="btn btn-primary" name="action" value="lock" data-locked="{{ t('goals.lock_save') }}">{{ t('goals.lock') }}</button></div>
   </form>
 </dialog>
-{{ songs_all(k.songs) }}
+{{ songs_all(k.songs, k.gone.songs) }}

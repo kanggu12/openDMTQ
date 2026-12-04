@@ -91,7 +91,7 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         const said = document.querySelector(`${open} .field-error`);
         return said && said.textContent.includes(want);
       }, { timeout: 8000 }, OPEN, words).then(() => true, () => false);
-      const marked = await page.evaluate((open, field) => [...document.querySelectorAll(`${open} [name="${field}"]`)].some(f => f.getAttribute('aria-invalid') === 'true'), OPEN, name);
+      const marked = await page.evaluate((open, field) => [...document.querySelectorAll(`${open} [name="${field}"], ${open} .song-field:has([name="${field}"]) .song-key`)].some(f => f.getAttribute('aria-invalid') === 'true'), OPEN, name);
       check(`${tag} ${label}: said at the field`, at_field && marked, `${at_field} ${marked} ${await page.evaluate(open => document.querySelector(open).innerText.slice(-400), OPEN)}`);
     };
 
@@ -364,6 +364,39 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
         await closed('Enter in a field saves');
         await says('the song is locked by the keyboard alone', '#song-4 .song-state', en() ? 'Level 20' : '레벨 20');
       },
+    };
+    // A lock on a quest that was deleted: changed, it still asks for it, and the sheet of another lock does not offer it; then two songs
+    // that would ask for each other.
+    scenes.kept = async () => {
+      await at('/songs', 'trouble');
+      await press('#song-20 .song-state button');
+      const asked = () => page.$eval('#lock-sheet [name=quest]', s => `${s.selectedOptions[0].hidden} ${s.selectedOptions[0].textContent}`);
+      const lost = `true ${en() ? 'A deleted quest' : '삭제한 퀘스트'}`;
+      check(`${tag} a lock still has the quest that was deleted`, await asked() === lost, await asked());
+      await measure('a lock on a deleted quest');
+      await shot('lock-kept');
+      await press('#lock-sheet .pick-tile:has([value=level])');
+      await says('what it would say', '#lock-look', 'LV.20');
+      await press('#lock-sheet .sheet-foot .btn-primary');
+      await closed('a lock on a deleted quest changed');
+      await press('#song-20 .song-state button');
+      check(`${tag} changed it asks for it as before`, await asked() === lost, await asked());
+      await press(`${OPEN} [data-close]`);
+      await press('#song-4 .song-state button');
+      check(`${tag} another lock begins with a quest that is there`, (await asked()).startsWith('false '), await asked());
+      const record = async (other, done) => {
+        await press('#lock-sheet .pick-tile:has([value=record])');
+        await press('#lock-sheet .rule-record .seg label:has([value=clear])');
+        await press('#lock-sheet label:has([name=record_on][value=song])');
+        await press('#lock-sheet [data-show="record_on=song"] .song-key');
+        await press(`#lock-sheet .song-list li[data-id="${other}"]`);
+        await done();
+      };
+      await record(6, async () => { await press('#lock-sheet .sheet-foot .btn-primary'); await closed('a song by another one'); });
+      await press('#song-6 .song-state button');
+      await record(4, () => wrongAt('and that one by the first', 'record_song', en() ? 'nobody could ever open' : '아무도 열 수 없게'));
+      await measure('a lock that leaves two songs closed for good');
+      await shot('lock-ring');
     };
     // The question the pages ask before what cannot be undone, answered.
     async function yes() {

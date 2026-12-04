@@ -322,8 +322,8 @@ def own_condition(rules, targets, charts):
 
 def clean_record(asked, known, whats=(), most=0):
     """What a record rule or a quest's goal asks of a play, in its one shape: {what, value?, song?, line?, signature?, stars?,
-    count?}. known: {charts, songs (titles by id)}; whats: the results that can be asked for (a record's own without it); most:
-    the highest count, for a goal that counts plays and not songs. Parts left out or empty are left out."""
+    count?}. known: {charts, songs (titles by id)}, or None for the shape alone; whats: the results that can be asked for (a record's own
+    without it); most: the highest count, for a goal that counts plays and not songs. Parts left out or empty are left out."""
     limits, data = {**book()["record"], "combo": book()["goal"]["combo"]}, book()
     whats = whats or data["record_what"]
     out = {"what": asked.get("what") or "clear"}
@@ -338,7 +338,7 @@ def clean_record(asked, known, whats=(), most=0):
     given = {k: v for k, v in asked.items() if v not in (None, "", [])}
     if "song" in given:
         out["song"] = whole(given["song"], 1, 2**31 - 1, "song", id=given["song"])
-        if out["song"] not in known["songs"]:
+        if known and out["song"] not in known["songs"]:
             raise BadRule("song_gone", id=out["song"])
     for part, names in (("line", "lines"), ("signature", "signatures")):
         if part in given:
@@ -351,6 +351,8 @@ def clean_record(asked, known, whats=(), most=0):
     if "count" in given and ("song" not in out or most):
         n = whole(given["count"], 1, most or limits["count"][1], "count")
         out.update({"count": n} if n > 1 else {})
+    if not known:
+        return out
     # Something no chart of this server is: it would never open.
     fits = asked_charts(out, known["charts"])
     if len(fits) < (1 if most else out.get("count", 1)):
@@ -360,7 +362,7 @@ def clean_record(asked, known, whats=(), most=0):
 
 def clean_rule(rule, kind, known):
     """A rule as it is sent, for a lock on a song, a chart or an item (kind), in its one shape. known: {charts, songs, quests
-    (ids), achievements (ids this server gives)}."""
+    (ids), achievements (ids this server gives)}, or None for the shape alone, whether there is what it names or not."""
     if not isinstance(rule, dict) or rule.get("type") not in book()["rules"]:
         raise BadRule("type")
     limits = book()["rules"][rule["type"]]
@@ -371,24 +373,27 @@ def clean_rule(rule, kind, known):
         return {**out, **clean_record(rule, known)}
     if "min" in limits:
         out["value"] = whole(rule.get("value"), limits["min"], limits["max"], rule["type"], id=rule.get("value"))
-        if rule["type"] == "quest" and out["value"] not in known["quests"]:
+        if known and rule["type"] == "quest" and out["value"] not in known["quests"]:
             raise BadRule("quest_gone", id=out["value"])
-        if rule["type"] == "achievement" and out["value"] not in known["achievements"]:
+        if known and rule["type"] == "achievement" and out["value"] not in known["achievements"]:
             raise BadRule("achievement_gone", id=out["value"])
         if rule["type"] == "plays" and rule.get("song") not in (None, ""):
             out["song"] = clean_record({"song": rule["song"]}, known)["song"]
     return out
 
 
-def clean_lock(lock, kind, known):
+def clean_lock(lock, kind, known, kept=()):
     """A lock as it is sent, in its one shape: {mode, rules, keep_played, from_at, until_at}. What is given is open whatever the rules
     say, so where one rule is enough "given" and "nobody" are left out beside another; where all of them are needed, they would be no
-    part of them, and neither would a second price, as the game asks for one."""
+    part of them, and neither would a second price, as the game asks for one. kept: the rules it has already, which may stay though the
+    quest or the song they name is gone."""
     if not isinstance(lock, dict) or not isinstance(lock.get("rules"), list):
         raise BadRule("rules")
     rules = []
     for rule in lock["rules"]:
-        clean = clean_rule(rule, kind, known)
+        clean = clean_rule(rule, kind, None)
+        if clean not in kept:
+            clean = clean_rule(rule, kind, known)
         # The same rule twice is one.
         if clean not in rules:
             rules.append(clean)

@@ -42,6 +42,8 @@ which something could never be opened any more, and the refusal names it: two so
 the song it opens, a song closed for everybody that another one asks for. What counts is a player who begins anew, with what is
 open to them, what they can buy, the quests that can be done and the mails there are.
 
+A condition a lock has already stays when the lock is changed, also when its quest or its song is gone by then.
+
 What **a play of a chart** costs is the game's own (a few charts cost some MAX POINT) until the owner sets another price, or
 none. A game that is on has the new price after its next play, and pays what it shows until then.
 

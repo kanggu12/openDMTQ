@@ -637,8 +637,13 @@ def lock_look(form, k):
 
 
 def lock_view(k):
-    """What the condition's sheet needs beside the look: the quests and achievements to name, a day to begin with."""
+    """What the condition's sheet needs beside the look: the quests and achievements to name, a day to begin with, and what a lock names that
+    is not there to choose any more (gone), so that its form still has it."""
+    asked = [rule for lock in k.locks.values() for rule in lock["rules"]]
+    songs = sorted({rule["song"] for rule in asked if rule.get("song")} - k.known.playable["songs"].keys())
     return {"quests": [{"id": n, "name": own(name)} for n, name in k.names["quests"].items()],
+            "gone": {"quests": sorted({rule["value"] for rule in asked if rule["type"] == "quest"} - k.known.quests.keys()),
+                     "songs": [{"id": n, "title": k.titles.get(n) or tp("goals.gone_song", n=n), "pic": k.pic(n) if n in k.listed else ""} for n in songs]},
             "achievements": [{"id": n, "name": name} for n, name in (k.names["achievements"].get(core.lang()) or k.names["achievements"]["en"]).items()],
             "date": time.strftime("%Y-%m-%dT18:00", time.localtime(k.time + 7 * 86400)),
             "songs": songs_to_pick(k)}

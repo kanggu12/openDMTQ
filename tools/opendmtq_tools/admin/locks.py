@@ -65,17 +65,19 @@ def listed():
 
 def checked(con, sent, wanted, known):
     """A lock as it is sent, in its one shape, for these things (targets_of()): a rule one of them cannot have is refused, and so is one that
-    asks for a play of what it closes, or with which something could never be opened any more. Its times as
-    goals.moment() takes them."""
+    asks for a play of what it closes, or with which something could never be opened any more. A rule all of them have already stays as it
+    is, whatever became of the quest or the song it names. Its times as goals.moment() takes them."""
     sent = sent if isinstance(sent, dict) else {}
     # A day a song opens from may come as the page's field has it.
     rules = [dict(r, value=goals.moment(r.get("value"))) if isinstance(r, dict) and r.get("type") == "date" else r for r in sent.get("rules") or []]
     lock = {**sent, "rules": rules, "from_at": goals.moment(sent.get("from")), "until_at": goals.moment(sent.get("until"))}
     there = read(con)
+    first, *others = [there[one]["rules"] if one in there else [] for one in wanted]
+    kept = [rule for rule in first if all(rule in rules for rules in others)]
     for kind in sorted({kind for kind, _ in wanted}):
-        out = goals.clean(conditions.clean_lock, lock, kind, known.rules())
+        out = goals.clean(conditions.clean_lock, lock, kind, known.rules(), kept)
     goals.not_over(out["until_at"])
-    own = conditions.own_condition(out["rules"], wanted, known.playable["charts"])
+    own = conditions.own_condition([rule for rule in out["rules"] if rule not in kept], wanted, known.playable["charts"])
     if own:
         raise Refused(400, "bad_own_condition", t("goals.bad_own_condition", name=known.target(*own[:2])[lang()], n=f"{own[2]:,}"))
     closing = closes_for_good(con, known, there, dict.fromkeys(wanted, out))

@@ -79,7 +79,7 @@
 {% macro keys(name, label, choices, chosen, cls='') %}<div class="seg{% if cls %} {{ cls }}{% endif %}" role="radiogroup" aria-label="{{ label }}">{% for v, w in choices %}<label{% if w is mapping and w.cls %} class="{{ w.cls }}"{% endif %}{% if w is mapping and w.of %} data-if="{{ w.of }}"{% endif %}{% if w is mapping and w.fits %} data-for="{{ w.fits }}"{% endif %}><input type="radio" name="{{ name }}" value="{{ v }}"{% if v == chosen %} checked{% endif %}><span>{{ w.words if w is mapping else w }}</span></label>{% endfor %}</div>{% endmacro %}
 {# A thing's kind to choose, small: its mark and its name; several may be chosen where they are boxes. only: what it is offered
    for, where the sheet is for songs, charts or items. #}
-{% macro tile(type, name, value, mark, words, on=False, only='') %}<label class="pick-tile"><input type="{{ type }}" name="{{ name }}" value="{{ value }}"{% if on %} checked{% endif %}{% if only %} data-for="{{ only }}"{% endif %}>{{ icon(mark) }}<span>{{ words }}</span></label>{% endmacro %}
+{% macro tile(type, name, value, mark, words, on=False, only='', had=False) %}<label class="pick-tile"{% if had %} data-had hidden{% endif %}><input type="{{ type }}" name="{{ name }}" value="{{ value }}"{% if on %} checked{% endif %}{% if only %} data-for="{{ only }}"{% endif %}>{{ icon(mark) }}<span>{{ words }}</span></label>{% endmacro %}
 {# A song to pick: what is picked, as its jacket and title; a press opens the songs to search. #}
 {% macro song_field(name, label, song=None, empty='') %}<div class="field song-field" data-song-field><span class="field-name">{{ label }}</span>
   <input type="hidden" name="{{ name }}" value="{{ song.id if song else '' }}">
@@ -87,8 +87,9 @@
 </div>{% endmacro %}
 {# From how many stars a chart counts. #}
 {% macro stars(name) %}<label class="field">{{ t('goals.stars') }}<select class="input" name="{{ name }}"><option value="">{{ t('goals.every') }}</option>{% for n in range(2, 11) %}<option value="{{ n }}">{{ t('goals.stars_from', n=n) }}</option>{% endfor %}</select></label>{% endmacro %}
-{# The songs to pick one from, put under the field one is picked for (goals.js): once each, however many fields there are. #}
-{% macro songs_all(songs) %}<template id="songs-all"><div class="song-list"><input class="input" type="search" placeholder="{{ t('goals.song_search') }}" aria-label="{{ t('goals.song_search') }}"><ul role="listbox" aria-label="{{ t('goals.song') }}">{% for s in songs %}<li role="option" tabindex="-1" data-id="{{ s.id }}" data-k="{{ (s.title ~ ' ' ~ s.artist)|lower }}"><img src="{{ s.pic }}" alt="" loading="lazy"><b>{{ s.title }}</b><span>{{ s.artist }}</span></li>{% endfor %}</ul></div></template>{% endmacro %}
+{# The songs to pick one from, put under the field one is picked for (goals.js): once each, however many fields there are. gone: those that
+   only what is kept already still names. #}
+{% macro songs_all(songs, gone=[]) %}<template id="songs-all"><div class="song-list"><input class="input" type="search" placeholder="{{ t('goals.song_search') }}" aria-label="{{ t('goals.song_search') }}"><ul role="listbox" aria-label="{{ t('goals.song') }}">{% for s in songs %}<li role="option" tabindex="-1" data-id="{{ s.id }}" data-k="{{ (s.title ~ ' ' ~ s.artist)|lower }}"><img src="{{ s.pic }}" alt="" loading="lazy"><b>{{ s.title }}</b><span>{{ s.artist }}</span></li>{% endfor %}{% for s in gone %}<li role="option" tabindex="-1" data-id="{{ s.id }}" data-gone data-k="{{ s.title|lower }}">{% if s.pic %}<img src="{{ s.pic }}" alt="" loading="lazy">{% else %}<span class="gj-none">{{ icon('song') }}</span>{% endif %}<b>{{ s.title }}</b></li>{% endfor %}</ul></div></template>{% endmacro %}
 {# An item to pick, by kind. #}
 {% macro item_field(name, gear) %}<label class="field">{{ t('goals.gift_item') }}<select class="input" name="{{ name }}">{% for kind in gear %}<optgroup label="{{ kind.name }}">{% for i in kind['items'] %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>{% endmacro %}
 {# The players something is for: everybody, the new ones, or those picked by name. #}

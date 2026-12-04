@@ -451,8 +451,21 @@ class Pages(unittest.TestCase):
         number = quests.save(None, {"place": "weekly", "goals": [{"what": "clear"}]})["id"]
         locks.save([{"kind": "song", "id": 5}], {"rules": [{"type": "quest", "value": number}], "mode": "any"})
         quests.delete(number)
-        self.assertIn('class="no-way"', self.page("/game"))
-        self.assertIn('class="no-way"', self.page("/songs"))
+        for page in ("/game", "/songs"):
+            shown = self.page(page)
+            self.assertIn('class="no-way"', shown)
+            # Its sheet has it still, to keep and not to choose.
+            self.assertIn(f'<option value="{number}" hidden>A deleted quest</option>', shown)
+            self.assertIn('<label class="pick-tile" data-had hidden><input type="checkbox" name="rule" value="quest"', shown)
+        # A level beside it, as the sheet sends it, and a song of another lock that was removed.
+        form = self.filled(game_page.lock_values(locks.listed()["items"][0] | {"from_at": None, "until_at": None}, 5))
+        self.send("/game/locks", action="lock", target="song:5", **{**form, "rule": ["quest", "level"], "level": "20"})
+        self.assertEqual(locks.listed()["items"][0]["rules"], [{"type": "quest", "value": number}, {"type": "level", "value": 20}])
+        locks.save(["song:6"], {"rules": [{"type": "plays", "value": 5, "song": 7}]})
+        self.server.write("custom/songList.json", json.dumps([s for s in SONGS if s["song_id"] != 7]))
+        self.assertRegex(self.page("/game"), '<li role="option" tabindex="-1" data-id="7" data-gone data-k="song 7"><span class="gj-none"><svg.*?</svg></span><b>Song 7</b></li>')
+        self.send("/game/locks", action="lock", target="song:6", rule=["plays", "level"], plays="5", plays_on="song", plays_song="7", level="30")
+        self.assertEqual(locks.listed()["items"][1]["rules"], [{"type": "plays", "value": 5, "song": 7}, {"type": "level", "value": 30}])
 
     # ------------------------------------------------------------------------------------------------ a player's page, older apps
 

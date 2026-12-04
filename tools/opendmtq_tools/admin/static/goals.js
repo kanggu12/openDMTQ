@@ -167,7 +167,7 @@
     const now = $('.song-now', field);
     $('input[type=hidden]', field).value = li ? id : '';
     now.textContent = li ? $('b', li).textContent : now.dataset.none;
-    if (li) {
+    if (li && $('img', li)) {
       const img = document.createElement('img');
       img.src = $('img', li).getAttribute('src');
       img.alt = '';
@@ -194,6 +194,8 @@
       const li = own.value.startsWith('song:') && $(`li[data-id="${CSS.escape(own.value.slice(5))}"]`, list);
       if (li) li.remove();
     }
+    // One that is gone: only where it is what is asked for now.
+    for (const li of $$('li[data-gone]', list)) if (li.dataset.id !== $('input[type=hidden]', field).value) li.remove();
     const none = $('.song-now', field).dataset.none;
     // No song in particular, where that is a choice: the first one of the list.
     if (none) {
@@ -342,7 +344,7 @@
     const now = kept(from);
     fill(form, now ? JSON.parse(now) : {});
     for (const field of $$('.song-field', form)) {
-      const other = targets.includes(`song:${$('input[type=hidden]', field).value}`) && $$('li', $('#songs-all').content).find(li => !targets.includes(`song:${li.dataset.id}`));
+      const other = targets.includes(`song:${$('input[type=hidden]', field).value}`) && $$('li:not([data-gone])', $('#songs-all').content).find(li => !targets.includes(`song:${li.dataset.id}`));
       if (other) pick(field, other.dataset.id);
     }
     // Something that is locked already: opened here too, and its condition saved.
@@ -374,9 +376,11 @@
       const want = [].concat(values[f.name]).map(String);
       if (['radio', 'checkbox'].includes(f.type)) f.checked = want.includes(f.value);
       else f.value = f.closest('.stepper') ? commas(Number(want[0])) : want[0];
-      // (One a list does not have any more, a deleted quest: its first, as the look of it has it.)
+      // (One a list does not have any more: its first, as the look of it has it.)
       if (f.tagName === 'SELECT' && f.selectedIndex < 0) f.selectedIndex = 0;
     }
+    // What only a form that has it already shows.
+    for (const tile of $$('[data-had]', form)) tile.hidden = !$('input', tile).checked;
     // A gift the form has a row for only where there is one, by its name; and the parts folded in, open where they say something.
     for (const part of $$('[data-with]', form)) {
       part.hidden = ![].concat(values.gift || []).includes(part.dataset.with);

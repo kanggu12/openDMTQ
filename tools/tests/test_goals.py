@@ -277,6 +277,25 @@ class LocksTest(unittest.TestCase):
             inst.put("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, changed_at, changed_by) VALUES ('song', 99, 'any', ?, 1, 1, '')", [('[{"type": "record", "what": "clear", "song": 13}]',)])
             self.assertEqual(locks.save(["song:13"], nobody), 1)
 
+    def test_a_rule_a_lock_has_already_may_stay(self):
+        """Whatever became of the quest or the song it names: only a new rule needs something that is there."""
+        with Server() as inst:
+            quest = quests.save(None, {"goals": [{"song": 4}]})["id"]
+            rule, song, level = {"type": "quest", "value": quest}, {"type": "record", "what": "clear", "song": 5}, {"type": "level", "value": 20}
+            locks.save(["song:1", "song:2"], {"rules": [rule, song]})
+            locks.save(["song:3"], {"rules": [rule]})
+            quests.delete(quest)
+            inst.write("custom/songList.json", json.dumps([s for s in SONGS if s["song_id"] != 5]))
+            # Its other rule, its time and whether those who played it keep it; and what is only looked at.
+            self.assertEqual(locks.preview({"rules": [rule, song, level]}, ["song:1", "song:2"])["lock"]["rules"], [rule, song, level])
+            self.assertEqual(locks.save(["song:1", "song:2"], {"rules": [rule, {**song, "song": "5"}, level], "keep_played": False, "until": int(time.time()) + 3600}), 2)
+            self.assertEqual([one["rules"] for one in locks.listed()["items"]], [[rule, song, level]] * 2 + [[rule]])
+            # On one that did not have it, it is new; and so it is once it was left out.
+            self.refused("bad_quest_gone", locks.save, ["song:1", "song:6"], {"rules": [rule]})
+            self.refused("bad_song_gone", locks.save, ["song:1", "song:3"], {"rules": [rule, song]})
+            self.assertEqual(locks.save(["song:1"], {"rules": [level]}), 1)
+            self.refused("bad_quest_gone", locks.save, ["song:1"], {"rules": [level, rule]})
+
     def test_an_end_that_is_already_past(self):
         with Server() as inst:
             nobody, gone, soon = {"rules": [{"type": "nobody"}]}, int(time.time()) - 60, int(time.time()) + 3600
