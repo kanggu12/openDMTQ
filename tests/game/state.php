@@ -162,7 +162,7 @@ function post(string $url, array $fields): array
 }
 
 // Each player signs in as the game does, before any call of theirs.
-foreach ([9201, 9202, 9203, 9204] as $id) {
+foreach ([9201, 9202, 9203, 9204, 9205] as $id) {
     sign_in($base, "protocol-state-$id");
 }
 
@@ -272,6 +272,19 @@ keep($db, 9204, 5000, 0, 644);
 $after = array_map(fn($a) => $a['achievement_id'], call($base, 'game.getOwnAchievementList', [9204])['result']['own_achievements'] ?? []);
 check('GAME-94 the level and MAX POINT achievements follow what the player has: level 12 holds the first, 5,000 MAX POINT none',
     array_slice($held, 0, 13) === [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 19, 20, 21] && $after === [1], json_encode([$held, $after]));
+
+// ------------------------------------------------------------------ GAME-368: a player's first achievement
+
+// A player of the first level with no MAX POINT, as an owner can have new players begin: no achievement yet.
+keep($db, 9205, 0, 0, 0);
+$list = fn() => array_map(fn($a) => $a['achievement_id'], call($base, 'game.getOwnAchievementList', [9205])['result']['own_achievements'] ?? []);
+$none = $list();
+// Their first song, all its notes at the best judgement: the marks of a clear, an all combo and a perfect play.
+$first = array_map(fn($a) => $a['achievement_id'], save($base, 9205, 56)['new_achievements'] ?? []);
+$kept = (int)$db->value('SELECT COUNT(*) FROM AchievementDate WHERE user_id = 9205');
+$again = save($base, 9205, 56)['new_achievements'] ?? null;
+check('GAME-368 the first achievements of a player who had none are in the result, kept with their date, and once',
+    $none === [] && $first !== [] && $first === $list() && $kept === count($first) && $again === [], json_encode([$none, $first, $list(), $kept, $again]));
 
 // ------------------------------------------------------------------ GAME-310, GAME-311: what is worn, in a song
 

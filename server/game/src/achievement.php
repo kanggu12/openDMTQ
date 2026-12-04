@@ -360,18 +360,17 @@ function odq_own_achievements(array $params)
 }
 
 /*
- * The ids of the achievements a player has now; before a save (game.savePlayResult), to tell what it earned. Empty
- * when they cannot be worked out: the save goes on, and the reply then names what the player has as new only
- * if it can be read afterwards, which is then the truth for them too. Once a request, until the player changed
- * (odq_forget_player()).
+ * The ids of the achievements a player has now; before a save (game.savePlayResult), to tell what it earned. None is an
+ * answer too (a new player of a low level without MAX POINT has none yet); null when they cannot be worked out: the save
+ * goes on, and its reply then names nothing as new. Once a request, until the player changed (odq_forget_player()).
  */
-function odq_achievement_ids($guid)
+function odq_achievement_ids($guid): ?array
 {
     try {
         // The ids alone: no dates, which would read the whole play log on every save.
         return OdqOnce::get('achievements:' . (int)$guid, static fn (): array => odq_achievements_held((int)$guid)[0]);
     } catch (Throwable $e) {
-        return [];
+        return null;
     }
 }
 
@@ -379,9 +378,9 @@ function odq_achievement_ids($guid)
  * After a save: the achievements it earned (those the player has now and did not have before it), for the save's
  * reply, where the game shows each as it would its own. The client's Web.NewAchievement, whose JSON names were read
  * from its attribute code: achievement_id, obtain_point, condition_type, condition_value, condition_count,
- * condition_special, play_count, reg_date, complete_yn. Always a list (the client stops on a missing one). A
- * player who had nothing before (it could not be read) earns nothing here, so that the reply never lists every
- * achievement as new at once.
+ * condition_special, play_count, reg_date, complete_yn. Always a list (the client stops on a missing one). When what
+ * the player had before could not be read ($had null), nothing is new here, so that the reply never lists every
+ * achievement as new at once; a player who had none yet earns their first one as any other.
  * It is also where the dates are stored (AchievementDate), the only place: what this save earned gets this save's
  * time, which is now, as the reply is made (the play's row in the log was written a moment before, with the same
  * second or the one before it). Anything else the player has with no stored date yet (held before the table was
@@ -389,10 +388,10 @@ function odq_achievement_ids($guid)
  * list the game merges the reply into and the one it reads next agree. With everything stored and nothing earned,
  * which is most saves, this reads no more than odq_achievements_held() and writes nothing.
  */
-function odq_new_achievements($guid, array $had)
+function odq_new_achievements($guid, ?array $had)
 {
     try {
-        if (!$had) {
+        if ($had === null) {
             return [];
         }
         // What the player has now, and what of it is stored: the stored ones were read along with the rest.
