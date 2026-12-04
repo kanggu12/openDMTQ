@@ -37,10 +37,12 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   grade (in Korean, 등급).
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
-- On the PC every sound of the game comes 20 to 30 ms sooner: about 40 ms after the game starts it in place of 62 with the low
-  buffer, and 38 to 48 in place of 74 to 80 with the normal one, on the device measured. Notes that belong together sound closer
-  together. The moment a hit counts best moves along by what the music gained with the buffer you have, so a calibration set in the
-  game's options fits as before to within some milliseconds and nothing has to be set ([the sound](docs/architecture.md#the-sound)).
+- On the PC every sound of the game comes 20 to 35 ms sooner: about 40 ms after the game starts it in place of 62 with the low
+  buffer, and 38 to 48 in place of 74 to 80 with the normal one, on the device measured. With **Exclusive** it is 20 ms with the low
+  buffer, 34 with the normal and 58 with the safe one, in place of 41, 70 and 112. Notes that belong together sound closer
+  together. The moment a hit counts best moves along by what the music gained in the way you have the device, so a calibration set
+  in the game's options fits as before to within some milliseconds and nothing has to be set
+  ([the sound](docs/architecture.md#the-sound)).
 - On the PC a song's music stays with its notes from the first bar to the last: it is held to the song's clock, within a
   millisecond, by a change of speed too small to hear. Before, nothing held it, and a moment in which the PC was too busy for the sound
   left the music behind until the song was over.

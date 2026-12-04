@@ -534,7 +534,8 @@ int main() {
         // Each way of having the device has its own: one number for all would put a calibration off in some of them. A low
         // buffer on a device without a shorter period is had as the normal one is.
         check(sooner_ms("shared", 0) == sooner_ms("shared", 1) && sooner_ms("shared", 1) != low &&
-                  sooner_ms("shared", 2) != sooner_ms("shared", 1) && sooner_ms("exclusive", 1) == low,
+                  sooner_ms("shared", 2) != sooner_ms("shared", 1) && sooner_ms("exclusive", 0) < sooner_ms("exclusive", 1) &&
+                  sooner_ms("exclusive", 1) < sooner_ms("exclusive", 2) && sooner_ms("exclusive", 9) == sooner_ms("exclusive", 2),
               "the moment moves by what the sound gained in the way the device is had");
     }
 

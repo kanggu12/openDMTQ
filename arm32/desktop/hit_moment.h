@@ -15,11 +15,12 @@ namespace player {
 // sound card's output by its own clock; a calibration was made with one of these, so one number for all would be off.
 // To five milliseconds: one start of a song differs from the next by that much.
 constexpr int kSoonerLow = 20, kSoonerNormal = 45, kSoonerSafe = 30;
+// The device alone, which plays whole buffers of its own: 3, 10 and 20 ms on the one measured.
+constexpr int kSoonerAlone[] = {25, 35, 50};
 constexpr int sooner_ms(std::string_view mode, int buffer) {
     if (mode == "shared-low") return kSoonerLow;
     if (mode == "shared") return buffer >= 2 ? kSoonerSafe : kSoonerNormal;
-    // The device alone: the same short blocks, and no measurement of its own.
-    return kSoonerLow;
+    return kSoonerAlone[buffer < 0 ? 0 : buffer > 2 ? 2 : buffer];
 }
 
 // The offset the game judges with, a score player's own field, which it sets once for a song from its options: moved once

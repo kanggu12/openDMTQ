@@ -796,8 +796,9 @@ change in either is the other's next time it looks.
   | Exclusive | 10 ms (a 3 ms period) | 31 ms (10 ms) | 61 ms (20 ms) |
 
   Two whole songs each, with no gap in any of them, neither the device running dry nor the game's sound falling
-  behind. Before that a sound waits for the game's OpenAL and the player's mixer, 7 to 9 ms: the next part says how, and
-  what the game's judging has of it.
+  behind. Alone with the low buffer the device has 6 ms in hand at the most: on a PC under heavy load (a song loading beside
+  other programs' work) it ran dry once in four stretches of 35 seconds, for 40 ms, where every other buffer had none. Before that a sound
+  waits for the game's OpenAL and the player's mixer, 5 to 10 ms: the next part says how, and what the game's judging has of it.
 - **Last game's sound**, under the output's choices: how the last game's sound went as the player measured it, how it
   had the device (shared, shared at Windows' shortest period, or exclusive), the device's period, the time from the
   game's sound to the device's output, and the gaps (the device running dry, or the game's own sound falling behind),
@@ -806,8 +807,9 @@ change in either is the other's next time it looks.
 
 A sound the game starts comes out of the device 38 to 48 ms later shared with the normal buffer and 38 to 47 ms with the low one,
 from one start of the device to the next, measured from the game's own call to the device's own clock, and a song's sounds keep
-within 3 ms of that (a standard deviation). Up to 0.13.0 it was 74 to 80 and 61 to 63 ms, and 6 ms. What is between the
-game and the device is this much:
+within 3 ms of that (a standard deviation). Up to 0.13.0 it was 74 to 80 and 61 to 63 ms, and 6 ms. With the device alone it
+is 20 ms with the low buffer, 33 to 35 with the normal and 57 to 59 with the safe one (41 to 42, 68 to 71 and 112 up to 0.13.0). What is
+between the game and the device is this much:
 
 - **The game's OpenAL** mixes 5 ms at a time, with one such block waiting. On a phone and before, it is 20 ms and one
   waiting: a sound then waited 20 to 40 ms in the library alone, each its own, and two notes of one moment came up to
@@ -823,11 +825,11 @@ game and the device is this much:
 The game judges a hit by its song's clock less 100 ms, which it allows for a phone's delay whatever the person set, and less
 what they set as calibration. The sound comes sooner than that was set for, so the player moves the moment a hit counts best
 by what the song's music gained, once for each song (`hit_moment.h`): 20 ms with the low buffer, 45 with the normal and 30 with the
-safe one. Up to 0.13.0 the music came out 54 to 64, 84 to 91 and 94 to 109 ms behind the song's clock, another place at each start of
-a song, as the library's 20 ms blocks fell; it is 39 to 48, 34 to 48 and 68 to 75
-now. A hit counts against the music a person hears as it
-did, give or take what one start differed from the next, with a calibration of their own or without, and what they set in the
-game's options stays what it is there. A device held alone has the low buffer's 20, which was not measured for it.
+safe one, and with the device alone 25, 35 and 50. Up to 0.13.0 the music came out 54 to 64, 84 to 91 and 94 to 109 ms behind the
+song's clock, another place at each start of a song, as the library's 20 ms blocks fell; it is 39 to 48, 34 to 48 and 68 to 75 now.
+With the device alone it was 41 to 48, 67 to 69 and 108 to 111, and is 19 to 20, 34 and 59. A hit counts against the music a person
+hears as it did, give or take what one start differed from the next, with a calibration of their own or without, and what they
+set in the game's options stays what it is there.
 
 A moment in which a computer is too busy for its sound does more than break it off: Windows' audio engine then goes on with
 two or three of its periods more in hand, and every sound comes 13 to 30 ms later from there on, until the output is opened
