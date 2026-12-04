@@ -28,6 +28,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ### Changed
 
+- A play's letter is its rank everywhere, as on the game's own screens: the site and the PC client said grade (and, in Korean, 등급).
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
 - **Players, scores and accounts** among the server's data on the Server page (`./opendmtq delete-data database`) deletes those

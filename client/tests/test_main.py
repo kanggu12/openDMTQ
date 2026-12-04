@@ -732,7 +732,7 @@ class Twins(Folder):
         self.assertEqual(code, 0, said)
         self.assertIn("Recent plays: %s: 3 LINE Hard 9, 987,654, Keyboard play, #1 of 4, 5 min ago, New record"
                       % recent["title"], said)
-        self.assertIn("Best records: %s: 3 LINE Hard 9, 987,654, Keyboard play, #1 of 4, 5 min ago, Grade S"
+        self.assertIn("Best records: %s: 3 LINE Hard 9, 987,654, Keyboard play, #1 of 4, 5 min ago, Rank S"
                       % best["title"], said)
         self.assertEqual(said.count("Recent plays: "), len(self.site.records["recent"]))
         # A chart whose song the song list no longer has: by its number, as the page names it.

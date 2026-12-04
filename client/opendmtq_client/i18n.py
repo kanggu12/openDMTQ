@@ -227,7 +227,7 @@ TEXT = {
                               "이 서버에는 {account} 계정과 연결된 플레이어가 없습니다."),
     "play.records.place": ("#{n} of {all}", "{all}명 중 {n}위"),
     "play.records.new": ("New record", "새 기록"),
-    "play.records.grade": ("Grade {grade}", "{grade} 등급"),
+    "play.records.grade": ("Rank {grade}", "{grade} 랭크"),
     "play.records.keys": ("Keyboard play", "키보드 플레이"),
     "play.records.chart": ("Chart {id}", "{id}번 차트"),
     # How long ago a play was, as the site says it (server/portal/strings.php ago.*).

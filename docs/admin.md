@@ -20,7 +20,7 @@ server's window show the address):
   and what to do when one does not install, is [playing on a server](play.md) and
   [troubleshooting](troubleshooting.md#for-players), not the page.
 - **Rankings:** the first three on a podium, then the others who have played, by total best score (best score per
-  chart, summed), this month's as the game ranks them, or by S grades, perfect plays, charts played. Players with
+  chart, summed), this month's as the game ranks them, or by S ranks, perfect plays, charts played. Players with
   nothing in a category are not listed in it. Average accuracy is the game's own figure.
 - **Songs:** every song with its jacket; search by title, artist or genre.
 - **Song:** one leaderboard per chart (2, 3 or 4 lines; Easy on a few songs, Normal, Hard, Expert).
@@ -45,14 +45,14 @@ signed in.
 A score played with the PC client's keyboard has a small keyboard mark wherever the site shows it: on a song's
 leaderboards, a player's recent plays and best records, and the home page's newest records. Its words (Keyboard play)
 come with a tap, the keyboard or the pointer resting on it. On a best record the mark is the score's: the play that set
-that score was played with the keyboard. The grade, the accuracy and the AC and PP marks beside it follow their own
+that score was played with the keyboard. The rank, the accuracy and the AC and PP marks beside it follow their own
 rules (the best accuracy, and a mark once any play earned it), whichever way those plays were made. A total on the
 rankings and on the home page, and a month's score, that counts such best scores has the same mark, whose words say how
 many (on the podium of the Total score and This month tabs it follows the name), and a player's page counts them beside
-the grades. The rankings are one for touch and keys.
+the ranks. The rankings are one for touch and keys.
 
 The game's own table keeps only each player's best result per chart. The game server also writes every saved play to
-a `PlayLog` table (score, grade and accuracy of that play, whether it beat the player's best, and whether it was played
+a `PlayLog` table (score, rank and accuracy of that play, whether it beat the player's best, and whether it was played
 with the keyboard), for "recent plays" and "new records". A year is kept.
 
 The whole site is behind a sign-in with an account: an ID and a password made on the Accounts page of the admin pages,
