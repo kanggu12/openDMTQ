@@ -117,12 +117,21 @@
 <section class="card" id="data">
   <h2>{{ t('data.title') }} <span class="meta-inline">{{ t('data.total') }} {{ total|human }}</span></h2>
   <p class="lead">{{ t('data.lead') }}</p>
+  {# The database's part by what it is for: the players and what they did go, the server stays as its owner set it up. #}
+  {% set database = parts|selectattr('part', 'equalto', 'database')|first %}
+  <form method="post" action="{{ url_for('server_delete') }}" class="season" id="season">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="confirm" value=""><input type="hidden" name="part" value="database">
+    <h3>{{ t('season.title') }} <span class="meta-inline">{{ database.bytes|human }}</span></h3>
+    <dl><dt>{{ t('season.goes') }}</dt><dd>{{ t('season.goes_what') }}</dd><dt>{{ t('season.stays') }}</dt><dd>{{ t('season.stays_what') }}</dd></dl>
+    {% if database.can_delete %}<button class="btn btn-danger" data-ask="{{ season_ask }}" data-ask-tick="{{ tp('data.backup_first') }}" data-ask-name="backup" data-yes="{{ tp('season.start') }}" data-type="{{ tp('data.delete_word') }}" data-type-label="{{ tp('server.type_label', word='{word}') }}">{{ t('season.start') }}</button>
+    {% else %}<p class="meta">{{ t('data.not_here', command=database.command) }}</p>{% endif %}
+  </form>
   <form method="post" action="{{ url_for('server_delete') }}">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="confirm" value="">
     <div class="table-scroll"><table class="data data-parts">
       <thead><tr><th class="pick"></th><th>{{ t('data.part') }}</th><th class="r">{{ t('data.size') }}</th></tr></thead>
       <tbody>
-      {% for p in parts %}
+      {% for p in parts if p.part != 'database' %}
         <tr{% if not p.can_delete %} class="off"{% endif %}>
           <td class="pick">{% if p.can_delete %}<input type="checkbox" name="part" value="{{ p.part }}" id="part-{{ p.part }}">{% endif %}</td>
           <td class="primary"><label for="part-{{ p.part }}">{{ t(part_words[p.part][0]) }}</label><span class="runtime">{{ t(part_words[p.part][1]) }}{% if not p.can_delete %} {{ t('data.not_here', command=p.command) }}{% endif %}</span></td>
@@ -133,7 +142,7 @@
     </table></div>
     <div class="btn-line data-go">
       <label class="check"><input type="checkbox" name="backup" value="yes" checked><span>{{ t('data.backup_first') }}</span></label>
-      <button class="btn btn-danger" data-ask="{{ tp('data.confirm') }}" data-yes="{{ tp('data.delete') }}" data-type="{{ tp('data.delete_word') }}" data-type-label="{{ tp('server.type_label', word='{word}') }}" data-need="part" data-need-words="{{ tp('data.none_chosen') }}">{{ t('data.delete') }}</button>
+      <button class="btn btn-danger" data-ask="{{ tp('data.confirm') }}" data-yes="{{ tp('data.delete') }}" data-type="{{ tp('data.delete_word') }}" data-type-label="{{ tp('server.type_label', word='{word}') }}" data-ask-names data-need="part" data-need-words="{{ tp('data.none_chosen') }}">{{ t('data.delete') }}</button>
     </div>
   </form>
 </section>

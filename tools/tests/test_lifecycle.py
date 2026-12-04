@@ -1666,6 +1666,26 @@ class DeleteAndRepairTest(unittest.TestCase):
             con.close()
         self.assertIn("server:delete-data", [c["what"] for c in admin_db.changes(self.inst.db)])
 
+    def test_a_new_season_by_its_name(self):
+        con = sqlite3.connect(self.inst.path("state/dmtq.db3"))
+        try:
+            players = con.execute("SELECT COUNT(*) FROM Member WHERE udid IS NOT ?", (admin.core.CHECK_UDID,)).fetchone()[0]
+            con.execute("INSERT INTO PlayLock (kind, target, mode, rules, keep_played, changed_at, changed_by) VALUES ('song', 1, 'any', '[]', 0, 1, ''), ('song', 2, 'any', '[]', 0, 1, '')")
+            con.execute("INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by) VALUES (10, 300, 1, '')")
+            con.commit()
+        finally:
+            con.close()
+        self.inst.client.set_cookie("opendmtq_lang", "en")
+        page = self.inst.client.get("/opendmtq/admin/server").get_data(as_text=True)
+        # It stands apart from the list to tick, and its question says who goes.
+        season = page[page.index('id="season"'):page.index('class="table-scroll"', page.index('id="season"'))]
+        self.assertIn('name="part" value="database"', season)
+        self.assertNotIn('id="part-database"', page)
+        self.assertRegex(season, f"Start a new season\\? {players} players? and [\\d,]+ plays? go\\.")
+        self.inst.client.post("/opendmtq/admin/server/data", data={"csrf": self.csrf, "part": "database", "backup": "yes", "confirm": "delete"})
+        job = self.wait(list(admin.jobs._jobs)[-1])
+        self.assertEqual([words for _, words in job["said"]][1:], ["The new season has begun.", "Still here: 2 locks, 1 chart price."])
+
     def test_the_api_deletes_with_the_word_and_counts_the_parts(self):
         with admin.app.test_request_context():
             _, token = admin.tokens.make("test", "write", ("admin", True, None))

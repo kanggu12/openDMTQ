@@ -1397,10 +1397,10 @@ class Routes(unittest.TestCase):
 @unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
 class OneSize(unittest.TestCase):
     """ADM-475: SQLite with its write-ahead log and the log's shared memory beside it (a connection holds them open): the
-    Database tile, its details, the API and the Server page's data table tell one size, the three files'. Before: the tile,
-    the details and the API counted the file and its log, the table the shared memory too (560.1 KB beside 592.1 KB)."""
+    Database tile, its details, the API and the Server page's new season tell one size, the three files'. Before: the tile,
+    the details and the API counted the file and its log, the page's list of data the shared memory too (560.1 KB beside 592.1 KB)."""
 
-    def test_the_database_tile_and_the_data_table_tell_one_size(self):
+    def test_the_database_tile_and_the_new_season_tell_one_size(self):
         place = Place()
         # The data table finds the database where the server's environment says it is.
         place.env["OPENDMTQ_DB"] = place.db
@@ -1416,11 +1416,10 @@ class OneSize(unittest.TestCase):
                 token = place.token()
                 place.sign_in()
                 page = place.page()
-                # The tile with its details, and the data table's database row: one size, drawn alike.
+                # The tile with its details, and what a new season takes away: one size, drawn alike.
                 tile = page[page.index('id="set-db"'):page.index('id="set-cache"')]
-                row = page[page.index('id="part-database"'):]
-                row = row[:row.index("</tr>")]
-                told = re.search(r'<td class="r size"[^>]*>([^<]+)</td>', row).group(1)
+                season = page[page.index('id="season"'):]
+                told = re.search(r'<h3>[^<]*<span class="meta-inline">([^<]+)</span>', season).group(1)
                 self.assertIn(told, tile)
                 # The API's, in bytes: the three files' at that moment.
                 size = place.ask("GET", "/server/database", token).get_json()["size"]

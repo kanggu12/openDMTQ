@@ -647,6 +647,24 @@ def data_parts():
              "command": "" if sizes[part]["can_delete"] else delete_part_command(part)} for part in server_data.PARTS]
 
 
+def season_ask(look):
+    """The question before a new season, with what the database's look counted of players and plays."""
+    players, plays = look.get("players"), look.get("plays")
+    if players is None or plays is None:
+        return tp("season.ask")
+    # (A count of one has words of its own.)
+    shown = lambda n: n if n == 1 else f"{n:,}"
+    return tp("season.ask_n", players=tp("season.n_players", n=shown(players)), plays=tp("season.n_plays", n=shown(plays)))
+
+
+def season_kept():
+    """What of the game's setup a new season kept, with how many of each ("5 locks, 9 quests"); "" where nothing was set up."""
+    with core.db() as con:
+        found = [(key, con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for key, table in
+                 (("season.n_locks", "PlayLock"), ("season.n_quests", "Quest"), ("season.n_prices", "ChartPrice"), ("season.n_mails", "Mail"))]
+    return ", ".join(tp(key, n=n) for key, n in found if n)
+
+
 def start_delete(parts, make_backup, confirm):
     """Starts deleting these parts of the server's data as a job (a backup first when make_backup, kept whatever else
     goes). confirm: the word typed to say yes (CONFIRM_DELETE). Returns the job's id."""
@@ -676,8 +694,14 @@ def start_delete(parts, make_backup, confirm):
         if "database" in gone:
             status.forget_lost_database()
         left = [p for p in parts if not done.get(p)]
-        if gone:
+        if gone == ["database"]:
+            said.append(("ok", t("season.done")))
+        elif gone:
             said.append(("ok", t("data.deleted", what=", ".join(tp(PART_WORDS[p][0]) for p in gone))))
+        # What the owner had set up is there as before: said with its numbers.
+        kept_now = season_kept() if "database" in gone else ""
+        if kept_now:
+            said.append(("ok", t("season.kept", what=kept_now)))
         if left:
             said.append(("bad", t("data.not_deleted", what=", ".join(tp(PART_WORDS[p][0]) for p in left))))
         changed("server:delete-data", ", ".join(gone))
@@ -996,6 +1020,8 @@ def server_page():
     moved_words = moved_off_80_words(moved) if moved else None
     return render_template("server.html", kind=install_kind(), can_run=can_run_itself(), commands=commands(),
                            removes=removes(), parts=parts, total=sum(p["bytes"] for p in parts),
+                           # What a new season takes, where the database says it.
+                           season_ask=season_ask(groups["db"]["look"]),
                            since=datetime.datetime.fromtimestamp(started).strftime("%Y-%m-%d %H:%M") if started else "",
                            version=os.environ.get("OPENDMTQ_VERSION") or "", root=repairing.install_root(),
                            port=port_now(), public_port=public_port(), next_address=next_address(), next_port=next_port(),

@@ -823,8 +823,9 @@ async function resetQuestions(contexts) {
     ['password', '#password .btn-line button', false, async page => {
       for (const field of ['#owner-password', '#owner-password2']) await page.type(field, 'a-new-owner-pass-1');
     }],
+    ['season', '#season button.btn-danger', true, null],
     ['delete', '#data .data-go button.btn-danger', true, async page => {
-      await page.$eval('#data input[name=part]', box => { box.checked = true; });
+      await page.$eval('#data input[type=checkbox][name=part]', box => { box.checked = true; });
     }],
     ['uninstall', '#remove button.btn-danger', true, null],
   ];

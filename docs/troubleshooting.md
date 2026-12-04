@@ -322,7 +322,7 @@ one as `data/state/dmtq.db3.damaged-<time>`. The accounts, API tokens and webhoo
 cannot say today's: a token revoked since that backup works again until it is revoked on the **Accounts** page.
 
 The server's accounts and sign-in services stay as they are now, and the restore says how many accounts and which services
-of the backup did not come. To have the backup's instead, delete the accounts first (**Players, scores and accounts** on
+of the backup did not come. To have the backup's instead, start a new season first (**Start a new season** on
 the Server page, or `./opendmtq delete-data database`) and restore it again. A server with no account of its own takes
 the backup's.
 

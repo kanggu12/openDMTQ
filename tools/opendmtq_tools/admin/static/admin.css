@@ -262,10 +262,10 @@ table.recordings tr[id] { scroll-margin-top: 76px; }
   #port .form-row > .grow { flex: 0 1 11em; }
   #name .form-row > .grow { flex: 0 1 28em; }
 }
-main > .card[id] { scroll-margin-top: 118px; }
+main > .card[id], #songs-list, #season { scroll-margin-top: 118px; }
 .set-tile.moved { scroll-margin-top: 118px; }
-@media (max-width: 1240px) { main > .card[id], .set-tile.moved { scroll-margin-top: 152px; } }
-@media (max-width: 720px) { main > .card[id], .set-tile.moved { scroll-margin-top: 14px; } }
+@media (max-width: 1240px) { main > .card[id], #songs-list, #season, .set-tile.moved { scroll-margin-top: 152px; } }
+@media (max-width: 720px) { main > .card[id], #songs-list, #season, .set-tile.moved { scroll-margin-top: 14px; } }
 
 /* ------------------------------------------------------------------ the status page */
 
@@ -977,6 +977,13 @@ table.sortable :is(th.r, th.rank)[data-sort]::after { position: absolute; margin
 .server-power .btn-line { margin-top: 12px; }
 .log.cmd { color: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
 .repair-more { margin: 12px 0 0; }
+/* A new season: what goes and what stays, its button at the end; the other parts under a seam. */
+.season { margin: 0 0 20px; padding: 4px 0 22px; box-shadow: inset 0 -1px 0 var(--seam); }
+.season h3 { margin: 0 0 10px; }
+.season dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 0 0 16px; font-size: var(--t-md); line-height: 1.55; }
+.season dt { color: var(--ash); }
+.season dd { margin: 0; color: var(--chalk); }
+@media (max-width: 520px) { .season dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .season dd + dt { margin-top: 10px; } }
 /* A part's name reads as the row's title, its note under it; the size at the row's end, its figures aligned. */
 table.data-parts th.pick, table.data-parts td.pick { width: 34px; text-align: center; }
 table.data-parts td.primary label { color: #fff; font-weight: 600; cursor: pointer; }

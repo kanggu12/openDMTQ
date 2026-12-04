@@ -672,6 +672,22 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
       await closed('pressed again');
       await says('it is kept as it is here', '#song-2 .song-state', '5,000');
     };
+    // A new season, by its name: how many players and plays go is in the question, whose key waits for the word.
+    scenes.season = async () => {
+      await at('/server');
+      await press('#season .btn-danger');
+      await says('a new season says how many players go', '#ask[open]', en() ? '16 players' : '플레이어 16명');
+      check(`${tag} its key waits for the word`, await page.$eval('#ask [value=yes]', b => b.disabled));
+      await measure('a new season, asked');
+      await shot('season');
+      await page.keyboard.press('Escape');
+      await pause(200);
+      await page.click('label[for=part-logs]');
+      await page.click('label[for=part-recordings]');
+      await press('#data .data-go .btn-danger');
+      await says('what is ticked is named in the question', '#ask[open] .ask-more', en() ? 'Recordings, Logs' : '녹화, 로그');
+      await page.keyboard.press('Escape');
+    };
     // The question the pages ask before what cannot be undone, answered.
     async function yes() {
       await press('#ask[open] [value=yes]');

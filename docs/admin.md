@@ -269,12 +269,13 @@ The server's own life in one place, a card each:
 - **Repair**, **Check and repair:** the folders, the database's integrity, the owner's sign-in for the players' site,
   the song list, the site's look kept here, the phone app (built again when it is missing or built for another address),
   and the program's own files against the install's list of them, put back from its release where it can be.
-- **The server's data,** part by part with its size (players, scores and accounts; recordings; songs added; apps built;
+- **The server's data,** part by part with its size (a new season; recordings; songs added; apps built;
   backups; logs; game files): the parts ticked are deleted once the word *delete* is typed, after a backup (ticked as
   the page comes, and kept). A part the page cannot delete (with Docker Compose, the game files) names the command that
-  does it on the server PC, as `./opendmtq delete-data game`. **Players, scores and accounts** starts a season over: the
-  players go with their records, the quests they did and their mails, and so do the site's accounts; locks, quests, prices,
-  settings, mails for new players, chats, API tokens and sign-in services stay as they are.
+  does it on the server PC, as `./opendmtq delete-data game`. **Start a new season** has its
+  own place above them: the players go with their records, the quests they did and their mails, and so do the site's
+  accounts; locks, quests, prices, settings, mails for new players, planned mails, chats, API tokens and sign-in services
+  stay as they are. Its question says how many players and plays go, and afterwards the page says what it kept.
 - **Uninstall:** what it takes away on this install (its folder, or all but `data` and `.env` with **Keep the data**,
   the start with the computer, the command on the PATH, and on Windows the firewall rules for its programs and its
   shortcut in the Startup folder), once the word *uninstall* is typed.

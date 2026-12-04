@@ -1978,7 +1978,7 @@ class JobTest(unittest.TestCase):
             done = wait_job(inst, inst.ask("POST", f"/backups/{name}/restore").get_json()["job"]["id"])
             self.assertEqual((done["state"], done["log"][1:]), ("done", [
                 "Not taken from the backup, as this server keeps its own accounts and sign-in services: 2 accounts, the sign-in service Removed "
-                "<since>. To have the backup's, delete Players, scores and accounts on the Server page and restore the backup again.",
+                "<since>. To have the backup's, start a new season on the Server page and restore the backup again.",
                 "Enter the password of Directory's service account again on the Sign-in page: a backup does not hold the key that opens it. "
                 "People can sign in with Directory after that."]))
             # As it says, with the directory's password entered meanwhile, and another service by the name of the backup's.
@@ -3062,11 +3062,14 @@ PAGE_ACTIONS = {
     "game_quest_people": ["quests_done"],
     "game_mails": ["mails_send", "mails_change"],
     "game_mails:back": ["mails_delete"],
+    "game_mails:stop": ["mails_delete"],
+    "game_mails:remove": ["mails_delete"],
     "game_mail_people": ["mails_opened"],
     "game_mail_picture": ["mails_picture"],
     "game_welcome": ["mails_set"],
     "game_locks": ["locks_save"],
     "game_locks:lock": ["locks_save"],
+    "game_locks:again": ["locks_save"],
     "game_locks:open": ["locks_remove"],
     "game_locks:open-all": ["locks_remove"],
     "game_lock_look": ["locks_preview"],
