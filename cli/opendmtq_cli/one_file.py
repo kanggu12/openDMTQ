@@ -61,4 +61,5 @@ def allow(path, uid=None, gid=None):
 
 if __name__ == "__main__":
     # (The container was given the database to do this to: one that is not at that path there is a mistake, not nothing to do.)
-    sys.exit(fold(sys.argv[1]) if os.path.isfile(sys.argv[1]) else f"no database at {sys.argv[1]}")
+    # (Nothing to say is the status 0: an empty text would end this with 1, as any text does.)
+    sys.exit(fold(sys.argv[1]) or 0 if os.path.isfile(sys.argv[1]) else f"no database at {sys.argv[1]}")

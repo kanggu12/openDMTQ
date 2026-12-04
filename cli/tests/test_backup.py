@@ -1089,6 +1089,8 @@ class DownTest(unittest.TestCase):
             sb.programs[("docker", "run")] = container
             self.assertEqual(sb.call(app.cmd_down), 0, sb.output())
             self.assertEqual(os.listdir(os.path.dirname(backup.DB)), ["dmtq.db3"])
+            # Nothing is said of changes left beside it: there are none.
+            self.assertNotIn("newest changes", sb.output())
             con = sqlite3.connect(backup.DB)
             self.assertEqual(con.execute("SELECT COUNT(*) FROM Play").fetchone()[0], 5)
             con.close()
@@ -1097,6 +1099,38 @@ class DownTest(unittest.TestCase):
             # Stopped already: nothing beside the file, no container for it.
             self.assertEqual(sb.call(app.cmd_down), 0, sb.output())
             self.assertEqual(len(runs), 1)
+
+    def test_a_stop_that_went_well_says_nothing_of_the_log(self):
+        # CLI-346: the file as the container runs it, by its own words and its status: a server that was killed with scores in its log, one
+        # that closed its database, one whose database is only being read. Before, each said that the newest changes stay in the log.
+        script = os.path.join(REPO, "cli", "opendmtq_cli", "one_file.py")
+
+        def run(path):
+            with open(script, "rb") as source:
+                r = subprocess.run([sys.executable, "-I", "-", path], stdin=source, capture_output=True, text=True)
+            return r.returncode, r.stdout + r.stderr
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dmtq.db3")
+            killed_server(path)
+            self.assertIn("dmtq.db3-wal", os.listdir(tmp))
+            self.assertEqual(run(path), (0, ""))
+            self.assertEqual(os.listdir(tmp), ["dmtq.db3"])
+            self.assertEqual(run(path), (0, ""))
+            # Another program that has it open, with no write under way, keeps the log's files, whose changes are in the file.
+            reader = sqlite3.connect(path)
+            reader.execute("INSERT INTO Play VALUES (77)")
+            reader.commit()
+            self.assertEqual(run(path), (0, ""))
+            reader.close()
+            # What is wrong is said, with a status that says so.
+            self.assertEqual(run(os.path.join(tmp, "none.db3")), (1, f"no database at {os.path.join(tmp, 'none.db3')}\n"))
+            with open(path, "r+b") as f:
+                f.write(b"x" * 100)
+            with open(path + "-wal", "wb"):
+                pass
+            status, said = run(path)
+            self.assertEqual(status, 1)
+            self.assertIn("not a database", said)
 
     def test_a_log_that_cannot_be_moved_stops_no_stop(self):
         with Sandbox() as sb:
