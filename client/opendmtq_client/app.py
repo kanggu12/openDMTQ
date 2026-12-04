@@ -31,8 +31,11 @@ GAME_PAGES = ("play", "screen", "sound", "help", "online")
 FOOT_UNDER, STATUS_LAMP_DROP = 20, 3
 # How far down the page its lit top reaches before it has faded (logical pixels): the site's top light.
 PAGE_LIGHT = 324
-# How often the window looks for a server an installer left while it is open, in turns of the 50 ms task pump (2 s).
-PRESET_EVERY = 40
+# How often the window looks for what its workers hand over (milliseconds): while one of them is at work, and while none is.
+# The window stands open for hours, mostly with nothing to do, and each look wakes the processor.
+PUMP, PUMP_AT_REST = 50, 250
+# How often the window looks for a server an installer left while it is open (seconds).
+PRESET_EVERY = 2
 # How long the server's last answer to the ready check stands (seconds): the PLAY and Help pages ask for a check each
 # time they show, and the server is asked again only after this, or when the player presses Check again.
 REACH_FOR = 30
@@ -99,7 +102,7 @@ class LauncherApp:
         self.main_buttons = []          # the page's main-action buttons (pages.main_button): lime while PLAY is not
         self.server_reached = None      # the ready check's last answer from the server: {"url", "reached", "at"}
         self.update_found = None        # a newer launcher the look at the start found (updates.Result), or None
-        self.pumps = 0                  # turns of the task pump, for the slower look for an installer's server
+        self.preset_at = time.monotonic()       # the last look for a server an installer left
         self.page_follow = None         # the page's (or the guide's step's) own update for settings changed from
         #                                 outside: the Sound and Screen pages' controls for what the in-game menu wrote back
         # The settings file's time when the window last looked at it (took_back): as it is now, main.py has taken it.
@@ -137,7 +140,7 @@ class LauncherApp:
         from opendmtq_client import displays
         for line in displays.describe(displays.connected()):
             log.info("display: %s", line)
-        self.root.after(50, self._pump)
+        self.root.after(PUMP, self._pump)
         self.show()
         if self.hidden_first:
             # Laid out out of sight, which makes Tk's wrapper round the window; its title bar dark, then shown and in
@@ -1043,8 +1046,10 @@ class LauncherApp:
     def _pump(self):
         """Run what the worker threads handed over. One failing task is logged and the rest still run: without this the
         window would stop taking results for good (PLAY stuck as busy, nothing shown)."""
-        self.pumps += 1
-        if self.pumps % PRESET_EVERY == 0:
+        # Asked first: a worker that ends after this had its last word in the queue before the next look, which is soon.
+        at_work = threading.active_count() > 1
+        if time.monotonic() - self.preset_at >= PRESET_EVERY:
+            self.preset_at = time.monotonic()
             try:
                 self._take_preset()
             except Exception:  # noqa: BLE001  (a server file that cannot be taken is no reason to stop the window)
@@ -1058,7 +1063,7 @@ class LauncherApp:
                 task()
             except Exception:  # noqa: BLE001
                 log.exception("a task for the window failed")
-        self.root.after(50, self._pump)
+        self.root.after(PUMP if at_work else PUMP_AT_REST, self._pump)
 
     def _take_preset(self):
         """A server an installer left while this window is open (its "Open OpenDMTQ" with a launcher already open):

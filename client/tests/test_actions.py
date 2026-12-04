@@ -2,6 +2,7 @@
 
 import json
 import os
+import unittest
 from unittest import mock
 
 from opendmtq_client import actions, apps, i18n, player
@@ -406,6 +407,30 @@ class Actions(Folder):
             kept = f.read()
         self.assertNotIn(stub.PASSWORD, kept)
         self.assertEqual(json.loads(kept)["servers"][0]["cookie"], self.site.cookie)
+
+
+class ThePump(unittest.TestCase):
+    """The window's look at what its workers handed over: soon while one is at work, seldom while the window only stands."""
+
+    def test_soon_with_a_worker_and_seldom_without(self):
+        import queue
+        import time
+        import types
+        from opendmtq_client import app as launcher
+        looks, done = [], []
+        app = types.SimpleNamespace(tasks=queue.Queue(), preset_at=time.monotonic(), root=types.SimpleNamespace(after=lambda ms, fn: looks.append(ms)))
+        app._pump = types.MethodType(launcher.LauncherApp._pump, app)
+        # The window alone; a worker beside it; the worker gone, its last word in the queue; the window alone.
+        with mock.patch.object(launcher.threading, "active_count", side_effect=[1, 2, 1, 1]):
+            app._pump()
+            app._pump()
+            app.tasks.put(lambda: done.append(len(looks)))
+            app._pump()
+            app._pump()
+        self.assertEqual(looks, [launcher.PUMP_AT_REST, launcher.PUMP, launcher.PUMP_AT_REST, launcher.PUMP_AT_REST])
+        # Taken by the look that was due soon.
+        self.assertEqual(done, [2])
+        self.assertGreaterEqual(launcher.PUMP_AT_REST, 4 * launcher.PUMP)
 
 
 class LinkSaidInTheWindow(Folder):

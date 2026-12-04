@@ -70,6 +70,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   database half as often or less.
 - A song begins sooner after START in the PC client, and in the app on phones without 32-bit support: 6 seconds where it was 26, on
   the PC it was measured on. The song's sounds are made ready one after another, and each no longer starts from nothing.
+- The PC client's window, open with nothing to do, takes a third of the processor time it took.
 - The month's ranking is worked out much sooner with MySQL and MariaDB, after their start above all: an update makes one index of the
   plays again for it, a few seconds on a million plays. The months before are no longer added up again after every play.
 - The admin pages' Status page opens at once on a server with many plays.
