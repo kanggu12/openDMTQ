@@ -39,6 +39,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   the broadcasts' settings and what new players start with went too.
 - The game on a phone speaks to its server alone: what its makers had put in to count and advertise no longer starts, and when
   the game ends by an error it sends no report to anybody. A phone has this with the app an updated server builds.
+- The site is quicker on a server with many plays. A player's page and the records in the PC client looked through all of the
+  player's plays for the dates of their best ones; they look at the ones they list. With PostgreSQL its pages ask the
+  database half as often or less.
 
 ### Fixed
 

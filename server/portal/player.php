@@ -25,12 +25,13 @@ $grades = array_count_values(array_filter(array_column($best, 'grade'), 'is_stri
 $keys = count(array_filter($best, fn($r) => !empty($r['keys'])));
 $charts = charts();
 $songs = songs_by_id();
-// When each best record was set: the newest play that set a record on its chart. Records older than
-// the play log have no time.
+// The best records the page lists, and when each was set: the newest play that set a record on its chart, asked for these charts alone (of all a
+// player's plays it took half of the page's time). Records older than the play log have no time.
+$listed_best = array_slice($best, 0, 30);
 $set_at = [];
-if ($me && has_playlog($db)) {
-    foreach (rows($db, "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1
-                         GROUP BY pattern_id", [':id' => $id]) as $r) {
+if ($listed_best && has_playlog($db)) {
+    foreach (rows($db, 'SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1
+                         AND pattern_id IN (' . implode(',', array_map('intval', array_column($listed_best, 'pattern_id'))) . ') GROUP BY pattern_id', [':id' => $id]) as $r) {
         $set_at[(int)$r['pattern_id']] = (int)$r['at'];
     }
 }
@@ -202,7 +203,7 @@ if (!$me): ?>
         <p class="empty"><?= t('player.best_empty') ?></p>
       <?php else: ?>
         <div class="table-scroll"><table class="compact plays"><tbody>
-        <?php foreach (array_slice($best, 0, 30) as $r): $when = ago($set_at[(int)$r['pattern_id']] ?? null); ?>
+        <?php foreach ($listed_best as $r): $when = ago($set_at[(int)$r['pattern_id']] ?? null); ?>
           <tr><?= chart_cells((int)$r['pattern_id'], $charts, $songs, $when) ?><td class="r"><?= keys_mark($r) ?><?= number_format($r['score']) ?></td><td class="flag"><?= grade_cell($r) ?></td><td class="meta-inline when"><?= h($when) ?></td></tr>
         <?php endforeach; ?>
         </tbody></table></div>

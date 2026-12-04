@@ -131,41 +131,43 @@ function client_records(OdqDb $db, int $me): array
         return ['chart' => $pid, 'title' => $song ? song_title($song) : null,
             'chart_name' => $song ? chart_label($line, $diff, $sig) : null];
     };
-    // Each chart's place once, from the player's best there: [place, how many have a record].
+    $plays = has_playlog($db) ? rows($db, 'SELECT * FROM PlayLog WHERE user_id = :me ORDER BY played_at DESC, id DESC LIMIT ' . CLIENT_RECORDS, [':me' => $me]) : [];
+    $bests = rows($db, 'SELECT ' . play_columns() . ' FROM Play WHERE user_id = :me ORDER BY score DESC, pattern_id ASC LIMIT ' . CLIENT_RECORDS, [':me' => $me]);
+    // Both lists' charts at once: [place, how many have a record]. Two statements, each of which its index answers: how many have one on each
+    // chart, then how many of them are ahead of the player's best there.
     $places = [];
-    $place = function (int $pid) use ($db, $me, &$places): array {
-        if (!isset($places[$pid])) {
-            $mine = rows($db, 'SELECT score, judgement FROM Play WHERE user_id = :me AND pattern_id = :pid', [':me' => $me, ':pid' => $pid])[0] ?? null;
-            $all = rows($db, "SELECT COUNT(*) AS n FROM Play p JOIN (" . PLAYER_ROWS . ") m ON m.guid = p.user_id WHERE p.pattern_id = :pid",
-                [':check' => CHECK_UDID, ':pid' => $pid])[0]['n'] ?? 0;
-            $ahead = $mine === null ? null : rows($db,
-                "SELECT COUNT(*) AS n FROM Play p JOIN (" . PLAYER_ROWS . ") m ON m.guid = p.user_id
-                  WHERE p.pattern_id = :pid AND (p.score > :score OR (p.score = :score AND p.judgement > :j)
-                        OR (p.score = :score AND p.judgement = :j AND p.user_id < :me))",
-                [':check' => CHECK_UDID, ':pid' => $pid, ':score' => (int)$mine['score'], ':j' => (int)$mine['judgement'], ':me' => $me])[0]['n'] ?? 0;
-            $places[$pid] = [$ahead === null ? null : (int)$ahead + 1, (int)$all];
+    $ids = implode(',', array_unique(array_map(static fn (array $r): int => (int)$r['pattern_id'], [...$plays, ...$bests])));
+    if ($ids !== '') {
+        foreach (rows($db, 'SELECT p.pattern_id, COUNT(*) AS n FROM Play p JOIN (' . PLAYER_ROWS . ") m ON m.guid = p.user_id WHERE p.pattern_id IN ($ids) GROUP BY p.pattern_id",
+            [':check' => CHECK_UDID]) as $r) {
+            $places[(int)$r['pattern_id']] = [null, (int)$r['n']];
         }
-        return $places[$pid];
-    };
+        foreach (rows($db, 'SELECT mine.pattern_id, COUNT(m.guid) AS ahead FROM Play mine LEFT JOIN Play p ON p.pattern_id = mine.pattern_id AND p.score >= mine.score
+                AND (p.score > mine.score OR p.judgement > mine.judgement OR (p.judgement = mine.judgement AND p.user_id < mine.user_id))
+                LEFT JOIN (' . PLAYER_ROWS . ") m ON m.guid = p.user_id WHERE mine.user_id = :me AND mine.pattern_id IN ($ids) GROUP BY mine.pattern_id",
+            [':check' => CHECK_UDID, ':me' => $me]) as $r) {
+            $places[(int)$r['pattern_id']] = [(int)$r['ahead'] + 1, $places[(int)$r['pattern_id']][1] ?? 0];
+        }
+    }
     $recent = [];
-    if (has_playlog($db)) {
-        foreach (rows($db, 'SELECT * FROM PlayLog WHERE user_id = :me ORDER BY played_at DESC, id DESC LIMIT ' . CLIENT_RECORDS, [':me' => $me]) as $r) {
-            [$rank, $of] = $place((int)$r['pattern_id']);
-            $recent[] = $chart((int)$r['pattern_id']) + ['score' => (int)$r['score'], 'grade' => (string)$r['grade'],
-                'keys' => !empty($r['keys']), 'new_record' => (bool)$r['is_record'], 'at' => (int)$r['played_at'],
-                'rank' => $rank, 'players' => $of];
-        }
+    foreach ($plays as $r) {
+        [$rank, $of] = $places[(int)$r['pattern_id']] ?? [null, 0];
+        $recent[] = $chart((int)$r['pattern_id']) + ['score' => (int)$r['score'], 'grade' => (string)$r['grade'],
+            'keys' => !empty($r['keys']), 'new_record' => (bool)$r['is_record'], 'at' => (int)$r['played_at'],
+            'rank' => $rank, 'players' => $of];
     }
     // When each best was set: the newest play that set a record on its chart.
     $set_at = [];
-    if (has_playlog($db)) {
-        foreach (rows($db, 'SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 GROUP BY pattern_id', [':me' => $me]) as $r) {
+    $ids = implode(',', array_map(static fn (array $r): int => (int)$r['pattern_id'], $bests));
+    if ($ids !== '' && has_playlog($db)) {
+        // Of the listed charts alone: of all a player's plays it takes as long as everything else here together.
+        foreach (rows($db, "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 AND pattern_id IN ($ids) GROUP BY pattern_id", [':me' => $me]) as $r) {
             $set_at[(int)$r['pattern_id']] = (int)$r['at'];
         }
     }
     $best = [];
-    foreach (rows($db, 'SELECT ' . play_columns() . ' FROM Play WHERE user_id = :me ORDER BY score DESC, pattern_id ASC LIMIT ' . CLIENT_RECORDS, [':me' => $me]) as $r) {
-        [$rank, $of] = $place((int)$r['pattern_id']);
+    foreach ($bests as $r) {
+        [$rank, $of] = $places[(int)$r['pattern_id']] ?? [null, 0];
         $best[] = $chart((int)$r['pattern_id']) + ['score' => (int)$r['score'], 'grade' => (string)$r['grade'],
             'keys' => !empty($r['keys']), 'all_combo' => ($r['isAllCombo'] ?? 'N') === 'Y',
             'perfect_play' => ($r['isPerfectPlay'] ?? 'N') === 'Y', 'set_at' => $set_at[(int)$r['pattern_id']] ?? null,

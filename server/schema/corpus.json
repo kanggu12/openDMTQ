@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "1523cd92",
+ "commit": "c8459712",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1967,48 +1967,12 @@
    ]
   },
   {
-   "sqlite": "SELECT score, judgement FROM Play WHERE user_id = :me AND pattern_id = :pid",
-   "mysql": "SELECT score, judgement FROM Play WHERE user_id = :me AND pattern_id = :pid",
-   "mariadb": "SELECT score, judgement FROM Play WHERE user_id = :me AND pattern_id = :pid",
-   "pgsql": "SELECT score, judgement FROM \"Play\" WHERE user_id = :me AND pattern_id = :pid",
-   "where": [
-    "server/portal/client_lib.php:138"
-   ]
-  },
-  {
-   "sqlite": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id = :pid",
-   "mysql": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id = :pid",
-   "mariadb": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id = :pid",
-   "pgsql": "SELECT COUNT(*) AS n FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id = :pid",
-   "where": [
-    "server/portal/client_lib.php:139"
-   ]
-  },
-  {
-   "sqlite": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                  WHERE p.pattern_id = :pid AND (p.score > :score OR (p.score = :score AND p.judgement > :j)\n                        OR (p.score = :score AND p.judgement = :j AND p.user_id < :me))",
-   "mysql": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                  WHERE p.pattern_id = :pid AND (p.score > :score OR (p.score = :score AND p.judgement > :j)\n                        OR (p.score = :score AND p.judgement = :j AND p.user_id < :me))",
-   "mariadb": "SELECT COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                  WHERE p.pattern_id = :pid AND (p.score > :score OR (p.score = :score AND p.judgement > :j)\n                        OR (p.score = :score AND p.judgement = :j AND p.user_id < :me))",
-   "pgsql": "SELECT COUNT(*) AS n FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n                  WHERE p.pattern_id = :pid AND (p.score > :score OR (p.score = :score AND p.judgement > :j)\n                        OR (p.score = :score AND p.judgement = :j AND p.user_id < :me))",
-   "where": [
-    "server/portal/client_lib.php:142"
-   ]
-  },
-  {
    "sqlite": "SELECT * FROM PlayLog WHERE user_id = :me ORDER BY played_at DESC, id DESC LIMIT {CLIENT_RECORDS}",
    "mysql": "SELECT * FROM PlayLog WHERE user_id = :me ORDER BY played_at DESC, id DESC LIMIT {CLIENT_RECORDS}",
    "mariadb": "SELECT * FROM PlayLog WHERE user_id = :me ORDER BY played_at DESC, id DESC LIMIT {CLIENT_RECORDS}",
    "pgsql": "SELECT * FROM \"PlayLog\" WHERE user_id = :me ORDER BY played_at DESC NULLS LAST, id DESC NULLS LAST LIMIT {CLIENT_RECORDS}",
    "where": [
-    "server/portal/client_lib.php:152"
-   ]
-  },
-  {
-   "sqlite": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 GROUP BY pattern_id",
-   "mysql": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 GROUP BY pattern_id",
-   "mariadb": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 GROUP BY pattern_id",
-   "pgsql": "SELECT pattern_id, MAX(played_at) AS at FROM \"PlayLog\" WHERE user_id = :me AND is_record = 1 GROUP BY pattern_id",
-   "where": [
-    "server/portal/client_lib.php:162"
+    "server/portal/client_lib.php:134"
    ]
   },
   {
@@ -2017,7 +1981,34 @@
    "mariadb": "SELECT {play_columns()} FROM Play WHERE user_id = :me ORDER BY score DESC, pattern_id ASC LIMIT {CLIENT_RECORDS}",
    "pgsql": "SELECT {play_columns()} FROM \"Play\" WHERE user_id = :me ORDER BY score DESC NULLS LAST, pattern_id ASC NULLS FIRST LIMIT {CLIENT_RECORDS}",
    "where": [
-    "server/portal/client_lib.php:167"
+    "server/portal/client_lib.php:135"
+   ]
+  },
+  {
+   "sqlite": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IN ({$ids}) GROUP BY p.pattern_id",
+   "mysql": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IN ({$ids}) GROUP BY p.pattern_id",
+   "mariadb": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IN ({$ids}) GROUP BY p.pattern_id",
+   "pgsql": "SELECT p.pattern_id, COUNT(*) AS n FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE p.pattern_id IN ({$ids}) GROUP BY p.pattern_id",
+   "where": [
+    "server/portal/client_lib.php:141"
+   ]
+  },
+  {
+   "sqlite": "SELECT mine.pattern_id, COUNT(m.guid) AS ahead FROM Play mine LEFT JOIN Play p ON p.pattern_id = mine.pattern_id AND p.score >= mine.score\n                AND (p.score > mine.score OR p.judgement > mine.judgement OR (p.judgement = mine.judgement AND p.user_id < mine.user_id))\n                LEFT JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE mine.user_id = :me AND mine.pattern_id IN ({$ids}) GROUP BY mine.pattern_id",
+   "mysql": "SELECT mine.pattern_id, COUNT(m.guid) AS ahead FROM Play mine LEFT JOIN Play p ON p.pattern_id = mine.pattern_id AND p.score >= mine.score\n                AND (p.score > mine.score OR p.judgement > mine.judgement OR (p.judgement = mine.judgement AND p.user_id < mine.user_id))\n                LEFT JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE mine.user_id = :me AND mine.pattern_id IN ({$ids}) GROUP BY mine.pattern_id",
+   "mariadb": "SELECT mine.pattern_id, COUNT(m.guid) AS ahead FROM Play mine LEFT JOIN Play p ON p.pattern_id = mine.pattern_id AND p.score >= mine.score\n                AND (p.score > mine.score OR p.judgement > mine.judgement OR (p.judgement = mine.judgement AND p.user_id < mine.user_id))\n                LEFT JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE mine.user_id = :me AND mine.pattern_id IN ({$ids}) GROUP BY mine.pattern_id",
+   "pgsql": "SELECT mine.pattern_id, COUNT(m.guid) AS ahead FROM \"Play\" mine LEFT JOIN \"Play\" p ON p.pattern_id = mine.pattern_id AND p.score >= mine.score\n                AND (p.score > mine.score OR p.judgement > mine.judgement OR (p.judgement = mine.judgement AND p.user_id < mine.user_id))\n                LEFT JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id WHERE mine.user_id = :me AND mine.pattern_id IN ({$ids}) GROUP BY mine.pattern_id",
+   "where": [
+    "server/portal/client_lib.php:145"
+   ]
+  },
+  {
+   "sqlite": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 AND pattern_id IN ({$ids}) GROUP BY pattern_id",
+   "mysql": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 AND pattern_id IN ({$ids}) GROUP BY pattern_id",
+   "mariadb": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :me AND is_record = 1 AND pattern_id IN ({$ids}) GROUP BY pattern_id",
+   "pgsql": "SELECT pattern_id, MAX(played_at) AS at FROM \"PlayLog\" WHERE user_id = :me AND is_record = 1 AND pattern_id IN ({$ids}) GROUP BY pattern_id",
+   "where": [
+    "server/portal/client_lib.php:164"
    ]
   },
   {
@@ -2393,12 +2384,12 @@
    ]
   },
   {
-   "sqlite": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1\n                         GROUP BY pattern_id",
-   "mysql": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1\n                         GROUP BY pattern_id",
-   "mariadb": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1\n                         GROUP BY pattern_id",
-   "pgsql": "SELECT pattern_id, MAX(played_at) AS at FROM \"PlayLog\" WHERE user_id = :id AND is_record = 1\n                         GROUP BY pattern_id",
+   "sqlite": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1\n                         AND pattern_id IN ({implode(',', array_map('intval', array_column($listed_best, 'pattern_id')))}) GROUP BY pattern_id",
+   "mysql": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1\n                         AND pattern_id IN ({implode(',', array_map('intval', array_column($listed_best, 'pattern_id')))}) GROUP BY pattern_id",
+   "mariadb": "SELECT pattern_id, MAX(played_at) AS at FROM PlayLog WHERE user_id = :id AND is_record = 1\n                         AND pattern_id IN ({implode(',', array_map('intval', array_column($listed_best, 'pattern_id')))}) GROUP BY pattern_id",
+   "pgsql": "SELECT pattern_id, MAX(played_at) AS at FROM \"PlayLog\" WHERE user_id = :id AND is_record = 1\n                         AND pattern_id IN ({implode(',', array_map('intval', array_column($listed_best, 'pattern_id')))}) GROUP BY pattern_id",
    "where": [
-    "server/portal/player.php:32"
+    "server/portal/player.php:33"
    ]
   },
   {
@@ -2407,7 +2398,7 @@
    "mariadb": "SELECT played_at FROM PlayLog WHERE user_id = :id AND played_at >= :since",
    "pgsql": "SELECT played_at FROM \"PlayLog\" WHERE user_id = :id AND played_at >= :since",
    "where": [
-    "server/portal/player.php:44"
+    "server/portal/player.php:45"
    ]
   },
   {
