@@ -405,7 +405,7 @@ class NewServerPagesTest(unittest.TestCase):
             page = inst.page(BASE + "/")
             self.assertEqual(page.count("No plays yet."), 1)
             self.assertIn('id="plays"', page)
-            for title in ("Plays, last 30 days", "Best records by grade", "Recent plays"):
+            for title in ("Plays, last 30 days", "Best records by rank", "Recent plays"):
                 self.assertNotIn(title, page)
             # The first play: the plays' cards, each with what it draws.
             with sqlite3.connect(inst.db) as con:
@@ -415,7 +415,7 @@ class NewServerPagesTest(unittest.TestCase):
                             "VALUES (101, 7, 900000, 'A', 'N', 'N', 0)")
             page = inst.page(BASE + "/")
             self.assertNotIn('id="plays"', page)
-            for title in ("Plays, last 30 days", "Best records by grade", "Recent plays"):
+            for title in ("Plays, last 30 days", "Best records by rank", "Recent plays"):
                 self.assertIn(title, page)
 
 
