@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "ad5cd37a",
+ "commit": "1523cd92",
  "dialects": [
   "mysql",
   "mariadb",
@@ -988,12 +988,12 @@
    ]
   },
   {
-   "sqlite": "INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c)",
-   "mysql": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c) /* odq-ignore */",
-   "mariadb": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c) /* odq-ignore */",
-   "pgsql": "INSERT INTO \"AchievementDate\" (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c) ON CONFLICT DO NOTHING",
+   "sqlite": "INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES {implode(', ', $rows)}",
+   "mysql": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES {implode(', ', $rows)} /* odq-ignore */",
+   "mariadb": "INSERT INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES {implode(', ', $rows)} /* odq-ignore */",
+   "pgsql": "INSERT INTO \"AchievementDate\" (user_id, achievement_id, earned_at, counted) VALUES {implode(', ', $rows)} ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/achievement.php:340"
+    "server/game/src/achievement.php:345"
    ]
   },
   {
@@ -1351,12 +1351,12 @@
    ]
   },
   {
-   "sqlite": "INSERT OR IGNORE INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now)",
-   "mysql": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
-   "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) /* odq-ignore */",
-   "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now) ON CONFLICT DO NOTHING",
+   "sqlite": "INSERT OR IGNORE INTO PlayerOpen (guid, kind, target, state, how, at) VALUES {implode(', ', $rows)}",
+   "mysql": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES {implode(', ', $rows)} /* odq-ignore */",
+   "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, at) VALUES {implode(', ', $rows)} /* odq-ignore */",
+   "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, at) VALUES {implode(', ', $rows)} ON CONFLICT DO NOTHING",
    "where": [
-    "server/game/src/locks.php:312"
+    "server/game/src/locks.php:319"
    ]
   },
   {

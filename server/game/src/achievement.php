@@ -330,16 +330,19 @@ function odq_store_achievements($guid, array $times, array $uncounted = [])
         return;
     }
     try {
-        // One commit for every row, not one per row, behind the player's guard. One try only: without the write lock (another
-        // writer kept it past the wait) nothing is tried again, as each try would wait as long again, and the player's next
-        // save stores them.
-        odq_db()->write('player:' . (int)$guid, function (OdqDb $db) use ($guid, $times, $uncounted) {
-            foreach ($times as $id => $when) {
-                // A row that fails stays missing and is stored at the player's next save; what went in is kept (a statement
-                // the transaction may lose: the layer's soft()).
-                $db->soft('INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES (:g, :a, :t, :c)',
-                    [':g' => (int)$guid, ':a' => (int)$id, ':t' => (int)$when, ':c' => isset($uncounted[$id]) ? 0 : 1]);
-            }
+        // Every row in one statement: a new player's first save has a dozen of them. One that is there already (another phone's save)
+        // stays as it is.
+        $rows = [];
+        $values = [':g' => (int)$guid];
+        foreach ($times as $id => $when) {
+            $n = count($rows);
+            $rows[] = "(:g, :a$n, :t$n, :c$n)";
+            $values += [":a$n" => (int)$id, ":t$n" => (int)$when, ":c$n" => isset($uncounted[$id]) ? 0 : 1];
+        }
+        // Behind the player's guard. One try only: without the write lock (another writer kept it past the wait) nothing is tried again, as
+        // each try would wait as long again, and the player's next save stores them.
+        odq_db()->write('player:' . (int)$guid, static function (OdqDb $db) use ($rows, $values) {
+            $db->run('INSERT OR IGNORE INTO AchievementDate (user_id, achievement_id, earned_at, counted) VALUES ' . implode(', ', $rows), $values);
         }, 1);
     } catch (OdqDbError $e) {
         // Not stored now (the lock past the wait, a full disk): the player's next save stores them.

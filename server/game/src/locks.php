@@ -306,11 +306,17 @@ function odq_opened_now(int $guid, array $before, int $bands = 0): void
     if (!$opened) {
         return;
     }
-    foreach ($opened as $target) {
-        [$kind, $id] = explode(':', $target, 2);
-        // One opened by a quest's gift has its row already.
-        odq_try_run(odq_db(), "INSERT OR IGNORE INTO PlayerOpen (guid, kind, target, state, how, at) VALUES (:g, :k, :t, 'told', 'rule', :now)",
-            [':g' => $guid, ':k' => $kind, ':t' => (int)$id, ':now' => time()]);
+    // One lock is often on many songs, and one play opens them all: noted in one statement, a commit in place of one each. One opened by a
+    // quest's gift has its row already.
+    foreach (array_chunk($opened, 100) as $some) {
+        $rows = [];
+        $values = [':g' => $guid, ':now' => time()];
+        foreach ($some as $n => $target) {
+            [$kind, $id] = explode(':', $target, 2);
+            $rows[] = "(:g, :k$n, :t$n, 'told', 'rule', :now)";
+            $values += [":k$n" => $kind, ":t$n" => (int)$id];
+        }
+        odq_try_run(odq_db(), 'INSERT OR IGNORE INTO PlayerOpen (guid, kind, target, state, how, at) VALUES ' . implode(', ', $rows), $values);
     }
     // From when, then three by name and how many more.
     odq_notice($guid, 'open:' . ($bands > 0 ? time() + 5 + intdiv(5 * $bands, 2) . ' ' : '') . implode(' ', array_slice($opened, 0, 3)) . (count($opened) > 3 ? ' +' . (count($opened) - 3) : ''));
