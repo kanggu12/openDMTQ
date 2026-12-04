@@ -234,7 +234,7 @@ void Stream::volume(float left, float right) {
     gain_[1] = std::clamp(right, 0.0f, 1.0f);
 }
 
-void Stream::mix_into(float* out, std::size_t frames, std::chrono::steady_clock::time_point until) {
+void Stream::mix_into(float* out, std::size_t frames, std::chrono::steady_clock::time_point until, double hurry) {
     using Clock = std::chrono::steady_clock;
     std::size_t made;
     float gain[kChannels], from[kChannels];
@@ -258,6 +258,7 @@ void Stream::mix_into(float* out, std::size_t frames, std::chrono::steady_clock:
         // block. Its write is over (and the block after it being made) the moment this one made room for it, so on a
         // computer that keeps up the wait is a few microseconds.
         const std::uint64_t epoch = epoch_;
+        resampler_.hurry(hurry);
         mixing_ = true;
         made = resampler_.run(scratch_.data(), frames, [&](float* dst, std::size_t max) -> std::size_t {
             const std::size_t got = take(dst, max);
@@ -331,9 +332,13 @@ Options& options() {
 namespace {
 // The mix's other taker (set_mix_tap), read once each period.
 std::atomic<MixTap> g_tap{nullptr};
+// How much faster the sound is to go by (set_hurry), read once each period.
+std::atomic<double> g_hurry{0};
 }  // namespace
 
 void set_mix_tap(MixTap tap) { g_tap.store(tap, std::memory_order_release); }
+
+void set_hurry(double part) { g_hurry.store(std::clamp(part, -0.01, 0.01), std::memory_order_relaxed); }
 
 namespace {
 // The player's sound controls now (set_levels), from the settings at the start.
@@ -683,6 +688,8 @@ void Mixer::run() {
     double level_sum = 0;
     float level_peak = 0;
     std::size_t level_frames = 0;
+    // How much faster the game's sound goes by than its rates say, as far as it has come to what is asked (set_hurry).
+    double hurry = 0;
     // The equaliser's change, the curve that goes beside the one that comes (a period's worth of it).
     std::vector<float> before(period_ * kChannels);
     while (running_.load()) {
@@ -693,9 +700,11 @@ void Mixer::run() {
         // mixer's own.
         const Clock::time_point until = woke + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(std::min(held_ms / 2, 20.0)));
         std::fill(buf.begin(), buf.end(), 0.0f);
+        // A hundred-thousandth a period, 3 cents a second: no ear hears a pitch move that slowly.
+        hurry += std::clamp(g_hurry.load(std::memory_order_relaxed) - hurry, -1e-5, 1e-5);
         {
             std::lock_guard<std::mutex> l(lock_);
-            for (const auto& s : streams_) s->mix_into(buf.data(), period_, until);
+            for (const auto& s : streams_) s->mix_into(buf.data(), period_, until, hurry);
         }
         // More than full scale in the game's own sum: held down around its peaks.
         if (const std::size_t over = sum_.run(buf.data(), period_)) over_.fetch_add(over, std::memory_order_relaxed);

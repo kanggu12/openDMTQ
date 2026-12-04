@@ -61,6 +61,9 @@ public:
     std::size_t run(float* out, std::size_t frames, Pull&& pull);
     // Starts over, as when the stream is flushed: no input kept.
     void reset();
+    // Makes the input go by faster by this part of it (0.001: a thousandth), or slower below 0 (set_hurry). Sounds of the
+    // output's own rate are copied and stay as they are.
+    void hurry(double part) { step_ = static_cast<double>(in_rate_) / out_rate_ * (1 + part); }
     // How far ahead of an output frame the filter reaches, in input frames: what must be in before it can be made.
     std::size_t reach() const { return half_; }
 
@@ -122,7 +125,7 @@ public:
     // waited for until `until`, the time the output can spare: the game's thread writes its next block within a moment of
     // there being room for it, and a buffer of one block is then no gap. One that let that time go by is waited for
     // again once it writes again. Not for the game's threads.
-    void mix_into(float* out, std::size_t frames, std::chrono::steady_clock::time_point until = {});
+    void mix_into(float* out, std::size_t frames, std::chrono::steady_clock::time_point until = {}, double hurry = 0);
     // The periods the mixer waited in for this stream's late frames, and the longest wait so far, in milliseconds.
     std::uint64_t waits() const { return waited_.load(std::memory_order_relaxed); }
     double longest_wait_ms() const { return longest_wait_.load(std::memory_order_relaxed); }
@@ -313,6 +316,9 @@ Levels levels();
 // player's volume, as interleaved stereo floats at the output's rate. It must not block. Null: none.
 using MixTap = void (*)(const float* stereo, std::size_t frames, int rate);
 void set_mix_tap(MixTap tap);
+// How much faster the game's sound goes by than its rates say (0.001: a thousandth, 1.7 cents), from the next period on, towards
+// it by a hundred-thousandth a period: what holds a song's music to the song's clock (music_follow.h).
+void set_hurry(double part);
 
 // The calling thread is one the sound waits for (the game's OpenAL's): the system runs it ahead of the others, as a phone
 // runs its audio threads. Once a thread; nothing where the system has no such thing.

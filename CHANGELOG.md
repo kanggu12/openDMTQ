@@ -41,6 +41,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   61 with the low buffer, and 43 in place of 74 with the normal one, on the device measured. Notes that belong together sound
   closer together. The moment a hit counts best moves along, so a calibration set in the game's options still fits and nothing has
   to be set ([the sound](docs/architecture.md#the-sound)).
+- On the PC a song's music stays with its notes from the first bar to the last: it is held to the song's clock, within a
+  millisecond, by a change of speed too small to hear. Before, nothing held it, and a moment in which the PC was too busy for the sound
+  left the music behind until the song was over.
 - The PC client's sound is cleaner where a song is loudest: what its notes add over full scale is held under it, where it was cut
   off before, which buzzed. Sounds kept at a lower rate than the rest lose less of their top, and a volume or the equaliser
   moved during a song makes no click ([the sound](docs/architecture.md#the-sound)).

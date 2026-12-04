@@ -5,6 +5,7 @@
 // the sound where a control moves, and the null output keeping real time. Prints one line per check, then "ALL CHECKS PASSED".
 #include "hit_moment.h"
 #include "mixer.h"
+#include "music_follow.h"
 #include "openal_rate.h"
 
 #include <algorithm>
@@ -521,6 +522,69 @@ int main() {
         offset = -60;
         for (int i = 0; i < 100; ++i) offset = m.moved(0x2000, offset);
         check(offset == -60 + kSooner, "what the person set in the game's options is kept, moved by as much");
+    }
+
+    // A song's music held to its clock (music_follow.h): a game of 60 frames a second, whose music goes on 220 frames at a
+    // time, over a card that is slow, a moment without sound, a pause and the game putting the music elsewhere; what it asks
+    // for goes to the music as the mixer gives it, a hundred-thousandth a period at the most.
+    {
+        struct Song {
+            player::MusicFollow follow;
+            double clock = 0, music = 0, hurry = 0, most_speed = 0;
+            // `seconds` of it with a card `card` faster than the computer's clock; how far apart the two really are at the end.
+            double go(double seconds, double card) {
+                double next = 0;
+                for (double t = 0; t < seconds; t += 0.005) {
+                    const double want = follow.speed();
+                    hurry += std::clamp(want - hurry, -1e-5, 1e-5);
+                    music += 5 * (1 + card) * (1 + hurry);
+                    clock += 5;
+                    most_speed = std::max(most_speed, std::fabs(hurry));
+                    if (t < next) continue;
+                    next += 1.0 / 60;
+                    // The music's place as OpenAL says it, whole blocks; the clock in whole milliseconds.
+                    follow.look(10 + clock / 1000, std::floor(clock), std::floor(music / 4.9887) * 4.9887 + 2.5);
+                }
+                return music - clock;
+            }
+        };
+        Song slow;
+        const double held = slow.go(180, -200e-6);
+        std::snprintf(what, sizeof what, "three minutes of a song on a card 200 ppm slow: the music %.1f ms from its clock (want 2 at most; left alone 36)", held);
+        check(std::fabs(held) < 2, what);
+        // A gap of 30 ms in the music.
+        slow.music -= 30;
+        const double soon = slow.go(5, -200e-6), later = slow.go(25, -200e-6);
+        std::snprintf(what, sizeof what, "30 ms without sound: the music %.1f ms behind after 5 s, %.1f after 30 (want 2 at most), %.4f faster at the most (5 cents: 0.0029)",
+                      -soon, -later, slow.most_speed);
+        check(std::fabs(later) < 2 && -soon < 26 && slow.most_speed <= 0.003, what);
+        // The game put the music elsewhere at once (it was 150 ms off): nothing more to take away than there is.
+        slow.music -= 150;
+        slow.go(0.2, 0);
+        slow.music += 150;
+        const double put = slow.go(20, 0);
+        std::snprintf(what, sizeof what, "put right by the game after 150 ms: the music %.1f ms from its clock 20 s later (want 2 at most)", put);
+        check(std::fabs(put) < 2, what);
+        // The resampler goes by what it is told: a minute at 44.1 kHz a ten-thousandth faster is 288 frames less of 48 kHz.
+        const auto frames = [](double hurry) {
+            Resampler r(44100, 48000);
+            r.hurry(hurry);
+            std::size_t left = 44100 * 60, made = 0;
+            std::vector<float> period(480 * kChannels);
+            for (;;) {
+                const std::size_t n = r.run(period.data(), 480, [&](float* dst, std::size_t most) {
+                    const std::size_t k = std::min(most, left);
+                    std::fill(dst, dst + k * kChannels, 0.25f);
+                    left -= k;
+                    return k;
+                });
+                made += n;
+                if (n < 480) return made;
+            }
+        };
+        const std::size_t plain = frames(0), fast = frames(100e-6);
+        std::snprintf(what, sizeof what, "a minute at 44.1 kHz made %zu frames at 48 kHz, and %zu a ten-thousandth faster (want 288 less)", plain, fast);
+        check(plain - fast >= 286 && plain - fast <= 290, what);
     }
 
     // A game's thread as its OpenAL's is: it mixes a block, writes it (waiting while the buffer, one block long, is full),

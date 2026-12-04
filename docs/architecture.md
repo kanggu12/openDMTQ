@@ -822,6 +822,16 @@ what they set as calibration. The sound comes sooner than that was set for, so t
 by the same 30 ms, once for each song (`hit_moment.h`): a hit counts against the music a person hears as it did, with a
 calibration of their own or without, and what they set in the game's options stays what it is there.
 
+A song's music is one sound of a hundred seconds and more, which the sound card plays by its own clock, while the notes
+and the judging go by the computer's. The two are apart by some tens of millionths, and a moment in which the computer is
+too busy for the sound leaves the music behind by that moment for the rest of the song. The game itself looks at this only
+when the two are 100 ms apart, and then puts the music elsewhere at once, which is heard. The player compares the music's
+place with the song's time once a frame and has the mixer play the game's sound a hair faster or slower until they agree
+(`music_follow.h`): three parts in a thousand at the most, 5 cents, and towards that by a hundredth of a cent a period, which
+no ear follows. On Windows, over a song of two minutes, the music stayed within 0.3 ms of the song's clock from the
+first seconds on; 30 ms lost at once are made up in some 20 seconds. The game's own look at 100 ms works on the PC too,
+for what is further off than that.
+
 The game mixes its sound at 44.1 kHz, as on every phone. On a phone the game's OpenAL opens its OpenSL ES device, which
 mixes at that rate. A PC has no OpenSL ES, and the game's other device would mix at 22.05 kHz, cutting everything above
 11 kHz: the player asks it for 44.1 kHz instead. Measured on a song under Wine: from 11 to 17 kHz within 2 dB of the

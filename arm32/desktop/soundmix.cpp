@@ -3,6 +3,7 @@
 #include "soundmix.h"
 
 #include "hit_moment.h"
+#include "music_follow.h"
 
 #include "client_names.h"
 
@@ -41,9 +42,9 @@ constexpr std::uint32_t kAlGain = 0x100A, kAlSourceType = 0x1027, kAlStreaming =
 // The calls taken over, in the stubs' order, and the one only called.
 enum Call { kSourcef, kSourcePlay, kSourcePlayv, kDeleteSources, kCallCount };
 const char* const kNames[kCallCount] = {"alSourcef", "alSourcePlay", "alSourcePlayv", "alDeleteSources"};
-// OpenAL's own code for each, and its alGetSourcei, which says a source's kind.
+// OpenAL's own code for each, and its alGetSourcei and alGetSourcef, which say a source's kind and its place.
 gaddr g_original[kCallCount] = {};
-gaddr g_get_sourcei = 0;
+gaddr g_get_sourcei = 0, g_get_sourcef = 0;
 std::atomic<bool> g_in{false};
 
 // The shares now (sound_mix.h percent_gain of the music and effects controls), and whether they changed since the render
@@ -62,10 +63,14 @@ struct Source {
 };
 // Whether this thread is inside one of the score's sounds' Play (on_sound_play): the OpenAL calls it makes are a song's.
 thread_local bool t_in_score_sound = false;
+// The source that sound was played on.
+thread_local std::uint32_t t_score_source = 0;
 std::mutex g_lock;
 std::unordered_map<std::uint32_t, Source> g_sources;
 // For the stats: the gains the game set, and the plays of each kind.
 std::atomic<std::uint64_t> g_gains{0}, g_music_plays{0}, g_effect_plays{0}, g_score_plays{0};
+// The source a song's music plays on (follow_music): 0 while none does.
+std::atomic<std::uint32_t> g_follow_source{0};
 
 float from_bits(std::uint32_t v) {
     float f;
@@ -131,6 +136,12 @@ void before_play(Thread& t, std::uint32_t source) {
         gain = s.gain;
     }
     ++(score ? g_score_plays : music ? g_music_plays : g_effect_plays);
+    if (t_in_score_sound) t_score_source = source;
+    // Another sound on the song's music's source: the music is over (its own play says so anew, on_sound_play).
+    if (source == g_follow_source.load(std::memory_order_relaxed)) {
+        g_follow_source.store(0, std::memory_order_relaxed);
+        audio::set_hurry(0);
+    }
     give(t, source, gain, music, score);
 }
 
@@ -320,6 +331,13 @@ std::uint32_t g_off_tracks = 0, g_off_is_play = 0, g_off_volume = 0;
 // The score player's offset of the time it judges by (hit_moment.h), 0 for a game whose field is not found: left alone.
 std::uint32_t g_off_judged = 0;
 HitMoment g_hit_moment;
+// The song's music held to its clock (music_follow.h): the score player's time and the sounds' numbers (0 for a game that
+// has not these fields: the music is left to the game), the song's time the music's beginning is at, and, for the stats,
+// the furthest the two were apart after a song's first ten seconds.
+std::uint32_t g_off_time = 0, g_off_number = 0;
+MusicFollow g_follow;
+double g_follow_from = 0, g_follow_began = 0;
+std::atomic<float> g_follow_most{0};
 // Each track's volume as the game set it last, and as it was written here, by the track's object; the score player
 // they belong to (a new one starts them over).
 struct TrackVolume {
@@ -375,22 +393,65 @@ void move_judged_time(gaddr player) {
     offset = moved;
 }
 
+double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+// OpenAL's names for a source's state, playing, and its place in seconds.
+constexpr std::uint32_t kSourceState = 0x1010, kPlaying = 0x1012, kSecOffset = 0x1024;
+
+// The music against the song's clock, after the score player's update: how much faster the sound is to go by.
+void follow_music(Thread& t, gaddr player) {
+    const std::uint32_t source = g_follow_source.load(std::memory_order_relaxed);
+    if (!source || !g_off_time || !g_get_sourcei || !g_get_sourcef || !readable(player + g_off_time, 8)) return;
+    // A guest word for OpenAL's answers, made once (this is the game's thread alone).
+    static const gaddr words = g().malloc(4);
+    if (!words) return;
+    *g().proc.mem.ptr<std::uint32_t>(words) = 0;
+    t.call(g_get_sourcei, {source, kSourceState, words});
+    if (*g().proc.mem.ptr<std::uint32_t>(words) != kPlaying) {
+        // Paused, which the next look after it goes on from; or over.
+        g_follow.start();
+        audio::set_hurry(0);
+        return;
+    }
+    t.call(g_get_sourcef, {source, kSecOffset, words});
+    const double music = 1000.0 * static_cast<double>(*g().proc.mem.ptr<float>(words));
+    std::int64_t clock = 0;
+    std::memcpy(&clock, g().proc.mem.host(player + g_off_time), sizeof clock);
+    const double now = now_s();
+    audio::set_hurry(g_follow.look(now, static_cast<double>(clock) - g_follow_from, music));
+    if (now - g_follow_began > 10) {
+        const float apart = static_cast<float>(std::fabs(g_follow.apart_ms()));
+        g_follow_most.store(std::max(g_follow_most.load(std::memory_order_relaxed), apart), std::memory_order_relaxed);
+    }
+}
+
 // The score player's OnUpdate(mainLoop): the game's own, then the tracks' volumes.
 std::uint64_t on_score_update(Thread& t) {
     const gaddr player = t.arg(0);
     move_judged_time(player);
     const std::uint64_t r = t.call(g_update_original, {player, t.arg(1), t.arg(2)});
     apply_tracks(player);
+    follow_music(t, player);
     return r;
 }
 
 // A score's sound's Play(vol, pan, seekTimeMs, playStartTimeMs, dummy): the game's own, its OpenAL calls marked as a
-// song's.
+// song's. Its three times are 64 bits each, so on the stack after the object, the two floats and a register left out;
+// the method's information after them.
 std::uint64_t on_sound_play(Thread& t) {
     const bool outer = t_in_score_sound;
     t_in_score_sound = true;
-    const std::uint64_t r = t.call(g_play_original, {t.arg(0), t.arg(1), t.arg(2), t.arg(3), t.arg(4), t.arg(5), t.arg(6)});
+    t_score_source = 0;
+    const std::uint64_t r = t.call(g_play_original, {t.arg(0), t.arg(1), t.arg(2), t.arg(3), t.arg(4), t.arg(5), t.arg(6), t.arg(7), t.arg(8),
+                                                     t.arg(9), t.arg(10)});
     t_in_score_sound = outer;
+    // The song's own music: its source, and the song's time its beginning is at.
+    if (g_off_number && t_score_source && readable(t.arg(0) + g_off_number, 4) &&
+        *g().proc.mem.ptr<std::uint32_t>(t.arg(0) + g_off_number) == 1) {
+        g_follow_source.store(t_score_source, std::memory_order_relaxed);
+        g_follow_from = static_cast<double>(static_cast<std::int64_t>(static_cast<std::uint64_t>(t.arg(7)) << 32 | t.arg(6)));
+        g_follow_began = now_s();
+        g_follow.start();
+    }
     return r;
 }
 
@@ -479,7 +540,7 @@ void install_score(Thread& th) {
         offset = static_cast<std::uint32_t>(th.call(field_offset, {info}));
         return offset > 0;
     };
-    constexpr std::uint32_t kBool = 0x02, kInt = 0x08, kFloat = 0x0c, kArray = 0x1d;
+    constexpr std::uint32_t kBool = 0x02, kInt = 0x08, kUint = 0x09, kLong = 0x0a, kFloat = 0x0c, kArray = 0x1d;
     // The score player's tracks, and each track's flag (whether the player plays it) and volume.
     if (!field(player, client_names::kFieldTracks, kArray, g_off_tracks) || !field(track, client_names::kTrackPlayed, kBool, g_off_is_play) ||
         !field(track, client_names::kTrackVolume, kFloat, g_off_volume)) {
@@ -489,6 +550,10 @@ void install_score(Thread& th) {
     if (!field(player, client_names::kFieldCalibration, kInt, g_off_judged)) {
         g_off_judged = 0;
         jvm::log("player: sound: the score player has not the offset of its judged time: hits are judged as on a phone");
+    }
+    if (!field(player, client_names::kFieldTime, kLong, g_off_time) || !field(sound, client_names::kSoundNumber, kUint, g_off_number)) {
+        g_off_time = g_off_number = 0;
+        jvm::log("player: sound: the score has not its time or its sounds' numbers: a song's music is held to its clock by the game alone");
     }
     // The stubs, as OpenAL's: push {r7, lr}; movw r7, #number; movt r7, #number >> 16; svc 0; pop {r7, pc}.
     const std::int64_t page = g().proc.mem.map(0, arm32::kPageSize, arm32::kProtRead | arm32::kProtExec, false, "[soundmix score]");
@@ -599,6 +664,7 @@ void soundmix_library_loaded(const std::string& name, gaddr handle) {
     gaddr at[kCallCount] = {};
     for (int i = 0; i < kCallCount; ++i) at[i] = g().dlsym(handle, kNames[i]);
     g_get_sourcei = g().dlsym(handle, "alGetSourcei");
+    g_get_sourcef = g().dlsym(handle, "alGetSourcef");
     Symbols s;
     if (!at[0] || !g_get_sourcei || !symbols_of(at[0], s)) {
         say("player: sound: the game's OpenAL has not the calls or the symbol table the player expects: music and effects share one control");
@@ -686,11 +752,12 @@ void soundmix_render(Thread& th) {
         known = g_sources.size();
     }
     jvm::log("stats: sound: %llu gains set, %llu plays of music (streaming), %llu of effects, %llu of a song's tracks (%llu background, %llu "
-             "played); %zu sources; music %.0f %%, effects %.0f %% in gain",
+             "played); %zu sources; music %.0f %%, effects %.0f %% in gain; a song's music %.1f ms from its clock at the most",
              static_cast<unsigned long long>(g_gains.exchange(0)), static_cast<unsigned long long>(g_music_plays.exchange(0)),
              static_cast<unsigned long long>(g_effect_plays.exchange(0)), static_cast<unsigned long long>(g_score_plays.exchange(0)),
              static_cast<unsigned long long>(g_background_tracks.load()), static_cast<unsigned long long>(g_played_tracks.load()), known,
-             static_cast<double>(g_music.load()) * 100.0, static_cast<double>(g_effects.load()) * 100.0);
+             static_cast<double>(g_music.load()) * 100.0, static_cast<double>(g_effects.load()) * 100.0,
+             static_cast<double>(g_follow_most.exchange(0)));
 }
 
 }  // namespace player
