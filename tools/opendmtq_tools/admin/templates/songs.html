@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}{{ t('songs.title') }}{% endblock %}
 {% from "settings_macros.html" import icon, sprite with context %}
-{% from "goals_macros.html" import game_face, undone, goals_sprite, jacket, number, form_wrong with context %}
+{% from "goals_macros.html" import coming, game_face, undone, goals_sprite, jacket, number, form_wrong with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='goals.css') }}">{{ game_face() }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='goals.js') }}" defer></script>{% endblock %}
 {% block body %}
@@ -72,7 +72,7 @@
         {# The last 30 days' plays with a bar against the most played song's, and when it was last played at all. #}
         <td class="song-plays" data-v="{{ s.plays }}">{% if s.plays or s.last %}<span class="plays-cell"><span class="plays-n">{{ s.plays }}</span><span class="plays-bar"><i style="width: {{ '%.1f'|format(100 * s.share) }}%"></i></span>{% if s.last %}<span class="runtime">{{ t('songs.last', ago=s.last) }}</span>{% endif %}</span>{% else %}<span class="plays-none">-</span>{% endif %}</td>
         {# What opens it, which is the button that changes it. #}
-        {% if locks %}<td class="song-state" data-v="{{ s.lock.line if s.lock else '' }}"><button type="button" class="state-key{% if s.lock %} locked{% endif %}" data-sheet="lock-sheet" data-targets="song:{{ s.song_id }}" aria-label="{{ tp('goals.lock_of', name=s.title) }}: {{ s.lock.line if s.lock else t('goals.open') }}"{% if s.lock %} data-values="{{ s.lock['values']|tojson|forceescape }}"{% endif %}>{% if s.lock %}{{ icon('lock') }}<span><b>{{ s.lock.line }}</b><span{% if s.lock.lost %} class="no-way" title="{{ s.lock.lost }}"{% endif %}>{{ t('goals.no_way') if s.lock.lost else s.lock.said }}</span></span>{% else %}{{ icon('unlock') }}<span>{{ t('goals.open') }}</span>{% endif %}</button></td>{% endif %}
+        {% if locks %}<td class="song-state" data-v="{{ s.lock.line if s.lock else '' }}"><button type="button" class="state-key{% if s.lock %} locked{% endif %}" data-sheet="lock-sheet" data-targets="song:{{ s.song_id }}" aria-label="{{ tp('goals.lock_of', name=s.title) }}: {{ s.lock.line if s.lock else t('goals.open') }}"{% if s.lock %} data-values="{{ s.lock['values']|tojson|forceescape }}"{% endif %}>{% if s.lock %}{{ icon('lock') }}<span><b>{{ s.lock.line }}</b><span{% if s.lock.lost %} class="no-way" title="{{ s.lock.lost }}"{% endif %}>{% if s.lock.lost %}{{ t('goals.no_way') }}{% elif s.lock.said is none %}{{ coming('song-%s' % s.song_id, s.lock.widest) }}{% else %}{{ s.lock.said }}{% endif %}</span></span>{% else %}{{ icon('unlock') }}<span>{{ t('goals.open') }}</span>{% endif %}</button></td>{% endif %}
         <td class="song-charts" data-v="{{ s.charts }}">{% if locks %}<button type="button" class="state-key charts" data-sheet="charts-sheet" data-songs="{{ s.song_id }}" aria-label="{{ t('songs.charts_of', title=s.title) }}"><span><b>{{ t('songs.n_charts', n=s.charts) }}</b>{% if s.closed or s.paid %}<span class="chart-facts">{% if s.closed %}<span class="closed-n">{{ icon('lock') }}{{ t('songs.closed_n', n=s.closed) }}</span>{% endif %}{% if s.paid %}<span>{{ t('songs.paid_n', n=s.paid) }}</span>{% endif %}</span>{% endif %}</span></button>{% else %}{{ s.charts }}{% endif %}</td>
         {# Hide or Show last, so it sits at the row's end in every row, as the last button of
            every other admin list does; an added song's Remove comes before it. #}
@@ -99,7 +99,7 @@
 </div>
 {% if songs and locks %}
 {{ form_wrong(wrong) }}{{ undone(undo, 'songs') }}
-<div id="seen" data-region data-of="{{ locks.versions|tojson|forceescape }}" hidden></div>
+<div id="seen" data-region data-of="{{ locks.versions|tojson|forceescape }}" data-coming-from="{{ url_for('game_locks_open', of='songs') }}" hidden></div>
 {# The charts of a song, or of all that are ticked: filled as it is opened (charts_look.html). #}
 <dialog class="sheet" id="charts-sheet" aria-labelledby="charts-sheet-title" data-own data-picks data-charts="{{ url_for('game_charts_look') }}">
   <div class="sheet-head"><h2 id="charts-sheet-title">{{ t('songs.th_charts') }}</h2><button type="button" class="sheet-close" data-close aria-label="{{ t('set.close') }}">{{ icon('close') }}</button></div>

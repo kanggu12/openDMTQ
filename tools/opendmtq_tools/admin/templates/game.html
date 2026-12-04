@@ -73,7 +73,7 @@
       {% for g in v.locks[:6] %}
       <li><a class="lock-group" href="#locks-sheet" data-sheet="locks-sheet" data-tab="lock-{{ g.id }}">
         <span class="pile{% if g.many > 1 %} many{% endif %}">{% if g.pic %}{{ jacket(g.pic, g.word, g.small) }}{% else %}<span class="gj closed plate">{{ icon('item') }}<span class="gj-word{% if g.small %} small{% endif %}">{{ g.word }}</span></span>{% endif %}</span>
-        <b>{{ g.line }}</b><span>{{ g.what }}</span>{% if g.lost %}<span class="no-way"><i class="lamp bad"></i>{{ t('goals.no_way') }}</span>{% elif g.bar %}{{ share(g.open, g.of, g.said) }}{% else %}<span class="share">{{ g.said }}</span>{% endif %}
+        <b>{{ g.line }}</b><span>{{ g.what }}</span>{% if g.lost %}<span class="no-way"><i class="lamp bad"></i>{{ t('goals.no_way') }}</span>{% elif g.bar %}{{ share(g.open, g.of, g.said or g.widest, key='lock-%s' % g.id) }}{% else %}<span class="share">{{ g.said }}</span>{% endif %}
       </a></li>
       {% endfor %}
     </ul>
@@ -85,6 +85,6 @@
 </div>
 {{ form_wrong(wrong) }}{{ undone(undo) }}
 {# What each thing is as this page has it, for a change of it (goals.js). #}
-<div id="seen" data-region data-of="{{ v.versions|tojson|forceescape }}" hidden></div>
+<div id="seen" data-region data-of="{{ v.versions|tojson|forceescape }}" data-coming-from="{{ url_for('game_locks_open') }}" hidden></div>
 {% include "goals_sheets.html" %}
 {% endblock %}

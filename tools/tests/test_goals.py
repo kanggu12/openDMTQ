@@ -142,6 +142,36 @@ class LocksTest(unittest.TestCase):
             agree(wanted + new)
             self.assertEqual(agree(wanted + new)[1], 0)
 
+    def test_a_number_that_would_take_long_is_left_to_come(self):
+        with Server() as inst:
+            for guid in range(1, 6):
+                for song in range(1, guid + 1):
+                    inst.play(guid, song * 10, "B", 800000, 810)
+            record = lambda count: ({"mode": "any", "rules": [{"type": "record", "what": "clear", "count": count}], "keep_played": 0, "from_at": None, "until_at": None}, "song", 1)
+            level = ({"mode": "any", "rules": [{"type": "level", "value": 1}], "keep_played": 0, "from_at": None, "until_at": None}, "song", 2)
+
+            def asked(locks_, wait):
+                with admin.core.db() as con:
+                    return goals.Everyone(con, goals.Known(con)).open_for(locks_, wait)
+
+            # Fifteen best plays in all: read while a page waits where that many may be, and else only what hangs on none of them is said.
+            with mock.patch.dict(goals._KEPT, clear=True), mock.patch.object(goals, "AT_ONCE", 15):
+                self.assertEqual(asked([record(3), level], False), [3, 5])
+            with mock.patch.dict(goals._KEPT, clear=True), mock.patch.object(goals, "AT_ONCE", 14):
+                self.assertEqual(asked([record(3), level], False), [None, 5])
+                # Worked out once, it is there with the next page; another condition's is not.
+                self.assertEqual(asked([record(3), level], True), [3, 5])
+                self.assertEqual(asked([record(3), record(2)], False), [3, None])
+                # One player played: only theirs are read again, and the page has the number at once. (A page without locks in between takes nothing of it.)
+                inst.play(1, 20, "B", 800000, 810)
+                inst.play(1, 30, "B", 800000, 810)
+                self.assertEqual(asked([level], False), [5])
+                self.assertEqual(asked([record(3)], False), [4])
+                with admin.core.db() as con:
+                    everyone = goals.Everyone(con, goals.Known(con))
+                    self.assertEqual((everyone.open_for_all([record(3), level], False), everyone.open_for_all([record(2), level], False)), (4, None))
+                    self.assertEqual((everyone.open_for_all([record(2), level]), everyone.open_for_all([], False)), (5, 5))
+
     def test_the_achievements_a_lock_asks_for(self):
         with Server() as inst:
             inst.level(1, 20)

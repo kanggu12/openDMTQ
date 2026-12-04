@@ -688,6 +688,55 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
       await says('what is ticked is named in the question', '#ask[open] .ask-more', en() ? 'Recordings, Logs' : '녹화, 로그');
       await page.keyboard.press('Escape');
     };
+    // On a server with many plays for how many players a lock is open comes after the page: its place is kept, and nothing moves when it is there.
+    scenes.late = async () => {
+      await page.goto(`${A}/looks/some?late`, { waitUntil: 'domcontentloaded' });
+      let free, held = new Promise(done => { free = done; });
+      const keep = async r => { if (/locks\/(open|look\?wait)/.test(r.url())) await held; r.continue(); };
+      await page.setRequestInterception(true);
+      page.on('request', keep);
+      const places = () => page.evaluate(() => [...document.querySelectorAll('main *, dialog[open] *')].filter(e => e.checkVisibility() && !e.closest('svg, .share-bar')).map(e => {
+        const at = e.getBoundingClientRect();
+        return [at.x, at.y + scrollY, at.width, at.height].map(n => Math.round(n * 4) / 4).join(' ');
+      }));
+      const coming = () => page.$$eval('.coming', all => all.filter(e => e.checkVisibility()).length);
+      const comes = async (label, words) => {
+        await page.evaluate(() => document.fonts.ready);
+        await pause(500);
+        const there = await coming(), was = await places();
+        check(`${tag} ${label}: there are numbers to come`, there > 0, there);
+        check(`${tag} ${label}: a place says nothing yet`, await page.$$eval('.coming', all => all.every(e => getComputedStyle(e).color === 'rgba(0, 0, 0, 0)' && e.ariaHidden === 'true')));
+        await measure(`${label}, its numbers to come`);
+        await shot(`late-${label.replace(/\W+/g, '-')}`);
+        free();
+        await page.waitForFunction(() => !document.querySelector('.coming, [data-coming]'), { timeout: 15000 }).catch(() => {});
+        check(`${tag} ${label}: all of them came`, await coming() === 0, await coming());
+        const now = await places();
+        check(`${tag} ${label}: nothing moved`, was.length === now.length && was.every((at, i) => at === now[i]), was.map((at, i) => [at, now[i]]).filter(([x, y]) => x !== y).slice(0, 3).join(' ; '));
+        check(`${tag} ${label}: in words`, words.test(await page.evaluate(() => ([...document.querySelectorAll('dialog[open]')].pop() || document.querySelector('main')).innerText)));
+        await measure(`${label}, its numbers there`);
+        held = new Promise(done => { free = done; });
+      };
+      const open = en() ? /Unlocked for \d+ of \d+/ : /\d+명 중 \d+명에게 열림/;
+      try {
+        await page.goto(`${A}/songs`, { waitUntil: 'load' });
+        await comes('the songs', open);
+        await page.goto(`${A}/game`, { waitUntil: 'load' });
+        await comes('the locks on the page', open);
+        await page.goto(`${A}/game`, { waitUntil: 'load' });
+        await press('#game-locks .goal-foot a[data-sheet=locks-sheet]');
+        await comes('the locks', open);
+        // A lock in its sheet, changed: the number of the new one comes after the rest of its look.
+        await page.evaluate(() => document.querySelector('#locks-all .fold:has(.mail-when:not(.no-way)) [data-sheet=lock-sheet]').click());
+        await page.waitForSelector('#lock-look .coming', { visible: true, timeout: 8000 });
+        await comes('a lock', en() ? /Once locked, \d+ of \d+ players/ : /잠그면 \d+명 중 \d+명에게/);
+      } finally {
+        free();
+        page.off('request', keep);
+        await page.setRequestInterception(false);
+        await page.goto(`${A}/looks/nothing`, { waitUntil: 'domcontentloaded' });
+      }
+    };
     // The question the pages ask before what cannot be undone, answered.
     async function yes() {
       await press('#ask[open] [value=yes]');

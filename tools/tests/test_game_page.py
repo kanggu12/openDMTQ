@@ -21,7 +21,7 @@ from tests.test_admin import HAVE_FLASK
 
 if HAVE_FLASK:
     from opendmtq_tools import admin, conditions
-    from opendmtq_tools.admin import game_page, locks, mails, quests
+    from opendmtq_tools.admin import game_page, goals, locks, mails, quests
     from tests.test_goals import SONGS, Server
 
 DAY = 86400
@@ -113,6 +113,43 @@ class Pages(unittest.TestCase):
         # The lists of who, read as they are opened.
         for path in ("/game/mails/1/people", "/game/quests/1/people"):
             self.assert_worded(self.page(path), path)
+
+    def test_the_numbers_that_come_after_the_page(self):
+        # On a server with so many plays that it takes seconds for how many players a lock is open, the pages stand without those numbers and ask
+        # for them: what they get is what they would have had.
+        self.fill()
+        rule = {"type": "record", "what": "clear", "count": 3}
+        locks.save([{"kind": "song", "id": 25}, {"kind": "song", "id": 26}], {"rules": [rule], "mode": "any"})
+
+        def rows(page):
+            """What each song's key and each lock's line say of it: {its place's name: the words}."""
+            found = dict(re.findall(r'id="(song-\d+)"[\s\S]*?class="song-state[\s\S]*?<b>[\s\S]*?</b>\s*<span[^>]*>(?:<span[^>]*>)?([^<]*)<', page))
+            return found | dict(re.findall(r'id="(lock-\d+)"[\s\S]*?<span class="mail-when[^>]*>([^<]*)</span>', page))
+
+        for lang in ("en", "ko"):
+            whole = {path: self.page(path, lang) for path in ("/songs", "/game")}
+            self.assertNotIn("data-coming=", "".join(whole.values()))
+            with mock.patch.object(goals, "AT_ONCE", -1), mock.patch.dict(goals._KEPT, clear=True):
+                for path, of in (("/songs", "?of=songs"), ("/game", "")):
+                    late = self.page(path, lang)
+                    self.assert_worded(late, (lang, path))
+                    self.assertIn(f'data-coming-from="{BASE}/game/locks/open{of}"', late)
+                    coming = set(re.findall(r'data-coming="([^"]*)"', late))
+                    self.assertGreater(len(coming), 5, path)
+                    came = json.loads(self.page(f"/game/locks/open{of}", lang))
+                    self.assertEqual(coming - set(came), set())
+                    had = rows(whole[path])
+                    for name in coming:
+                        self.assertIn(f">{html.escape(came[name][0])}<", whole[path], (lang, path, name))
+                        if name in had:
+                            self.assertEqual(html.escape(came[name][0]), had[name], (lang, path, name))
+        # A lock that nobody asked yet, in its sheet: the number in a second answer.
+        form = {"csrf": self.csrf, "target": ["song:3", "song:4"], "rule": "record", "record_what": "clear", "record_on": "any", "record_count": "2"}
+        with mock.patch.object(goals, "AT_ONCE", -1):
+            late, whole = (self.server.client.post(f"{BASE}/game/locks/look{more}", data=form).get_data(as_text=True) for more in ("", "?wait"))
+        self.assertIn('data-coming="look"', late)
+        self.assertNotIn("data-coming", whole)
+        self.assertRegex(whole, r'class="share-words">[^<]+<')
 
     def fill(self):
         """Quests in every place, mails of every kind, a lock of every kind, and what players did of them."""

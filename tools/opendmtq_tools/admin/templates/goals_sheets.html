@@ -4,7 +4,7 @@
    quest's and a mail's steps stands what the player will see of it, as it is now (data-look: goals.js asks the server for it as
    the form changes). #}
 {% from "settings_macros.html" import icon, head, foot, steps with context %}
-{% from "goals_macros.html" import asks, place_pic, quest_bar, quest_open, mail_open, jacket, share, switch, number, keys, tile, song_field, stars, item_field, whom with context %}
+{% from "goals_macros.html" import asks, coming, place_pic, quest_bar, quest_open, mail_open, jacket, share, switch, number, keys, tile, song_field, stars, item_field, whom with context %}
 
 {# ---- the quests of a place, in their order #}
 <dialog class="sheet" id="quests-sheet" aria-labelledby="quests-sheet-title" data-own>
@@ -172,7 +172,7 @@
     {% if not v.locks and not v.gone %}<div class="all-open"><span class="tile-ico" aria-hidden="true">{{ icon('unlock') }}</span><p>{{ t('goals.all_open') }}</p></div>{% endif %}
     {% for g in v.locks %}
     <details class="fold" id="lock-{{ g.id }}" data-fold="lock-{{ g.id }}">
-      <summary>{% if g.pic %}{{ jacket(g.pic) }}{% else %}<span class="gj closed plate">{{ icon('item') }}</span>{% endif %}<span class="row-text"><b>{{ g.line }}</b><span>{{ g.what }}</span></span><span class="mail-when{% if g.lost %} no-way{% endif %}">{{ t('goals.no_way') if g.lost else g.said }}</span>{{ icon('down') }}</summary>
+      <summary>{% if g.pic %}{{ jacket(g.pic) }}{% else %}<span class="gj closed plate">{{ icon('item') }}</span>{% endif %}<span class="row-text"><b>{{ g.line }}</b><span>{{ g.what }}</span></span><span class="mail-when{% if g.lost %} no-way{% endif %}">{% if g.lost %}{{ t('goals.no_way') }}{% elif g.said is none %}{{ coming('lock-%s' % g.id, g.widest) }}{% else %}{{ g.said }}{% endif %}</span>{{ icon('down') }}</summary>
       <div class="fold-in">
         {% if g.lost %}<p class="lost-why"><span class="lamp bad"></span>{{ g.lost }}</p>{% endif %}
         <ul class="lock-list">{% for one in g.things %}<li>{% if one.pic %}<img src="{{ one.pic }}" alt="" loading="lazy">{% else %}<span class="gj-none" aria-hidden="true">{{ icon('item') }}</span>{% endif %}<b>{{ one.name }}</b>{% if one.chart %}<span class="chart-tag {{ one.sig }}">{{ one.chart }}</span>{% endif %}</li>{% endfor %}</ul>

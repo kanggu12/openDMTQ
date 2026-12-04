@@ -40,10 +40,12 @@ def song_jacket(song):
 class Now:
     """What every part of the page is worked out from, read once for a page while its handle on the database is open: the songs,
     items and names (goals.Known), what each player has (goals.Everyone), the quests with their lines, the mails and the locks. What
-    only some parts need is read as the first of them asks (a sheet's preview asks for little of it, several times a minute)."""
+    only some parts need is read as the first of them asks (a sheet's preview asks for little of it, several times a minute).
+    wait: for how many players each lock is open is worked out however long it takes. Without it the page stands at once, and where one
+    takes long its number comes after it (lock_numbers())."""
 
-    def __init__(self, con):
-        self.con, self.time = con, int(time.time())
+    def __init__(self, con, wait=False):
+        self.con, self.time, self.wait = con, int(time.time()), wait
         self.known = goals.Known(con)
         self.everyone = goals.Everyone(con, self.known)
         self.listed = {s["song_id"]: s for s in served_song_list()}
@@ -69,8 +71,8 @@ class Now:
 
     @functools.cached_property
     def open(self):
-        """For how many players each of the locks is open: {(kind, number): that}."""
-        return dict(zip(self.locks, self.everyone.open_for([(lock, *target) for target, lock in self.locks.items()]))) if self.locks else {}
+        """For how many players each of the locks is open: {(kind, number): that, None while it is to come}."""
+        return dict(zip(self.locks, self.everyone.open_for([(lock, *target) for target, lock in self.locks.items()], self.wait))) if self.locks else {}
 
     @functools.cached_property
     def lost(self):
@@ -582,14 +584,23 @@ def lock_groups(k):
         # The one song they are all of, where they are of one.
         of = {song_of(k, *target) for target in targets}
         # Of them all, as the sheet says it before they are locked.
-        open_for = k.everyone.open_for_all([(lock, *target) for lock, target in zip((row[0] for row in rows), targets)])
+        open_for = k.everyone.open_for_all([(lock, *target) for lock, target in zip((row[0] for row in rows), targets)], k.wait)
         # Its number is its condition's own: what is open in a list stays open, and nothing else opens in the place of one that went.
         out.append({"id": zlib.crc32(repr((kind, *rest)).encode()), "ask": tp("goals.unlock_ask", what=n_things(targets)) if len(targets) > 1 else tp("goals.unlock_ask_one", name=things[0]["name"]),
                     "kind": kind, "pic": first["pic"], "word": short, "small": small, "many": len(rows), "line": line_of(k, lock),
                     "what": things_said(kind, [one["name"] for one in things]), "open": open_for, "of": len(k.players), "things": things,
-                    "said": said_of(k, lock, targets, open_for), "bar": said_of(k, lock, targets, None) is None, "values": lock_values(lock, of.pop() if len(of) == 1 else 0),
+                    # (said None: the number is to come; widest has the place it needs.)
+                    "said": said_of(k, lock, targets, open_for), "widest": widest(k), "bar": said_of(k, lock, targets, None) is None, "values": lock_values(lock, of.pop() if len(of) == 1 else 0),
                     "lost": lost_said(k, lock) if any(target in k.lost for target in targets) else ""})
     return out
+
+
+def lock_numbers(k, songs):
+    """What the pages say for how many players each lock is open, for those whose number came after the page: {the element's data-coming:
+    [the words, how much of the bar is filled, in percent]}. songs: of the Songs page's rows, else of the Game page's groups."""
+    if songs:
+        return {f"song-{target}": [said_of(k, lock, [(kind, target)], k.open[kind, target]), 0] for (kind, target), lock in k.locks.items() if kind == "song"}
+    return {f"lock-{g['id']}": [g["said"], round(100 * g["open"] / g["of"], 1) if g["of"] else 0] for g in lock_groups(k)}
 
 
 def lost_said(k, lock):
@@ -618,6 +629,11 @@ def said_of(k, lock, targets, open_for):
     if len(rules) == 1 and rules[0]["type"] == "date" and rules[0]["value"] > k.time:
         return tp("goals.in_days", n=max(1, round((rules[0]["value"] - k.time) / 86400)))
     return None if open_for is None else tp("goals.open_for", n=open_for, all=len(k.players))
+
+
+def widest(k):
+    """How a lock's number is said at its widest: the place that is kept for one that is to come."""
+    return tp("goals.open_for", n=len(k.players), all=len(k.players))
 
 
 def lock_values(lock, song=0):
@@ -756,13 +772,15 @@ def lock_look(form, k):
     things = [thing(k, *one) for one in shown]
     lock = lock_form(form, k, song_of(k, *shown[0]))
     if targets:
-        seen = locks.preview(lock_sent(lock), [{"kind": kind, "id": target} for kind, target in targets])
+        seen = locks.preview(lock_sent(lock), [{"kind": kind, "id": target} for kind, target in targets], k.wait)
         says, open_for, lock = own(seen["says"]), seen["open"], {**lock, "rules": seen["lock"]["rules"], "lost": seen["closed_for_good"]}
     else:
         says, open_for = own(conditions.lock_sentence(lock, k.names, k.time, "say")), 0
     short, small = plain(shortest(k, lock))
     return {"pic": things[0]["pic"] if things[0] else "", "word": short, "small": small, "many": len(targets), "says": says, "open": open_for, "of": len(k.players),
-            "what": things_said(shown[0][0], [x["name"] for x in things if x]), "said": tp("goals.open_now", n=open_for, all=len(k.players)), "lost": lost_said(k, lock) if lock.get("lost") else ""}
+            "what": things_said(shown[0][0], [x["name"] for x in things if x]), "lost": lost_said(k, lock) if lock.get("lost") else "",
+            # As wide as it will be, where the number is to come.
+            "said": tp("goals.open_now", n=len(k.players) if open_for is None else open_for, all=len(k.players))}
 
 
 def lock_view(k):
@@ -808,7 +826,7 @@ def for_songs(listed):
                 s["closed"] = sum(1 for kind, chart in k.locks if kind == "chart" and k.charts.get(chart, (0,))[0] == s["song_id"])
                 if lock:
                     s["words"] += " locked"
-                    s["lock"] = {"line": line_of(k, lock), "said": said_of(k, lock, [target], k.open[target]), "values": lock_values(lock, s["song_id"]), "lost": lost_said(k, lock) if target in k.lost else ""}
+                    s["lock"] = {"line": line_of(k, lock), "said": said_of(k, lock, [target], k.open[target]), "widest": widest(k), "values": lock_values(lock, s["song_id"]), "lost": lost_said(k, lock) if target in k.lost else ""}
             return {"k": lock_view(k), "versions": k.versions(False), "look": lock_look(Form({"rule": "nobody"}), k)} if k.titles else None
     except core.DB_ERRORS:
         return None
@@ -994,12 +1012,21 @@ def game_quest_look():
     return render_template("quest_look.html", look=look)
 
 
+@app.route(BASE + "/game/locks/open")
+def game_locks_open():
+    """For how many players each lock is open, for a page that stood before they were worked out (goals.js: data-coming). of: songs, for the
+    Songs page's rows."""
+    with db() as con:
+        return lock_numbers(Now(con, wait=True), request.args.get("of") == "songs")
+
+
 @app.route(BASE + "/game/locks/look", methods=["POST"])
 def game_lock_look():
-    """What a lock's form makes, as the game shows and says it."""
+    """What a lock's form makes, as the game shows and says it. With wait, its number of players is in it however long that takes: asked for
+    once the rest is there."""
     try:
         with db() as con:
-            lock = lock_look(request.form, Now(con))
+            lock = lock_look(request.form, Now(con, wait="wait" in request.args))
     except Refused as e:
         return render_template("look_wrong.html", wrong=wrong_of(e, LOCK_FIELDS, request.form))
     return render_template("lock_look.html", lock=lock)

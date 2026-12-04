@@ -6,4 +6,4 @@
   <span class="pile{% if lock.many > 1 %} many{% endif %}">{% if lock.pic %}{{ jacket(lock.pic, lock.word, lock.small) }}{% else %}<span class="gj closed plate">{{ icon('item') }}<span class="gj-word{% if lock.small %} small{% endif %}">{{ lock.word }}</span></span>{% endif %}</span>
   <div class="gw"><p class="gw-text">{{ lock.says }}</p></div>
 </div>
-<p class="lock-for">{% if lock.lost %}<span class="no-way"><i class="lamp bad"></i>{{ lock.lost }}</span>{% else %}{{ share(lock.open, lock.of, lock.said) }}{% endif %}<span class="lock-what">{{ lock.what }}</span></p>
+<p class="lock-for">{% if lock.lost %}<span class="no-way"><i class="lamp bad"></i>{{ lock.lost }}</span>{% else %}{{ share(lock.open, lock.of, lock.said, key='look') }}{% endif %}<span class="lock-what">{{ lock.what }}</span></p>

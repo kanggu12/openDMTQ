@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "da637e14",
+ "commit": "2ef0a56b",
  "dialects": [
   "mysql",
   "mariadb",
@@ -851,7 +851,7 @@
    "pgsql": "SELECT MAX(last) FROM \"MemberNumber\"",
    "where": [
     "server/game/src/account.php:82",
-    "tools/opendmtq_tools/admin/goals.py:414"
+    "tools/opendmtq_tools/admin/goals.py:447"
    ]
   },
   {
@@ -3142,7 +3142,7 @@
    "pgsql": "INSERT INTO \"GameSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
     "tools/opendmtq_tools/admin/game.py:537",
-    "tools/opendmtq_tools/admin/goals.py:401",
+    "tools/opendmtq_tools/admin/goals.py:434",
     "tools/opendmtq_tools/admin/quests.py:212",
     "tools/opendmtq_tools/admin/quests.py:258",
     "tools/opendmtq_tools/admin/quests.py:269",
@@ -3165,7 +3165,7 @@
    "mariadb": "SELECT guid, quest_id, round, done_at FROM PlayerQuest",
    "pgsql": "SELECT guid, quest_id, round, done_at FROM \"PlayerQuest\"",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:96"
+    "tools/opendmtq_tools/admin/game_page.py:98"
    ]
   },
   {
@@ -3174,7 +3174,7 @@
    "mariadb": "SELECT mail_id, guid, opened_at FROM PlayerMail",
    "pgsql": "SELECT mail_id, guid, opened_at FROM \"PlayerMail\"",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:105"
+    "tools/opendmtq_tools/admin/game_page.py:107"
    ]
   },
   {
@@ -3183,7 +3183,7 @@
    "mariadb": "SELECT (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END), d.app FROM PlayerDevice d JOIN Member m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at",
    "pgsql": "SELECT odq_int(m.guid), d.app FROM \"PlayerDevice\" d JOIN \"Member\" m ON m.puid = d.puid WHERE m.guid IS NOT NULL AND d.at > ? ORDER BY d.at NULLS FIRST",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:853"
+    "tools/opendmtq_tools/admin/game_page.py:871"
    ]
   },
   {
@@ -3192,7 +3192,7 @@
    "mariadb": "SELECT guid, counts, done_at FROM PlayerQuest WHERE quest_id = ? AND round = ?",
    "pgsql": "SELECT guid, counts, done_at FROM \"PlayerQuest\" WHERE quest_id = ? AND round = ?",
    "where": [
-    "tools/opendmtq_tools/admin/game_page.py:1037"
+    "tools/opendmtq_tools/admin/game_page.py:1064"
    ]
   },
   {
@@ -3201,7 +3201,7 @@
    "mariadb": "SELECT user_id, COUNT(*), SUM(plays), SUM(clears), SUM(score), SUM(judgement), SUM(pattern_id), SUM(LENGTH(counted)),\n          SUM(CASE WHEN isAllCombo = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN isPerfectPlay = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN grade = 'F' THEN 1 ELSE 0 END)\n          FROM Play GROUP BY user_id",
    "pgsql": "SELECT user_id, COUNT(*), SUM(plays), SUM(clears), SUM(score), SUM(judgement), SUM(pattern_id), SUM(LENGTH(counted)),\n          SUM(CASE WHEN \"isAllCombo\" = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN \"isPerfectPlay\" = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN grade = 'F' THEN 1 ELSE 0 END)\n          FROM \"Play\" GROUP BY user_id",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:33"
+    "tools/opendmtq_tools/admin/goals.py:38"
    ]
   },
   {
@@ -3210,7 +3210,7 @@
    "mariadb": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0",
    "pgsql": "SELECT guid, nickname FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:46",
+    "tools/opendmtq_tools/admin/goals.py:51",
     "tools/opendmtq_tools/admin/webhooks.py:992"
    ]
   },
@@ -3220,7 +3220,7 @@
    "mariadb": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
    "pgsql": "{sql + (' AND ' if ' WHERE ' in sql else ' WHERE ')}{column} = ?",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:137"
+    "tools/opendmtq_tools/admin/goals.py:143"
    ]
   },
   {
@@ -3229,7 +3229,7 @@
    "mariadb": "SELECT guid, mpoint, qpoint, exp, unlimited FROM PlayerState",
    "pgsql": "SELECT guid, mpoint, qpoint, exp, unlimited FROM \"PlayerState\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:180"
+    "tools/opendmtq_tools/admin/goals.py:188"
    ]
   },
   {
@@ -3238,7 +3238,7 @@
    "mariadb": "SELECT user_id, pattern_id, grade, score, judgement, CASE WHEN isAllCombo = 'Y' THEN 1 ELSE 0 END, CASE WHEN isPerfectPlay = 'Y' THEN 1 ELSE 0 END,\n                 plays, counted, clears FROM Play",
    "pgsql": "SELECT user_id, pattern_id, grade, score, judgement, CASE WHEN \"isAllCombo\" = 'Y' THEN 1 ELSE 0 END, CASE WHEN \"isPerfectPlay\" = 'Y' THEN 1 ELSE 0 END,\n                 plays, counted, clears FROM \"Play\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:192"
+    "tools/opendmtq_tools/admin/goals.py:200"
    ]
   },
   {
@@ -3247,7 +3247,7 @@
    "mariadb": "{sql} WHERE user_id IN ({', '.join((str(int(guid)) for guid in sorted(self.among)))})",
    "pgsql": "{sql} WHERE user_id IN ({', '.join((str(int(guid)) for guid in sorted(self.among)))})",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:197"
+    "tools/opendmtq_tools/admin/goals.py:205"
    ]
   },
   {
@@ -3256,7 +3256,7 @@
    "mariadb": "SELECT user_id, achievement_id FROM AchievementDate WHERE counted = 1",
    "pgsql": "SELECT user_id, achievement_id FROM \"AchievementDate\" WHERE counted = 1",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:221"
+    "tools/opendmtq_tools/admin/goals.py:229"
    ]
   },
   {
@@ -3265,7 +3265,7 @@
    "mariadb": "SELECT DISTINCT guid, quest_id FROM PlayerQuest WHERE done_at IS NOT NULL",
    "pgsql": "SELECT DISTINCT guid, quest_id FROM \"PlayerQuest\" WHERE done_at IS NOT NULL",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:237"
+    "tools/opendmtq_tools/admin/goals.py:245"
    ]
   },
   {
@@ -3274,7 +3274,7 @@
    "mariadb": "SELECT guid, item_id, how FROM PlayerItem WHERE owned = 1",
    "pgsql": "SELECT guid, item_id, how FROM \"PlayerItem\" WHERE owned = 1",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:244"
+    "tools/opendmtq_tools/admin/goals.py:252"
    ]
   },
   {
@@ -3283,7 +3283,7 @@
    "mariadb": "SELECT guid, kind, target, how, hand FROM PlayerOpen WHERE (state = 'open' OR hand <> '')",
    "pgsql": "SELECT guid, kind, target, how, hand FROM \"PlayerOpen\" WHERE (state = 'open' OR hand <> '')",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:246"
+    "tools/opendmtq_tools/admin/goals.py:254"
    ]
   },
   {
@@ -3292,7 +3292,7 @@
    "mariadb": "SELECT user_id, counted FROM Play WHERE pattern_id IN ({', '.join((str(int(chart)) for chart in charts))})",
    "pgsql": "SELECT user_id, counted FROM \"Play\" WHERE pattern_id IN ({', '.join((str(int(chart)) for chart in charts))})",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:290"
+    "tools/opendmtq_tools/admin/goals.py:323"
    ]
   },
   {
@@ -3301,7 +3301,7 @@
    "mariadb": "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
    "pgsql": "SELECT gift FROM \"Mail\" WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:324"
+    "tools/opendmtq_tools/admin/goals.py:357"
    ]
   },
   {
@@ -3310,7 +3310,7 @@
    "mariadb": "SELECT MAX(id) FROM Quest",
    "pgsql": "SELECT MAX(id) FROM \"Quest\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:398"
+    "tools/opendmtq_tools/admin/goals.py:431"
    ]
   },
   {
@@ -3319,7 +3319,7 @@
    "mariadb": "SELECT MAX(id) FROM Mail",
    "pgsql": "SELECT MAX(id) FROM \"Mail\"",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:398"
+    "tools/opendmtq_tools/admin/goals.py:431"
    ]
   },
   {
@@ -3328,7 +3328,7 @@
    "mariadb": "SELECT value FROM GameSetting WHERE name = ?",
    "pgsql": "SELECT value FROM \"GameSetting\" WHERE name = ?",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:399",
+    "tools/opendmtq_tools/admin/goals.py:432",
     "tools/opendmtq_tools/admin/quests.py:321",
     "tools/opendmtq_tools/admin/quests.py:421"
    ]
@@ -3339,7 +3339,7 @@
    "mariadb": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT MAX(guid) FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:413"
+    "tools/opendmtq_tools/admin/goals.py:446"
    ]
   },
   {
@@ -3348,7 +3348,7 @@
    "mariadb": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "pgsql": "SELECT guid FROM ({core.PLAYER_ROWS}) AS p",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:420"
+    "tools/opendmtq_tools/admin/goals.py:453"
    ]
   },
   {
@@ -3357,7 +3357,7 @@
    "mariadb": "SELECT app > 0, COUNT(*) FROM PlayerDevice WHERE at > ? GROUP BY app > 0",
    "pgsql": "SELECT app > 0, COUNT(*) FROM \"PlayerDevice\" WHERE at > ? GROUP BY app > 0",
    "where": [
-    "tools/opendmtq_tools/admin/goals.py:470"
+    "tools/opendmtq_tools/admin/goals.py:503"
    ]
   },
   {
@@ -3558,7 +3558,7 @@
    "mariadb": "INSERT INTO PlayLock (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n                              ON DUPLICATE KEY UPDATE mode = VALUES(mode), rules = VALUES(rules), keep_played = VALUES(keep_played),\n                              from_at = VALUES(from_at), until_at = VALUES(until_at), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by)",
    "pgsql": "INSERT INTO \"PlayLock\" (kind, target, mode, rules, keep_played, from_at, until_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n                              ON CONFLICT (kind, target) DO UPDATE SET mode = excluded.mode, rules = excluded.rules, keep_played = excluded.keep_played,\n                              from_at = excluded.from_at, until_at = excluded.until_at, changed_at = excluded.changed_at, changed_by = excluded.changed_by",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:187"
+    "tools/opendmtq_tools/admin/locks.py:188"
    ]
   },
   {
@@ -3567,7 +3567,7 @@
    "mariadb": "DELETE FROM PlayLock",
    "pgsql": "DELETE FROM \"PlayLock\"",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:213"
+    "tools/opendmtq_tools/admin/locks.py:214"
    ]
   },
   {
@@ -3576,7 +3576,7 @@
    "mariadb": "DELETE FROM PlayLock WHERE kind = ? AND target = ?",
    "pgsql": "DELETE FROM \"PlayLock\" WHERE kind = ? AND target = ?",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:215"
+    "tools/opendmtq_tools/admin/locks.py:216"
    ]
   },
   {
@@ -3585,7 +3585,7 @@
    "mariadb": "UPDATE PlayerOpen SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
    "pgsql": "UPDATE \"PlayerOpen\" SET hand = '' WHERE guid = ? AND kind = ? AND target = ?",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:263"
+    "tools/opendmtq_tools/admin/locks.py:264"
    ]
   },
   {
@@ -3594,7 +3594,7 @@
    "mariadb": "DELETE FROM PlayerOpen WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
    "pgsql": "DELETE FROM \"PlayerOpen\" WHERE guid = ? AND kind = ? AND target = ? AND state = ''",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:265"
+    "tools/opendmtq_tools/admin/locks.py:266"
    ]
   },
   {
@@ -3603,7 +3603,7 @@
    "mariadb": "INSERT INTO PlayerOpen (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON DUPLICATE KEY UPDATE hand = VALUES(hand)",
    "pgsql": "INSERT INTO \"PlayerOpen\" (guid, kind, target, state, how, hand, at) VALUES (?, ?, ?, '', '', ?, ?)\n                                  ON CONFLICT (guid, kind, target) DO UPDATE SET hand = excluded.hand",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:267"
+    "tools/opendmtq_tools/admin/locks.py:268"
    ]
   },
   {
@@ -3612,7 +3612,7 @@
    "mariadb": "SELECT pattern_id, point FROM ChartPrice WHERE point IS NOT NULL",
    "pgsql": "SELECT pattern_id, point FROM \"ChartPrice\" WHERE point IS NOT NULL",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:286"
+    "tools/opendmtq_tools/admin/locks.py:287"
    ]
   },
   {
@@ -3621,7 +3621,7 @@
    "mariadb": "SELECT pattern_id, point, changed_at, former FROM ChartPrice",
    "pgsql": "SELECT pattern_id, point, changed_at, former FROM \"ChartPrice\"",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:304"
+    "tools/opendmtq_tools/admin/locks.py:305"
    ]
   },
   {
@@ -3630,7 +3630,7 @@
    "mariadb": "INSERT INTO ChartPrice (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)\n                          ON DUPLICATE KEY UPDATE point = VALUES(point), changed_at = VALUES(changed_at), changed_by = VALUES(changed_by), former = VALUES(former)",
    "pgsql": "INSERT INTO \"ChartPrice\" (pattern_id, point, changed_at, changed_by, former) VALUES (?, ?, ?, ?, ?)\n                          ON CONFLICT (pattern_id) DO UPDATE SET point = excluded.point, changed_at = excluded.changed_at, changed_by = excluded.changed_by, former = excluded.former",
    "where": [
-    "tools/opendmtq_tools/admin/locks.py:316"
+    "tools/opendmtq_tools/admin/locks.py:317"
    ]
   },
   {

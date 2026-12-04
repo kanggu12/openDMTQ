@@ -48,7 +48,7 @@ and no mail gives. Before a quest is deleted or a place turned off, the pages na
 the same step.
 
 For how many players a lock is open is one number: who meets it, with those who keep what they played. Of several things locked
-together it is the players who have all of them.
+together it is the players who have all of them. On a server with very many plays it comes a moment after the page it stands on.
 
 What **a play of a chart** costs is the game's own (a few charts cost some MAX POINT) until the owner sets another price, or
 none. A game that is on has the new price after its next play, and pays what it shows until then.

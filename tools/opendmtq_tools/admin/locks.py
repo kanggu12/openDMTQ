@@ -148,15 +148,16 @@ def closes_for_good(con, known, there, new):
     return sorted(after - before, key=lambda one: (one not in new, KINDS.index(one[0]), one[1]))
 
 
-def preview(sent, targets):
+def preview(sent, targets, wait=True):
     """What a lock would say and for how many players it would be open (all of the targets), with nothing kept: {line, says, short, open,
-    players, closed_for_good, lock: its one shape}. One that cannot be kept is refused as save() refuses it."""
+    players, closed_for_good, lock: its one shape}. One that cannot be kept is refused as save() refuses it. wait False: open may be None, for
+    a page that asks for it once more (goals.Everyone.open_to())."""
     with db() as con:
         known = goals.Known(con)
         wanted = targets_of(targets, known)
         lock = checked(con, sent, wanted, known)
         everyone = goals.Everyone(con, known)
-        opened = everyone.open_for_all([(lock, kind, target) for kind, target in wanted])
+        opened = everyone.open_for_all([(lock, kind, target) for kind, target in wanted], wait)
         lost = not meant(lock) and bool(without_way(con, known, {**read(con), **dict.fromkeys(wanted, lock)}, going_on(known.quests)) & set(wanted))
     now = int(time.time())
     words = conditions.rule_words(lock["rules"][0], None, known.names, now)

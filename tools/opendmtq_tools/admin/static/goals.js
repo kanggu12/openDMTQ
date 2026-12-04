@@ -175,6 +175,38 @@
     $('a', rest[0]).focus({ preventScroll: true });
   });
 
+  // ---- the numbers that take longer to work out than their page (for how many players a lock is open): asked for once the page is there, or has
+  // changed, and put where their place is kept (data-coming)
+  const came = all => {
+    // Each place stays as large as it was: nothing beside or below it moves. All are measured before any is written to: the page is laid out once.
+    const places = all.map(([el]) => el.getBoundingClientRect());
+    all.forEach(([el, words, part], i) => {
+      Object.assign(el.style, { display: 'inline-block', minWidth: `${places[i].width}px`, minHeight: `${places[i].height}px` });
+      el.textContent = words;
+      el.classList.remove('coming');
+      el.removeAttribute('data-coming');
+      el.removeAttribute('aria-hidden');
+      const bar = el.matches('.share-words') && $('.share-bar i', el.parentElement);
+      if (bar) bar.style.width = `${part}%`;
+    });
+  };
+  const come = async () => {
+    const from = $('[data-coming-from]'), waiting = () => $$('[data-coming]:not([data-coming=look])');
+    if (!from || !waiting().length) return;
+    const asked = come.last = Symbol('asked');
+    let said = null;
+    try {
+      const r = await fetch(from.dataset.comingFrom, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin', cache: 'no-store' });
+      if (r.ok) said = await r.json();
+    } catch (_) { /* Away a moment: asked again below. */ }
+    // The page has changed since, and asked anew.
+    if (come.last !== asked) return;
+    if (!said) { setTimeout(() => { if (come.last === asked) come(); }, 10000); return; }
+    came(waiting().map(el => [el, ...(said[el.dataset.coming] || ['', 0])]));
+  };
+  document.addEventListener('odq:swapped', come);
+  come();
+
   // ---- a quest moved along its line with the mouse: where it is let go it stays, sent as its keys send it
   let held = null;
   const rows = list => $$(':scope > li[draggable]', list);
@@ -530,6 +562,8 @@
       if (wrong) told(form, JSON.parse(wrong.dataset.lookWrong), true);
       if (wrong && box.content.childElementCount === 1) return;
       into.replaceChildren(box.content);
+      const number = $('[data-coming=look]', into);
+      if (number) playersOf(form, body, asked, number);
       // Each goal's own line, and the name that stands where the owner writes none.
       const said = $('[data-lines]', into);
       if (!said) return;
@@ -538,6 +572,16 @@
       $$('[data-goal-line]', form).forEach((b, i) => { b.textContent = lines[i] || b.textContent; });
       for (const code of ['ko', 'en']) { const f = $(`[name="name_${code}"]`, form); if (f) f.placeholder = names[code]; }
     }, 180));
+  };
+  // A condition nobody has asked yet takes a while on a server with many plays: its number is asked for when the form has stood still.
+  const playersOf = async (form, body, asked, number) => {
+    await new Promise(done => setTimeout(done, 400));
+    if (look.last !== asked) return;
+    const r = await fetch(`${form.dataset.look}?wait`, { method: 'POST', body, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' }).catch(() => null);
+    const box = document.createElement('template');
+    if (r && r.ok) box.innerHTML = await r.text();
+    const words = $('.share-words', box.content), bar = $('.share-bar i', box.content);
+    if (look.last === asked && words && number.isConnected) came([[number, words.textContent, parseFloat(bar.style.width) || 0]]);
   };
   for (const kind of ['input', 'change']) {
     document.addEventListener(kind, e => {

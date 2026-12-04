@@ -68,7 +68,9 @@
 {# A jacket as the game's song list has it: dark with the words that open it, or as it is. #}
 {% macro jacket(pic, word='', small=False, closed=True) %}<span class="gj{% if closed %} closed{% endif %}"><img src="{{ pic }}" alt="" loading="lazy" decoding="async">{% if word %}<span class="gj-word{% if small %} small{% endif %}">{{ word }}</span>{% endif %}</span>{% endmacro %}
 {# How many of a number, drawn: a thin bar and its words. #}
-{% macro share(have, of, words, cls='') %}<span class="share{% if cls %} {{ cls }}{% endif %}"><span class="share-bar" aria-hidden="true"><i style="width: {{ (100 * have / of)|round(1) if of else 0 }}%"></i></span><span class="share-words">{{ words }}</span></span>{% endmacro %}
+{% macro share(have, of, words, cls='', key='') %}<span class="share{% if cls %} {{ cls }}{% endif %}"><span class="share-bar" aria-hidden="true"><i style="width: {{ (100 * have / of)|round(1) if of and have is not none else 0 }}%"></i></span>{% if have is none %}{{ coming(key, words, 'share-words') }}{% else %}<span class="share-words">{{ words }}</span>{% endif %}</span>{% endmacro %}
+{# A number that takes longer than its page: its place, as wide as words, until goals.js has it (key: game_page.lock_numbers()). #}
+{% macro coming(key, words, cls='') %}<span class="{{ cls }}{{ ' ' if cls }}coming" data-coming="{{ key }}" aria-hidden="true">{{ words }}</span>{% endmacro %}
 {# How far somebody is with something: its bar and its count at a line's end, or the check once it is done. #}
 {% macro how_far(have, need, words) %}<span class="how-far{% if have >= need %} all-done{% endif %}"><span class="share-bar" aria-hidden="true"><i style="width: {{ (100 * have / need)|round(1) }}%"></i></span><span class="far-n">{{ words }}</span>{% if have >= need %}{{ icon('check') }}{% endif %}</span>{% endmacro %}
 {# A switch that is sent as it is pressed. #}

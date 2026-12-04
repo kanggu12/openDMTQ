@@ -3073,6 +3073,7 @@ PAGE_ACTIONS = {
     "game_locks:open": ["locks_remove"],
     "game_locks:open-all": ["locks_remove"],
     "game_lock_look": ["locks_preview"],
+    "game_locks_open": ["locks_list"],
     # The Songs page's charts, with what a play of each costs.
     "game_charts_look": ["game_choices", "prices_list"],
     "game_prices": ["prices_set"],
@@ -3227,6 +3228,7 @@ VARIANTS = ("tab", "step", "csv", "watch", "dir", "page", "player", "built", "jo
 # (endpoint?name, endpoint?tab=x&name inside a tab), and what the players' site reads (file?name).
 GET_ARGS = {
     "accounts_page?link": "the account the page's sheet is opened for where a browser runs no scripts: its routes name the account themselves",
+    "game_locks_open?of": "which of the two pages asks for the numbers that come after it: GET /game/locks has each lock's",
     # The App page: a build to follow or just ended, and the address field kept after a refused build.
     "app_page?job": ("path", "job_get", "job"),
     "app_page?built": ("path", "job_get", "job"),

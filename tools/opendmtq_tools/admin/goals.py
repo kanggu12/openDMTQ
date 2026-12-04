@@ -10,6 +10,7 @@ import collections
 import functools
 import hashlib
 import json
+import threading
 import time
 
 from .. import conditions, quest_rules
@@ -29,6 +30,10 @@ _KEPT = {}
 KEPT_RULES = 200
 # So many players' bests are read by name, those of more with everybody's.
 BY_NAME = 100
+# So many best plays are read while a page is being made. What takes more of them comes after it (Everyone.open_to()).
+AT_ONCE = 20000
+# One at a time works out what takes long: whoever asks for the same meanwhile finds it kept.
+_LONG = threading.Lock()
 # What tells that a player's bests are others: every save of a play adds to one of these, and so does a record taken away.
 SUMS = """SELECT user_id, COUNT(*), SUM(plays), SUM(clears), SUM(score), SUM(judgement), SUM(pattern_id), SUM(LENGTH(counted)),
           SUM(CASE WHEN isAllCombo = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN isPerfectPlay = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN grade = 'F' THEN 1 ELSE 0 END)
@@ -127,8 +132,9 @@ class Everyone:
         # Every player by number, with the name the pages give them.
         self.players = {guid: name for guid, name in named_players(con).items() if only is None or guid == only}
         self.facts = {guid: conditions.Facts({"now": self.now}, lambda part, guid=guid: self.part(part, guid)[guid]) for guid in self.players}
-        # The players whose bests are read, None for all of them, and the sums of everybody's plays, once they were asked for (recall()).
-        self.among, self.sums = None, None
+        # The players whose bests are read, None for all of them, the sums of everybody's plays, once they were asked for (recall()), and how many
+        # bests each answer that is not kept takes (takes()).
+        self.among, self.sums, self.cost = None, None, {}
 
     def rows(self, sql, column):
         """Rows of a table of the players', of all of them or of the one: sql up to its WHERE's end."""
@@ -169,7 +175,9 @@ class Everyone:
             return
         for guid, facts in self.facts.items():
             have = {key: answer for key, answer in facts.have.items() if key == "gist" or _of_bests(key)}
-            _KEPT[guid] = (self.sums[guid], have if len(have) <= KEPT_RULES else {})
+            # Nothing was asked of one who has played: that stays to be seen, as only theirs are read for it then.
+            if have or guid not in _KEPT:
+                _KEPT[guid] = (self.sums[guid], have if len(have) <= KEPT_RULES else {})
         for guid in [guid for guid in _KEPT if guid not in self.players]:
             _KEPT.pop(guid, None)
 
@@ -248,18 +256,39 @@ class Everyone:
             out[guid][f"{kind}:{target}"] = (hand, "hand") if hand else ("open", how)
         return out
 
-    def open_for(self, locks):
-        """For how many players each of these locks is open: [(lock, kind, target)] in, [number] out."""
-        return [len(players) for players in self.open_to(locks)]
+    def open_for(self, locks, wait=True):
+        """For how many players each of these locks is open: [(lock, kind, target)] in, [number] out; None for one whose number is to come (open_to())."""
+        return [None if players is None else len(players) for players in self.open_to(locks, wait)]
 
-    def open_for_all(self, locks):
-        """For how many players all of these locks are open: the one number of things that are locked together, wherever it is said. One of them
-        may be open for more (who has played it, whom it was given)."""
-        return len(set.intersection(*self.open_to(locks))) if locks else len(self.players)
+    def open_for_all(self, locks, wait=True):
+        """For how many players all of these locks are open: the one number of things that are locked together, wherever it is said; None where it is
+        to come (open_to()). One of them may be open for more (who has played it, whom it was given)."""
+        of = self.open_to(locks, wait)
+        return None if None in of else len(set.intersection(*of)) if of else len(self.players)
 
-    def open_to(self, locks):
+    def open_to(self, locks, wait=True):
         """The players each of these locks is open for: [(lock, kind, target)] in, [{player}] out. The rules of the judge, with
-        what hangs on the rules alone worked out once for all locks that ask the same (a hundred songs locked together)."""
+        what hangs on the rules alone worked out once for all locks that ask the same (a hundred songs locked together). wait False: for a page
+        that is to stand at once, None for a lock that takes more best plays than AT_ONCE to judge, which the page asks for when it is there."""
+        if not wait:
+            return self._open_to(locks, False)
+        # After somebody who is working it out already: what they kept is found here.
+        with _LONG:
+            return self._open_to(locks, True)
+
+    def takes(self, rules):
+        """How many best plays are read to judge these rules for everybody: those of the players of whom an answer is not kept."""
+        if self.sums is None:
+            return 0
+        most = 0
+        for key in {"gist" if rule.get("type") == "achievement" else rule.key for rule in rules if rule.get("type") in ("record", "plays", "achievement")}:
+            if key not in self.cost:
+                # (The sums have the number of somebody's bests first; one without any has none.)
+                self.cost[key] = sum((self.sums[guid][1] or (0,))[0] for guid, facts in self.facts.items() if key not in facts.have)
+            most = max(most, self.cost[key])
+        return most
+
+    def _open_to(self, locks, wait):
         self.recall()
         groups, out = {}, []
         for lock, kind, target in locks:
@@ -267,7 +296,11 @@ class Everyone:
             bare = {**lock, "rules": [conditions.Rule(rule) for rule in lock.get("rules") or []], "keep_played": 0}
             key = json.dumps([bare.get("mode"), bare.get("rules"), bare.get("from_at"), bare.get("until_at")], sort_keys=True)
             if key not in groups:
-                groups[key] = {guid for guid, facts in self.facts.items() if conditions.judge(bare, "any", 0, facts, self.known.charts) is None}
+                groups[key] = None if not wait and self.takes(bare["rules"]) > AT_ONCE else \
+                    {guid for guid, facts in self.facts.items() if conditions.judge(bare, "any", 0, facts, self.known.charts) is None}
+            if groups[key] is None:
+                out.append(None)
+                continue
             by_rule, name = groups[key], f"{kind}:{target}"
             named = self.part("named").get(name, {})
             kept = self.played(kind, target) if lock.get("keep_played") else set()

@@ -12,10 +12,10 @@ import json
 import math
 import time
 
-from flask import redirect, url_for
+from flask import redirect, request, url_for
 
 from opendmtq_tools import admin, conditions, quest_rules
-from opendmtq_tools.admin import core, lifecycle, mails
+from opendmtq_tools.admin import core, goals, lifecycle, mails
 
 # The Windows bundle, as most owners have it.
 lifecycle.install_kind = lambda: "windows"
@@ -24,6 +24,7 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.jinja_env.auto_reload = True
 
 DAY = 86400
+AT_ONCE = goals.AT_ONCE
 
 
 def day_at(days, hour=0, minute=0):
@@ -204,6 +205,8 @@ core.server_name = lambda: "Starlight"
 
 @app.route(core.BASE + "/looks/<name>")
 def looks(name):
-    """A moment put in for the pages after this one."""
+    """A moment put in for the pages after this one. late: for how many players a lock is open comes after the pages, as on a server with so many
+    plays that working it out takes seconds."""
     put(MOMENTS[name]())
+    goals.AT_ONCE = -1 if "late" in request.args else AT_ONCE
     return redirect(url_for("game_page"))
