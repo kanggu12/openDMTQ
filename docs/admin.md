@@ -23,8 +23,9 @@ server's window show the address):
   chart, summed), this month's as the game ranks them, or by S ranks, perfect plays, charts played. Players with
   nothing in a category are not listed in it. Average accuracy is the game's own figure.
 - **Songs:** every song with its jacket; search by title, artist or genre.
-- **Song:** one leaderboard per chart (2, 3 or 4 lines; Easy on a few songs, Normal, Hard, Expert).
-- **Player:** totals, rank, grade spread, the last twelve weeks day by day, records by mode, recent plays with new
+- **Song:** one leaderboard per chart (2, 3 or 4 lines; Easy on a few songs, Normal, Hard, Expert), and what opens the
+  song where it has a lock.
+- **Player:** totals, place, the spread of the ranks, the last twelve weeks day by day, records by mode, recent plays with new
   records marked, best records.
 - **Live:** live broadcasts of players in a song, and past broadcasts. In the menu of every page while broadcasts are on
   for the server (off until the owner turns them on); with them off, the site shows nothing of them. See
@@ -218,7 +219,7 @@ Slack, an Incoming Webhook):
 - when someone takes a song's chart's #1 from another player, as the site's leaderboard orders them (not a first clear,
   a tie or a player beating their own record, and nothing of a song the owner hid);
 - when this month's #1 changes, the month's first #1 too;
-- if ticked, when a player finishes a quest, and when closed songs open for a player ([locks, quests and mails](goals.md)),
+- if ticked, when a player finishes a quest, and when locked songs open for a player ([locks, quests and mails](goals.md)),
   what opened at once in one message;
 - when maintenance begins and ends.
 
@@ -364,12 +365,12 @@ with the way to change it. A change shows in the game at its next look at the pl
 game's next start.
 
 <p align="center">
-  <img src="images/admin-player.jpg" alt="A player's page on the admin pages: what is closed for them with the button that opens it, their MAX POINT and Q POINT with Set, Add and Take, unlimited currency off, their level and EXP with its gauge; beside them their quests goal by goal, their mails, their items kind by kind, and the ban's reason and end" width="100%">
+  <img src="images/admin-player.jpg" alt="A player's page on the admin pages: what is locked for them with the button that unlocks it, their MAX POINT and Q POINT with Set, Add and Take, unlimited currency off, their level and EXP with its gauge; beside them their quests goal by goal, their mails, their items kind by kind, and the ban's reason and end" width="100%">
 </p>
 
-- **Locks.** What is closed for the player and what is missing, each with **Open it**, for them alone. **See all** has the rest too: what
-  they opened and what is free, to be closed for them alone, and what was settled by hand, to be left to its lock again
-  ([locks](goals.md#locks)).
+- **Locks.** What is locked for the player and what is missing, each with **Unlock**, for them alone. **See all** has the rest
+  too: what they opened and what is free, to be locked for them alone, and what was settled by hand, to follow its lock
+  again ([locks](goals.md#locks)).
 - **Quests.** The quest each place of the QUEST screen has for them now, with how far they are with each of its goals.
 - **Mail.** Their mails with when they opened them, and **Write a mail** to them alone.
 - **Currency.** The two the game's top bar shows: MAX POINT beside MAX and Q POINT beside Q, each set to a figure, or

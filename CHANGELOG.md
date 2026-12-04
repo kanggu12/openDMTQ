@@ -8,15 +8,16 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ### Added
 
-- Locks, quests and mails ([Locks, quests and mails](docs/goals.md)): which songs, charts and items are closed and what opens them, the quests
-  of the QUEST screen with four ready-made lines, the mails of MESSAGE with a gift and a picture, and what a play of a chart
-  costs. All of it is the owner's to set, for everybody or for one player, on the admin pages, with `./opendmtq game` and over the API. A server
-  whose owner sets nothing has every song open, as before.
+- Locks, quests and mails ([Locks, quests and mails](docs/goals.md)): which songs, charts and items are locked and what opens them, the quests
+  of the QUEST screen with four ready-made lines, the mails of MESSAGE with a gift and a picture, at once or at a time to come, and what a
+  play of a chart costs. All of it is the owner's to set, for everybody or for one player, on the admin pages, with
+  `./opendmtq game` and over the API. A server whose owner sets nothing has every song open, as before.
 - The admin pages' Game page: the QUEST screen's three places, each with its switch and its line of quests, the mails with who opened
-  them, and what is locked. The Songs page says what opens each song, and locks or opens as many at once as are ticked. A
-  player's page opens or closes something for that player alone. Whatever is made there is shown as the game will show it.
-- On the players' site, the song list and a song's page say what is closed, what opens it and how far the player is; MY PAGE has
-  their quests, their mailbox, where a mail's gift can be taken, and the items that have a lock.
+  them, and what is locked. The Songs page says what opens each song, and locks or unlocks as many at once as are ticked. A
+  player's page unlocks or locks something for that player alone. Whatever is made there is shown as the game will show it.
+- On the players' site, the song list and a song's page say what is locked, what opens it and how far the player is; MY PAGE has
+  their quests, their mailbox, where a mail's gift can be taken and one not opened in time can still be read, and the items
+  that have a lock.
 - The PC client's HD textures, on by default: the game's pictures (notes, jackets, backgrounds, menus) twice as wide and
   high with their edges redrawn, and a song's video four times, in a window of 800 lines or more. Each is made once on
   the PC's own graphics card, between songs, and kept. The player goes by the memory and the time the card has: where they
@@ -31,8 +32,9 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - A play's letter is its rank everywhere, as on the game's own screens: the site and the PC client said grade (and, in Korean, 등급).
 - The PC client's Screen page: the display in one card across the page, the frames and the quality side by side under it,
   then the colour.
-- **Players, scores and accounts** among the server's data on the Server page (`./opendmtq delete-data database`) deletes those
-  and nothing the owner set up. Before, the chats' webhooks, the broadcasts' settings and what new players start with went too.
+- **Start a new season** on the Server page (`./opendmtq delete-data database`; before, **Players, scores and accounts**)
+  deletes the players with their records and the site's accounts, and nothing the owner set up. Before, the chats' webhooks,
+  the broadcasts' settings and what new players start with went too.
 
 ### Fixed
 

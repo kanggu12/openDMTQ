@@ -82,12 +82,30 @@ In the game:
 - **Esc** goes back: it closes what is open. In a song, the game's pause button pauses.
 - **The bar over the game** comes down with the pointer resting on the handle at the game's top centre or on its top
   edge, or drawn down from there by a finger, a pen or the mouse; a tap or a long press on the handle brings it too. It
-  holds **Sound**, minimise, full screen and **X**, which asks once before it quits; Alt+F4 does nothing. Minimised,
-  the game holds still, and the taskbar brings it back.
+  holds **Picture** (HD textures and the colour), **Sound**, minimise, full screen and **X**, which asks once before it
+  quits; Alt+F4 does nothing. Minimised, the game holds still, and the taskbar brings it back.
 - **Text** the game asks for comes from the keyboard, Korean too; without a keyboard, Windows' touch keyboard comes up.
 
 On the site, a small keyboard beside a score marks one played with the PC's keys (on a best record, the play that set
 that score), and beside a total says how many such scores it counts; the rankings are one for touch and keys.
+
+## Locked songs, quests and mails
+
+On some servers the owner has locked songs, charts or items, or set what a play costs. Everything else is open.
+
+- **A locked song** has a padlock on its jacket, with a word or two on what opens it, such as LV.20. Tap it, and the game
+  says the whole condition and how far you are: a level, a record, so many plays, a quest, an achievement, a date, a
+  gift, or a price in MAX POINT or Q POINT, which you pay once, there.
+- **A locked chart** says so where its price stands, and START says what opens it. **A locked item** joins your items as
+  its condition holds.
+- **As something opens,** a line over the song list names it. What you paid for or were given stays open, and so does
+  what you have played, unless the owner chose otherwise.
+- **A play of a chart can cost MAX POINT:** the figure stands at the chart, and is taken as the song starts.
+- **Quests** are on the game's QUEST screen: what is asked of you, how far you are and what it gives. **Mails** are in its
+  MESSAGE; a gift is yours as you open the mail.
+
+The site has the same: what opens each song on **SONGS** and how far you are, and your quests, your mails and the locked
+items on [MY PAGE](#my-page).
 
 ## Updates and other devices
 
@@ -118,8 +136,9 @@ Your name or badge at the top of every page of the site opens **MY PAGE**. Only 
   many items you own. These change in the game, not on the site. Then your achievements, each with the day you earned
   it, your place overall and this month, and your broadcasts while the server has them on. **My public page** shows what
   other players see of you.
-- **Quests** and **Mail**, on a server that has them: your quests with how far each goal is and what they give, and every mail of
-  yours, where you take a gift as in the game's MESSAGE. The number at your badge is the mails you have not opened.
+- **Quests** and **Mail**, on a server that has them: your quests with how far each goal is and what they give, and
+  every mail of yours, where you take a gift as in the game's MESSAGE. The number at your badge is the mails you have
+  not opened. One whose days ended before you opened it stays there for 90 days, without its gift.
 - **Plays** and **Records:** every play you made and every best record, fifty to a page, a play with the PC's keys
   marked as everywhere on the site.
 - **Account:** everything the site keeps about your account: its ID, when it was made, when it last signed in and when
