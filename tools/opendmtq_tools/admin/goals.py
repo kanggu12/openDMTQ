@@ -34,6 +34,8 @@ BY_NAME = 100
 AT_ONCE = 20000
 # One at a time works out what takes long: whoever asks for the same meanwhile finds it kept.
 _LONG = threading.Lock()
+# One at a time changes what is kept, or reads it: pages are made beside each other, and one that stands at once waits for nothing long.
+_KEEPING = threading.Lock()
 # What tells that a player's bests are others: every save of a play adds to one of these, and so does a record taken away.
 SUMS = """SELECT user_id, COUNT(*), SUM(plays), SUM(clears), SUM(score), SUM(judgement), SUM(pattern_id), SUM(LENGTH(counted)),
           SUM(CASE WHEN isAllCombo = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN isPerfectPlay = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN grade = 'F' THEN 1 ELSE 0 END)
@@ -161,8 +163,10 @@ class Everyone:
         sums = {r[0]: tuple(r[1:]) for r in self.con.execute(SUMS).fetchall()}
         self.sums = {guid: (songs, sums.get(guid)) for guid in self.players}
         others = set()
+        with _KEEPING:
+            kept = {guid: _KEPT.get(guid, (None, {})) for guid in self.facts}
         for guid, facts in self.facts.items():
-            of, have = _KEPT.get(guid, (None, {}))
+            of, have = kept[guid]
             if of == self.sums[guid]:
                 facts.have.update(have)
             else:
@@ -173,13 +177,14 @@ class Everyone:
         """Keeps what was worked out of their bests for the next page, and forgets who is no player any more."""
         if self.sums is None:
             return
-        for guid, facts in self.facts.items():
-            have = {key: answer for key, answer in facts.have.items() if key == "gist" or _of_bests(key)}
-            # Nothing was asked of one who has played: that stays to be seen, as only theirs are read for it then.
-            if have or guid not in _KEPT:
-                _KEPT[guid] = (self.sums[guid], have if len(have) <= KEPT_RULES else {})
-        for guid in [guid for guid in _KEPT if guid not in self.players]:
-            _KEPT.pop(guid, None)
+        mine = {guid: {key: answer for key, answer in facts.have.items() if key == "gist" or _of_bests(key)} for guid, facts in self.facts.items()}
+        with _KEEPING:
+            for guid, have in mine.items():
+                # Nothing was asked of one who has played: that stays to be seen, as only theirs are read for it then.
+                if have or guid not in _KEPT:
+                    _KEPT[guid] = (self.sums[guid], have if len(have) <= KEPT_RULES else {})
+            for guid in [guid for guid in _KEPT if guid not in self.players]:
+                del _KEPT[guid]
 
     def _player(self):
         """The level and the currencies, as game.state() has them."""

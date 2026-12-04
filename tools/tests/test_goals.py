@@ -11,6 +11,7 @@ import io
 import json
 import random
 import sqlite3
+import threading
 import time
 import unittest
 from unittest import mock
@@ -171,6 +172,33 @@ class LocksTest(unittest.TestCase):
                     everyone = goals.Everyone(con, goals.Known(con))
                     self.assertEqual((everyone.open_for_all([record(3), level], False), everyone.open_for_all([record(2), level], False)), (4, None))
                     self.assertEqual((everyone.open_for_all([record(2), level]), everyone.open_for_all([], False)), (5, 5))
+
+    def test_pages_made_beside_each_other_keep_what_they_worked_out(self):
+        with Server() as inst, mock.patch.dict(goals._KEPT, clear=True):
+            for guid in range(1, 4):
+                inst.play(guid, 10, "B", 800000, 810)
+            with admin.core.db() as con:
+                one, other = goals.Everyone(con, goals.Known(con)), goals.Everyone(con, goals.Known(con))
+                for everyone in (one, other):
+                    everyone.recall()
+            # The other page knows a player more, who joined in between.
+            other.facts[99], other.sums[99], other.players[99] = other.facts[1], other.sums[1], "New"
+            beside = threading.Thread(target=other.keep)
+
+            class Players(dict):
+                """One page's players: as it looks through what is kept for those who are none, the other page keeps its own."""
+
+                def __contains__(self, guid):
+                    if not beside.ident:
+                        beside.start()
+                        beside.join(0.3)
+                    return dict.__contains__(self, guid)
+
+            one.players = Players(one.players)
+            one.keep()
+            beside.join(5)
+            self.assertFalse(beside.is_alive())
+            self.assertEqual(set(goals._KEPT), set(other.facts))
 
     def test_the_achievements_a_lock_asks_for(self):
         with Server() as inst:

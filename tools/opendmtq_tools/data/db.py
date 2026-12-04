@@ -136,8 +136,13 @@ class DbError(Exception):
     no_access, privileges, certificate, tls_needed, no_tls, no_schema, ca, client_cert, client_cert_refused,
     client_cert_needed, driver, other)."""
 
+    # How many there have been in this process: many a read of the pages lets one go and answers with nothing, and whoever keeps what was worked out
+    # from reads compares this before and after (the PHP layer's OdqDbError::$count).
+    count = 0
+
     def __init__(self, message, state="", code=0, why=None, kind="other"):
         super().__init__(message)
+        DbError.count += 1
         # SQLSTATE, for a log and for the PHP layer's like (OdqDbError->state).
         self.state = state
         # The driver's own number: what the kinds and the insert-if-absent read on MySQL.

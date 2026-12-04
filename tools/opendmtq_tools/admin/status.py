@@ -12,7 +12,7 @@ from markupsafe import Markup
 
 from .. import server_data, songs, windows_client
 from . import apps, auth, backups, charts, core, insights, recordings, song_pages, webhooks
-from .core import DB_ERRORS, ago, app, BASE, db, human, t, tp
+from .core import DB_ERRORS, ago, app, BASE, db, DbError, human, t, tp
 
 
 def recent_plays(con, limit=6):
@@ -506,7 +506,9 @@ MANY_RECORDS = 20000
 def drawn(con, counts):
     """activity() for the page, with how many played in the last 7 days: (that, the figures). The same for a minute while nothing was played and no
     player changed. On a server with many plays (a quarter of a second for a million) the same too for twenty times as long as they took, whatever
-    was played: the page asks for itself again every half minute, in each window it is open in."""
+    was played: the page asks for itself again every half minute, in each window it is open in. Figures one of whose reads failed are shown as they came
+    (a chart without them) and not again: the next look asks for all of them."""
+    failed = DbError.count
     try:
         # The rankings' change number, which every play and every change of a player raises.
         stamp = con.execute("SELECT SUM(n) FROM BoardStamp").fetchone()[0]
@@ -520,7 +522,8 @@ def drawn(con, counts):
     plays = plays_by_player(con)
     made = sum(week > 0 for _, _, week in plays.values()), activity(con, plays)
     done = time.monotonic()
-    _drawn[0] = (at, done, min(60, 20 * (done - now)) if counts["records"] > MANY_RECORDS else 0, made)
+    if DbError.count == failed:
+        _drawn[0] = (at, done, min(60, 20 * (done - now)) if counts["records"] > MANY_RECORDS else 0, made)
     return made
 
 

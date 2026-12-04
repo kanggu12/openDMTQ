@@ -317,6 +317,31 @@ class PlaysTest(unittest.TestCase):
                 clock[0] += 0.2
                 self.assertEqual(seen(status.MANY_RECORDS + 1), (2, 4, True))
 
+    def test_figures_a_read_failed_for_are_not_kept(self):
+        from opendmtq_tools.admin import status
+        from opendmtq_tools.data.db import DbError
+        self.con.executescript("ALTER TABLE Member ADD id INTEGER; UPDATE Member SET id = guid; CREATE TABLE BoardStamp (n INTEGER); INSERT INTO BoardStamp VALUES (1)")
+        now = int(time.time())
+        self.plays((1, 1, now - 1000), (2, 1, now - 2000))
+
+        class Away:
+            """The database, which ends one kind of statement."""
+
+            def __init__(self, con, ends):
+                self.con, self.ends = con, ends
+
+            def execute(self, sql, params=()):
+                if self.ends in sql:
+                    raise DbError("canceling statement due to statement timeout", state="57014", kind="timeout")
+                return self.con.execute(sql, params)
+
+        counts = {"players": 2, "records": status.MANY_RECORDS + 1, "plays_today": 2, "plays_week": 2}
+        seen = lambda con: (lambda week, f: (week, sum(n for _, n in f["days"]), sum(n for _, _, n in f["players"])))(*status.drawn(con, counts))
+        for ends, less in (("% 900", (2, 0, 2)), ("GROUP BY user_id", (0, 2, 0))):
+            with mock.patch.object(status, "_drawn", [None]):
+                self.assertEqual(seen(Away(self.con, ends)), less)
+                self.assertEqual(seen(self.con), (2, 2, 2), ends)
+
     def test_a_database_from_before_the_play_history(self):
         self.con.execute("DROP TABLE PlayLog")
         self.assertEqual(sum(n for _, n in insights.plays_by_day(self.con, days=3, now=self.NOW)), 0)
