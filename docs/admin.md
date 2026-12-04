@@ -243,7 +243,7 @@ of a move) takes the backup's.
 The server's own life in one place, a card each:
 
 <p align="center">
-  <img src="images/admin-server.jpg" alt="The Server page of a Windows bundle: running at its one address with the admin pages under it, Restart and Stop the server, the server's port with Move to this port, the app's name with Change the name, the owner's password, the Settings card's four tiles (the database, a file on this PC with its plays and players, and Change the database; no cache, and Turn on a cache; the figures at the server's address with the logs' format and level, and Set the figures; HTTPS, which this install answers on plain HTTP alone), Check and repair, the server's data part by part with each size and a backup first, and Uninstall with what it removes" width="100%">
+  <img src="images/admin-server.jpg" alt="The Server page of a Windows bundle: running at its one address with the admin pages under it, Restart and Stop the server, the server's port with Move to this port, the app's name with Change the name, the owner's password, the Settings card's four tiles (the database, a file on this PC with its plays and players, and Change the database; no cache, and Turn on a cache; the figures at the server's address with the logs' format and level, and Set the figures; HTTPS, which this install answers on plain HTTP alone), Check and repair, the server's data with a new season (what goes and what stays) over the other parts, each with its size, a backup first, and Uninstall with what it removes" width="100%">
 </p>
 
 - **The server:** its state, its one address (the site, with these pages under `/opendmtq/admin/`), where these pages
