@@ -24,6 +24,10 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   do not fit, the game shows its own, and the Screen page says so ([the picture](docs/windows-player.md#the-picture)).
 - Brightness, contrast, saturation and gamma for the game's picture, on the PC client's Screen page beside two stills, the
   game's own colours and the ones set. A broadcast and a replay keep the game's own.
+- The live page's player makes the picture of broadcasts and recordings better on the viewer's own graphics card: blocks, blurred
+  lines and steps in dark colours are mended, and the picture is brought to the screen's own size with its lines sharp. **Picture**
+  in its bar sets it to Off, Standard (as it is at first) or Sharp. A device too slow for it shows the video as before
+  ([watching](docs/live.md#using-it)).
 - A **Picture** button on the bar over the game, beside Sound, with the HD textures and the four sliders. F10 gives the
   bar and its panels the keyboard.
 

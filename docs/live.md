@@ -64,10 +64,19 @@ viewer who falls behind, or resumes after a pause, is brought back to the newest
 that, a button on the picture skips ahead. The other players on air are beside the picture, one press away, and the
 page does not reload.
 
+The player makes the picture better on the viewer's own graphics card: what the video's compression leaves in it
+(blocks, blurred lines, colours that run over their edges, steps in a dark sky) is mended, and the picture is brought to
+the screen's own size with its lines sharp, where a browser only stretches it. **Picture** in the player's bar, or the q
+key, chooses: **Standard**, which it is until somebody chooses, **Sharp**, or **Off**, the video as it was sent. The
+browser keeps the choice. Colours and brightness stay those of the broadcast. The server has nothing to do with it, and
+the page loads 26 kB more, once. A device that is too slow for all of it does less, or leaves the video as it is, and
+so do picture in picture, an iPhone's own full screen and a browser without WebGL 2 or a graphics card. A browser told
+to save data starts with it off. The connection details say what is being done.
+
 Past broadcasts have the same controls with a timeline, a REPLAY mark, ten seconds back and on, the speed (up to
 double), the songs marked on the timeline and listed as chapters, and keyboard keys (space to play and pause, the arrow
-keys for five seconds, s for the speed, m for sound on and off, f for full screen, and on a phone a double tap on either
-side of the picture). A recording left half-way goes on from there next time, and says so. At its end the page offers it
+keys for five seconds, s for the speed, q for the picture, m for sound on and off, f for full screen, and on a phone a
+double tap on either side of the picture). A recording left half-way goes on from there next time, and says so. At its end the page offers it
 again, or the next one. The list beside it can be searched by player or song, and narrowed to one player.
 
 For someone on a slow connection a recording needs a moment to fill its buffer (the stream is about 2.3 Mbit/s at the

@@ -176,7 +176,9 @@ turned off.
 - It uploads about 1 GB an hour at the Standard quality, from 0.5 to 3.6 GB by the quality the owner chose
   ([qualities](live.md#limits)). On a slow connection, or when the phone is warm, it lowers its frame rate and bitrate
   by itself, then the picture's height.
-- LIVE on the site shows the players on air, about 10 seconds behind, and their past broadcasts.
+- LIVE on the site shows the players on air, about 10 seconds behind, and their past broadcasts. Your own graphics card
+  makes their picture better as you watch; **Picture** in the player's bar sets it to Off, Standard or Sharp
+  ([watching](live.md#using-it)).
 - A PC broadcasts too: [broadcasting](windows-player.md#broadcasting).
 
 ## When something does not work
