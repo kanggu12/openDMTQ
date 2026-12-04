@@ -36,6 +36,12 @@ public:
     Thread(Process& proc, int tid);
     ~Thread() override;
 
+    // The thread for a clone and its end. A JIT starts with nothing translated, which for a thread that lives for a tenth
+    // of a second is most of its work: the game loads a song with hundreds of them, one after another, all running the same
+    // decoder. So the last few that ended are kept with their translated code, and a new one goes on with the latest.
+    static Thread* start(Process& proc, int tid);
+    static void end(Thread* t);
+
     // Makes the thread known to the process (signals, the hang dump, code invalidation). Called
     // once its registers and signal state are set: a signal for a thread that is listed but not
     // set up would run its handler on a zero stack pointer.
@@ -151,6 +157,10 @@ public:
     [[noreturn]] void fatal(const char* what, std::uint32_t addr);
 
 private:
+    // As a new thread, with the code that is translated already.
+    void renew(int tid);
+    // Not a thread of the process any more; returns once nobody can reach this object through it.
+    void withdraw();
     void fault(const char* kind, std::uint32_t vaddr);
     // The helper's body: runs the handlers of the ready signals on the detached thread's state.
     void run_detached_handlers();

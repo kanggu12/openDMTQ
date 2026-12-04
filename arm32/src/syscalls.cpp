@@ -637,7 +637,7 @@ void* clone_main(void* arg) {
 #ifdef _WIN32
     if (cs->name[0]) prctl(PR_SET_NAME, cs->name);
 #endif
-    auto* t = new Thread(proc, tid);
+    Thread* t = Thread::start(proc, tid);
     const CloneState& st = cs->state;
     // Same registers as the parent at its next instruction, but clone returns 0 here.
     t->regs() = st.regs;
@@ -666,7 +666,7 @@ void* clone_main(void* arg) {
         __atomic_store_n(word, 0, __ATOMIC_SEQ_CST);
         syscall(__NR_futex, word, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
     }
-    delete t;
+    Thread::end(t);
     return nullptr;
 }
 

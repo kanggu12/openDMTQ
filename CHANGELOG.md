@@ -68,6 +68,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The site is quicker on a server with many plays. A player's page and the records in the PC client looked through all of the
   player's plays for the dates of their best ones; they look at the ones they list. With PostgreSQL its pages ask the
   database half as often or less.
+- A song begins sooner after START in the PC client, and in the app on phones without 32-bit support: 6 seconds where it was 26, on
+  the PC it was measured on. The song's sounds are made ready one after another, and each no longer starts from nothing.
 - The month's ranking is worked out much sooner with MySQL and MariaDB, after their start above all: an update makes one index of the
   plays again for it, a few seconds on a million plays. The months before are no longer added up again after every play.
 - The admin pages' Status page opens at once on a server with many plays.

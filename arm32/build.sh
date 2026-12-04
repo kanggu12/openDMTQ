@@ -124,6 +124,7 @@ run "
   \$cc -O2 -o \$out/atomics \$t/atomics.c
   \$cc -O2 -o \$out/restart \$t/restart.c
   \$cc -O2 -o \$out/coherence \$t/coherence.c
+  \$cc -O2 -o \$out/threads \$t/threads.c
   \$cc -O2 -o \$out/memory \$t/memory.c
   \$cc -O2 -o \$out/calls \$t/calls.c
   \$cc -O2 -o \$out/descriptors \$t/descriptors.c

@@ -208,7 +208,7 @@ Thread* Guest::try_current() {
         t_adopt_retry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
         return nullptr;
     }
-    auto* t = new Thread(proc, a.tid);
+    Thread* t = Thread::start(proc, a.tid);
     // The clone's child state: the parent's registers at its next instruction, clone returning 0.
     t->regs() = a.regs;
     t->regs()[0] = 0;
@@ -257,8 +257,8 @@ void Guest::retire(Thread* t) {
         return;
     }
     t_guest_thread = nullptr;
-    // Unlisted for signals and invalidations, its processor slot given back.
-    delete t;
+    // Unlisted for signals; its translated code is there for a later thread.
+    Thread::end(t);
 }
 
 gaddr Guest::malloc(std::uint32_t size) {

@@ -85,7 +85,7 @@ function Write-Result([string]$name, [bool]$ok, $run) {
 # layer under Windows' own kernel. The signal, interrupt and wake tests run several times: thread handshakes are where
 # timing bugs show. 300 s each, as under Wine.
 $tests = @('basic', 'signals', 'signals', 'signals', 'signals', 'signals', 'interrupt', 'interrupt', 'interrupt', 'wakes', 'wakes', 'wakes',
-    'futexes', 'atomics', 'restart', 'restart', 'coherence', 'cxx', 'neon', 'memory', 'calls', 'descriptors', 'zones', 'dl')
+    'futexes', 'atomics', 'restart', 'restart', 'coherence', 'threads', 'cxx', 'neon', 'memory', 'calls', 'descriptors', 'zones', 'dl')
 foreach ($test in $tests) {
     $arguments = @('--sysroot', $sysroot, (Join-Path $guest $test))
     if ($test -eq 'dl') { $arguments += "$guestDir/libplugin.so" }

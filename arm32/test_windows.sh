@@ -32,7 +32,7 @@ failed=0
 # thread handshakes are where timing bugs show. The futex test is told that this layer ends a wait without a timeout by
 # itself (every 100 ms), so that its lostsignal phase, the video decoder of a game that needs that end, runs here.
 for test in basic signals signals signals signals signals interrupt interrupt interrupt wakes wakes wakes "futexes --waits-end-alone" atomics \
-    restart restart coherence cxx neon memory calls descriptors zones "dl $w/guest/libplugin.so"; do
+    restart restart coherence threads cxx neon memory calls descriptors zones "dl $w/guest/libplugin.so"; do
   set -- $test
   out=$(timeout 300 $run --sysroot $w/sysroot $w/guest/$1 ${2:-} 2>&1 || true)
   # The futex test passes here only with that phase run and its ok line said: a skip of it, or a test that took the word

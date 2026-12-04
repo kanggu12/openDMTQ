@@ -33,6 +33,12 @@ std::vector<bool> g_ids_used(kMaxProcessors, false);
 std::mutex g_jits_lock;
 std::vector<Thread*> g_jits;
 
+// Threads that ended, the latest last, each with the code its JIT translated (Thread::start). Four: the game decodes a
+// song's sounds in two or three at a time, and each holds some 20 MB of the host's memory.
+constexpr std::size_t kEndedKept = 4;
+std::mutex g_ended_lock;
+std::vector<Thread*> g_ended;
+
 // Guest pages some JIT translated code from, one bit per 4 KB page (set in MemoryReadCode, never
 // cleared): a change to memory no thread ever ran code from concerns no other thread's cache.
 // Most mappings are data, and the memory map reports every one of them.
@@ -202,24 +208,83 @@ void Thread::publish() {
         proc.threads[tid] = this;
     }
     std::lock_guard<std::mutex> g(g_jits_lock);
-    g_jits.push_back(this);
+    // There already when its guest thread is not the first (start).
+    if (std::find(g_jits.begin(), g_jits.end(), this) == g_jits.end()) g_jits.push_back(this);
 }
 
-Thread::~Thread() {
+void Thread::withdraw() {
     {
         std::lock_guard<std::mutex> g(proc.threads_lock);
         // Only this thread's own entry: its id may name a newer thread by now.
         auto it = proc.threads.find(tid);
         if (it != proc.threads.end() && it->second == this) proc.threads.erase(it);
     }
+    // Nobody can signal the thread any more; wait for a helper that is still on its way out.
+    while (helpers_.load()) std::this_thread::yield();
+}
+
+Thread::~Thread() {
+    withdraw();
     {
         // No more invalidations queued here: the JIT goes away with this object.
         std::lock_guard<std::mutex> g(g_jits_lock);
         g_jits.erase(std::remove(g_jits.begin(), g_jits.end(), this), g_jits.end());
     }
-    // Nobody can signal the thread any more; wait for a helper that is still on its way out.
-    while (helpers_.load()) std::this_thread::yield();
     release_processor_id(processor_id_);
+}
+
+Thread* Thread::start(Process& proc, int tid) {
+    Thread* t = nullptr;
+    {
+        std::lock_guard<std::mutex> g(g_ended_lock);
+        // The one that ended last: the likeliest to have run what the new one will, and in the processor's caches.
+        for (std::size_t i = g_ended.size(); i-- > 0 && !t;) {
+            if (&g_ended[i]->proc != &proc) continue;
+            t = g_ended[i];
+            g_ended.erase(g_ended.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+    if (!t) return new Thread(proc, tid);
+    t->renew(tid);
+    return t;
+}
+
+void Thread::end(Thread* t) {
+    t->withdraw();
+    Thread* oldest = nullptr;
+    {
+        std::lock_guard<std::mutex> g(g_ended_lock);
+        g_ended.push_back(t);
+        if (g_ended.size() > kEndedKept) {
+            oldest = g_ended.front();
+            g_ended.erase(g_ended.begin());
+        }
+    }
+    delete oldest;
+}
+
+void Thread::renew(int id) {
+    tid = id;
+    tls = tls_rw = 0;
+    clear_child_tid = 0;
+    sigmask = 0;
+    altstack_sp = 0;
+    altstack_size = altstack_flags = 0;
+    exited = parked = false;
+    host_thread = pthread_self();
+    pending.store(0);
+    suspend_saved_mask.reset();
+    busy.store(0);
+    n_syscalls = n_host_calls = n_native_calls = n_exclusive = 0;
+    guest_depth_ = 0;
+    helper_active_.store(false);
+    in_helper_ = helper_done_ = returned_ = false;
+    helper_frame_ = last_frame_ = 0;
+    pending_host_ = 0;
+    // The registers and flags as at first. What was asked of the JIT and not done yet is kept apart from them, and done as
+    // it runs again; what other threads changed meanwhile is in the queue here (it stayed in g_jits).
+    jit_->Reset();
+    jit_->HaltExecution(Dynarmic::HaltReason::CacheInvalidation);
 }
 
 namespace {

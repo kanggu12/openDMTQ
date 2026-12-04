@@ -206,6 +206,12 @@ address there, as ARM code does for its literal pools, is folded into the transl
 pages are remembered, and a later change to one of them (code patched in place and flushed) clears
 every thread's translated code, not just the range.
 
+A JIT of its own also means that a new guest thread has nothing translated. The game decodes each of a song's sounds in a
+thread that does nothing else, some two hundred of them one after another, and each spent nine tenths of its time on
+translating the same decoder again. So the last four threads that ended stay with their translated code, and a new guest
+thread goes on with the latest of them, with registers, signals and thread data of its own (`Thread::start`). What another
+thread changes in the code meanwhile reaches the kept ones too. `tests/threads.c` holds both.
+
 **Tweaks.** The packer can install a text file next to the runtime (`libarm32t-tweaks.so`) that
 sets static int fields of IL2CPP classes, through the il2cpp API on Unity's main thread, once the
 class is initialised (`src/tweaks.cpp`). OpenDMTQ uses it to raise Technika Q's frame caps (two
