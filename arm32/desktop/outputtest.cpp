@@ -10,7 +10,6 @@
 #include <avrt.h>
 #include <ksmedia.h>
 #include <mmdeviceapi.h>
-#include <mmsystem.h>
 #include <propidl.h>
 #include <propsys.h>
 
@@ -206,15 +205,23 @@ struct Client final : Counted<IAudioClient3> {
     // The device's clock: a period taken each time one is over, and the output told.
     void play() {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        // A timer that keeps its time without the system's being made finer, which would be the player's too: it does not ask for
+        // that, and what its own waits do with the timer as it is belongs to what is looked at.
+        HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
         Clock::time_point due = Clock::now();
         for (;;) {
-            // A sleep is as exact as the system's timer: the last of the wait is awake.
-            while (due - Clock::now() > std::chrono::milliseconds(2)) wait_ms(1);
+            // The last of the wait is awake.
+            while (due - Clock::now() > std::chrono::milliseconds(2)) {
+                LARGE_INTEGER one{};
+                one.QuadPart = -10000;
+                if (timer && SetWaitableTimer(timer, &one, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, 20);
+                else wait_ms(1);
+            }
             while (Clock::now() < due) std::this_thread::yield();
             if (Clock::now() - due > std::chrono::nanoseconds(500000000LL * period / rate)) ++device.late;
             {
                 std::lock_guard<std::mutex> l(lock);
-                if (over) return;
+                if (over) break;
                 const std::size_t got = std::min(in.size(), static_cast<std::size_t>(period));
                 const bool lacking = got < static_cast<std::size_t>(period);
                 {
@@ -237,6 +244,7 @@ struct Client final : Counted<IAudioClient3> {
             if (event) SetEvent(event);
             due += std::chrono::nanoseconds(1000000000LL * period / rate);
         }
+        if (timer) CloseHandle(timer);
     }
 };
 
@@ -348,6 +356,7 @@ public:
             for (std::uint64_t at = 0; on_.load();) {
                 for (int i = 0; i < kBlock; ++i, ++at)
                     block[static_cast<std::size_t>(i) * 2] = block[static_cast<std::size_t>(i) * 2 + 1] = static_cast<float>(0.4 * std::sin(2 * 3.14159265358979 * kTone * static_cast<double>(at) / kRate));
+                if (const int ms = late_.exchange(0)) wait_ms(ms);
                 stream_->write(block.data(), kBlock);
             }
         });
@@ -358,11 +367,14 @@ public:
         thread_.join();
     }
     const Stream& stream() const { return *stream_; }
+    // Its next block comes this much late, as on a computer that had something else to do.
+    void late(int ms) { late_ = ms; }
 
 private:
     Mixer& mixer_;
     std::shared_ptr<Stream> stream_;
     std::atomic<bool> on_{true};
+    std::atomic<int> late_{0};
     std::thread thread_;
 };
 
@@ -439,8 +451,6 @@ HRESULT WINAPI made_up_devices(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID* out) 
 }
 
 int main(int argc, char** argv) {
-    // Sleeps of a millisecond, as the player asks for them.
-    timeBeginPeriod(1);
     char what[400];
     // One part alone when it is named: ways, change, clock, none.
     const auto part = [&](const char* name) { return argc < 2 || std::strcmp(argv[1], name) == 0; };
@@ -488,6 +498,18 @@ int main(int argc, char** argv) {
             const int more = number(mixer.result(), "gaps") - before, there = way.device->moments.load(), slow = way.device->late.load(), heard = breaks(*way.device, rate);
             std::snprintf(what, sizeof what, "the mixer away from it three times: %d gaps more, %d by the device, %d places where what it played breaks off or begins (want 3, 3 and 6, or a few more on a busy computer)", more, there, heard);
             check(more >= 3 && more <= there + slow + 1 && there >= 3 && heard >= 3, what);
+            // The game's own sound late by 60 ms, five times: a hole in that sound, and nothing else of it. The mixer waits for a late
+            // block as long as the device has sound for, and no longer: the device finds every period.
+            way.device->forget();
+            const std::uint64_t behind = game.stream().underruns();
+            for (int i = 0; i < 5; ++i) {
+                game.late(60);
+                wait_ms(200);
+            }
+            const int dry = way.device->moments.load(), own = way.device->late.load();
+            std::snprintf(what, sizeof what, "the game's sound late by 60 ms five times: %d of its periods short, and the device without sound %d times (want 0; %d of its periods late)",
+                          static_cast<int>(game.stream().underruns() - behind), dry, own);
+            check(game.stream().underruns() - behind >= 5 && dry <= own + 1, what);
         }
         set_mix_tap(nullptr);
     }

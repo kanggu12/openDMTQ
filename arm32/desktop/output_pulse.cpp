@@ -70,6 +70,27 @@ std::string list_devices() { return ""; }
 // Linux gives a program's threads no better place without its user's leave: they stay as they are.
 void hurry_this_thread() {}
 
+// The C++ library's own keeps its time here.
+struct Bell::Own {
+    std::mutex lock;
+    std::condition_variable word;
+    bool rung = false;
+};
+Bell::Bell() : own_(std::make_unique<Own>()) {}
+Bell::~Bell() = default;
+void Bell::ring() {
+    {
+        std::lock_guard<std::mutex> l(own_->lock);
+        own_->rung = true;
+    }
+    own_->word.notify_one();
+}
+void Bell::wait(std::chrono::steady_clock::time_point until) {
+    std::unique_lock<std::mutex> l(own_->lock);
+    own_->word.wait_until(l, until, [this] { return own_->rung; });
+    own_->rung = false;
+}
+
 std::unique_ptr<Output> open_pulse(int rate) {
     // A device by its id and the device alone are Windows' (WASAPI): the server here has its own default and mixes.
     if (!options().device.empty() || options().exclusive) jvm::log("player: PulseAudio: the sound server's own device, shared (the settings' device and mode are Windows')");

@@ -197,7 +197,7 @@ std::size_t Stream::write(const void* data, std::size_t frames) {
         starved_ = false;
         written_ += n;
         // The mixer may be waiting for these.
-        more_.notify_one();
+        tell_mixer();
     }
     return done;
 }
@@ -221,12 +221,10 @@ void Stream::play() {
 }
 
 void Stream::pause() {
-    {
-        std::lock_guard<std::mutex> l(lock_);
-        if (state_ == kPlaying) state_ = kPaused;
-    }
+    std::lock_guard<std::mutex> l(lock_);
+    if (state_ == kPlaying) state_ = kPaused;
     // Nothing more is coming for a mixer that waits.
-    more_.notify_one();
+    tell_mixer();
 }
 
 void Stream::start_over() {
@@ -245,9 +243,9 @@ void Stream::stop() {
         waits_ = 0;
         ++epoch_;
         start_over();
+        tell_mixer();
     }
     room_.notify_all();
-    more_.notify_one();
 }
 
 void Stream::flush() {
@@ -261,9 +259,9 @@ void Stream::flush() {
         waits_ = 0;
         ++epoch_;
         start_over();
+        tell_mixer();
     }
     room_.notify_all();
-    more_.notify_one();
 }
 
 void Stream::volume(float left, float right) {
@@ -304,7 +302,14 @@ void Stream::mix_into(float* out, std::size_t frames, std::chrono::steady_clock:
             const Clock::time_point since = Clock::now();
             if (since >= until) return 0;
             room_.notify_all();
-            const bool came = more_.wait_until(l, until, [&] { return size_ > 0 || epoch_ != epoch || state_ != kPlaying; });
+            bool came = false;
+            awaited_ = true;
+            while (!(came = size_ > 0 || epoch_ != epoch || state_ != kPlaying) && Clock::now() < until) {
+                l.unlock();
+                more_.wait(until);
+                l.lock();
+            }
+            awaited_ = false;
             waited_.fetch_add(1, std::memory_order_relaxed);
             const double ms = std::chrono::duration<double, std::milli>(Clock::now() - since).count();
             if (ms > longest_wait_.load(std::memory_order_relaxed)) longest_wait_.store(ms, std::memory_order_relaxed);

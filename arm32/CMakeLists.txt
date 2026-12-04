@@ -145,7 +145,7 @@ if(NOT ANDROID)
     add_executable(outputtest desktop/outputtest.cpp desktop/mixer.cpp)
     target_include_directories(outputtest PRIVATE desktop)
     target_compile_options(outputtest PRIVATE -Wall -Wextra -Wno-unused-parameter)
-    target_link_libraries(outputtest PRIVATE jvm ${PLAYER_POSIX} ${PLAYER_OUTPUT_LIBS} winmm)
+    target_link_libraries(outputtest PRIVATE jvm ${PLAYER_POSIX} ${PLAYER_OUTPUT_LIBS})
   endif()
   # The broadcast's requests (src/live_net.cpp) on Windows, through the sockets of the runtime's layer the player's own
   # are: the test CI runs on Linux (tests/host/live_net_test.cpp), with its stand-in servers on 127.0.0.1, under Wine.

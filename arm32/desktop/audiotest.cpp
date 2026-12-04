@@ -685,6 +685,30 @@ int main() {
         check(kept.until(now, period) == now + period, "and a second away is not made up by going faster");
     }
 
+    // A wait for another thread's word that ends when it is to (mixer.h, Bell): 3 ms are not the 16 of Windows' timer, and a word in
+    // between ends it at once.
+    {
+        Bell bell;
+        std::vector<double> over;
+        for (int i = 0; i < 21; ++i) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(3);
+            bell.wait(until);
+            over.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - until).count());
+        }
+        std::nth_element(over.begin(), over.begin() + 10, over.end());
+        const auto began = std::chrono::steady_clock::now();
+        std::thread other([&bell] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            bell.ring();
+        });
+        bell.wait(began + std::chrono::seconds(5));
+        const double rung = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+        other.join();
+        char what[240];
+        std::snprintf(what, sizeof what, "a wait of 3 ms ends %.2f ms after its time in the middle (want under 1.5), and one of 5 s at the word 20 ms later (%.0f ms)", over[10], rung);
+        check(over[10] >= -0.05 && over[10] < 1.5 && rung < 1000, what);
+    }
+
     // Whether a device was left without sound (mixer.h, Supply), from when it is seen to take its periods and from what it holds.
     {
         using At = Supply::Clock::time_point;
@@ -692,6 +716,7 @@ int main() {
         const At begun{std::chrono::seconds(1000)};
         // Three minutes of a device had alone in buffers of `length`, its clock 200 ppm off the computer's, a thread that is told of
         // each taking up to 0.8 of a buffer late, and from time to time not woken for `away` buffers: the gaps counted, and those there are.
+        // It comes for its first one when it is ready, more than four buffers after it was told to begin, which is none.
         const auto play = [&](double length, double ppm, int away, int& there) {
             Supply s;
             std::mt19937 random(7);
@@ -701,7 +726,7 @@ int main() {
             int counted = 0;
             there = 0;
             // The buffers the device has come for: one at `at`, and the one for the next must be in by then.
-            for (double at = 0; at < 180000;) {
+            for (double at = 4.4 * length; at < 180000;) {
                 const bool late = away && random() % 1000 == 0;
                 const double told = at + length * (late ? away + 0.3 : 0.8 * static_cast<double>(random() % 1000) / 1000 * (random() % 20 == 0 ? 1 : 0.05));
                 s.taken(begun + ms(told));

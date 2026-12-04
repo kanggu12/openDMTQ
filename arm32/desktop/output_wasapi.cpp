@@ -808,6 +808,33 @@ void hurry_this_thread() {
     AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
 }
 
+// An event, and a timer of the kind that keeps its time whatever the system's own does (Windows 10 1803 and later; before that,
+// the system's).
+struct Bell::Own {
+    HANDLE word = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+    Own() {
+        if (!timer) timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+    }
+    ~Own() {
+        if (word) CloseHandle(word);
+        if (timer) CloseHandle(timer);
+    }
+};
+Bell::Bell() : own_(std::make_unique<Own>()) {}
+Bell::~Bell() = default;
+void Bell::ring() { SetEvent(own_->word); }
+void Bell::wait(std::chrono::steady_clock::time_point until) {
+    const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(until - std::chrono::steady_clock::now()).count();
+    if (left <= 0) return;
+    // In 100 nanoseconds from now, below zero as Windows wants it. Setting it again takes back what an earlier wait left of it.
+    LARGE_INTEGER due{};
+    due.QuadPart = -std::max<LONGLONG>(left / 100, 1);
+    const HANDLE both[] = {own_->word, own_->timer};
+    const bool set = SetWaitableTimer(own_->timer, &due, 0, nullptr, nullptr, FALSE);
+    WaitForMultipleObjects(set ? 2 : 1, both, FALSE, static_cast<DWORD>(left / 1000000) + (set ? 50 : 1));
+}
+
 std::unique_ptr<Output> open_wasapi(int rate) {
     auto out = std::make_unique<Wasapi>();
     if (!out->open(rate)) return nullptr;

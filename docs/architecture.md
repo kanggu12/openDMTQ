@@ -798,8 +798,8 @@ change in either is the other's next time it looks.
 
   Two whole songs each, with no gap in any of them, neither the device running dry nor the game's sound falling
   behind. Alone with the low buffer the device has 6 ms in hand at the most: on a PC under heavy load (a song loading beside
-  other programs' work) it ran dry once in four stretches of 35 seconds, for 40 ms, where every other buffer had none. Before that a sound
-  waits for the game's OpenAL and the player's mixer, 5 to 10 ms: the next part says how, and what the game's judging has of it.
+  other programs' work) the device's driver took nothing for 36 and 40 ms in two of five stretches of 35 seconds, and 16 and 10 ms of
+  that were silence, where every other buffer had none. Before that a sound waits for the game's OpenAL and the player's mixer, 5 to 10 ms: the next part says how, and what the game's judging has of it.
 - **Last game's sound**, under the output's choices: how the last game's sound went as the player measured it, how it
   had the device (shared, shared at Windows' shortest period, or exclusive), the device's period, the time from the
   game's sound to the device's output, and the gaps (the device running dry, or the game's own sound falling behind),
@@ -819,15 +819,18 @@ between the game and the device is this much:
   20 ms apart.
 - **The mixer waits for a block that is late**, as a buffer of one block has nothing to spare: the game's thread has half of
   what the device still holds (20 ms at the most), runs where Windows runs audio, and on a computer that keeps up is there
-  within microseconds. A game that stops writing is waited for once. In the busiest run measured (three other programs on the same
+  within microseconds. A game that stops writing is waited for once. That wait ends when it is to (`Bell` in `mixer.h`): a
+  condition variable's ends with Windows' timer, up to 16 ms later, in which a device with 7 ms in hand ran dry and a hole
+  in one sound became one in all of them. In the busiest run measured (three other programs on the same
   card, the picture at 20 frames a second) no frame of the sound was missing in three and a half minutes.
 - **Room first, then the mix**: the mixer waits until the device has room for its period and mixes it then, so a sound
   started meanwhile is in it. A device held alone with buffers of three milliseconds has no time for that after its event:
   there the next buffer is mixed as soon as the last is in, as before.
 - **Its periods are the device's**: whole buffers with the device alone, the short ones of Windows' low-latency mode, else the
   largest whole part of the audio engine's period that is 5 ms or less (3.3 ms on a device at 44.1 kHz, whose engine takes 441
-  frames at a time: with 220 the delay went up and down by 5 ms every two seconds). They change with the device when Windows' output does in a song: a low-latency buffer holds hardly more than two of
-  its own periods, and room for a longer one is there only when it is nearly empty.
+  frames at a time: with 220 the delay went up and down by 5 ms every two seconds). They change with the device when Windows'
+  output does in a song: a low-latency buffer holds hardly more than two of its own periods, and room for a longer one is
+  there only when it is nearly empty.
 
 The game judges a hit by its song's clock less 100 ms, which it allows for a phone's delay whatever the person set, and less
 what they set as calibration. The sound comes sooner than that was set for, so the player moves the moment a hit counts best

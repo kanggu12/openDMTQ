@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "sound_mix.h"
@@ -94,6 +95,24 @@ private:
 // was, through the resampler above.
 std::vector<std::int16_t> at_rate(const std::int16_t* sound, std::size_t frames, int channels, int rate, int out_rate);
 
+// One thread waits for another's word, until a moment at the latest, and that moment is kept to a fraction of a millisecond. A
+// condition variable's is not on Windows: it ends with the system's timer, up to 16 ms after it was to, in which a device with
+// 7 or 14 ms in hand runs dry. (Each system's own is beside its output, as hurry_this_thread.)
+class Bell {
+public:
+    Bell();
+    ~Bell();
+    Bell(const Bell&) = delete;
+    Bell& operator=(const Bell&) = delete;
+    // The word. One that nobody waits for is there for the next wait, which is then over at once: who waits looks again.
+    void ring();
+    void wait(std::chrono::steady_clock::time_point until);
+
+private:
+    struct Own;
+    std::unique_ptr<Own> own_;
+};
+
 // What a stream's frames are, as AudioFormat names them.
 enum class Encoding { U8, S16, F32 };
 
@@ -150,8 +169,14 @@ private:
     // Starts the filter over, or leaves that to mix_into while it is in the middle of it. Under lock_.
     void start_over();
     std::mutex lock_;
-    // Told when there is room for the game's write, and when there is more for the mixer.
-    std::condition_variable room_, more_;
+    // Told when there is room for the game's write; rung when there is more for the mixer, or no more to wait for, while it
+    // waits (under lock_).
+    std::condition_variable room_;
+    Bell more_;
+    bool awaited_ = false;
+    void tell_mixer() {
+        if (awaited_) more_.ring();
+    }
     // The buffer: stereo floats, a ring of `capacity` frames from `head_`, `size_` of them full.
     std::vector<float> ring_;
     std::size_t capacity_, head_ = 0, size_ = 0;
@@ -252,18 +277,26 @@ public:
     void begin(Clock::time_point now, double period_ms) {
         period_ = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(std::max(period_ms, 1.0)));
         at_ = now;
+        seen_ = false;
         short_ = Clock::time_point::max();
     }
     // Who waited for the device saw it take a period at `now`: at that moment or some time after it (a thread is woken when the
     // computer gets to it), never before. So the earliest of these moments is right, and it may move on by a hundredth of a
     // period each time, which no difference between the device's clock and the computer's comes near.
     void taken(Clock::time_point now) {
+        // The first one comes when the device is ready, which is some periods after it was told to begin: nothing was heard yet
+        // that could break off.
+        if (!std::exchange(seen_, true)) {
+            at_ = now;
+            return;
+        }
         const auto periods = std::max<std::int64_t>((now - at_ + period_ / 2) / period_, 1);
         at_ = std::min(now, at_ + periods * period_ + periods * period_ / 100);
     }
     // After a write at `now` the device has `ms` of sound it has not taken yet. As many whole periods as are in that it will
     // find; the one after them not.
     void holds(Clock::time_point now, double ms) {
+        if (!seen_) return;
         // Periods it took while nobody waited for it.
         if (now - at_ >= period_) at_ += (now - at_) / period_ * period_;
         const double whole = std::floor(ms / std::chrono::duration<double, std::milli>(period_).count() + 0.02);
@@ -280,6 +313,7 @@ private:
     // The length of a period, when the device last took one, and when it comes for one that is not there.
     Clock::duration period_ = std::chrono::milliseconds(10);
     Clock::time_point at_{}, short_ = Clock::time_point::max();
+    bool seen_ = false;
 };
 
 // The computer's sound output, as the mixer writes to it.
