@@ -59,6 +59,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - A broadcast and its replay keep the top of the game's sound, from a phone and from the PC client. Before, the sound was 3 dB down
   at 16 kHz and had a faint hiss of its own over it. The sound has 192 kbit/s in place of 128, at every quality but Light, for 1 to
   3 % more to upload: half the error in every band, and the sound above 16 kHz, which was cut off.
+- The Windows zip brings Apache 2.4.71 and PHP 8.3.37, the newest of both with their security fixes.
 - The browser's Back, a phone's too, closes the sheet that is open on an admin page. Before, it left the page.
 - **Start a new season** on the Server page (`./opendmtq delete-data database`; before, **Players, scores and accounts**)
   deletes the players with their records and the site's accounts, and nothing the owner set up. Before, the chats' webhooks,

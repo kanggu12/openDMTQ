@@ -114,8 +114,8 @@ License) and Valkey 8.1 (BSD 3-clause).
 
 | Component | License |
 |:---|:---|
-| Apache HTTP Server 2.4.69 (Apache Lounge build) | Apache License 2.0 |
-| PHP 8.3.36, with the libpq (PostgreSQL's client library) and OpenSSL of its zip | PHP License 3.01; PostgreSQL License; Apache License 2.0 |
+| Apache HTTP Server 2.4.71 (Apache Lounge build) | Apache License 2.0 |
+| PHP 8.3.37, with the libpq (PostgreSQL's client library) and OpenSSL of its zip | PHP License 3.01; PostgreSQL License; Apache License 2.0 |
 | Python 3.12.10, with the Microsoft C runtime it ships, and the libraries of `host/windows/requirements.txt` (PyMySQL, pg8000, scramp, asn1crypto, python-dateutil, tzdata, redis-py, PyJWT, cryptography, cffi, ldap3 and pyasn1 among them) | PSF License; the libraries' own BSD, MIT, MIT-0, PSF, HPND, ZPL and Apache 2.0 licenses, and GNU LGPL 3 for ldap3, unchanged, its source at github.com/cannatag/ldap3 |
 | Eclipse Temurin 21.0.13+9 (Java) | GPL v2 with the Classpath Exception, source at github.com/adoptium/jdk21u |
 | 7-Zip 25.01 | GNU LGPL with the unRAR restriction |

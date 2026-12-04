@@ -8,21 +8,21 @@
 #
 # Apache Lounge keeps only its newest build for download, and PHP moves older builds: each file is also kept in this
 # repository's release named build-inputs, where the build falls back to. To move to a newer one, test the bundle
-# with it, put its name and hash below, and add it there under the same name:
-# gh release upload build-inputs <file> --clobber
+# with it, put its name and hash below, and add it there under the name fetched below (Apache's and PHP's with their version,
+# so that a release before this one is still built from its own): gh release upload build-inputs <file>
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 # The pinned downloads: address and SHA-256 of the copy that was tested.
-APACHE_URL=https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.69-261002-Win64-VS18.zip
-APACHE_SHA=77d715d0d9cee731e2251e7ddc2090a7a8e6d41fedef2e9827cd918593c5a652
-APACHE_VERSION=2.4.69
-PHP_URL=https://windows.php.net/downloads/releases/php-8.3.36-1-Win32-vs16-x64.zip
+APACHE_URL=https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip
+APACHE_SHA=44961a929dff16b767b3adbcea55760a942a00239b2891dc55806be34029e1fc
+APACHE_VERSION=2.4.71
+PHP_URL=https://windows.php.net/downloads/releases/php-8.3.37-Win32-vs16-x64.zip
 # Older PHP builds move to the archive.
-PHP_ARCHIVE_URL=https://windows.php.net/downloads/releases/archives/php-8.3.36-1-Win32-vs16-x64.zip
-PHP_SHA=126dd3cc8c19df5085b9420b2bc74ed591de3d98528858c52fc42739b7bba92e
-PHP_VERSION=8.3.36
+PHP_ARCHIVE_URL=https://windows.php.net/downloads/releases/archives/php-8.3.37-Win32-vs16-x64.zip
+PHP_SHA=07984bdcfd4391888954c2e73b1cf2c0d403cfa5fd8cb32ad60ddcd854c6b7de
+PHP_VERSION=8.3.37
 PYTHON_URL=https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
 PYTHON_SHA=4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
 PYTHON_VERSION=3.12.10
@@ -115,8 +115,8 @@ fetch() {
 MIRROR=https://github.com/kanggu12/openDMTQ/releases/download/build-inputs
 
 step "Downloads"
-fetch httpd.zip "$APACHE_SHA" "$APACHE_URL" "$MIRROR/httpd.zip"
-fetch php.zip "$PHP_SHA" "$PHP_URL" "$PHP_ARCHIVE_URL" "$MIRROR/php.zip"
+fetch httpd.zip "$APACHE_SHA" "$APACHE_URL" "$MIRROR/httpd-$APACHE_VERSION.zip"
+fetch php.zip "$PHP_SHA" "$PHP_URL" "$PHP_ARCHIVE_URL" "$MIRROR/php-$PHP_VERSION.zip"
 fetch python.zip "$PYTHON_SHA" "$PYTHON_URL" "$MIRROR/python.zip"
 fetch jre.zip "$JRE_SHA" "$JRE_URL" "$MIRROR/jre.zip"
 fetch 7zip.exe "$SEVENZIP_SHA" "$SEVENZIP_URL" "$MIRROR/7zip.exe"
