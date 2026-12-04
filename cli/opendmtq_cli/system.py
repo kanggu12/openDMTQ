@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 
-from . import ended, look, ports
+from . import ended, look, one_file, ports
 from .env import DEFAULT_PORT
 from .env import listen_port
 from .env import load as load_env
@@ -94,18 +94,27 @@ def make_data_dirs():
             # Another user's folder (an earlier run with sudo): data_owner_problem says so where it counts.
             pass
     own_data_dirs()
+    # The database's file too, which a copy from elsewhere may have brought without its owner's right to read and write it.
+    one_file.allow(os.path.join(DATA, "state", "dmtq.db3"), *(run_ids() if os.getuid() == 0 else ()))
 
 
 def data_owner_problem():
     """None when the containers (running as run_ids()) own data/state, else what to do. A run
     as root hands data/ to www-data; the containers of a later run as a user then cannot write
     the database, and the server answers but keeps no player or score."""
+    uid, gid = run_ids()
+    if os.getuid() == 0:
+        return None
+    database = os.path.join(DATA, "state", "dmtq.db3")
     try:
         owner = os.stat(os.path.join(DATA, "state")).st_uid
+        if owner == uid:
+            # The folder is the server's, its database's file is another user's, which keeps it to itself.
+            if not os.path.exists(database) or os.access(database, os.R_OK | os.W_OK):
+                return None
+            return (f"the server runs as uid {uid} and may not read and write its database, which belongs to uid {os.stat(database).st_uid}. "
+                    f"Take it back once: sudo chown {uid}:{gid} {database}")
     except OSError:
-        return None
-    uid, gid = run_ids()
-    if os.getuid() == 0 or owner == uid:
         return None
     return (f"data/state belongs to uid {owner}, but the server runs as uid {uid} and could not save players "
             f"or scores (an earlier run with sudo?). Take it back once: sudo chown -R {uid}:{gid} {DATA}")

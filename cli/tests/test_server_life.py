@@ -12,7 +12,7 @@ from unittest import mock
 
 from opendmtq_cli import app, system
 
-from .sandbox import Sandbox, done
+from .sandbox import Sandbox, done, game_database
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -47,7 +47,7 @@ class DeleteDataTest(unittest.TestCase):
 
     def test_a_backup_first_kept_then_the_parts_in_the_tools_container(self):
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             self.assertEqual(sb.call(app.cmd_delete_data, parts=["logs", "apps"], yes=True, no_backup=False), 0, sb.output())
             made = sb.backups()
             self.assertEqual(len(made), 1)
@@ -66,9 +66,16 @@ class DeleteDataTest(unittest.TestCase):
             self.assertEqual(sb.call(app.cmd_delete_data, parts=["database"], yes=False, no_backup=True), 1)
             self.assertIn("Players, their records, quests done and mails, and the site's accounts go.\n"
                           "Locks, quests, prices, settings, mails for new players, webhooks, API tokens and sign-in services stay.\n", sb.output())
-            self.assertEqual(sb.tool_calls, [])
+            # The look at the file alone.
+            self.assertEqual([call[:2] for call in sb.tool_calls], [("repair", ("file",))])
         with Sandbox() as sb:
             sb.call(app.cmd_delete_data, parts=["logs"], yes=False, no_backup=True)
+            self.assertNotIn("stay.", sb.output())
+        # CLI-345: of a damaged one nothing stays, and it is not said to.
+        with Sandbox() as sb:
+            sb.write("data/state/dmtq.db3", "no database " * 80)
+            sb.call(app.cmd_delete_data, parts=["database"], yes=False, no_backup=True)
+            self.assertIn("The database is damaged: a new, empty one takes its place, and the damaged file is kept beside it.\n", sb.output())
             self.assertNotIn("stay.", sb.output())
 
 

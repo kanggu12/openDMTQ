@@ -48,6 +48,7 @@ REPAIR_WORDS = {
     ("folders", "ok"): "repair.folders_ok", ("folders", "fixed"): "repair.folders_fixed", ("folders", "bad"): "repair.folders_bad",
     ("database", "ok"): "repair.database_ok", ("database", "bad"): "repair.database_bad",
     ("database", "skip"): "repair.database_skip", ("database", "missing"): "repair.database_missing",
+    ("database", "denied"): "repair.database_denied",
     ("owner", "ok"): "repair.owner_ok", ("owner", "fixed"): "repair.owner_fixed", ("owner", "bad"): "repair.owner_bad",
     ("songs", "fixed"): "repair.songs_fixed", ("songs", "bad"): "repair.songs_bad", ("songs", "skip"): "repair.songs_skip",
     ("app", "ok"): "repair.app_ok", ("app", "fixed"): "repair.app_fixed", ("app", "bad"): "repair.app_bad",

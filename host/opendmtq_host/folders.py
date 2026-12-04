@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 
+from opendmtq_cli import one_file
 from .paths import APP, BUNDLE, DATA, ENV_FILE, LOGS, PYTHON, ROOT, RUN, WINDOWS
 from .output import die
 from .programs import find_programs
@@ -22,6 +23,8 @@ def make_folders():
     for sub in FOLDERS:
         os.makedirs(os.path.join(DATA, sub), exist_ok=True)
     os.makedirs(RUN, exist_ok=True)
+    # The right to read and write its database, which a copy from elsewhere may have come without.
+    one_file.allow(os.path.join(DATA, "state", "dmtq.db3"))
 
 
 def slashes(path):

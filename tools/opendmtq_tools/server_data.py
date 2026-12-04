@@ -11,8 +11,6 @@ OPENDMTQ_DB names), on any backend.
     python -m opendmtq_tools.server_data sizes                  the parts as JSON: their bytes, and whether they can go here
     python -m opendmtq_tools.server_data delete PART... [--backup] [--keep NAME]
     python -m opendmtq_tools.server_data backup                 a backup now: its name, nothing where there is no database
-    python -m opendmtq_tools.server_data before-update          a backup of an older release's SQLite file, before it is brought to
-                                                                this one's tables: its name, nothing where there is none to make
 """
 
 import argparse
@@ -23,15 +21,18 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 
+from . import migrations
 from .data import db as dbm
 from .data import move
 from .data import schema as db_schema
 from .data import settings as db_settings
+from .data import sqlite_file
 from .data.db import DbError
 
 # The parts, in the order the Server page lists them. The words for each are the pages' (data.<part> in strings.py).
@@ -250,7 +251,7 @@ def backup(layout, reason="before-delete"):
     """A backup as the admin pages make one (the database, the signing key, the songs added, their hidden flags and ids),
     in the backups folder; returns its file name, or None when there is no database to back up. For the host install's
     command line, which has no admin pages of its own to ask. The database's snapshot from any backend (move.snapshot)."""
-    if not layout.network and not os.path.isfile(layout.db):
+    if not layout.network and sqlite_file.state(layout.db)[0] == "none":
         return None
     os.makedirs(layout.backups, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -331,13 +332,27 @@ def before_update(layout):
     return backup(layout, reason)
 
 
+def new_database(layout):
+    """A new, empty SQLite file where there is none, as the server's first start makes it (without PHP here that start still does)."""
+    command = migrations.command()
+    if command:
+        subprocess.run([*command, layout.db, "--migrate-only"], capture_output=True, env={**os.environ, "DATABASE_URL": ""})
+
+
 def _empty_database(layout, say):
     """Every row of the database goes but those of KEPT_TABLES and the mails that wait for new players (KEPT_MAILS); its tables stay,
     so the game server and the admin pages go on with it as with a new server that is set up. All of it in one transaction (under
-    the restore guard: every other writer waits for it); then, on SQLite, it is made small again."""
-    if not layout.network and not os.path.isfile(layout.db):
-        say("database: none yet")
-        return True
+    the restore guard: every other writer waits for it); then, on SQLite, it is made small again. A damaged file, which nothing can
+    be emptied in, is kept beside a new one."""
+    if not layout.network:
+        state, detail = sqlite_file.state(layout.db)
+        if state == "none":
+            say("database: none yet")
+            return True
+        if state == "damaged":
+            say(f"database: damaged ({detail}), kept as {sqlite_file.set_aside(layout.db)} beside a new, empty one")
+            new_database(layout)
+            return True
     with database(layout.environ) as con:
         try:
             schema = db_schema.Schema.load()
@@ -540,9 +555,16 @@ def delete(layout, parts, keep=(), say=print, rebuild=True):
             else:
                 done[part] = _delete_game(layout, say)
         except (OSError, sqlite3.Error, DbError, move.MoveError) as e:
-            say(f"{part}: {e}")
+            say(f"{part}: {sqlite_file.words(e, os.path.dirname(layout.db))}")
             done[part] = False
     return done
+
+
+def why_none(layout, error):
+    """Why a backup could not be made, in words: a damaged database's with the way back, which a backup of it would not be."""
+    from . import repair
+    found = repair.damaged(layout)
+    return repair.damaged_words(found) if found else sqlite_file.words(error, os.path.dirname(layout.db))
 
 
 def main(argv=None):
@@ -557,22 +579,30 @@ def main(argv=None):
     sub.add_parser("before-update", help="a backup of an older release's SQLite file")
     args = p.parse_args(argv)
     layout = Layout()
-    if args.cmd in ("backup", "before-update"):
+
+    def made_one(make, *reason):
+        """A backup's name, "" where there is none to make, None where it was not made: why is said, for whoever asked (a start goes on
+        without it)."""
         try:
-            made = backup(layout, "manual") if args.cmd == "backup" else before_update(layout)
+            return make(layout, *reason) or ""
         except (DbError, sqlite3.Error, move.MoveError, OSError, tarfile.TarError) as e:
-            # Why, for whoever asked (a start goes on without it).
-            print(str(e) or type(e).__name__, file=sys.stderr)
-            return 1
+            print("no backup was made: " + why_none(layout, e), file=sys.stderr)
+            return None
+
+    if args.cmd in ("backup", "before-update"):
+        made = made_one(backup, "manual") if args.cmd == "backup" else made_one(before_update)
         if made:
             print(made)
-        return 0
+        return 1 if made is None else 0
     if args.cmd == "sizes":
         print(json.dumps(sizes(layout)))
         return 0
     keep = list(args.keep)
     if args.backup:
-        made = backup(layout)
+        made = made_one(backup)
+        if made is None:
+            # Nothing is deleted that no backup holds.
+            return 1
         if made:
             print(f"backup {made}", flush=True)
             keep.append(made)

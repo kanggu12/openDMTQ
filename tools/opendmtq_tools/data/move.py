@@ -30,6 +30,7 @@ import urllib.parse
 
 from . import db as db_module
 from . import schema as schema_module
+from . import sqlite_file as sqlite_file_module
 from .db import DbError
 
 # Rows read or written in one go (batches of 5,000: no table is ever held whole), and rows in one INSERT on a network
@@ -421,7 +422,10 @@ def table_rows(db, name, order=None):
             there = {r[1] for r in db.raw.execute(f"PRAGMA table_info({db.q(name)})")} | {"rowid"}
             names.update({c: table.column(c).default or "NULL" for c in columns if c not in there})
         rows = db.rows(f"SELECT {', '.join(names.values())} FROM {db.q(name)}{by}")
-    except DbError:
+    except (DbError, sqlite3.Error) as e:
+        # A damaged file's rows are not none: nothing made of them may pass for what the server holds.
+        if db.dialect == "sqlite" and sqlite_file_module.says_damaged(e):
+            raise db._error(e) from e
         return []
     return [dict(zip(columns, tuple(r))) for r in rows]
 
@@ -555,6 +559,23 @@ def read_kept(live):
         "stamp": board_stamp(live),
         "private": private,
     }
+
+
+def live_file(path):
+    """What a restore does with the SQLite file it is about to replace: (how it is, as sqlite_file.state() says it; read_kept() of a
+    whole one). Nothing is kept of one that is damaged or not there. Both command lines and the admin pages ask here."""
+    state, why = sqlite_file_module.state(path)
+    if state in ("none", "damaged"):
+        return state, KEPT_NOTHING
+    if state != "ok":
+        # One that only cannot be read now holds everything still: it is no file to put another in the place of.
+        raise MoveError(state, why)
+    from .settings import DbSettings
+    live = db_module.connect(DbSettings("sqlite", path=path), "restore", timed=False)
+    try:
+        return state, read_kept(live)
+    finally:
+        live.close()
 
 
 # What a damaged live database (set aside) leaves to keep: nothing; the backup's accounts, webhooks, tokens, sign-in

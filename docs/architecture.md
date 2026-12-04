@@ -1378,9 +1378,14 @@ tokens, switches and settings too, and its webhooks where it has none. A token t
 snapshot of every table, a load into the new database, and the two databases' canonical dumps compared byte for byte
 (`move.dump`: every table in its key's order, each row as JSON of its schema's types).
 
-A SQLite file whose tables are an older version's is kept as a backup before this release's first start changes it
-(`server_data.py before-update`): by `./opendmtq up` and `db migrate` with Docker Compose, by the host program before it
-prepares the database, and by the api pod's last init container on Kubernetes. One that cannot be made stops no start.
+Whether the SQLite file is there, whole and the server's to read is one look (`tools/opendmtq_tools/data/sqlite_file.py state()`),
+which a start, a backup, the repair, a restore and the deletion of the data all go by. It reads the whole file (`PRAGMA quick_check`).
+A damaged file is never made a backup of, and is put beside the one that takes its place, never deleted.
+
+A SQLite file whose tables are an older version's is kept as a backup before this release's first start changes it. Docker
+Compose's `up` and `db migrate` and the host program ask for both at once before they prepare the database
+(`opendmtq_tools.repair before-start`: the damage and the backup that puts the data back, or the backup just made). On Kubernetes
+the api pod's last init container makes it (`server_data.py before-update`). One that cannot be made stops no start.
 A host install's `restore` runs the Backups page's own restore outside the admin pages (`tools/opendmtq_tools/restore.py`),
 so that it works while they do not.
 

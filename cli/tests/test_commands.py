@@ -12,7 +12,7 @@ from unittest import mock
 
 from opendmtq_cli import app, checks, discover, env, system
 
-from .sandbox import Sandbox, done
+from .sandbox import Sandbox, done, game_database
 
 EXPOSED = "PUBLIC_HOST=myhome.example.com:8790\nLISTEN_PORT=8790\nADMIN_ON_PUBLIC_PORT=no\n"
 # wait_builder as written, before the sandbox replaces it.
@@ -950,7 +950,7 @@ class UpTest(unittest.TestCase):
             with mock.patch.object(app.time, "sleep"):
                 self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
             self.assertFalse(os.path.exists(note))
-            sb.write("data/backups/opendmtq-server-backup-20261126-191900-stop.tar.gz", b"x")
+            sb.archive("data/backups/opendmtq-server-backup-20261126-191900-stop.tar.gz", {"dmtq.db3": game_database()})
             with mock.patch.object(app.time, "sleep"):
                 self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
             self.assertIn("the database data/state/dmtq.db3 was gone: the server starts with a new, empty one. The newest "
@@ -984,12 +984,12 @@ class UpTest(unittest.TestCase):
             def data(args, env):
                 order.append((args[0], len([c for c in sb.compose_calls if c[0] == "up"])))
                 self.assertEqual(env, {})
-                return done(0, "opendmtq-server-backup-20261203-101500-update-from-0.12.0.tar.gz\n")
+                return done(0, json.dumps({"damaged": None, "kept": "opendmtq-server-backup-20261203-101500-update-from-0.12.0.tar.gz", "why": ""}) + "\n")
 
-            sb.tools["server_data"] = data
+            sb.tools["repair"] = data
             self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
             # Before any container of the server starts.
-            self.assertEqual(order, [("before-update", 0)])
+            self.assertEqual(order, [("before-start", 0)])
             self.assertIn("the database as it was before this release is kept as the backup "
                           "opendmtq-server-backup-20261203-101500-update-from-0.12.0.tar.gz", sb.output())
         with Sandbox() as sb:
@@ -1000,9 +1000,15 @@ class UpTest(unittest.TestCase):
         with Sandbox() as sb:
             # One that cannot be made is said with why, and the server starts all the same.
             game_data(sb)
-            sb.tools["server_data"] = lambda args, env: done(1, "", "no room for the backup\n")
+            sb.tools["repair"] = lambda args, env: done(0, json.dumps({"damaged": None, "kept": "", "why": "the disk is full"}) + "\n")
             self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
-            self.assertIn("could not be kept as a backup (no room for the backup); this goes on", sb.output())
+            self.assertIn("could not be kept as a backup (the disk is full); this goes on", sb.output())
+        with Sandbox() as sb:
+            # Nor does a tools container that ends without an answer.
+            game_data(sb)
+            sb.tools["repair"] = lambda args, env: done(1, "", "Traceback (most recent call last):\nOSError: made up\n")
+            self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
+            self.assertIn("could not be kept as a backup (OSError: made up); this goes on", sb.output())
 
     def test_a_server_that_ends_at_its_start_says_why_at_once(self):
         with Sandbox() as sb:

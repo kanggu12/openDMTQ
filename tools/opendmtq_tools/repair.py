@@ -12,23 +12,30 @@ program's own files against the install's list of them (manifest.py), each one p
 it knows it.
 """
 
+import functools
+import gzip
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+import zlib
 
 from . import manifest, owner, server_data
+from .data import sqlite_file as db_file
 from .data.db import DbError
+from .data.move import MoveError
 
 # The steps, in the order they run and are shown.
 STEPS = ("folders", "database", "owner", "songs", "app", "files")
 # The states a step that is still not right ends in: "bad", and for the database a file that is gone while what the server
-# made beside it says it had one ("missing"), which a backup puts back.
-NOT_RIGHT = ("bad", "missing")
+# made beside it says it had one ("missing"), which a backup puts back, and one the server may not read and write ("denied").
+NOT_RIGHT = ("bad", "missing", "denied")
 # The command's status for that missing database (1 for anything else not right): the command lines then leave the server
 # as it is instead of starting it, which would make a new, empty database in the missing one's place.
 DATABASE_MISSING = 3
@@ -55,18 +62,62 @@ def folders(layout):
     return ("fixed", ", ".join(made)) if made else ("ok", "")
 
 
-def newest_backup(folder, leave_out=server_data.NOT_OWN):
-    """The newest backup of this server's own data in folder, by the time in its name (as the lists sort them), or None:
+def backups_of(folder, leave_out=server_data.NOT_OWN):
+    """The backups of this server's own data in folder, oldest first by the time in their names (as the lists sort them):
     uploaded ones came from elsewhere, and another server's data kept before a move replaced it holds nothing of this
     server's, so neither says anything of what it had (leave_out: the kinds left out by their name's part)."""
     try:
         names = [n for n in os.listdir(folder)
                  if n.endswith(".tar.gz") and not any(part in n for part in leave_out)]
     except OSError:
-        return None
+        return []
     # The time in the name, then the name: the names of 0.11.0 on and the older ones in one order.
-    stamped = sorted(names, key=lambda n: (m.group(0) if (m := re.search(r"\d{8}-\d{6}", n)) else "", n))
-    return stamped[-1] if stamped else None
+    return sorted(names, key=lambda n: (m.group(0) if (m := re.search(r"\d{8}-\d{6}", n)) else "", n))
+
+
+@functools.lru_cache(maxsize=64)
+def holds_a_database(path, size, changed):
+    """Whether the backup at path is whole and holds a whole game database: read to its end, which is where its own check is. One
+    that was made of a damaged database, as Docker Compose's command line made them until 0.13.0, puts nothing back. (size,
+    changed: the file's, so that one read once is not read again while it is the same.)"""
+    try:
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(path), prefix=server_data.WORK_PREFIX) as tmp:
+            copy = os.path.join(tmp, "dmtq.db3")
+            with gzip.open(path) as stream:
+                with tarfile.open(fileobj=stream, mode="r|") as tar:
+                    for member in tar:
+                        if member.name == "dmtq.db3" and member.isfile():
+                            with open(copy, "wb") as out:
+                                shutil.copyfileobj(tar.extractfile(member), out)
+                while stream.read(1 << 20):
+                    pass
+            if db_file.state(copy)[0] != "ok":
+                return False
+            con = sqlite3.connect(copy)
+            try:
+                # odq:sqlite: a backup's database is always a SQLite file.
+                return {"Member", "Play"} <= {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            finally:
+                con.close()
+    except (gzip.BadGzipFile, EOFError, zlib.error, tarfile.TarError, sqlite3.Error):
+        return False
+    except OSError:
+        # No room for the copy, no right to read it: nothing against the backup itself. Its restore says what it is.
+        return True
+
+
+def newest_backup(folder):
+    """The newest backup of this server's own data in folder that can be put back, or None."""
+    for name in reversed(backups_of(folder)):
+        path = os.path.join(folder, name)
+        try:
+            found = os.stat(path)
+        except OSError:
+            # Gone since the list was read.
+            continue
+        if holds_a_database(path, found.st_size, found.st_mtime_ns):
+            return name
+    return None
 
 
 def had_a_database(layout):
@@ -76,7 +127,7 @@ def had_a_database(layout):
     built = os.path.join(layout.apk, "out", "latest.json")
     key = os.path.join(layout.apk, "keystore", "opendmtq.jks")
     # Any backup but an uploaded one, which came from elsewhere.
-    made = newest_backup(layout.backups, leave_out=("-uploaded",))
+    made = backups_of(layout.backups, leave_out=("-uploaded",))
     return bool(made) or os.path.isfile(key) or os.path.isfile(built)
 
 
@@ -88,12 +139,20 @@ def sqlite_file(layout):
     return getattr(layout.settings, "path", "") or layout.db
 
 
+def gone(path):
+    """True when there is no database at path: nothing, or an empty file, which SQLite takes for a new one."""
+    try:
+        return not os.path.isdir(path) and os.path.getsize(path) == 0
+    except OSError as e:
+        return isinstance(e, FileNotFoundError)
+
+
 def missing(layout):
-    """The newest backup's name ("" for none) when the database's file is gone while the server had one (had_a_database):
-    a start makes a new, empty one in its place. None while it is there, on a network database, and on a new server. Only
-    a look at the files: a start asks it every time."""
+    """The newest backup's name ("" for none) when the database's file is gone, or empty, while the server had one
+    (had_a_database): a start makes a new, empty one in its place. None while it is there, on a network database, and on a new
+    server. Only a look at the files while it is there: a start asks it every time."""
     path = sqlite_file(layout)
-    if path is None or os.path.isfile(path) or not had_a_database(layout):
+    if path is None or not gone(path) or not had_a_database(layout):
         return None
     # (Deleting the database on purpose empties its tables and keeps its file: a file that is gone was lost.)
     return newest_backup(layout.backups) or ""
@@ -141,9 +200,9 @@ def clear_lost(folder):
 
 def database(layout):
     """SQLite's own full check of the database file; a network database's look: it answers and takes writes (its server
-    keeps it whole). A damaged one cannot be put back here: a backup can (its restore). A file that is gone while the
+    keeps it whole). A damaged one cannot be put back here: a backup can (its restore). A file that is gone, or empty, while the
     server had one (missing()) is "missing", with the newest backup's name: a start would make a new, empty one in its
-    place."""
+    place. One the server may not read and write is "denied", with its path."""
     if layout.network:
         try:
             with server_data.database(layout.environ) as con:
@@ -152,23 +211,37 @@ def database(layout):
             return "bad", str(e)
         return ("bad", "the database takes no writes") if read_only else ("ok", "")
     path = sqlite_file(layout)
-    if not os.path.isfile(path):
-        gone = missing(layout)
-        if gone is not None:
-            # Gone: the newest backup holds what it had (none: said without one).
-            return "missing", gone
-        # A new server: the game server makes it at its start.
-        return "skip", ""
-    try:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
-        try:
-            # odq:sqlite: SQLite's own check of its own file.
-            found = [r[0] for r in con.execute("PRAGMA integrity_check(5)")]
-        finally:
-            con.close()
-    except sqlite3.Error as e:
-        return "bad", str(e)
-    return ("ok", "") if found == ["ok"] else ("bad", "; ".join(found))
+    state, detail = db_file.state(path, full=True)
+    if state == "none":
+        lost = missing(layout)
+        # Gone: the newest backup holds what it had (none: said without one). On a new server its start makes it.
+        return ("skip", "") if lost is None else ("missing", lost)
+    if state == "denied":
+        return "denied", path
+    return ("ok", "") if state == "ok" else ("bad", detail)
+
+
+def damaged(layout):
+    """What a start looks at: the SQLite file's damage in SQLite's words, and the newest backup's name that puts the data back (""
+    for none); None while it is whole, or there is none. The whole file is read, but not each index against its table."""
+    if layout.network:
+        return None
+    state, detail = db_file.state(sqlite_file(layout))
+    return (detail, newest_backup(layout.backups) or "") if state == "damaged" else None
+
+
+def damaged_words(found):
+    """What a command line says of damaged()'s answer: what is wrong, and the command that puts it right."""
+    detail, newest = found
+    return f"the database is damaged ({detail}). " + back_words(newest)
+
+
+def back_words(newest):
+    """What puts the data of a damaged database back: the newest backup's restore; without a backup, the command that starts over."""
+    if newest:
+        return f"The newest backup puts the data back: {cli()} restore {newest}"
+    return (f"No backup of this server's is here to put back; {cli()} delete-data database --no-backup puts a new, empty database in "
+            "its place and keeps the damaged one beside it")
 
 
 def owner_file(layout, user, password):
@@ -177,7 +250,7 @@ def owner_file(layout, user, password):
     if not password:
         # Nothing to write it from here (the Docker tools see no password): the admin pages write it at their start.
         return "skip", ""
-    if not layout.network and not os.path.isfile(layout.db):
+    if not layout.network and gone(layout.db):
         # No database yet: the admin pages write it once the server's start made one.
         return "skip", ""
     try:
@@ -249,7 +322,7 @@ def files(root, version=""):
 
 # The command lines' mark for each state, as their own lines have them (cli/opendmtq_cli/look.py tag): the tag, then the
 # words from the eighth column.
-MARKS = {"ok": "ok", "fixed": "ok", "skip": "note", "bad": "error", "missing": "error"}
+MARKS = {"ok": "ok", "fixed": "ok", "skip": "note", "bad": "error", "missing": "error", "denied": "error"}
 
 
 def cli():
@@ -257,8 +330,11 @@ def cli():
     return "OpenDMTQ.exe" if os.name == "nt" else "./opendmtq"
 
 
-def words(step, state, detail):
-    """A step's outcome in the command lines' words (each a sentence of its own, not the step's state as a word)."""
+def words(step, state, detail, newest=None):
+    """A step's outcome in the command lines' words (each a sentence of its own, not the step's state as a word). newest: the backup
+    that puts a damaged database's data back ("" for none)."""
+    if step == "database" and state == "bad" and newest is not None:
+        return damaged_words((detail, newest))
     if step == "database" and state == "missing":
         return ("the database is missing; " + (f"the newest backup, {detail}, holds the server's data: {cli()} restore {detail} puts it back"
                                                if detail else "no backup of this server's is here to restore it from"))
@@ -268,7 +344,8 @@ def words(step, state, detail):
         ("folders", "bad"): f"a folder of the server's cannot be made: {detail}",
         ("database", "ok"): "the database is whole",
         ("database", "skip"): "no database yet: the server's start makes it",
-        ("database", "bad"): f"the database is damaged ({detail}): {cli()} restore <name> puts a backup back ({cli()} backups lists them)",
+        ("database", "bad"): f"the database cannot be used: {detail}",
+        ("database", "denied"): f"the server may not read and write its database {detail}",
         ("owner", "ok"): "the owner's sign-in for the players' site is in place",
         ("owner", "fixed"): "the owner's sign-in for the players' site, written again",
         ("owner", "skip"): "the owner's sign-in for the players' site comes with the admin pages' start",
@@ -299,9 +376,9 @@ def state_line(kind, text):
     return look.state_line(kind, text)
 
 
-def line(step, state, detail):
+def line(step, state, detail, newest=None):
     """One step's line as the command lines write theirs: its mark, then its words."""
-    return state_line(MARKS.get(state, "note"), words(step, state, detail))
+    return state_line(MARKS.get(state, "note"), words(step, state, detail, newest))
 
 
 def run(layout, root="", version="", user="", password="", public_host="", say=print):
@@ -314,7 +391,8 @@ def run(layout, root="", version="", user="", password="", public_host="", say=p
         elif step == "database":
             result = database(layout)
         elif step == "owner":
-            result = owner_file(layout, user, password)
+            # Nothing is written into a file that cannot be used: the sign-in comes with the database that takes its place.
+            result = ("skip", "") if results["database"][0] in ("bad", "denied") else owner_file(layout, user, password)
         elif step == "songs":
             result = song_list(layout)
         elif step == "app":
@@ -324,7 +402,9 @@ def run(layout, root="", version="", user="", password="", public_host="", say=p
         results[step] = result
         if step == "files" and result[0] == "skip":
             continue
-        say(line(step, *result))
+        # A damaged file's line names the backup that puts its data back.
+        newest = newest_backup(layout.backups) or "" if step == "database" and result[0] == "bad" and not layout.network else None
+        say(line(step, *result, newest))
     return results
 
 
@@ -344,8 +424,28 @@ def install_version(root):
     return ""
 
 
+def before_start(layout):
+    """What a start does about the SQLite file before anything uses it, for both command lines: {"damaged": damaged()'s answer or None,
+    "kept": the backup made of an older release's file before its tables change (server_data.before_update), "why": why none could be}."""
+    out = {"damaged": damaged(layout), "kept": "", "why": ""}
+    if out["damaged"] is None:
+        try:
+            out["kept"] = server_data.before_update(layout) or ""
+        except (DbError, sqlite3.Error, MoveError, OSError, tarfile.TarError) as e:
+            # Why, for whoever asked (the start goes on without it).
+            out["why"] = db_file.words(e, os.path.dirname(layout.db))
+    return out
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    # Docker Compose's command line asks these two: what a start has to know of the file, and how it is before a restore.
+    if argv == ["before-start"]:
+        print(json.dumps(before_start(server_data.Layout())))
+        return 0
+    if argv == ["file"]:
+        print(json.dumps(db_file.state(sqlite_file(server_data.Layout()))))
+        return 0
     root = install_root()
     results = run(server_data.Layout(), root=root, version=install_version(root),
                   user=os.environ.get("ADMIN_USER", ""), password=os.environ.get("ADMIN_PASSWORD", ""),

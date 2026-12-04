@@ -113,9 +113,9 @@ class HostPlace(db.Place):
         from .server import running_pid
         return running_pid() is not None
 
-    def keep_before_update(self):
+    def before_start(self):
         from .programs import find_programs
-        return kept_before_update(self.values(), find_programs())
+        return before_start(self.values(), find_programs())
 
     def stop(self):
         if WINDOWS:
@@ -265,32 +265,21 @@ def lost_at_start(values, found):
     return backup
 
 
-def kept_before_update(values, found):
-    """An older release's SQLite file kept as a backup before this release changes its tables (opendmtq_tools.server_data
-    before_update): (its name, "") where one was made, ("", why) where it could not be, ("", "") where there is none to make."""
-    import sqlite3
-    import tarfile
-
-    from opendmtq_tools import server_data
-    from opendmtq_tools.data import db as data_db, move
-    from .folders import tools_env
-    try:
-        return server_data.before_update(server_data.Layout(tools_env(values, found))) or "", ""
-    except (data_db.DbError, sqlite3.Error, move.MoveError, OSError, tarfile.TarError) as e:
-        return "", str(e) or type(e).__name__
-
-
-def damaged_words(values, found):
-    """What puts the data back where SQLite's file is damaged (opendmtq_tools.repair's check): the newest backup's restore; "" where
-    the file is whole."""
+def before_start(values, found):
+    """What a start has to know and do of the SQLite file before anything uses it (opendmtq_tools.repair before_start()): {"damaged",
+    "kept", "why"}."""
     from opendmtq_tools import repair, server_data
     from .folders import tools_env
+    return repair.before_start(server_data.Layout(tools_env(values, found)))
+
+
+def file_state(values, found):
+    """How the SQLite file is (opendmtq_tools.data.sqlite_file state()): "ok" on a network database."""
+    from opendmtq_tools import server_data
+    from opendmtq_tools.data import sqlite_file
+    from .folders import tools_env
     layout = server_data.Layout(tools_env(values, found))
-    if layout.network or repair.database(layout)[0] != "bad":
-        return ""
-    newest = repair.newest_backup(layout.backups)
-    return "The database's file is damaged. " + (f"{CLI} restore {newest} puts the newest backup back" if newest else
-                                                 "No backup of this server's is here to put back")
+    return "ok" if layout.network else sqlite_file.state(layout.db)[0]
 
 
 def lost_now(values):

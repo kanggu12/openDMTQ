@@ -354,13 +354,31 @@ fi
 expect "and at once ($((SECONDS - before)) s)" test "$((SECONDS - before))" -lt 30
 expect "and nothing of it stays running" inside "test ! -e OpenDMTQ/.host/run/host.pid"
 inside "kill \$(cat /tmp/holder.pid)"
-# CLI-344: a damaged database is said in its own words; a program ended from outside as it starts, by how it ended.
-inside "cp OpenDMTQ/data/state/dmtq.db3 /tmp/whole.db3 && printf 'No database at all. %.0s' \$(seq 200) > OpenDMTQ/data/state/dmtq.db3"
-said=$(inside "opendmtq start" 2>&1) || true
-tail -n 2 <<<"$said" | sed 's/^/    /'
-expect "CLI-344 with a damaged database, opendmtq start says so" \
-  grep -q "error the database could not be prepared: cannot prepare the database: .*file is not a database" <<<"$said"
-inside "rm -f OpenDMTQ/data/state/dmtq.db3* && cp /tmp/whole.db3 OpenDMTQ/data/state/dmtq.db3"
+# The database's file gone bad: from what start says to the server as it was, by the commands it names alone (DEP-404).
+inside "opendmtq backup" >/dev/null
+inside "cp OpenDMTQ/data/state/dmtq.db3 /tmp/whole.db3"
+for kind in start middle half text folder empty gone; do
+  inside "cd OpenDMTQ/data/state && rm -rf dmtq.db3* database-lost.json && cp /tmp/whole.db3 dmtq.db3 && python3 ~/OpenDMTQ/tools/tests/spoil.py dmtq.db3 $kind"
+  said=$(inside "opendmtq start" 2>&1) || true
+  command=$(grep -o 'opendmtq restore opendmtq-server-backup-[^ ]*\.tar\.gz' <<<"$said" | head -n 1 || true)
+  case $kind in
+    empty | gone) expect "$kind: the server starts, and names the backup that has the data" test -n "$command" ;;
+    *)
+      expect "$kind: start says that the database is damaged, and names the backup" \
+        grep -Eq 'the server does not start: the database is damaged \(.+\)\. The newest backup puts the data back: \./opendmtq restore ' <<<"$said"
+      expect "$kind: nothing of it stays running" inside "test ! -e OpenDMTQ/.host/run/host.pid"
+      ;;
+  esac
+  said=$(inside "$command" 2>&1) || sed 's/^/    /' <<<"$said"
+  said=$(inside "opendmtq start" 2>&1) || sed 's/^/    /' <<<"$said"
+  expect "$kind: restored and started, the server answers" is 200 "http://127.0.0.1:$PORT/opendmtq/health.php"
+  inside "opendmtq stop" >/dev/null || true
+done
+inside "cd OpenDMTQ/data/state && rm -rf dmtq.db3* && cp /tmp/whole.db3 dmtq.db3"
+# The number of a server that was killed, another command of this program's by now: that is no running server.
+said=$(inside "cd OpenDMTQ && mkdir -p .host/run && bash -c 'echo \$\$ > .host/run/host.pid; exec ./opendmtq start' && opendmtq stop" 2>&1) || true
+expect "a start whose own number is the one a killed server left starts the server" grep -q 'ok    stopped' <<<"$said"
+# CLI-344: a program ended from outside as it starts is said by how it ended.
 said=$(inside "(for i in \$(seq 200); do kill -9 \$(cat OpenDMTQ/.host/run/host.pid 2>/dev/null) 2>/dev/null && break; sleep 0.05; done) & opendmtq start" 2>&1) || true
 tail -n 3 <<<"$said" | sed 's/^/    /'
 expect "CLI-344 ended from outside as it starts, start says how" \

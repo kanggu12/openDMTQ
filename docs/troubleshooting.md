@@ -247,10 +247,10 @@ A host install and the Windows bundle have no HTTPS.
   another OpenDMTQ window: close that one.
 - The system's own Apache service: `host/install.sh` turns it off when it installed Apache itself (OpenDMTQ runs its
   own), and leaves one that was there before alone, on its own port.
-- "apache keeps stopping": usually another program holds the server's port, or an antivirus blocks Apache;
-  `server.log` says which. Close that program, or move the server to another port: `./opendmtq port <port>`.
-- "The database's file is damaged": the line names the command that puts the newest backup back
-  (`./opendmtq restore <file>`, on Windows `OpenDMTQ.exe restore <file>`), and the server starts with it.
+- "port 8791 is taken on this computer by": another program has the server's port. Close that program, or move the server to
+  the free port the line names: `./opendmtq port <port>`.
+- "apache keeps stopping": `server.log` says why (an antivirus that blocks Apache, for one).
+- "the database is damaged": the line names the command that puts the newest backup back ([restoring](#restoring)).
 - "no answer from the server, still waiting": the first start can take a few minutes while an antivirus checks the new
   programs. Leave the window open: the setup opens in the browser once the server answers.
 
@@ -313,6 +313,14 @@ a new machine so phones keep their app); the app is then rebuilt with it, so pho
 backup is for reference and is not restored. The admin pages' **Backups** page restores the same while the server runs, and
 puts a backup's own key in place under its **More**: **Restore the signing key**.
 
+A start that finds the SQLite database damaged (overwritten, cut short, another file or a folder in its place) says the command
+that puts the newest backup back: `./opendmtq restore <file>` (on Windows `OpenDMTQ.exe restore <file>`), then `./opendmtq up`
+(`./opendmtq start` on a host install, `OpenDMTQ.exe` on Windows). `status`, `doctor` and `repair` say the same. The server runs
+until then only where the damage leaves its tables readable. The backup named is the newest one that holds a whole database. Without one,
+`./opendmtq delete-data database --no-backup` puts a new, empty database in its place. The damaged file stays beside the new
+one as `data/state/dmtq.db3.damaged-<time>`. The accounts, API tokens and webhooks are the backup's then, as the damaged file
+cannot say today's: a token revoked since that backup works again until it is revoked on the **Accounts** page.
+
 The server's accounts and sign-in services stay as they are now, and the restore says how many accounts and which services
 of the backup did not come. To have the backup's instead, delete the accounts first (**Players, scores and accounts** on
 the Server page, or `./opendmtq delete-data database`) and restore it again. A server with no account of its own takes
@@ -330,7 +338,7 @@ server's backups, its app or its signing key are beside it), restore the backup 
 (with Docker Compose then `./opendmtq up`), or the Backups page. The repair does not start the server on a new, empty
 database in its place.
 
-On a host install and the Windows bundle, a start that finds the file gone goes on with a new, empty database and says
-so: in the server's window or `opendmtq start` and `opendmtq status`, and on the Status page, until the data is back.
+A start that finds the file gone or empty goes on with a new, empty database and says so: in `./opendmtq up` or
+`./opendmtq start`, in the server's window on Windows, in `status`, and on the Status page, until the data is back.
 The Status page's **Restore from a backup** leads to the backup that holds it. Where no backup of this server's is
 there, **Go on with the new database** takes the loss as it is, and the setup leads on as on a new server.

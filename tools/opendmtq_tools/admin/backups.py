@@ -30,6 +30,7 @@ from .. import metrics, server_data, shared, songs
 from ..data import db as dbm
 from ..data import move
 from ..data import settings as db_settings
+from ..data import sqlite_file
 from ..signin import secrets as signin_secrets
 from . import auth, core, insights, jobs, recordings, status, tokens, webhooks
 from .core import DB_ERRORS, Refused, ago, app, BASE, changed, db, private_file, safe_name, t, tp, why
@@ -265,37 +266,6 @@ def _make_backup(reason, protect=None):
     # What newer ones of its kind push out; never this one, whatever this computer's clock says.
     server_data.remove_old_backups(core.BACKUPS, protect=(protect, os.path.basename(path)))
     return os.path.basename(path)
-
-
-def database_is_damaged():
-    """True when the live SQLite file cannot be read as a database at all. A lock or a busy disk is not damage, and a
-    network database is never damaged in this sense (its server keeps it whole, or answers nothing)."""
-    s = core.database_settings()
-    if s.dialect != "sqlite":
-        return False
-    try:
-        con = sqlite3.connect(s.path, timeout=5)
-        try:
-            # odq:sqlite: SQLite's own quick check of its own file.
-            return con.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok"
-        finally:
-            con.close()
-    except sqlite3.OperationalError:
-        return False
-    except sqlite3.DatabaseError:
-        return True
-
-
-def set_damaged_aside():
-    """The damaged SQLite database out of the way but kept: the only way back there is. Its log and journal go with it,
-    since SQLite would otherwise apply them to the restored file. The kept file's name."""
-    path = core.database_settings().path
-    kept = f"{os.path.basename(path)}.damaged-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    os.replace(path, os.path.join(os.path.dirname(path), kept))
-    for suffix in ("-wal", "-shm", "-journal"):
-        if os.path.exists(path + suffix):
-            os.replace(path + suffix, os.path.join(os.path.dirname(path), kept + suffix))
-    return kept
 
 
 # The columns of the game's two tables that every release's database has had, which the pages read (PLAYER_ROWS, the plays'
@@ -950,21 +920,26 @@ def put_back(name, path):
             raise NotRestored(t("bak.not_restored", detail=tp("bak.damaged")))
         except (tarfile.TarError, OSError, EOFError, zlib.error) as e:
             raise NotRestored(t("bak.not_restored", detail=why(e)))
-        # The way back first. A live database too damaged to copy is the case a backup is for: kept as a file instead.
+        # The way back first. A live database that is damaged is the case a backup is for: kept as a file instead.
         saved = kept = None
-        # A SQLite database that is not there at all (deleted, or gone with its folder): nothing of it to save or keep, and
-        # the backup takes its place whole. The repair names this restore for it; a start would make a new, empty one.
         settings = core.database_settings()
-        missing = settings.dialect == "sqlite" and not os.path.isfile(settings.path)
-        if not missing:
+        state, detail = sqlite_file.state(settings.path) if settings.dialect == "sqlite" else ("ok", "")
+        # A SQLite database that is not there at all (deleted, gone with its folder, an empty file): nothing of it to save or keep,
+        # and the backup takes its place whole. The repair names this restore for it; a start would make a new, empty one.
+        missing = state == "none"
+        if state in ("denied", "unknown"):
+            # It holds everything still, whatever keeps it from being read now.
+            app.logger.warning("restore of %s: the database in place: %s %s", name, state, detail)
+            raise NotRestored(t("bak.not_saved", detail=tp("err.db_denied") if state == "denied" else tp("err.see_log")))
+        if state == "ok":
             try:
                 saved = make_backup("before-restore", protect=name)
             except (*DB_ERRORS, OSError, tarfile.TarError) as e:
-                if not (isinstance(e, sqlite3.DatabaseError) and database_is_damaged()):
-                    # Nothing has changed yet, and nothing changes without the way back.
-                    raise NotRestored(t("bak.not_saved", detail=why(e)))
-                kept = set_damaged_aside()
+                # Nothing has changed yet, and nothing changes without the way back.
+                raise NotRestored(t("bak.not_saved", detail=why(e)))
         try:
+            if state == "damaged":
+                kept = sqlite_file.set_aside(settings.path)
             if settings.dialect == "sqlite":
                 if missing:
                     # Its folder too, where it went with it: the restored file is made there.

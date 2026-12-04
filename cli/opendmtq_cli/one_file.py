@@ -41,6 +41,24 @@ def fold(path):
     return "another program has it open" if busy else ""
 
 
+def allow(path, uid=None, gid=None):
+    """The right to read and write the database's files given back to the user the server runs as (uid, gid; this command's own where
+    not given), as a copy from elsewhere or a restored folder may come without. True when that user may."""
+    for one in (path, path + "-wal", path + "-shm", path + "-journal"):
+        try:
+            found = os.stat(one)
+            if uid is not None and found.st_uid != uid:
+                os.chown(one, uid, gid)
+            if found.st_mode & 0o600 != 0o600:
+                os.chmod(one, found.st_mode & 0o777 | 0o600)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            # Another user's, and this one is not root.
+            return False
+    return True
+
+
 if __name__ == "__main__":
     # (The container was given the database to do this to: one that is not at that path there is a mistake, not nothing to do.)
     sys.exit(fold(sys.argv[1]) if os.path.isfile(sys.argv[1]) else f"no database at {sys.argv[1]}")

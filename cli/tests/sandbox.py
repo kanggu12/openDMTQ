@@ -34,6 +34,26 @@ def done(code=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], code, stdout, stderr)
 
 
+# The whole of `./opendmtq down`'s last step: every service there is, whatever .env asks for now.
+DOWN = ("--profile", "tools", "--profile", "mariadb", "--profile", "postgres", "--profile", "valkey", "down")
+
+_game = []
+
+
+def game_database():
+    """A small, whole game database as one file's bytes: what a server's dmtq.db3 and a backup's hold."""
+    if not _game:
+        with tempfile.TemporaryDirectory() as tmp:
+            con = sqlite3.connect(os.path.join(tmp, "dmtq.db3"))
+            con.execute("CREATE TABLE Member (id INTEGER, nickname TEXT, guid TEXT, udid TEXT)")
+            con.execute("CREATE TABLE Play (pattern_id INTEGER, user_id INTEGER, score INTEGER)")
+            con.commit()
+            con.close()
+            with open(os.path.join(tmp, "dmtq.db3"), "rb") as f:
+                _game.append(f.read())
+    return _game[0]
+
+
 def killed_server(path, rows=5):
     """The SQLite database of a server that was ended, not asked to close it, at path: a program of its own plays rows scores and
     goes without a word, and all of them are in the log beside the file (dmtq.db3-wal)."""
@@ -203,9 +223,11 @@ class Sandbox:
     def _compose(self, *args, extra_env=None, check=True, capture=False, send=None):
         self.compose_calls.append(args)
         words = " ".join(args)
-        if "cp /in/dmtq.db3 " in words or "/in/keep_tokens.py" in words or "rm -f /data/state/.restoring.db3" in words:
+        if "cp /in/dmtq.db3 " in words or "rm -f /data/state/.restoring.db3" in words:
             # The restore's jobs in the tools container: each shell line, step by step, on this sandbox's folders.
             return done(0, self._restore_job(args[-1], (extra_env or {}).get("IMPORT_FROM", "")))
+        elif args[-3:-2] == ("/in/keep_tokens.py",):
+            return done(0, self._keep_and_swap(*(os.path.join(self.data, path[len("/data/"):]) for path in args[-2:])))
         elif "--snapshot" in args:
             # The migrations' runner on the restored copy, in the server's image (data/state is /data there).
             return self._prepare_snapshot(args[args.index("--snapshot") + 1])
@@ -226,7 +248,7 @@ class Sandbox:
             self.backing = "healthy"
         elif "stop" in args and args[0] == "--profile":
             self.backing = "exited"
-        if args[0] == "down":
+        if "down" in args:
             self.state = None
             self.backing = None
         elif args[0] == "stop":
@@ -394,9 +416,7 @@ class Sandbox:
 
     def _restore_job(self, line, folder):
         """The restore's shell lines in the tools container, as the container would run them: /data is this sandbox's data
-        folder, /in the folder the restore unpacked the archive into. Each step its own way here: mkdir -p, cp, rm -f, mv,
-        and python3 -I of keep_tokens.py (the module itself, called with the same paths). Returns what they print."""
-        printed = ""
+        folder, /in the folder the restore unpacked the archive into. Each step its own way here: mkdir -p, cp, rm -f."""
 
         def here(path):
             # A container path on this machine.
@@ -417,17 +437,24 @@ class Sandbox:
                 for path in words[2:]:
                     with contextlib.suppress(FileNotFoundError):
                         os.remove(here(path))
-            elif words[0] == "mv":
-                os.replace(here(words[1]), here(words[2]))
-            elif words[:3] == ["python3", "-I", "/in/keep_tokens.py"]:
-                # The script the restore put beside the archive's files: the package's own module, on a database.
-                if self.is_database(here(words[4])):
-                    self.tokens_kept, self.accounts_kept, self.webhooks_kept, known = keep_tokens.keep_all(here(words[3]),
-                                                                                                           here(words[4]))
-                    printed += json.dumps(known) + "\n"
             else:
                 raise AssertionError(f"the restore's line has a step this sandbox does not know: {step.strip()}")
-        return printed
+        return ""
+
+    def _keep_and_swap(self, live, restored):
+        """python3 -I of keep_tokens.py, which the restore put beside the archive's files: the package's own module, on a database."""
+        known, state = {}, "ok"
+        if self.is_database(restored):
+            self.tokens_kept, self.accounts_kept, self.webhooks_kept, known, state = keep_tokens.keep_all(live, restored)
+        return json.dumps(dict(known, aside=keep_tokens.take_its_place(live, restored, state))) + "\n"
+
+    def _repair(self, args):
+        """What the repair says of the SQLite file (opendmtq_tools.repair file and before-start), by its own code on this sandbox's
+        folders."""
+        from opendmtq_tools import repair, server_data
+        layout = server_data.Layout({"OPENDMTQ_DB": os.path.join(self.data, "state", "dmtq.db3"), "OPENDMTQ_APK": os.path.join(self.data, "apk"),
+                                     "OPENDMTQ_BACKUPS": os.path.join(self.data, "backups"), "OPENDMTQ_CUSTOM": os.path.join(self.data, "custom")})
+        return repair.before_start(layout) if args == ("before-start",) else repair.db_file.state(layout.db)
 
     def _tool(self, module, *args, extra_env=None, as_invoker=False, service="tools", capture=False, container_env=None):
         # What compose gets and what the module itself gets, together: the tests look at where each part is.
@@ -435,6 +462,8 @@ class Sandbox:
         # The compose service each module ran in (the import has one of its own).
         self.tool_services.append((module, service))
         fn = self.tools.get(module)
+        if module == "repair" and args in (("file",), ("before-start",)) and not fn:
+            return done(0, json.dumps(self._repair(args)) + "\n")
         result = fn(args, extra_env or {}) if fn else 0
         # A stand-in's whole result as it is; an exit code, with nothing printed.
         return result if isinstance(result, subprocess.CompletedProcess) else done(result or 0)

@@ -849,25 +849,8 @@ def restart_soon(after=None):
 
 # ------------------------------------------------------------------------------------------------ a move
 
-def setup_db_command():
-    """php and setup-db.php as this install has them (core.setup_db_command where it has one): OPENDMTQ_PHP, else php on
-    the PATH; OPENDMTQ_SETUP_DB, else game/bin/setup-db.php in OPENDMTQ_APP, else the repository's. None where either
-    is not there."""
-    found = getattr(core, "setup_db_command", None)
-    if found is not None:
-        return found()
-    php = os.environ.get("OPENDMTQ_PHP") or shutil.which("php")
-    script = os.environ.get("OPENDMTQ_SETUP_DB", "")
-    if not script:
-        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "server")
-        for folder in ([os.environ["OPENDMTQ_APP"]] if os.environ.get("OPENDMTQ_APP") else []) + [here, "/server"]:
-            candidate = os.path.join(folder, "game", "bin", "setup-db.php")
-            if os.path.isfile(candidate):
-                script = os.path.normpath(candidate)
-                break
-    if not php or not script or not os.path.isfile(script):
-        return None
-    return [php, script]
+# php and setup-db.php as this install has them (migrations.py).
+setup_db_command = core.setup_db_command
 
 
 def prepare(target, password, key_password):

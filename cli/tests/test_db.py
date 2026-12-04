@@ -5,6 +5,7 @@ data layer renders, as this PC may have no PHP (tests/host/database.sh runs the 
 PostgreSQL)."""
 
 import argparse
+import importlib
 import io
 import json
 import os
@@ -1448,6 +1449,16 @@ class DataFoldersTest(unittest.TestCase):
                       f"with sudo chown -R 1000:1000 {self.data}/mariadb", out.getvalue())
         self.assertEqual(calls, [])
         self.assertNotIn("COMPOSE_PROFILES", env.load(self.env_file))
+
+
+class DamagedWordsTest(unittest.TestCase):
+    """CLI-345: the commands say of a damaged database what the repair says."""
+
+    def test_they_are_the_same(self):
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        repair = importlib.import_module("opendmtq_tools.repair")
+        for found in (("file is not a database", "opendmtq-server-backup-20261203-120000-daily.tar.gz"), ("a folder is in its place", "")):
+            self.assertEqual(db.damaged_words(found, repair.cli()), repair.damaged_words(found))
 
 
 if __name__ == "__main__":

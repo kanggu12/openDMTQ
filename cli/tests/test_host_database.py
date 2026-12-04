@@ -3,17 +3,19 @@ settings .env hands the server's programs, the database keeper on SQLite alone, 
 whichever database .env names, the setup's look at the accounts, status, and what the install brings for the drivers."""
 
 import argparse
+import io
 import json
 import os
 import re
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
 
-from .sandbox import killed_server
+from .sandbox import game_database, killed_server
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -260,6 +262,16 @@ class StartTest(HostCase):
             self.assertIsNone(self.database.database_problem({"DATABASE_URL": "mariadb://opendmtq@192.168.1.20/opendmtq"}))
 
 
+def own_backup(folder, name="opendmtq-server-backup-20261126-191900-stop.tar.gz"):
+    """A backup that can be put back, in folder: its name."""
+    os.makedirs(folder, exist_ok=True)
+    with tarfile.open(os.path.join(folder, name), "w:gz") as tar:
+        one = tarfile.TarInfo("dmtq.db3")
+        one.size = len(game_database())
+        tar.addfile(one, io.BytesIO(game_database()))
+    return name
+
+
 class SetupTest(HostCase):
     def test_the_setup_counts_the_accounts_in_the_database_env_names(self):
         # DEP-303: the accounts of the server's database, whichever it is: the install's own file, another a sqlite: URL
@@ -320,10 +332,7 @@ class SetupTest(HostCase):
         # a new, empty one, and the window says it with the backup and the command that puts it back; status says the database is
         # missing in place of the file's description, and no "Players None" while the server answers without it (before,
         # it started on an empty database without a word, and status said "Players None").
-        backups = os.path.join(self.data, "backups")
-        os.makedirs(backups)
-        with open(os.path.join(backups, "opendmtq-server-backup-20261126-191900-stop.tar.gz"), "wb") as f:
-            f.write(b"x")
+        own_backup(os.path.join(self.data, "backups"))
         found = {"php": "php"}
         with mock.patch.multiple(self.folders, DATA=self.data):
             self.assertEqual(self.database.lost_at_start({"PUBLIC_HOST": "192.168.1.10:8791"}, found),
@@ -345,13 +354,17 @@ class SetupTest(HostCase):
             self.assertNotIn("None", joined)
             # With the file there again (a restore), nothing is lost.
             with open(self.sqlite, "wb") as f:
-                f.write(b"")
+                f.write(game_database())
             self.assertIsNone(self.database.lost_at_start(values, found))
+            # An empty one is none: a start makes a new database there.
+            with open(self.sqlite, "wb"):
+                pass
+            self.assertEqual(self.database.lost_at_start(values, found), "opendmtq-server-backup-20261126-191900-stop.tar.gz")
         # The start looks before the runner makes the database, and says it in the window.
         source = read("host", "opendmtq_host", "server.py")
         self.assertLess(source.index("lost = lost_at_start(self.values, self.found)"),
                         source.index('[os.path.join(APP, "server", "game", "bin", "setup-db.php")],\n                           env=senv'))
-        self.assertIn("the database %s was gone: the server starts with a new, empty one.", source)
+        self.assertIn("the database %s was %s: the server starts with a new, empty one.", source)
 
 
     def test_a_start_waits_for_the_admin_pages_too(self):
@@ -493,11 +506,14 @@ class SetupTest(HostCase):
         # A damaged database before it, and another server's key.
         nothing = {"accounts_left": 0, "providers_left": [], "providers_named": [], "secrets": []}
         code, said, _, _ = restored(dict(came, saved=None, kept="dmtq.db3.damaged-20261203-120000", key="other", known=nothing))
-        self.assertEqual(said[0], "the damaged database before it is kept as dmtq.db3.damaged-20261203-120000, beside the one in use")
-        self.assertIn(f"./opendmtq restore {name} --key-only puts it in place", said[-1])
+        self.assertEqual(said[0], "the damaged database before it is kept as dmtq.db3.damaged-20261203-120000, beside the one in use. "
+                                  "The accounts, API tokens and webhooks are the backup's")
+        self.assertIn(f"./opendmtq restore {name} --key-only puts it in place", said[-2])
+        # What comes next, the server being stopped.
+        self.assertEqual(said[-1], "./opendmtq start starts the server with it")
         code, said, asked, _ = restored(dict(came, key="restored", key_kept=os.path.join(self.data, "apk", "keystore-before-1"), known=nothing), with_key=True)
         self.assertEqual((asked, said[1:]), ([("restore", path, "--with-key")], [f"restored {name} and its signing key", "the key in place before it is kept in "
-                         + os.path.join("data", "apk", "keystore-before-1"), "the server's next start builds the app with that key"]))
+                         + os.path.join("data", "apk", "keystore-before-1"), "./opendmtq start starts the server with it and builds the app with that key"]))
         code, said, asked, _ = restored({"done": True, "key": "restored", "key_kept": None}, key_only=True)
         self.assertEqual((asked, said[0]), ([("restore", path, "--key-only")], f"the signing key of {name} is in place; the database and the rest stay as they were"))
         # Not put back: why, and nothing started again.
@@ -515,34 +531,35 @@ class SetupTest(HostCase):
         values, found, backups = {"PUBLIC_HOST": "192.168.1.10:8791"}, {"php": "php"}, os.path.join(self.data, "backups")
         with mock.patch.multiple(self.folders, DATA=self.data):
             # No file yet, and one at this release's tables: nothing to keep.
-            self.assertEqual(self.database.kept_before_update(values, found), ("", ""))
+            self.assertEqual(self.database.before_start(values, found), {"damaged": None, "kept": "", "why": ""})
             schema = data_schema.Schema.load()
             con = sqlite3.connect(self.sqlite)
             for statement in schema.create("sqlite"):
                 con.execute(statement)
             con.execute("INSERT INTO OdqSchema (version, name, applied_at, applied_by) VALUES (?, '0.13.0: x', 1, 'x')", (schema.version,))
             con.commit()
-            self.assertEqual(self.database.kept_before_update(values, found), ("", ""))
+            self.assertEqual(self.database.before_start(values, found), {"damaged": None, "kept": "", "why": ""})
             con.execute("UPDATE OdqSchema SET version = version - 1, name = '0.12.0: x'")
             con.commit()
             con.close()
-            kept, why = self.database.kept_before_update(values, found)
-            self.assertEqual(why, "")
+            looked = self.database.before_start(values, found)
+            kept = looked["kept"]
+            self.assertEqual((looked["damaged"], looked["why"]), (None, ""))
             self.assertRegex(kept, r"^opendmtq-server-backup-\d{8}-\d{6}-update-from-0\.12\.0\.tar\.gz$")
             self.assertEqual(os.listdir(backups), [kept])
             # It cannot be written: said, and the start goes on.
             os.remove(os.path.join(backups, kept))
             with mock.patch("opendmtq_tools.server_data.backup", side_effect=OSError(28, "No space left on device")):
-                self.assertIn("No space left on device", self.database.kept_before_update(values, found)[1])
-            self.assertEqual(self.database.damaged_words(values, found), "")
+                self.assertEqual(self.database.before_start(values, found)["why"], "the disk is full")
             with open(self.sqlite, "r+b") as f:
                 f.write(b"\0" * 4096)
-            self.assertEqual(self.database.kept_before_update(values, found), ("", ""))
-            self.assertEqual(self.database.damaged_words(values, found), "The database's file is damaged. No backup of this server's is here to put back")
-            with open(os.path.join(backups, "opendmtq-server-backup-20261126-191900-stop.tar.gz"), "wb") as f:
+            self.assertEqual(self.database.before_start(values, found), {"damaged": ("file is not a database", ""), "kept": "", "why": ""})
+            own_backup(backups)
+            # One that puts nothing back is not the newest: what it would be restored from is another.
+            with open(os.path.join(backups, "opendmtq-server-backup-20261127-191900-stop.tar.gz"), "wb") as f:
                 f.write(b"x")
-            self.assertEqual(self.database.damaged_words(values, found), "The database's file is damaged. ./opendmtq restore "
-                             "opendmtq-server-backup-20261126-191900-stop.tar.gz puts the newest backup back")
+            self.assertEqual(self.database.before_start(values, found)["damaged"],
+                             ("file is not a database", "opendmtq-server-backup-20261126-191900-stop.tar.gz"))
 
     def test_a_lost_database_is_said_at_the_terminals_start_and_status(self):
         # CLI-271: after a start found data/state/dmtq.db3 gone and went on with a new, empty one (its note beside it),

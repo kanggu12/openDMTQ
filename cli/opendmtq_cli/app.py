@@ -205,9 +205,10 @@ def wait_healthy(timeout=60):
     return None
 
 
-def not_healthy():
+def not_healthy(damaged=None):
     """Stop after wait_healthy() gave up, naming the part that is down. The check goes through the
-    edge proxy (the public port): when that one stopped, the server's own log shows nothing wrong."""
+    edge proxy (the public port): when that one stopped, the server's own log shows nothing wrong. damaged: what there is to say
+    of a damaged database, where the start looked at it ("" for a whole one)."""
     edge = system.container_state("edge")
     if edge != "running":
         die(f"the edge proxy, which holds the public port, is {edge or 'not created'}; see ./opendmtq logs edge")
@@ -215,6 +216,12 @@ def not_healthy():
     if start is None:
         die("the server's container is not there; ./opendmtq up makes it")
     log = ended.end_of([said for _, said in start["log"]], "all of it: ./opendmtq logs")
+    if start["ended"]:
+        # A damaged file keeps it from starting: what puts the data back, in place of SQLite's words alone.
+        if damaged is None:
+            damaged = backup.damaged_words(next(iter(d for state, d in [backup.file_state()] if state == "damaged"), ""))
+        if damaged:
+            die(f"the server does not start: {damaged}")
     if not start["ended"]:
         die(f"the server did not become healthy within 60 s. {log}")
     # Its own words, where it stopped for a reason it knew; nothing else in its log is taken for one.
@@ -463,15 +470,16 @@ def cmd_up(args):
     ran_on = gone is not None and system.container_state() == "running"
     if gone is not None:
         backup.note_lost(gone)
-        warn("the database data/state/dmtq.db3 was gone: the server starts with a new, empty one. " +
+        warn(f"the database data/state/dmtq.db3 was {'empty' if os.path.exists(backup.DB) else 'gone'}: the server starts with a new, empty one. " +
              (f"The newest backup, {gone}, holds the data from before: ./opendmtq restore {gone} puts it back"
               if gone else "No backup of this server's is here to restore it from"))
     # The song list the server reads (shipped plus songs added on the admin page), rebuilt every time
     # so re-imported game files are picked up. Quick: only missing thumbnails are made.
     if not song_list():
         die("could not prepare data/custom (see above)")
-    # An older release's SQLite file, kept as it is before the server's start changes its tables.
-    db.db_kept(ComposePlace())
+    # The SQLite file looked at before anything uses it: an older release's is kept as it is before the server's start changes its
+    # tables; a damaged one is said at the end, as a server may well run on the rest of it.
+    damaged = db.before_start(ComposePlace())
     renewed = ensure_https(host)
     # The owner's certificate held to its check again before the edge starts with it: one that
     # ended or changed since its check is never answered with.
@@ -495,8 +503,10 @@ def cmd_up(args):
         system.compose("up", "-d", "--no-deps", "--force-recreate", "edge")
     h = wait_healthy()
     if not h:
-        not_healthy()
+        not_healthy(damaged)
     ok(f"server up: http://{host}/  ({h['songs']} songs, {h['players']} players)")
+    if damaged:
+        warn(damaged)
     if not checks.https_problem(host):
         address = f"https://{env.https_address(host)}/"
         # The owner's certificate, said as it is (and its end ahead of time); else the server's own.
@@ -628,7 +638,9 @@ def cmd_status(args):
     # database's address without its password.
     # (Its file gone while the server had one: said as such, with the backup that holds its data.)
     gone = backup.database_gone()
-    lines.append(("database", database_line(env.load(ENV_FILE)) if gone is None else
+    damaged = backup.damaged_words() if state != "running" else ""
+    lines.append(("database", (damaged.removeprefix("the database is "), "bad") if damaged else
+                  database_line(env.load(ENV_FILE)) if gone is None else
                   f"missing: the newest backup, {gone}, holds its data (./opendmtq restore {gone} puts it back)" if gone
                   else "missing, and no backup of this server's is here to restore it from"))
     # Where to sign in on this PC, as up and the setup's end say it: once there is a server to sign in to.
@@ -947,8 +959,13 @@ def cmd_restore(args):
     # A saved address is kept: the server is only stopped and started again, with its old settings.
     ensure_env(quiet=True, adopt=False)
     running = system.container_state() == "running"
+    # A damaged database is no backup, and the restore keeps it beside the one that takes its place.
+    state, why = backup.file_state()
+    if state in ("denied", "unknown"):
+        # It holds everything still, whatever keeps it from being read now.
+        die(system.data_owner_problem() or f"the database in place cannot be read ({why or 'no right to'}); nothing changed")
     # Safety copy of what is about to be replaced; the pruning keeps the archive being restored.
-    saved = backup.create("before-restore", protect=path)
+    saved = backup.create("before-restore", protect=path) if state == "ok" else None
     if saved:
         ok(f"current state saved as {os.path.relpath(saved, ROOT)}")
     if running:
@@ -958,6 +975,9 @@ def cmd_restore(args):
         key, known = backup.restore(path, with_key=args.with_key)
         # The database is the backup's now: a start's note that it was gone has done its work.
         backup.clear_lost()
+        if known.get("aside"):
+            # (What it held of today's cannot be told: a token revoked since the backup is one of the things to look at.)
+            ok(f"the damaged database is kept as data/state/{known['aside']}. The accounts, API tokens and webhooks are the backup's")
         ok(f"restored {os.path.basename(path)}" + (" and its signing key" if key else ""))
         for line in backup.kept_words(known, ComposePlace.cli):
             warn(line)
@@ -970,6 +990,8 @@ def cmd_restore(args):
                 warn("the server did not become healthy within 60 s after the restore; see ./opendmtq logs")
     if key:
         rebuild_with_restored_key()
+    if not running:
+        print("./opendmtq up starts the server with it")
     return 0 if back else 1
 
 
@@ -1051,7 +1073,7 @@ def cmd_repair(args):
         # would show it was gone. The server is left as it is. The repair's own line above named the backup of this
         # server's that holds its data and the restore that puts it back, or that there is none: this adds the server's
         # state alone, the loss said once.
-        newest = backup.newest_own()
+        newest = backup.newest_good()
         if system.container_state() == "running":
             # Gone under a running server (by hand, a disk): it answers without its database until that backup is restored,
             # which stops it and starts it again with the data.
@@ -1089,7 +1111,7 @@ def cmd_delete_data(args):
         print("\n./opendmtq delete-data <part>... deletes those, a backup first.")
         return 0
     if "database" in args.parts:
-        print(db.DELETE_KEEPS)
+        print(db.DELETE_DAMAGED if backup.file_state()[0] == "damaged" else db.DELETE_KEEPS)
     if not args.yes and not typed_yes("delete", f"Delete {', '.join(args.parts)} for good?"):
         die("nothing was deleted")
     keep = []
@@ -1692,10 +1714,15 @@ class ComposePlace(db.Place):
             self.say("Starting the server again with it")
             restart_server()
 
-    def keep_before_update(self):
-        r = system.tool("server_data", "before-update", container_env=tools_env(), capture=True)
-        said = [line.strip() for line in ((r.stdout if r.returncode == 0 else r.stderr) or "").splitlines() if line.strip()][-1:]
-        return (said[0] if said else "", "") if r.returncode == 0 else ("", said[0] if said else "the tools ended with no word")
+    def before_start(self):
+        if backup.network_database():
+            return {}
+        r = system.tool("repair", "before-start", container_env=tools_env(), capture=True)
+        try:
+            return dict(json.loads(r.stdout.strip().splitlines()[-1]))
+        except (IndexError, TypeError, ValueError):
+            # The tools could not say: their last words, and the start goes on.
+            return {"why": ((r.stderr or "").strip().splitlines() or ["the tools ended with no word"])[-1]}
 
     def migrate(self, environ, args):
         """setup-db.php in the server's own image (its PHP and its drivers), on the database environ names; data/state

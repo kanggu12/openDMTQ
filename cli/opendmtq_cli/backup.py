@@ -21,7 +21,7 @@ import time
 import tempfile
 import zlib
 
-from . import db, env, system
+from . import db, ended, env, system
 from .system import DATA, ENV_FILE
 
 BACKUPS = os.path.join(DATA, "backups")
@@ -55,15 +55,24 @@ SETUP_DB = "/opt/opendmtq/game/bin/setup-db.php"
 LOST_FILE = "database-lost.json"
 
 
+def no_database():
+    """True when there is no SQLite database: no file, or an empty one, which SQLite takes for a new database (a power cut may leave
+    one; tools/opendmtq_tools/repair.py gone())."""
+    try:
+        return not os.path.isdir(DB) and os.path.getsize(DB) == 0
+    except OSError as e:
+        return isinstance(e, FileNotFoundError)
+
+
 def database_gone():
-    """The newest backup's name ("" for none) when the SQLite file is gone while the server had one, as the repair decides
+    """The newest backup's name ("" for none) when the SQLite file is gone, or empty, while the server had one, as the repair decides
     it (repair.had_a_database): a backup of its own, the app's signing key or an app it built beside it. None while it is
     there, on a network database, and on a new server."""
-    if network_database() or os.path.isfile(DB):
+    if network_database() or not no_database():
         return None
     # (delete-data's database empties its tables and keeps its file: a file that is gone was lost.)
-    newest = newest_own() or ""
-    if newest or os.path.isfile(os.path.join(KEYSTORE, "opendmtq.jks")) or os.path.isfile(
+    newest = newest_good() or ""
+    if newest or newest_own() or os.path.isfile(os.path.join(KEYSTORE, "opendmtq.jks")) or os.path.isfile(
             os.path.join(DATA, "apk", "out", "latest.json")):
         return newest
     return None
@@ -91,6 +100,46 @@ def clear_lost():
         os.remove(os.path.join(os.path.dirname(DB), LOST_FILE))
     except OSError:
         pass
+
+
+def damage_of(path):
+    """SQLite's words for what is wrong with the file at path, "" for a whole one and for one that only cannot be read now. Where
+    nothing else uses the file: a copy, or a stopped server's (tools/opendmtq_tools/data/sqlite_file.py state())."""
+    if os.path.isdir(path):
+        return "a folder is in its place"
+    try:
+        con = sqlite3.connect(path)
+        try:
+            # odq:sqlite: SQLite's own check of its own file.
+            return "" if con.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok" else "database disk image is malformed"
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        damaged = not isinstance(e, sqlite3.OperationalError) or "unsupported file format" in str(e)
+        return str(e) if damaged else ""
+
+
+def damaged_words(detail=None):
+    """What there is to say of a damaged SQLite database, with the command that puts its data back; "" for one that is not (detail:
+    what is wrong, where that is known: else a stopped server's file is looked at)."""
+    if network_database() or detail is None and no_database():
+        return ""
+    detail = damage_of(DB) if detail is None else detail
+    return db.damaged_words((detail, newest_good() or ""), "./opendmtq") if detail else ""
+
+
+def file_state():
+    """How the server's SQLite file is, as the server's own user sees it, whatever runs: (state, SQLite's words), of
+    tools/opendmtq_tools/data/sqlite_file.py state(); ("ok", "") on a network database."""
+    if network_database():
+        return "ok", ""
+    from .app import tools_env
+    r = system.tool("repair", "file", container_env=tools_env(), capture=True)
+    try:
+        state, detail = json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        system.die("the database in place could not be looked at: " + ((r.stderr or r.stdout).strip().splitlines() or ["no reason was given"])[-1])
+    return state, detail
 
 
 def network_database():
@@ -135,13 +184,17 @@ def _snapshot_db(dest):
         # database does not fit.
         snap = "/data/.opendmtq-backup.db3"
         r = subprocess.run(["docker", "exec", system.container(), "php", "-r",
-                            f'$s = new SQLite3("/data/dmtq.db3", SQLITE3_OPEN_READONLY); $s->busyTimeout(5000); $d = new SQLite3("{snap}");'
-                            # backup() only warns when it fails, and an empty file would pass as the backup.
-                            'if (!$s->backup($d)) {{ exit(1); }} $d->close();'.replace("{{", "{").replace("}}", "}")],
+                            'try { $s = new SQLite3("/data/dmtq.db3", SQLITE3_OPEN_READONLY); $s->busyTimeout(5000); $d = new SQLite3($argv[1]);'
+                            # backup() only warns when it fails, and an empty file would pass as the backup. Why is the copy's to say.
+                            'if (!@$s->backup($d)) { fwrite(STDERR, $d->lastErrorMsg()); exit(1); } $d->close();'
+                            '} catch (Exception $e) { fwrite(STDERR, $e->getMessage()); exit(1); }', snap],
                            capture_output=True, text=True)
         if r.returncode != 0:
             subprocess.run(["docker", "exec", system.container(), "rm", "-f", snap], capture_output=True)
-            system.die(f"database backup failed: {r.stderr.strip() or r.stdout.strip()}")
+            state, detail = file_state()
+            if state == "damaged":
+                system.die(f"no backup was made: {damaged_words(detail)}")
+            system.die(f"no backup was made: {ended.words(r.stderr.strip() or r.stdout.strip(), os.path.dirname(DB))}")
         # Stream it out (whoever owns data/state), then remove the copy.
         with open(dest, "wb") as out:
             subprocess.run(["docker", "exec", system.container(), "cat", snap], stdout=out, check=True)
@@ -173,8 +226,9 @@ def _copy_stopped_db(dest):
         finally:
             con.close()
     except sqlite3.Error as e:
-        # A damaged database still gets its copy: this may be the safety copy of a restore that is
-        # about to replace it, which must not be stopped by the very damage it is there to repair.
+        if damage_of(dest):
+            # What becomes of a damaged one is create()'s to say.
+            return
         system.warn(f"the database could not be made whole for the backup ({e}); copied as it is")
 
 
@@ -196,18 +250,22 @@ def one_file():
                            stdin=script, capture_output=True, text=True)
     if r.returncode != 0:
         system.warn("the newest changes stay in data/state/dmtq.db3-wal, beside the database: "
-                    + ((r.stderr or r.stdout).strip().splitlines() or ["the container ended without a word"])[-1])
+                    + (ended.words(r.stderr.strip() or r.stdout.strip()).splitlines() or ["the container ended without a word"])[-1])
 
 
 def create(reason="manual", protect=None):
     """Write one backup; returns its path, or None when there is nothing to back up yet.
 
-    protect is an archive the pruning must keep: the one a restore is about to read.
+    protect is an archive the pruning must keep: the one a restore is about to read. A damaged database does not become a
+    backup: it would be the newest one, the first to be put back, and push a good one out. A stop says so and goes on, anything
+    else ends there.
     """
     network = network_database()
     # SQLite before its first start has nothing to back up; a network database always has its tables.
-    if not network and not os.path.isfile(DB):
+    if not network and no_database():
         return None
+    if not network and os.path.isdir(DB):
+        return not_made(reason, "a folder is in its place")
     # Archives hold the signing key, its password and .env's passwords: owner only.
     os.makedirs(BACKUPS, exist_ok=True)
     os.chmod(BACKUPS, 0o700)
@@ -220,6 +278,9 @@ def create(reason="manual", protect=None):
             _snapshot_network(db_copy)
         else:
             _snapshot_db(db_copy)
+            detail = damage_of(db_copy)
+            if detail:
+                return not_made(reason, detail)
         # Under another name until it is whole: on a full disk, half an archive would be listed as the newest backup and
         # push a good one out.
         partial = archive + ".part"
@@ -247,9 +308,11 @@ def create(reason="manual", protect=None):
                     item = os.path.join(DATA, "custom", name)
                     if os.path.exists(item):
                         tar.add(item, arcname=f"custom/{name}")
-        except BaseException:
+        except BaseException as e:
             if os.path.exists(partial):
                 os.remove(partial)
+            if ended.disk_full(e):
+                system.die(f"no backup was made: {ended.DISK_FULL}")
             raise
         os.replace(partial, archive)
     # Run as root, the archive goes to the container user like the rest of data/ (the admin pages
@@ -258,6 +321,11 @@ def create(reason="manual", protect=None):
     # Never this one, whatever this computer's clock says.
     prune(protect, archive)
     return archive
+
+
+def not_made(reason, detail):
+    """No backup of a damaged database (create()): said with the way back."""
+    (system.warn if reason == "stop" else system.die)(f"no backup was made: {damaged_words(detail)}")
 
 
 def by_stamp(names):
@@ -373,7 +441,7 @@ def database_problem(archive):
             finally:
                 con.close()
         except (sqlite3.Error, OSError, tarfile.TarError, EOFError, zlib.error) as e:
-            return f"its database cannot be read ({e})"
+            return f"its database cannot be read ({ended.words(e, tmp)})"
     return None if {"Member", "Play"} <= tables else "it does not hold a game database"
 
 
@@ -382,6 +450,18 @@ def newest_own(leave_out=NOT_OWN):
     before a move replaced it holds nothing of this server's), or None; leave_out: the kinds left out by their name's
     part."""
     return next((f for f in listing() if not any(part in f for part in leave_out)), None)
+
+
+def newest_good():
+    """The newest backup of this server's own data that can be put back, or None: one made of a damaged database, as 0.13.0 and before
+    made them, or changed since it was made puts nothing back (tools/opendmtq_tools/repair.py newest_backup())."""
+    for name in listing():
+        path = os.path.join(BACKUPS, name)
+        # (One that this disk has no room to look at is good until a restore finds otherwise.)
+        if not any(part in name for part in NOT_OWN) and not changed_since_made(path) and \
+                ended.DISK_FULL in (database_problem(path) or ended.DISK_FULL):
+            return name
+    return None
 
 
 def listing():
@@ -423,7 +503,8 @@ def known_of(said):
 
 def restore(name, with_key=False):
     """Put a backup's database back; also its signing key if asked, or if this install has none. Returns whether the key came, and
-    what the owner has to know of the accounts and the sign-in services (kept_words())."""
+    what the owner has to know of the accounts and the sign-in services (kept_words()), with the name a damaged database is kept
+    by ("aside")."""
     path = name if os.path.isabs(name) else os.path.join(BACKUPS, name)
     if not os.path.isfile(path):
         system.die(f"no such backup: {path}")
@@ -437,7 +518,10 @@ def restore(name, with_key=False):
             # Only plain members with the names we wrote; never follow paths out of tmp.
             members = [m for m in tar.getmembers()
                        if (m.isfile() or m.isdir()) and not m.name.startswith("/") and ".." not in m.name]
-            tar.extractall(tmp, members=members)
+            try:
+                tar.extractall(tmp, members=members)
+            except OSError as e:
+                system.die(f"{os.path.basename(path)} could not be restored: {ended.words(e)}; nothing changed")
         restored = os.path.join(tmp, "dmtq.db3")
         if not os.path.isfile(restored):
             system.die(f"{path} holds no database")
@@ -451,9 +535,9 @@ def restore(name, with_key=False):
         # Written through containers so it works whoever owns data/state. The restored file is made ready beside the
         # live one first, then brought to this release's schema by the migrations' runner (the path every old SQLite
         # database takes: a backup of any release restores).
-        system.compose("--profile", "tools", "run", "--rm", "--no-deps", "--entrypoint", "sh",
-                       "tools", "-c", f"mkdir -p /data/state && cp /in/dmtq.db3 {RESTORING}",
-                       extra_env={"IMPORT_FROM": tmp}, capture=True)
+        ready(os.path.basename(path), system.compose("--profile", "tools", "run", "--rm", "--no-deps", "--entrypoint", "sh",
+                                                     "tools", "-c", f"mkdir -p /data/state && cp /in/dmtq.db3 {RESTORING}",
+                                                     extra_env={"IMPORT_FROM": tmp}, check=False, capture=True))
         prepare_restored(os.path.basename(path))
         if network_database():
             # The network database takes the backup's rows in one transaction, today's kept (data/move.py
@@ -467,18 +551,15 @@ def restore(name, with_key=False):
             known = answer.get("known") or {}
         else:
             # Today's tokens, accounts, webhooks, sign-ins, numbers and keys read from the live database (through its
-            # log, which holds the newest) and put in the copy. Then the old database's own log and journal go, as SQLite
-            # would apply them to the restored file and damage it, and the restored file takes the live one's place in
-            # one step.
+            # log, which holds the newest) and put in the copy, which then takes the live one's place.
             mounts, variables = system.tools_mounts()
             passed = []
             for key in variables:
                 passed += ["-e", key]
-            said = system.compose("--profile", "tools", "run", "--rm", "--no-deps", *mounts, *passed, "--entrypoint", "sh",
-                           "tools", "-c", f"python3 -I /in/keep_tokens.py /data/state/dmtq.db3 {RESTORING} "
-                           "&& rm -f /data/state/dmtq.db3-wal /data/state/dmtq.db3-shm /data/state/dmtq.db3-journal "
-                           f"{RESTORING}.lock && mv {RESTORING} /data/state/dmtq.db3",
-                           extra_env=dict(variables, IMPORT_FROM=tmp), capture=True)
+            said = system.compose("--profile", "tools", "run", "--rm", "--no-deps", *mounts, *passed, "--entrypoint", "python3",
+                                  "tools", "-I", "/in/keep_tokens.py", "/data/state/dmtq.db3", RESTORING,
+                                  extra_env=dict(variables, IMPORT_FROM=tmp), check=False, capture=True)
+            ready(os.path.basename(path), said)
             known = known_of(said.stdout)
         # Added songs travel with the records that refer to them. They go back as the admin pages' restore puts them back:
         # in the tools container, through songs.put_back, which copies them and makes the song list for them in one go
@@ -533,6 +614,16 @@ def restore(name, with_key=False):
                         "move from another PC, its players' phones can only update with that key: restore "
                         f"again with ./opendmtq restore {os.path.basename(path)} --with-key")
     return False, known
+
+
+def ready(name, step):
+    """A step before the restored copy takes the live database's place: one that failed ends the restore, the copy gone and nothing else
+    changed."""
+    if step.returncode == 0:
+        return
+    remove_restoring()
+    said = (step.stdout or "") + (step.stderr or "")
+    system.die(f"{name} could not be restored: {ended.DISK_FULL if ended.disk_full(said, os.path.dirname(DB)) else db.last_words(said)}; nothing changed")
 
 
 def kept_key_folder(when=None):

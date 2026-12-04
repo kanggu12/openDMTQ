@@ -17,7 +17,7 @@ from .programs import programs
 from .settings import admin_url, leave_port_80, listen_port, require_settings, settings, site_url
 from .folders import make_folders, tool, tools_env, version
 from .server import check_folder, health, running_pid, running_port, wait_admin, wait_healthy
-from .database import database_in_one_file, described as database_described, lost_note, lost_now, lost_words, signin_attention, signin_moved
+from .database import database_in_one_file, described as database_described, file_state, lost_note, lost_now, lost_words, signin_attention, signin_moved
 
 
 def cmd_start(args):
@@ -604,7 +604,7 @@ def cmd_restore(args):
         if came["saved"]:
             ok(f"the state before it is kept as the backup {came['saved']}")
         elif came["kept"]:
-            ok(f"the damaged database before it is kept as {came['kept']}, beside the one in use")
+            ok(f"the damaged database before it is kept as {came['kept']}, beside the one in use. The accounts, API tokens and webhooks are the backup's")
         ok(f"restored {os.path.basename(path)}" + (" and its signing key" if key else ""))
         for line in backup.kept_words(came["known"], CLI):
             warn(line)
@@ -618,8 +618,8 @@ def cmd_restore(args):
     if running_pid():
         # Its programs read what was put back at their start, and the builder signs the app with the key.
         restart_running(values)
-    elif key:
-        ok("the server's next start builds the app with that key")
+    else:
+        say(f"{CLI if WINDOWS else CLI + ' start'} starts the server with it" + (" and builds the app with that key" if key else ""))
     return 0
 
 
@@ -686,7 +686,7 @@ def cmd_delete_data(args):
         say(f"\n{CLI} delete-data <part>... deletes those (database recordings songs apps backups logs game), a backup first.")
         return 0
     if "database" in args.parts:
-        say(db.DELETE_KEEPS)
+        say(db.DELETE_DAMAGED if file_state(values, found) == "damaged" else db.DELETE_KEEPS)
     if not args.yes and not typed_yes("delete", f"Delete {', '.join(args.parts)} for good?"):
         die("nothing was deleted")
     status = tool("server_data", "delete", *args.parts, *([] if args.no_backup else ["--backup"]), values=values, found=found)

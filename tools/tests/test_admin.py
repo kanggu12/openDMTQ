@@ -2617,6 +2617,37 @@ class RestoreRefusesAndRescuesTest(unittest.TestCase):
                 self.assertTrue(f.read().startswith(b"this is no database"))
             self.assertIn(kept[0], inst.client.get("/opendmtq/admin/backups").get_data(as_text=True))
 
+    def test_every_way_the_live_file_goes_bad_has_its_way_back(self):
+        # ADM-662: from the Backups page, with the pages on a file that is cut short, overwritten, emptied, or no file at all.
+        from .spoil import KINDS, spoil
+        for kind, state in KINDS.items():
+            with self.subTest(kind), Install() as inst:
+                backup_of(inst, self.NAME, lambda p: (old_game_database(p, []), member_rows(p, [(7, "Sena", "a")])))
+                csrf = page_token(inst)
+                spoil(admin.core.DB, kind)
+                # What the pages say meanwhile is no 500 but that the database cannot be read.
+                self.assertNotEqual(inst.client.get("/opendmtq/admin/backups").status_code, 500)
+                self.post(inst, csrf)
+                con = sqlite3.connect(admin.core.DB)
+                self.assertEqual(con.execute("SELECT nickname FROM Member").fetchall(), [("Sena",)])
+                con.close()
+                kept = [n for n in os.listdir(os.path.dirname(admin.core.DB)) if ".damaged-" in n and not n.endswith(("-wal", "-shm"))]
+                self.assertEqual(len(kept), 1 if state == "damaged" else 0)
+
+    def test_one_the_server_may_not_read_is_not_replaced(self):
+        # ADM-662: it holds everything still.
+        with Install() as inst:
+            backup_of(inst, self.NAME, lambda p: (old_game_database(p, []), member_rows(p, [(7, "Sena", "a")])))
+            csrf = page_token(inst)
+            with open(admin.core.DB, "rb") as f:
+                before = f.read()
+            with mock.patch.object(admin.backups.sqlite_file, "state", return_value=("denied", "")):
+                self.post(inst, csrf)
+            self.assertIn("the server may not read and write its database file", inst.client.get("/opendmtq/admin/backups").get_data(as_text=True))
+            with open(admin.core.DB, "rb") as f:
+                self.assertEqual(len(f.read()), len(before))
+            self.assertEqual([n for n in os.listdir(os.path.dirname(admin.core.DB)) if ".damaged-" in n], [])
+
     def test_a_damaged_databases_own_backup_brings_working_providers(self):
         # DB-192: a backup leaves the server's keys out, and a damaged database tells none: the key the providers' secrets
         # are encrypted with, which this run read, goes into the restored database, so that the backup's providers (this

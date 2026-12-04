@@ -230,22 +230,6 @@ def key_problem(manifest):
     return None
 
 
-def newest_backup(leave_out=None):
-    """The newest backup in data/backups by the time in its name (as the lists sort them), or None; leave_out: the kinds
-    left out by their name's part, by default those that hold nothing of this server's data (backup.NOT_OWN: an uploaded
-    one came from elsewhere, and another server's data kept before a move replaced it is that server's)."""
-    import re
-    from . import backup
-    leave_out = backup.NOT_OWN if leave_out is None else leave_out
-    folder = os.path.join(DATA, "backups")
-    try:
-        names = [n for n in os.listdir(folder) if n.endswith(".tar.gz") and not any(part in n for part in leave_out)]
-    except OSError:
-        return None
-    stamped = sorted(names, key=lambda n: (m.group(0) if (m := re.search(r"\d{8}-\d{6}", n)) else "", n))
-    return stamped[-1] if stamped else None
-
-
 def players_in_backup(path):
     """How many players the database in a backup archive holds, as the pages and the site count them (a player per number,
     the check account left out), or None when it cannot be read. Only the archive's dmtq.db3 is read (the first member a
@@ -294,19 +278,23 @@ def unhealthy_words(h):
 
 
 def lost_database(h):
-    """Why the server's database looks lost, with the restore that puts it back, or None. Its SQLite file missing while a
-    backup of this server's is there (the server's next start makes a new, empty one in its place); or, while the server
-    answers (h: its health), no players in it while the newest backup of this server's holds some: a start did just that.
+    """Why the server's database looks lost, with the restore that puts it back, or None. A stopped server's SQLite file damaged; missing,
+    or empty, while a backup of this server's is there (the server's next start makes a new, empty one in its place); or, while the
+    server answers (h: its health), no players in it while the newest backup of this server's holds some: a start did just that.
     Not when the newest backup was taken before a change made on purpose (a deletion, a reset, a restore: "-before-"),
     which may well have left no players."""
     from . import backup
-    newest = newest_backup()
+    # (A running server's file is its own to read: one that ended on it is a stopped one.)
+    damaged = backup.damaged_words() if system.container_state() != "running" else ""
+    if damaged:
+        return damaged
+    newest = backup.newest_good()
     if newest is None:
         # A new server, or one whose backups are elsewhere: nothing here says what it had.
         return None
-    if not backup.network_database() and not os.path.isfile(os.path.join(DATA, "state", "dmtq.db3")):
-        return (f"the database data/state/dmtq.db3 is missing; the newest backup, {newest}, holds the server's data: "
-                f"./opendmtq restore {newest} puts it back")
+    if not backup.network_database() and backup.no_database():
+        return (f"the database data/state/dmtq.db3 is {'empty' if os.path.exists(backup.DB) else 'missing'}; the newest backup, {newest}, "
+                f"holds the server's data: ./opendmtq restore {newest} puts it back")
     if not (h and h.get("ok") and h.get("players") == 0) or "-before-" in newest:
         return None
     held = players_in_backup(os.path.join(DATA, "backups", newest))

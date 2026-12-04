@@ -811,13 +811,26 @@ def main(argv=None):
 
 # ------------------------------------------------------------------------------------------------ the install
 
-def db_kept(place):
-    """An older release's SQLite file kept as a backup before its tables change (Place.keep_before_update), said in a line."""
-    kept, why = place.keep_before_update()
-    if kept:
-        place.ok(f"the database as it was before this release is kept as the backup {kept}")
-    elif why:
-        place.warn(f"the database before this release could not be kept as a backup ({why}); this goes on")
+def before_start(place):
+    """What a start does about the server's SQLite file before anything uses it (Place.before_start): an older release's is kept as a
+    backup before its tables change, said in a line. Returns the words for a damaged one, "" for a whole one."""
+    found = place.before_start()
+    if found.get("kept"):
+        place.ok(f"the database as it was before this release is kept as the backup {found['kept']}")
+    elif found.get("why"):
+        place.warn(f"the database before this release could not be kept as a backup ({found['why']}); this goes on")
+    return damaged_words(found["damaged"], place.cli) if found.get("damaged") else ""
+
+
+def damaged_words(found, cli):
+    """What is said of a damaged database: SQLite's words for it and the command that puts it right (found: those words, and the newest
+    backup that holds the server's data or ""). The repair says the same (tools/opendmtq_tools/repair.py damaged_words(): the two
+    packages do not import each other, and a test keeps them the same)."""
+    detail, newest = found
+    if newest:
+        return f"the database is damaged ({detail}). The newest backup puts the data back: {cli} restore {newest}"
+    return (f"the database is damaged ({detail}). No backup of this server's is here to put back; {cli} delete-data database --no-backup "
+            "puts a new, empty database in its place and keeps the damaged one beside it")
 
 
 class Place:
@@ -913,10 +926,10 @@ class Place:
         """php setup-db.php with args on the database environ names: (exit status, what it said)."""
         raise NotImplementedError
 
-    def keep_before_update(self):
-        """The server's SQLite file kept as a backup where an older release made it (server_data.before_update): (its name, ""),
-        ("", why it could not be), or ("", "") where there is none to make."""
-        return "", ""
+    def before_start(self):
+        """What a start has to know and do of the server's SQLite file (opendmtq_tools.repair before_start()): {"damaged", "kept", "why"},
+        {} where there is nothing."""
+        return {}
 
     def unheard(self, key):
         """Words for a setting the server's parts would not get from .env on this install, or None (a host install's
@@ -1005,6 +1018,8 @@ def read_first_line(path):
 # What deleting the database's part of the data leaves, said before the question as the Server page has it.
 DELETE_KEEPS = ("Players, their records, quests done and mails, and the site's accounts go.\n"
                 "Locks, quests, prices, settings, mails for new players, webhooks, API tokens and sign-in services stay.")
+# And of a damaged SQLite file, which nothing can be taken from.
+DELETE_DAMAGED = "The database is damaged: a new, empty one takes its place, and the damaged file is kept beside it."
 
 
 def read_secret(path):
@@ -1508,7 +1523,7 @@ class Commands:
 
     def migrate(self):
         """./opendmtq db migrate: the database brought to this release's schema (the migrations, under their lock)."""
-        db_kept(self.place)
+        before_start(self.place)
         code, said = self.place.migrate(self.place.environ(), ["--migrate-only"])
         # What the runner did, version by version, in its own lines (without its program's name in front).
         for line in (said or "").splitlines():

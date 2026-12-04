@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import runpy
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -14,9 +16,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opendmtq_cli import app, backup, db, keep_tokens, system
+from opendmtq_cli import app, backup, checks, db, keep_tokens, system
 
-from .sandbox import REPO, Sandbox, done, killed_server
+from .sandbox import REPO, Sandbox, done, game_database, killed_server
 
 
 # The sandbox replaces it (its archives hold a few bytes for a database); the real one, for the tests of it.
@@ -40,7 +42,7 @@ def put_back_said(why_not=None):
 class CreateTest(unittest.TestCase):
     def test_reports_the_archive_when_songs_were_added(self):
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             sb.write("data/custom/ids.json", "{}")
             self.assertEqual(sb.call(app.cmd_backup), 0, sb.output())
             # Named for what it is, in the release's files' order and in lower case (API-42, DEP-57).
@@ -50,7 +52,7 @@ class CreateTest(unittest.TestCase):
         # Thirty named before 0.11.0, then one named now: the oldest old one goes, never the new one, whatever the
         # names' order letter by letter.
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             names = thirty(sb)
             path = backup.create("manual")
             kept = sb.backups()
@@ -62,7 +64,7 @@ class CreateTest(unittest.TestCase):
         # Thirty named before 0.11.0, the newest of them in capitals as 0.11.0's first builds named them, then one now:
         # the oldest goes, the one in capitals stays as one of the newest.
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             names = thirty(sb)
             capitals = sb.archive("data/backups/OpenDMTQ-Server-Backup-20260201-120000-manual.tar.gz", {"dmtq.db3": b"c"})
             backup.create("manual")
@@ -76,7 +78,7 @@ class CreateTest(unittest.TestCase):
         # uploaded one does, and is never this server's newest backup (DB-170; before, the pruning took it in turn with
         # this server's own, and the repair's way back named it).
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             names = thirty(sb)
             other = sb.archive("data/backups/opendmtq-server-backup-20260101-000000-before-replace.tar.gz", {"dmtq.db3": b"o"})
             backup.create("manual")
@@ -91,7 +93,7 @@ class CreateTest(unittest.TestCase):
         # CLI-340: thirty backups made as the server stopped, or before a reset, push out none of the owner's own, of the days' and of
         # the update before (before, the thirty newest of all stayed).
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             stops = [name.replace("-manual", "-stop") for name in thirty(sb)]
             for name in thirty(sb):
                 os.rename(os.path.join(sb.data, "backups", name), os.path.join(sb.data, "backups", name.replace("-manual", "-stop")))
@@ -115,16 +117,18 @@ class CreateTest(unittest.TestCase):
     def test_a_disk_that_fills_up_leaves_no_half_archive(self):
         # Under the final name it would be listed as the newest backup and push a good one out.
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             with mock.patch("tarfile.TarFile.add", side_effect=OSError(28, "No space left on device")):
-                with self.assertRaises(OSError):
+                with self.assertRaises(SystemExit):
                     backup.create("stop")
             self.assertEqual(os.listdir(os.path.join(sb.data, "backups")), [])
+            # A full disk's own words.
+            self.assertIn("no backup was made: the disk is full", sb.output())
 
     def test_archive_and_its_folder_are_private(self):
         # Archives hold the signing key, its password and the passwords from .env.
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             # A folder from an earlier version, readable by everyone.
             os.makedirs(os.path.join(sb.data, "backups"), mode=0o755)
             path = backup.create("manual")
@@ -266,11 +270,12 @@ class RealDatabaseTest(unittest.TestCase):
             lines = [" ".join(c) for c in sb.compose_calls]
             copy = next(i for i, l in enumerate(lines) if "cp /in/dmtq.db3 /data/state/.restoring.db3" in l)
             runner = next(i for i, l in enumerate(lines) if "--snapshot /data/.restoring.db3" in l)
-            keep = next(i for i, l in enumerate(lines) if "python3 -I /in/keep_tokens.py" in l)
+            keep = next(i for i, l in enumerate(lines) if "--entrypoint python3 tools -I /in/keep_tokens.py /data/state/dmtq.db3 /data/state/.restoring.db3" in l)
             self.assertLess(copy, runner)
             self.assertLess(runner, keep)
             self.assertIn("--entrypoint php server /opt/opendmtq/game/bin/setup-db.php --snapshot", lines[runner])
-            self.assertIn("/data/state/.restoring.db3.lock", lines[keep])
+            # Nothing of the copy stays, the migrations' lock neither.
+            self.assertEqual([n for n in os.listdir(os.path.dirname(backup.DB)) if "restoring" in n], [])
             # The schema this copy has, which the image's data layer reads (the install's folder is the sandbox's here).
             self.assertIn(f"{sb.root}/server/schema:/opt/opendmtq-schema:ro", lines[keep])
             self.assertEqual(sb.prepared, [os.path.join(sb.data, "state", ".restoring.db3")])
@@ -437,7 +442,7 @@ class RealDatabaseTest(unittest.TestCase):
         # three tests kept equal to the server's and the admin pages').
         with open(keep_tokens.__file__, encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("move.read_kept(", text)
+        self.assertIn("move.live_file(", text)
         self.assertIn("move.put_kept(", text)
         for word in ("CREATE TABLE", "INSERT INTO", "DELETE FROM", "SELECT "):
             self.assertNotIn(word, text)
@@ -674,13 +679,129 @@ class PermissionTest(unittest.TestCase):
     def test_files_of_another_user_get_the_way_out_not_a_traceback(self):
         # data/ after a run with sudo, then ./opendmtq backup as a user.
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             with mock.patch("os.chmod", side_effect=PermissionError(13, "Permission denied", "data/backups")), \
                     mock.patch("sys.stdout", io.TextIOWrapper(io.BytesIO())):
                 with self.assertRaises(SystemExit) as stop:
                     app.main(["backup"])
             self.assertEqual(stop.exception.code, 1)
             self.assertIn("sudo chown", sb.err.getvalue())
+
+
+class DamagedTest(unittest.TestCase):
+    """CLI-345: the database's file gone bad, from what `up` says to the server as it was, by the command it names alone. Before, `up` gave
+    SQLite's words, and `restore` ended in a Python error as it read the file it was to replace."""
+
+    WAYS = runpy.run_path(os.path.join(REPO, "tools", "tests", "spoil.py"))
+    GOOD = "opendmtq-server-backup-20261203-120000-daily.tar.gz"
+
+    def server(self, sb, kind, backups=True):
+        """A stopped server whose file went bad that way, and its backups: a good one, then one made of the damaged file as Docker Compose's
+        command line did, and one cut short."""
+        sb.write("data/content/mobile/patch.txt", "x")
+        sb.write("data/state/dmtq.db3", game_database())
+        if backups:
+            sb.archive(f"data/backups/{self.GOOD}", {"dmtq.db3": game_database()})
+            sb.archive("data/backups/opendmtq-server-backup-20261203-130000-stop.tar.gz", {"dmtq.db3": b"no database" * 900})
+            sb.write("data/backups/opendmtq-server-backup-20261203-140000-stop.tar.gz", b"\x1f\x8b\x08\0")
+        self.WAYS["spoil"](backup.DB, kind)
+        # No server starts on a damaged file; on one that is empty or gone it makes its tables.
+        sb.healthy = self.WAYS["KINDS"][kind] != "damaged"
+        sb.state = "exited"
+        # How the last start of the one that ended went, and its log.
+        sb.programs[("docker", "inspect")] = done(0, "exited 1 false 0 2026-12-04T06:00:00.0Z\n")
+        real = sb._compose
+
+        def ends(*args, **kwargs):
+            r = real(*args, **kwargs)
+            if args[0] == "up" and "server" in args and not sb.healthy:
+                sb.state = "exited"
+            return r
+        return mock.patch.object(app, "have_game_data", return_value=True), mock.patch.object(system, "compose", ends)
+
+    def test_every_way_has_its_way_back(self):
+        for kind, state in self.WAYS["KINDS"].items():
+            # (The sandbox's own look at a backup takes a few bytes for a database.)
+            with self.subTest(kind), Sandbox() as sb, mock.patch.object(backup, "database_problem", REAL_DATABASE_PROBLEM):
+                game, ends = self.server(sb, kind)
+                with game, ends:
+                    status = sb.call(app.cmd_up)
+                    command = f"./opendmtq restore {self.GOOD}"
+                    self.assertIn(command, sb.output())
+                    if state == "damaged":
+                        self.assertEqual(status, 1)
+                        self.assertRegex(sb.output(), r"error: the server does not start: the database is damaged \([^()\n]+\)\. "
+                                                      r"The newest backup puts the data back: " + re.escape(command) + "\n")
+                        # The others say so too, of the stopped server.
+                        sb.state = "exited"
+                        self.assertIn(command, checks.lost_database(None))
+                        self.assertEqual(sb.call(app.cmd_backup), 1)
+                        self.assertIn("no backup was made: the database is damaged", sb.output())
+                    sb.state = "exited"
+                    self.assertEqual(sb.call(app.cmd_restore, name=self.GOOD, with_key=False), 0, sb.output())
+                    self.assertNotIn("Traceback", sb.output())
+                    con = sqlite3.connect(backup.DB)
+                    self.assertEqual(con.execute("SELECT COUNT(*) FROM Play").fetchone(), (0,))
+                    con.close()
+                    kept = [n for n in os.listdir(os.path.dirname(backup.DB)) if ".damaged-" in n]
+                    self.assertEqual(len(kept), 1 if state == "damaged" else 0)
+                    if kept:
+                        self.assertIn(f"the damaged database is kept as data/state/{kept[0]}", sb.output())
+                    sb.healthy = True
+                    self.assertEqual(sb.call(app.cmd_up), 0, sb.output())
+                    self.assertIsNone(checks.lost_database(None))
+
+    def test_without_a_backup_the_way_on_is_a_new_one(self):
+        with Sandbox() as sb:
+            game, ends = self.server(sb, "text", backups=False)
+            with game, ends:
+                self.assertEqual(sb.call(app.cmd_up), 1)
+            self.assertIn("No backup of this server's is here to put back; ./opendmtq delete-data database --no-backup puts a new, empty database in its "
+                          "place and keeps the damaged one beside it", sb.output())
+
+    def test_one_it_cannot_read_is_not_replaced(self):
+        for state, why in (("denied", ""), ("unknown", "database is locked")):
+            with self.subTest(state), Sandbox() as sb:
+                self.server(sb, "start")
+                before = sb.read("data/state/dmtq.db3")
+                sb.tools["repair"] = lambda args, env, state=state, why=why: done(0, json.dumps([state, why]) + "\n")
+                with mock.patch.object(system, "data_owner_problem", return_value=None):
+                    self.assertEqual(sb.call(app.cmd_restore, name=self.GOOD, with_key=False), 1)
+                self.assertIn(f"the database in place cannot be read ({why or 'no right to'}); nothing changed", sb.output())
+                self.assertEqual(sb.read("data/state/dmtq.db3"), before)
+
+    def test_a_running_server_whose_copy_fails_says_why(self):
+        # CLI-351: SQLite's online copy says of a full disk that nothing went wrong.
+        for words, free, said in (("not an error", 40 * 1024, "no backup was made: the disk is full"),
+                                  ("database disk image is malformed", 40 * 1024 ** 3, "no backup was made: the database is damaged"),
+                                  ("database is locked", 40 * 1024 ** 3, "no backup was made: database is locked")):
+            with self.subTest(words), Sandbox() as sb:
+                self.server(sb, "middle" if "malformed" in words else "empty")
+                if "malformed" not in words:
+                    sb.write("data/state/dmtq.db3", game_database())
+                sb.state = "running"
+                sb.programs[("docker", "exec")] = lambda cmd, words=words, **k: done(1, "", words) if "php" in cmd else done()
+                with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=free)):
+                    self.assertEqual(sb.call(app.cmd_backup), 1)
+                self.assertIn(said, sb.output())
+                self.assertEqual([n for n in sb.backups() if "manual" in n], [])
+
+    def test_a_restore_with_no_room_changes_nothing(self):
+        # CLI-351: the copy beside the database does not fit, or cannot be brought to this release's tables there.
+        for step, words in (("cp /in/dmtq.db3", "cp: error writing '/data/state/.restoring.db3': No space left on device"),
+                            ("--snapshot", "opendmtq: cannot prepare the database: the disk is full"),
+                            ("/in/keep_tokens.py", "sqlite3.OperationalError: database or disk is full")):
+            with self.subTest(step), Sandbox() as sb:
+                self.server(sb, "gone")
+                sb.write("data/state/dmtq.db3", game_database() + b"")
+                before, real = sb.read("data/state/dmtq.db3"), sb._compose
+
+                def compose(*args, step=step, words=words, **kwargs):
+                    return done(1, "", words + "\n") if any(step in str(a) for a in args) else real(*args, **kwargs)
+                with mock.patch.object(system, "compose", compose):
+                    self.assertEqual(sb.call(app.cmd_restore, name=self.GOOD, with_key=False), 1)
+                self.assertRegex(sb.output(), r"error: opendmtq-server-backup-\S+ .*the disk is full\)?; nothing changed\n")
+                self.assertEqual(sb.read("data/state/dmtq.db3"), before)
 
 
 class RestoreTest(unittest.TestCase):
@@ -984,13 +1105,13 @@ class DownTest(unittest.TestCase):
             sb.programs[("docker", "inspect", "-f", "{{.Image}} {{.Config.User}}")] = done(0, "sha256:1234 33:33\n")
             sb.programs[("docker", "run")] = done(1, "", "database or disk is full\n")
             self.assertEqual(sb.call(app.cmd_down), 0, sb.output())
-            self.assertIn("the newest changes stay in data/state/dmtq.db3-wal, beside the database: database or disk is full", sb.output())
+            self.assertIn("the newest changes stay in data/state/dmtq.db3-wal, beside the database: the disk is full", sb.output())
             self.assertIn(("down",), sb.compose_calls)
             self.assertIn("dmtq.db3-wal", os.listdir(os.path.dirname(backup.DB)))
 
     def test_stops_even_when_the_online_snapshot_fails(self):
         with Sandbox() as sb:
-            sb.write("data/state/dmtq.db3", b"db")
+            sb.write("data/state/dmtq.db3", game_database())
             sb.state = "running"
             # The server's 64 MB /tmp is too small for a large database.
             sb.programs[("docker", "exec")] = done(1, "", "disk I/O error")

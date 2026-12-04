@@ -255,7 +255,7 @@ stops
 inside 'dd if=/dev/zero of=data/state/dmtq.db3 bs=4096 count=1 conv=notrunc 2>/dev/null; rm -f data/state/dmtq.db3-wal data/state/dmtq.db3-shm'
 command_line run > "$WORK/damaged.txt" 2>&1 || true
 expect "a damaged database: the start names the command that puts a backup back" sh -c "tr -d '\r' < '$WORK/damaged.txt' | tr '\n' ' ' | tr -s ' ' \
-  | grep -q \"The database's file is damaged. [^ ]* restore opendmtq-server-backup-[^ ]* puts the newest backup back\" || { cat '$WORK/damaged.txt'; exit 1; }"
+  | grep -q \"the database is damaged ([^)]*). The newest backup puts the data back: [^ ]* restore opendmtq-server-backup-\" || { cat '$WORK/damaged.txt'; exit 1; }"
 command_line restore "$made" > "$WORK/restored.txt" 2>&1 || true
 expect "restore at the command line puts it back, and names the secrets to be entered again" sh -c "tr -d '\r' < '$WORK/restored.txt' | tr '\n' ' ' | tr -s ' ' \
   | grep -q 'ok restored $made.*signin change \"Office\" --client-secret-file -.*signin change \"Library\" --bind-password-file -' || { cat '$WORK/restored.txt'; exit 1; }"

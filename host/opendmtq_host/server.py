@@ -17,7 +17,8 @@ import time
 import urllib.error
 import urllib.request
 
-from opendmtq_cli import ended, env, look, ports
+from opendmtq_cli import ended, env, look, one_file, ports
+from opendmtq_cli.db import damaged_words
 from .paths import ADMIN_WAIT, APP, CLI, DATA, LOGS, PYTHON, ROOT, RUN, START_WAIT, WINDOWS
 from .output import die, say, warn
 from .programs import programs
@@ -26,7 +27,7 @@ from .settings import (DEFAULT_PORT, admin_port, admin_url, choose_admin_port, f
 from .folders import php_command, server_env, tool, tools_env
 from . import apache
 from .apache import check_code_page, log_settings, write_configs
-from .database import damaged_words, database_in_one_file, database_problem, keeper_file, kept_before_update, lost_at_start
+from .database import before_start, database_in_one_file, database_problem, keeper_file, lost_at_start
 
 # How often the running server looks at LOG_FORMAT and LOG_LEVEL again (seconds): a change on the admin pages holds
 # within it, as the image's watcher (server/game/src/data/logs.php --watch) has it.
@@ -471,16 +472,18 @@ class Server:
         # command that puts the data back, and on the Status page.
         lost = lost_at_start(self.values, self.found)
         if lost is not None:
-            logging.warning("the database %s was gone: the server starts with a new, empty one. %s",
-                            os.path.join(DATA, "state", "dmtq.db3"),
+            path = os.path.join(DATA, "state", "dmtq.db3")
+            logging.warning("the database %s was %s: the server starts with a new, empty one. %s", path, "empty" if os.path.exists(path) else "gone",
                             f"The newest backup, {lost}, holds the data from before: {CLI} restore {lost} puts it back."
                             if lost else "No backup of this server's is here to restore it from.")
-        # An older release's file, kept as it is before its tables change: what going back to that release takes.
-        kept, why = kept_before_update(self.values, self.found)
-        if kept:
-            logging.info("the database as it was before this release is kept as the backup %s", kept)
-        elif why:
-            logging.warning("the database before this release could not be kept as a backup (%s); the start goes on", why)
+        # An older release's file, kept as it is before its tables change: what going back to that release takes. A damaged one is
+        # said where the server starts all the same, on the rest of it.
+        looked = before_start(self.values, self.found)
+        damaged = damaged_words(looked["damaged"], CLI) if looked["damaged"] else ""
+        if looked["kept"]:
+            logging.info("the database as it was before this release is kept as the backup %s", looked["kept"])
+        elif looked["why"]:
+            logging.warning("the database before this release could not be kept as a backup (%s); the start goes on", looked["why"])
         # The database, by the migrations' runner: the one the programs' environment names (DATABASE_URL, else the
         # SQLite file OPENDMTQ_DB names: created on a first start, its journal mode picked for this disk, repairs and
         # additions), brought to this release's schema under the lock every part shares.
@@ -494,10 +497,12 @@ class Server:
             said = ended.of_lines(r.stderr.decode("utf-8", "replace").splitlines(), r.returncode)
             last = ended.end_of((r.stdout + r.stderr).decode("utf-8", "replace").splitlines(),
                                 f"all of it: {os.path.join(LOGS, 'programs.log')}")
-            # A damaged file: the command that puts a backup back, as nothing here answers until then.
-            way = damaged_words(self.values, self.found)
-            die("the database could not be prepared" + (f": {said}" if said else f" ({ended.how(r.returncode)})")
-                + (f". {way}" if way else "") + ("" if said else f". {last}"))
+            if damaged:
+                # The command that puts a backup back, as nothing here answers until then.
+                die(f"the server does not start: {damaged}")
+            die("the database could not be prepared" + (f": {said}" if said else f" ({ended.how(r.returncode)}). {last}"))
+        if damaged:
+            logging.warning("%s", damaged)
         # The song list and the client's tables, from what was imported and added.
         tool("songs", values=self.values, found=self.found, to_log=True)
         # The live view's window starts empty; the recordings stay.
@@ -773,6 +778,11 @@ def check_folder():
     except OSError:
         die(f"OpenDMTQ cannot write in {ROOT}. Move the OpenDMTQ folder to one of your own (for example "
             "C:\\OpenDMTQ or your Documents) and start it there.")
+    database = os.path.join(DATA, "state", "dmtq.db3")
+    if not one_file.allow(database):
+        # A copy from elsewhere, or an earlier run as another user.
+        die(f"OpenDMTQ may not read and write its database {database}, which belongs to another user"
+            + ("" if WINDOWS else f". Take it back once: sudo chown {os.getuid()}:{os.getgid()} {database}"))
     if WINDOWS:
         # Its letters in the code page PHP reads its extensions' folder in (apache.check_code_page).
         check_code_page(ROOT)

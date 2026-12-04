@@ -387,7 +387,7 @@ class BeforeUpdateTest(unittest.TestCase):
         with mock.patch.object(server_data.tarfile, "open", side_effect=OSError(28, "No space left on device")):
             status, kept, why = self.command()
         self.assertEqual((status, kept), (1, ""))
-        self.assertIn("No space left on device", why)
+        self.assertEqual(why, "no backup was made: the disk is full")
         self.assertEqual(os.listdir(os.path.join(self.root, "backups")), [])
 
     @unittest.skipUnless(HAVE_FLASK, "needs Flask (in the tools image)")
@@ -473,6 +473,10 @@ class RepairStepsTest(unittest.TestCase):
         self.root = self._tmp.name
         server_with_data(self.root)
         self.layout = layout_in(self.root)
+        # Its backups as the server makes them: one that puts nothing back is not named.
+        for name in ("opendmtq-20260101-000000-manual.tar.gz", "opendmtq-20260102-000000-daily.tar.gz"):
+            with tarfile.open(os.path.join(self.root, "backups", name), "w:gz") as tar:
+                tar.add(self.layout.db, arcname="dmtq.db3")
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -563,6 +567,24 @@ class RepairStepsTest(unittest.TestCase):
         # Nothing of the repair made an empty database in its place.
         self.assertFalse(os.path.exists(self.layout.db))
 
+    def test_a_damaged_database_is_one_error_with_its_way_back(self):
+        # DB-213: the backup that puts the data back, by name; no second error for what the owner's sign-in could not be written into, and nothing
+        # written into the damaged file.
+        from .spoil import spoil
+        backup = "opendmtq-20260102-000000-daily.tar.gz"
+        spoil(self.layout.db, "middle")
+        with open(self.layout.db, "rb") as f:
+            before = f.read()
+        with mock.patch.object(repair, "owner_file", side_effect=AssertionError("written into a damaged file")):
+            status, lines = self.run_main(host_install=True)
+        self.assertEqual(status, 1)
+        self.assertEqual([line for line in lines if line.startswith("  error ") and "database" in line],
+                         ["  error the database is damaged (database disk image is malformed). The newest backup puts the data back: "
+                          f"./opendmtq restore {backup}"])
+        self.assertFalse(any(line.startswith("  error the owner's") for line in lines))
+        with open(self.layout.db, "rb") as f:
+            self.assertEqual(f.read(), before)
+
     def test_each_step_is_said_in_words_with_the_command_lines_marks(self):
         # SRV-330: a line a step, its mark in the eighth column as the command lines' own lines have it, then words: no
         # "owner: skip" and no "result {...}" line of JSON (before, it printed both, raw, on the owner's terminal), nothing
@@ -598,8 +620,11 @@ class RepairStepsTest(unittest.TestCase):
         self.assertTrue(repair.clear_lost(folder))
         self.assertIsNone(repair.lost_note(folder))
         self.assertFalse(repair.clear_lost(folder))
-        write(self.layout.db, b"")
+        write(self.layout.db, b"any file at all")
         self.assertIsNone(repair.missing(self.layout))
+        # An empty one is what a power cut leaves of one just made: SQLite takes it for a new database.
+        write(self.layout.db, b"")
+        self.assertEqual(repair.missing(self.layout), "opendmtq-20260102-000000-daily.tar.gz")
 
     def test_the_app_for_this_address_or_not(self):
         write(os.path.join(self.root, "apk", "out", "latest.json"), json.dumps({"file": "OpenDMTQ-x.apk", "host": "192.168.1.10"}).encode())
