@@ -363,6 +363,10 @@ std::uint32_t g_off_tracks = 0, g_off_is_play = 0, g_off_volume = 0;
 // The score player's offset of the time it judges by (hit_moment.h), 0 for a game whose field is not found: left alone.
 std::uint32_t g_off_judged = 0;
 HitMoment g_hit_moment;
+// The score player seen last, by a reference of IL2CPP's own that does not keep it: empty once the game is done with it. The next
+// song's may be made in the same place, and its address alone would say it is the old one. The calls, 0 for a game without them.
+gaddr g_weak_new = 0, g_weak_target = 0, g_weak_free = 0;
+std::uint32_t g_weak_player = 0;
 // The song's music held to its clock (music_follow.h): the score player's time and the sounds' numbers (0 for a game that
 // has not these fields: the music is left to the game), the song's time the music's beginning is at, and, for the stats,
 // the furthest the two were apart after a song's first ten seconds.
@@ -414,6 +418,18 @@ void apply_tracks(gaddr player) {
     g_played_tracks.store(played, std::memory_order_relaxed);
 }
 
+// Whether this is another score player than at the last update.
+bool another_player(Thread& t, gaddr player) {
+    if (!g_weak_new || !g_weak_target || !g_weak_free) return false;
+    if (g_weak_player) {
+        if (static_cast<gaddr>(t.call(g_weak_target, {g_weak_player})) == player) return false;
+        t.call(g_weak_free, {g_weak_player});
+    }
+    // Not one that outlives the object (the second argument): empty as soon as it is gone.
+    g_weak_player = static_cast<std::uint32_t>(t.call(g_weak_new, {player, 0}));
+    return true;
+}
+
 // The moment a hit counts best, sooner by what the sound is (hit_moment.h), before the score player's update that uses it.
 void move_judged_time(gaddr player) {
     if (!g_off_judged || !readable(player + g_off_judged, 4)) return;
@@ -461,6 +477,11 @@ void follow_music(Thread& t, gaddr player) {
 // The score player's OnUpdate(mainLoop): the game's own, then the tracks' volumes.
 std::uint64_t on_score_update(Thread& t) {
     const gaddr player = t.arg(0);
+    if (another_player(t, player)) {
+        // Nothing known of the last one is this one's: its judged time, its tracks' volumes.
+        g_hit_moment.forget();
+        g_tracks.clear();
+    }
     move_judged_time(player);
     const std::uint64_t r = t.call(g_update_original, {player, t.arg(1), t.arg(2)});
     apply_tracks(player);
@@ -585,6 +606,11 @@ void install_score(Thread& th) {
         g_off_judged = 0;
         jvm::log("player: sound: the score player has not the offset of its judged time: hits are judged as on a phone");
     }
+    // Where the game has no such references, the score player's address alone tells one from the next.
+    g_weak_new = api("il2cpp_gchandle_new_weakref");
+    g_weak_target = api("il2cpp_gchandle_get_target");
+    g_weak_free = api("il2cpp_gchandle_free");
+    if (!g_weak_new || !g_weak_target || !g_weak_free) jvm::log("player: sound: libil2cpp has no references that do not keep their object");
     if (!field(player, client_names::kFieldTime, kLong, g_off_time) || !field(sound, client_names::kSoundNumber, kUint, g_off_number)) {
         g_off_time = g_off_number = 0;
         jvm::log("player: sound: the score has not its time or its sounds' numbers: a song's music is held to its clock by the game alone");

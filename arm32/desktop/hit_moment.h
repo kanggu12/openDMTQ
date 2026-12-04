@@ -13,13 +13,14 @@ namespace player {
 // (Output::mode) and the buffer chosen (Options::buffer): since the game's OpenAL is asked for short blocks
 // (openal_rate.h) and the mixer waits for room. Each is the middle of several songs' starts on a real Windows, at the
 // sound card's output by its own clock; a calibration was made with one of these, so one number for all would be off.
-// To five milliseconds: one start of a song differs from the next by that much.
+// To five milliseconds: one start of a song differs from the next by that much. Without a device nothing came sooner.
 constexpr int kSoonerLow = 20, kSoonerNormal = 45, kSoonerSafe = 30;
 // The device alone, which plays whole buffers of its own: 3, 10 and 20 ms on the one measured.
 constexpr int kSoonerAlone[] = {25, 35, 50};
 constexpr int sooner_ms(std::string_view mode, int buffer) {
     if (mode == "shared-low") return kSoonerLow;
     if (mode == "shared") return buffer >= 2 ? kSoonerSafe : kSoonerNormal;
+    if (mode != "exclusive") return 0;
     return kSoonerAlone[buffer < 0 ? 0 : buffer > 2 ? 2 : buffer];
 }
 
@@ -35,6 +36,8 @@ public:
         left_ = offset + sooner;
         return left_;
     }
+    // Another score player, which may be where the last one was: its offset is the game's own, whatever it is.
+    void forget() { player_ = 0; }
 
 private:
     std::uint32_t player_ = 0;

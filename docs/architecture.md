@@ -835,7 +835,7 @@ safe one, and with the device alone 25, 35 and 50. Up to 0.13.0 the music came o
 song's clock, another place at each start of a song, as the library's 20 ms blocks fell; it is 39 to 48, 34 to 48 and 68 to 75 now.
 With the device alone it was 41 to 48, 67 to 69 and 108 to 111, and is 19 to 20, 34 and 59. A hit counts against the music a person
 hears as it did, give or take what one start differed from the next, with a calibration of their own or without, and what they
-set in the game's options stays what it is there.
+set in the game's options stays what it is there. Without a sound device the moment is the game's own.
 
 A moment in which a computer is too busy for its sound does more than break it off: Windows' audio engine then goes on with
 two or three of its periods more in hand, and every sound comes 13 to 30 ms later from there on, until the output is opened

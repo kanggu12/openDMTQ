@@ -532,6 +532,14 @@ int main() {
         // The device lost and had in another way in the middle of a song: the moment stays what the person plays to.
         for (int i = 0; i < 100; ++i) offset = m.moved(0x2000, offset, sooner_ms("shared", 1));
         check(offset == -60 + low, "a song goes on with the moment it began with when the output is had in another way");
+        // The next song's score player where the last one was, with an offset that is by chance the one left there: moved, as any.
+        offset = -100 + low;
+        m.moved(0x3000, -100, low);
+        m.forget();
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x3000, offset, low);
+        check(offset == -100 + 2 * low, "a new score player in the last one's place is not taken for it");
+        // No device: nothing came sooner.
+        check(sooner_ms("none", 0) == 0 && sooner_ms("none", 1) == 0 && sooner_ms("none", 2) == 0, "without a device the moment stays the game's");
         // Each way of having the device has its own: one number for all would put a calibration off in some of them. A low
         // buffer on a device without a shorter period is had as the normal one is.
         check(sooner_ms("shared", 0) == sooner_ms("shared", 1) && sooner_ms("shared", 1) != low &&
