@@ -781,7 +781,8 @@ change in either is the other's next time it looks.
 
   A volume and an equaliser that move go to their new place over 5 to 20 ms, frame by frame, so nothing clicks where a
   control is moved or a panel sets one.
-- **The device:** Windows' default output, which the game follows when Windows changes it mid-game, or one chosen.
+- **The device:** Windows' default output, which the game follows when Windows changes it mid-game, or one chosen. A game that
+  starts on a PC without a device (a headset that is not on yet) is heard as soon as there is one.
 - **Shared or Exclusive.** Shared plays alongside other programs' sound. Exclusive (WASAPI's exclusive mode) takes the
   device for the game alone and has the least delay, with buffers of the device's own period (3 ms on a device that
   has it); other programs are silent meanwhile, and the sound is shared when Windows does not allow it.

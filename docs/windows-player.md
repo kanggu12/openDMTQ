@@ -439,7 +439,8 @@ is the other's next time it looks.
   middle, -2 at the low end, +1 at the top), Treble (+6 dB at the top), or Custom, its three bands as chosen: a low
   shelf at 120 Hz, a peak at 1 kHz and a high shelf at 6 kHz, each -12 to +12 dB. The sound never clips where it was
   full.
-- **The device:** Windows' default output, which the game follows when Windows changes it mid-game, or one chosen.
+- **The device:** Windows' default output, which the game follows when Windows changes it mid-game, or one chosen. A headset
+  you switch on after the game has started is heard from then on.
 - **Shared or Exclusive.** Shared plays alongside other programs' sound. Exclusive (WASAPI's exclusive mode) takes the
   device for the game alone and has the least delay; other programs are silent meanwhile, and the sound is shared when
   Windows does not allow it.

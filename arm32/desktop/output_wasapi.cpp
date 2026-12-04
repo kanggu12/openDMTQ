@@ -226,14 +226,19 @@ public:
         release(watch_);
         release(devices_);
     }
-    // Opens the device; false with a reason in the log when it cannot.
-    bool open() {
+    // Opens the device; false with a reason in the log when Windows has no devices to ask for. Without one now (a headset that is
+    // not on yet), or with one that refuses, the sound's time goes by until there is one, at `rate`.
+    bool open(int rate) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&devices_))))
             return fail("no audio device enumerator");
         news_->named = wide(options().device);
-        // The device's own mix rate, read once: the mixer runs at it for the whole run, and at the period this start has.
-        if (!start(true)) return false;
+        // The device's own mix rate, read once: the mixer runs at it for the whole run.
+        if (!start(true)) {
+            rate_ = rate;
+            retry_at_ = Clock::now() + kRetry;
+            jvm::log("player: WASAPI: no sound until there is a device for it");
+        }
         period_ = period_frames_;
         // Told when the default output changes or the named device comes and goes, to move.
         watch_ = new Watch(news_);
@@ -314,7 +319,8 @@ private:
     using Clock = std::chrono::steady_clock;
 
     bool fail(const char* why) {
-        jvm::log("player: WASAPI: %s", why);
+        if (why != failed_) jvm::log("player: WASAPI: %s", why);
+        failed_ = why;
         return false;
     }
     // Shared: as much as the device has room for, waiting for its event while it has none. A device whose padding stays
@@ -611,6 +617,7 @@ private:
         event_taken_ = false;
         pending_.clear();
         delay_ = {};
+        failed_ = nullptr;
         return true;
     }
     // The device, closed: its client and its event.
@@ -673,7 +680,7 @@ private:
     const char* mode_ = "shared";
     // The same for the result file (Output::mode), and the period the device's sound is made in: set on the mixer's
     // thread at a (re)start, read by the reporter's.
-    std::atomic<const char*> mode_key_{"shared"};
+    std::atomic<const char*> mode_key_{"none"};
     std::atomic<double> period_ms_{0};
     // Alone: the mixer's frames not yet in a whole buffer.
     std::vector<float> pending_;
@@ -681,6 +688,8 @@ private:
     // The device's buffer in milliseconds: set at a (re)start, read by the reporter's thread too.
     std::atomic<double> buffer_ms_{20};
     bool started_ = false, thread_ready_ = false, named_missing_logged_ = false;
+    // Why the device could not be opened, as said last.
+    const char* failed_ = nullptr;
     Clock::time_point retry_at_{};
     // The sound's time while there is no device (keep_time).
     KeptTime kept_;
@@ -763,9 +772,9 @@ void hurry_this_thread() {
     AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
 }
 
-std::unique_ptr<Output> open_wasapi(int) {
+std::unique_ptr<Output> open_wasapi(int rate) {
     auto out = std::make_unique<Wasapi>();
-    if (!out->open()) return nullptr;
+    if (!out->open(rate)) return nullptr;
     return out;
 }
 
