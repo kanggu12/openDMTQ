@@ -38,10 +38,14 @@ final class OdqDbError extends RuntimeException
     public string $reason = '';
     // True when the failure came before the busy timeout ran out (SQLite only: such a BUSY is worth another try).
     public bool $quick = false;
+    // How many there have been in this process, on any handle. Many a read lets one go and answers with nothing (odq_try_rows(), the site's rows()):
+    // whoever keeps what was worked out from reads compares this before and after, and keeps nothing made while one failed.
+    public static int $count = 0;
 
     public function __construct(string $message, string $state, int $driverCode, string $kind, ?Throwable $previous = null)
     {
         parent::__construct($message, 0, $previous);
+        self::$count++;
         $this->state = $state;
         $this->driverCode = $driverCode;
         $this->kind = $kind;

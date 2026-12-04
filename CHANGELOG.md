@@ -129,6 +129,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - On a full disk the PC client's window could not be closed, a command ended in an error of Python's, and a new app that did not
   fit was said as a server that did not answer. Each says what is wrong, PLAY starts the game with the app and the settings
   there are, and a game without room for its own files says so.
+- A ranking that was worked out while the database did not answer for a moment stayed empty until somebody played again. The next
+  look has it.
 
 ## [0.13.0] - 2026-12-04
 

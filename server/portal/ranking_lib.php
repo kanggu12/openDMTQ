@@ -158,8 +158,11 @@ function month_keys(OdqDb $db, int $since, int $until, array $players): array
     if (!$players) {
         return [];
     }
-    // The players as the statement takes them: a JSON list of their guids, whole numbers only.
-    $list = json_encode(array_map('intval', array_values($players)));
+    // The players as the statement takes them: a JSON list of their guids, whole numbers only, in the order of the numbers. The board's own order is
+    // another after many a play, and the same players' counts would be kept once for each.
+    $players = array_map('intval', array_values($players));
+    sort($players);
+    $list = json_encode($players);
     return odq_kept($db, 'month keys ' . json_encode([$since, $until, $list]), function () use ($db, $since, $until, $list, $players) {
         // The month's bounds, as both statements take them.
         $bounds = [':since' => $since, ':until' => $until];
@@ -173,6 +176,15 @@ function month_keys(OdqDb $db, int $since, int $until, array $players): array
         return odq_kept_of_month($db, $since, $until, "month keys $list", fn() => counts_by_guid($db, month_keys_sql($db, $players),
             $bounds + ($db->dialect() === 'sqlite' ? [':players' => $list] : [])));
     });
+}
+
+/* How many players have a record on each chart (pattern_id, n), counted by guid like the rest of the portal: Play's user_id is the guid, and
+   PLAYER_ROWS already leaves the check account out. Kept while nothing in the log, the bests or the players changes (odq_kept()): every look at the
+   song list would count all the bests again. The derived table named (every database but SQLite wants one). */
+function chart_records(OdqDb $db): array
+{
+    return odq_kept($db, 'site chart records', fn() => rows($db, "SELECT p.pattern_id, COUNT(*) AS n FROM Play p
+                         WHERE p.user_id IN (SELECT guid FROM (" . PLAYER_ROWS . ") AS r) GROUP BY p.pattern_id", [':check' => CHECK_UDID]));
 }
 
 /* Each player's total (PLAYER_TOTALS) by guid, players with an account only, kept as play_figures() is. */

@@ -22,6 +22,9 @@
  *   PAGE-317  the owner's notice as the admin pages keep it in the database: on every copy of the site, gone at its end
  *   PAGE-318  MY PAGE's changes and the launcher's claims in the server's record of changes, in the database
  *   PAGE-319  a month that is over, kept while others play this month, and worked out again when one of its plays or a player goes
+ *   PAGE-321  whatever is kept of the rankings and the song list while a read of it fails (a statement ended, the database gone for a moment): the next look
+ *             has what is there, and a month that is over is not away until a player joins
+ *   PAGE-322  the folder of the kept boards: the same players in another order are the same board, and the oldest boards go
  *   LIVE-201  the recordings' limits as the Broadcasts page keeps them among the broadcasts' settings
  *   LIVE-202  the in-game maintenance's last change, as the admin pages keep it in the database
  *   PAGE-315  the cookie's key, made once in the database: two copies of the site asking for it at once take the one that
@@ -342,6 +345,76 @@ check_same('PAGE-319 whether anybody has a best at all is asked without adding t
     [anybody_played($db), count(array_filter(players($db), fn($p) => $p['charts'] > 0)) > 0]);
 $db->run('DELETE FROM PlayLog WHERE user_id IN (5102, 5103)');
 $db->run("DELETE FROM Member WHERE guid = '5103'");
+
+// ---------------------------------------------------------------------------------------------- PAGE-321 a read that failed
+$raise = fn() => $db->run("UPDATE Member SET nickname = nickname WHERE guid = '1'");
+/* $ask with a table of the database away: its reads fail as they do where the database ends a statement or is gone for a moment. */
+$without = function (string $table, callable $ask) use ($db) {
+    [$here, $there] = [$db->q($table), $db->q("{$table}Away")];
+    $db->native("ALTER TABLE $here RENAME TO $there");
+    try {
+        return $ask();
+    } finally {
+        $db->native("ALTER TABLE $there RENAME TO $here");
+    }
+};
+$kinds = [
+    'the rankings' => ['Play', fn() => array_map(fn($p) => [$p['id'], $p['total'], $p['rank'], $p['keys']], players($db))],
+    'the best on the front page' => ['Play', fn() => array_map(fn($p) => [$p['id'], $p['total'], $p['keys']], top_players($db, 3))],
+    "the keyboard's bests" => ['Play', fn() => keys_bests($db)],
+    'the records on each chart' => ['Play', fn() => array_column(chart_records($db), 'n', 'pattern_id')],
+    'this month' => ['PlayLog', fn() => array_map(fn($p) => [$p['id'], $p['score'], $p['keys']], month_players($db, odq_month_start(), PHP_INT_MAX))],
+    'the month before' => ['PlayLog', fn() => array_map(fn($p) => [$p['id'], $p['score'], $p['keys']], month_players($db, $last[0], $last[1], 3))],
+    "the month's keyboard plays" => ['PlayLog', fn() => month_keys($db, $last[0], $last[1], range(1, 9))],
+];
+foreach ($kinds as $what => [$table, $ask]) {
+    $raise();
+    $is = $ask();
+    $raise();
+    $failed = $without($table, $ask);
+    check("PAGE-321 $what: something is there, and not while its read fails", $is !== [] && $failed !== $is, json_encode([$is, $failed]));
+    check_same("PAGE-321 $what, at the next look", $is, $ask());
+}
+// The one statement ended, with the month's plays and the players counted before it.
+foreach (['a month that is over' => [$last[0], $last[1]], 'this month' => [$last[1], PHP_INT_MAX]] as $what => $month) {
+    $ended = true;
+    $make = function () use ($db, &$ended) {
+        $sql = $ended ? 'SELECT n FROM NoSuchTable' : 'SELECT 7 AS n';
+        $ended = false;
+        return array_column(rows($db, $sql), 'n');
+    };
+    $look = fn() => odq_kept($db, "a read that fails $what", fn() => odq_kept_of_month($db, $month[0], $month[1], 'a read that fails', $make));
+    check_same("PAGE-321 $what whose one statement was ended: nothing then, all of it at the next look, and kept", [[], [7], [7]], [$look(), $look(), $look()]);
+}
+
+// ---------------------------------------------------------------------------------------------- PAGE-322 the folder of the boards
+$boards = odq_run_dir() . '/boards';
+$count = fn() => count(glob("$boards/*.kept"));
+@mkdir($boards, 0700, true);
+month_keys($db, $last[0], $last[1], [1, 2, 3, 4, 5, 6, 7]);
+$of = $count();
+foreach ([[7, 6, 5, 4, 3, 2, 1], [2, 1, 3, 4, 5, 7, 6], [1, 3, 2, 4, 5, 6, 7]] as $order) {
+    month_keys($db, $last[0], $last[1], $order);
+}
+check_same('PAGE-322 the same players in three other orders are the same board', $of, $count());
+// As many as are kept and twenty more, each two seconds younger than the one before; the first of them is asked for in between.
+$kept = fn(int $i) => odq_kept_here($db, "board $i", fn() => [$i], 0);
+$file = fn(int $i) => "$boards/" . md5("board $i") . '.kept';
+$there = fn(array $of) => array_map(fn(int $i) => is_file($file($i)), $of);
+for ($i = 1; $i <= OPENDMTQ_BOARDS - 1; $i++) {
+    $kept($i);
+    touch($file($i), time() - 4000 + 2 * $i);
+}
+file_put_contents("$boards/half.kept.4711", 'x');
+touch("$boards/half.kept.4711", time() - 4000);
+$kept(1);
+for ($i = OPENDMTQ_BOARDS; $i <= OPENDMTQ_BOARDS + 20; $i++) {
+    $kept($i);
+    touch($file($i), time() - 4000 + 2 * $i);
+}
+check_same('PAGE-322 so many boards stay, the oldest go with their locks', [OPENDMTQ_BOARDS, OPENDMTQ_BOARDS, [false, false], [true, true]],
+    [$count(), count(glob("$boards/*.lock")), $there([2, 3]), $there([OPENDMTQ_BOARDS, OPENDMTQ_BOARDS + 20])]);
+check_same('PAGE-322 one that is asked for stays, and half a board goes', [[true], false], [$there([1]), is_file("$boards/half.kept.4711")]);
 
 // ---------------------------------------------------------------------------------------------- LIVE-201 the limits
 // Three closed recordings of 40, 20 and 1 days ago; the owner's limit of 10 days (a limits.json saying 100 is not read).

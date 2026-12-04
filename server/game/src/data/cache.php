@@ -530,7 +530,8 @@ final class OdqCache
      * is not below $stamp (the number this request read from the database, never one from the cache); else one replica
      * makes it under a short lock while the others wait for it (up to 5 seconds, then they make their own), and it is
      * kept for $ttl seconds. Without a usable store: $without() (the run folder's way, as before a cache) or $make().
-     * $make's own exceptions go up as they are.
+     * $make's own exceptions go up as they are. What it made while a read of the database failed is this request's alone: it
+     * is returned and not kept, as the read that failed may have answered with nothing.
      */
     public function kept(string $name, int $stamp, callable $make, int $ttl = 3600, ?callable $without = null)
     {
@@ -570,11 +571,12 @@ final class OdqCache
             return $without !== null ? $without() : $make();
         }
         try {
+            $failed = self::readsFailed();
             $value = $make();
             // Kept under the number read before it was made: what $make read is at least as new as that. Kept before the
             // lock goes back: a replica waiting for this board that finds the lock gone finds the board (with the lock
             // given back first there was a moment with neither, in which every waiting replica made its own).
-            if ($this->usable()) {
+            if ($failed === self::readsFailed() && $this->usable()) {
                 try {
                     $this->client()->command('SET', $this->key($board), serialize([$stamp, $value]), 'EX', (string)max(1, $ttl));
                     $this->count('set', 'ok');
@@ -593,6 +595,12 @@ final class OdqCache
             }
         }
         return $value;
+    }
+
+    /* How many statements and connections of the database failed in this process so far (data/db.php; none where it was never asked). */
+    public static function readsFailed(): int
+    {
+        return class_exists('OdqDbError', false) ? OdqDbError::$count : 0;
     }
 
     /* A kept board's value in a one-item array when it is there and its number is not below $stamp, else null. */

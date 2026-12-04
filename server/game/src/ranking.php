@@ -114,9 +114,13 @@ function odq_kept_of_month(OdqDb $db, int $since, int $until, string $name, call
     return $kept[0] === $is ? $kept[1] : $make();
 }
 
+// So many boards are kept in the run folder, those last asked for: the site and the game have some fifty that are, with six months before this one.
+const OPENDMTQ_BOARDS = 100;
+
 /*
  * odq_kept() in the server's run folder: kept at $stamp or a later number, the board is served from its file. One request
  * works it out again; others asking meanwhile wait for it and take what it kept when that is as new as what they found.
+ * What was made while a read of the database failed is returned and not kept (OdqCache::kept()).
  * $db: the caller's handle, as odq_kept() took it.
  */
 function odq_kept_here(?OdqDb $db, string $name, callable $make, int $stamp)
@@ -125,6 +129,10 @@ function odq_kept_here(?OdqDb $db, string $name, callable $make, int $stamp)
     // Kept at this number or a later one: nothing in the log, the bests or the players has changed since.
     $kept = odq_board_kept($file);
     if ($kept !== null && $kept[0] >= $stamp) {
+        // Asked for: its file is young again, the old ones go first (odq_boards_bound()). Not at every look.
+        if ((int)@filemtime($file) < time() - 600) {
+            @touch($file);
+        }
         return $kept[1];
     }
     @mkdir(dirname($file), 0700, true);
@@ -138,12 +146,19 @@ function odq_kept_here(?OdqDb $db, string $name, callable $make, int $stamp)
             return $kept[1];
         }
         // The number first: what $make reads is at least as new as it, so it is kept under it.
+        $failed = OdqCache::readsFailed();
         $now = odq_board_stamp($db) ?? $stamp;
         $value = $make();
+        if ($failed !== OdqCache::readsFailed()) {
+            return $value;
+        }
         // Written whole under another name, then put in place: a reader never sees half of it.
         $part = $file . '.' . getmypid();
+        $new = !is_file($file);
         if (@file_put_contents($part, serialize([$now, $value])) === false || !@rename($part, $file)) {
             @unlink($part);
+        } elseif ($new) {
+            odq_boards_bound(dirname($file));
         }
         return $value;
     } finally {
@@ -151,6 +166,29 @@ function odq_kept_here(?OdqDb $db, string $name, callable $make, int $stamp)
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+}
+
+/* Keeps the newest OPENDMTQ_BOARDS boards of the run folder: the folder is memory in the container, and a board of other players has another name. */
+function odq_boards_bound(string $dir): void
+{
+    $files = [];
+    foreach (@scandir($dir) ?: [] as $name) {
+        if (str_ends_with($name, '.kept')) {
+            $files["$dir/$name"] = (int)@filemtime("$dir/$name");
+        } elseif (preg_match('/\.kept\.\d+$/', $name) && (int)@filemtime("$dir/$name") < time() - 600) {
+            // A half of one whose request was ended.
+            @unlink("$dir/$name");
+        }
+    }
+    if (count($files) <= OPENDMTQ_BOARDS) {
+        return;
+    }
+    arsort($files);
+    foreach (array_slice(array_keys($files), OPENDMTQ_BOARDS) as $file) {
+        // Its lock with it: somebody who holds that one makes the board once more than needed, and nothing else.
+        @unlink($file);
+        @unlink("$file.lock");
     }
 }
 

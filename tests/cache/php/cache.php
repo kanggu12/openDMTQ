@@ -1,14 +1,16 @@
 <?php
 /*
- * CACHE-006 to CACHE-016, CACHE-037, CACHE-038, CACHE-042: the cache on every store as the limited ACL user: its keys
+ * CACHE-006 to CACHE-016, CACHE-037, CACHE-038, CACHE-042, CACHE-043: the cache on every store as the limited ACL user: its keys
  * (<prefix><db_id>:<key> in the URL's database, with their expiry), the counter with its expiry, leases, the boards
- * kept under the change number (one maker across processes, the others waiting for it), info, emptying, the ACL's
+ * kept under the change number (one maker across processes, the others waiting for it; nothing made while a read of the database failed), info, emptying, the ACL's
  * limits, a user without a password, a wrong password, readiness's word, and the metrics' counts.
  *
  * Usage: php tests/cache/php/cache.php
  */
 
 require __DIR__ . '/lib.php';
+// The database's errors, which the boards' keeper counts.
+require_once __DIR__ . '/../../../server/game/src/data/db.php';
 
 // The metrics of this process, as a request's are kept (written at the end; looked at here as they stand).
 OdqMetrics::useRun(test_run() . '/metrics-run');
@@ -116,6 +118,22 @@ foreach (test_main_stores() as $store) {
     if ($mon !== null) {
         fclose($mon);
     }
+
+    // CACHE-043: a read of the database that failed while the board was made, and was let go (its answer: nothing).
+    $ended = true;
+    $board = function () use (&$ended) {
+        if ($ended) {
+            new OdqDbError('canceling statement due to statement timeout', '57014', 0, 'timeout');
+        }
+        return $ended ? [] : [[5, 1000, 3]];
+    };
+    $failed = $c->kept('a read that failed', 20, $board);
+    $key = md5('a read that failed');
+    $left = [$admin->command('EXISTS', "odqt:feedc0de:board:$key"), $admin->command('EXISTS', "odqt:feedc0de:lock:$key")];
+    $ended = false;
+    $next = $c->kept('a read that failed', 20, $board);
+    check_same('CACHE-043 what was made while a read failed is returned and not kept, and the maker\'s lock goes back', [[], [0, 0]], [$failed, $left]);
+    check_same('CACHE-043 the next one makes it, and that is kept', [[[5, 1000, 3]], 1], [$next, $admin->command('EXISTS', "odqt:feedc0de:board:$key")]);
 
     // CACHE-011: kept() with $without when the store cannot be asked (another address that refuses): the caller's way.
     $refused = OdqCache::open(settings_for('redis://127.0.0.1:1/0?prefix=odqt:'), test_run() . '/refused');

@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "33f1469d",
+ "commit": "08a4db05",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1561,7 +1561,7 @@
    "mariadb": "SELECT COUNT(*) AS n FROM PlayLog WHERE played_at >= :since AND played_at < :until",
    "pgsql": "SELECT COUNT(*) AS n FROM \"PlayLog\" WHERE played_at >= :since AND played_at < :until",
    "where": [
-    "server/game/src/ranking.php:93"
+    "server/game/src/ranking.php:96"
    ]
   },
   {
@@ -1570,7 +1570,7 @@
    "mariadb": "SELECT COUNT(*) AS n, SUM((CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END)) AS numbers FROM Member WHERE NOT (udid <=> :check)",
    "pgsql": "SELECT COUNT(*) AS n, SUM(odq_int(guid)) AS numbers FROM \"Member\" WHERE udid IS DISTINCT FROM :check",
    "where": [
-    "server/game/src/ranking.php:94"
+    "server/game/src/ranking.php:97"
    ]
   },
   {
@@ -1579,7 +1579,7 @@
    "mariadb": "SELECT SUM(n) FROM BoardStamp",
    "pgsql": "SELECT SUM(n) FROM \"BoardStamp\"",
    "where": [
-    "server/game/src/ranking.php:162",
+    "server/game/src/ranking.php:204",
     "tools/opendmtq_tools/admin/backups.py:197",
     "tools/opendmtq_tools/admin/status.py:512"
    ]
@@ -1590,7 +1590,7 @@
    "mariadb": "SELECT (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) FROM Member WHERE NOT (udid <=> :check)",
    "pgsql": "SELECT odq_int(guid) FROM \"Member\" WHERE udid IS DISTINCT FROM :check",
    "where": [
-    "server/game/src/ranking.php:184"
+    "server/game/src/ranking.php:226"
    ],
    "sqlite_only": true
   },
@@ -1600,7 +1600,7 @@
    "mariadb": "SELECT DISTINCT (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) AS guid FROM Member WHERE guid IS NOT NULL AND NOT (udid <=> :check)",
    "pgsql": "SELECT DISTINCT odq_int(guid) AS guid FROM \"Member\" WHERE guid IS NOT NULL AND udid IS DISTINCT FROM :check",
    "where": [
-    "server/game/src/ranking.php:204"
+    "server/game/src/ranking.php:246"
    ]
   },
   {
@@ -1609,7 +1609,7 @@
    "mariadb": "SELECT guid, SUM(best) AS score, COUNT(*) AS charts FROM (SELECT l.user_id AS guid, MAX({odq_sql_score('l.score')}) AS best FROM PlayLog l WHERE l.played_at >= :since AND l.played_at < :until AND l.user_id IN (SELECT (CASE WHEN (guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) FROM Member WHERE NOT (udid <=> :check)){$filter // The bests by name (MySQL, MariaDB and PostgreSQL 14 take no table in FROM without one).} GROUP BY l.user_id, l.pattern_id) AS b GROUP BY guid ORDER BY score DESC, guid ASC",
    "pgsql": "SELECT guid, SUM(best) AS score, COUNT(*) AS charts FROM (SELECT l.user_id AS guid, MAX({odq_sql_score('l.score')}) AS best FROM \"PlayLog\" l WHERE l.played_at >= :since AND l.played_at < :until AND l.user_id IN (SELECT odq_int(guid) FROM \"Member\" WHERE udid IS DISTINCT FROM :check){$filter // The bests by name (MySQL, MariaDB and PostgreSQL 14 take no table in FROM without one).} GROUP BY l.user_id, l.pattern_id) AS b GROUP BY guid ORDER BY score DESC NULLS LAST, guid ASC NULLS FIRST",
    "where": [
-    "server/game/src/ranking.php:219"
+    "server/game/src/ranking.php:261"
    ]
   },
   {
@@ -1618,7 +1618,7 @@
    "mariadb": "SELECT (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) AS guid, m.id, m.nickname, m.slot_item1, m.slot_item2, s.exp FROM Member m LEFT JOIN PlayerState s ON s.guid = (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) WHERE (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END) IN ({implode(',', $guids)}) ORDER BY (m.id = (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END)) DESC, m.id ASC",
    "pgsql": "SELECT odq_int(m.guid) AS guid, m.id, m.nickname, m.slot_item1, m.slot_item2, s.exp FROM \"Member\" m LEFT JOIN \"PlayerState\" s ON s.guid = odq_int(m.guid) WHERE odq_int(m.guid) IN ({implode(',', $guids)}) ORDER BY (m.id = odq_int(m.guid)) DESC NULLS LAST, m.id ASC NULLS FIRST",
    "where": [
-    "server/game/src/ranking.php:248"
+    "server/game/src/ranking.php:290"
    ]
   },
   {
@@ -1627,7 +1627,7 @@
    "mariadb": " LEFT JOIN PlayerState s ON s.guid = (CASE WHEN (m.guid) IS NULL THEN NULL ELSE CAST(COALESCE(NULLIF(REGEXP_SUBSTR(m.guid, '^[[:space:]]*[-+]?[0-9]+'), ''), '0') AS SIGNED) END)",
    "pgsql": " LEFT JOIN \"PlayerState\" s ON s.guid = odq_int(m.guid)",
    "where": [
-    "server/game/src/ranking.php:255"
+    "server/game/src/ranking.php:297"
    ]
   },
   {
@@ -2210,7 +2210,7 @@
    "pgsql": "SELECT name, value FROM \"LiveSetting\"",
    "where": [
     "server/portal/live_lib.php:142",
-    "tools/opendmtq_tools/admin/recordings.py:102"
+    "tools/opendmtq_tools/admin/recordings.py:106"
    ]
   },
   {
@@ -2220,7 +2220,7 @@
    "pgsql": "SELECT COUNT(*) FROM \"LiveSwitch\" WHERE live = 1",
    "where": [
     "server/portal/live_lib.php:161",
-    "tools/opendmtq_tools/admin/recordings.py:91"
+    "tools/opendmtq_tools/admin/recordings.py:95"
    ]
   },
   {
@@ -2531,12 +2531,21 @@
    "sqlite_only": true
   },
   {
+   "sqlite": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
+   "mysql": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
+   "mariadb": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
+   "pgsql": "SELECT p.pattern_id, COUNT(*) AS n FROM \"Play\" p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
+   "where": [
+    "server/portal/ranking_lib.php:186"
+   ]
+  },
+  {
    "sqlite": "SELECT p.user_id FROM Play p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
    "mysql": "SELECT p.user_id FROM Play p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
    "mariadb": "SELECT p.user_id FROM Play p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
    "pgsql": "SELECT p.user_id FROM \"Play\" p WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) LIMIT 1",
    "where": [
-    "server/portal/ranking_lib.php:221"
+    "server/portal/ranking_lib.php:233"
    ]
   },
   {
@@ -2545,7 +2554,7 @@
    "mariadb": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                COALESCE(a.avg_judgement, 0) AS avg_judgement\n           FROM ({PLAYER_ROWS}) m\n           LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM Play p WHERE p.user_id = :guid GROUP BY p.user_id) a\n             ON a.user_id = m.guid\n          WHERE m.guid = :guid",
    "pgsql": "SELECT m.guid AS id, m.nickname, COALESCE(a.charts, 0) AS charts, COALESCE(a.total, 0) AS total,\n                COALESCE(a.s_count, 0) AS s_count, COALESCE(a.ac, 0) AS ac, COALESCE(a.perfect, 0) AS perfect,\n                COALESCE(a.avg_judgement, 0) AS avg_judgement\n           FROM ({PLAYER_ROWS}) m\n           LEFT JOIN (SELECT p.user_id, {PLAYER_FIGURES} FROM \"Play\" p WHERE p.user_id = :guid GROUP BY p.user_id) a\n             ON a.user_id = m.guid\n          WHERE m.guid = :guid",
    "where": [
-    "server/portal/ranking_lib.php:336"
+    "server/portal/ranking_lib.php:348"
    ]
   },
   {
@@ -2628,15 +2637,6 @@
    "pgsql": "SELECT {play_columns('p')}, m.nickname, m.guid AS mid FROM \"Play\" p JOIN ({PLAYER_ROWS}) m ON m.guid = p.user_id\n      WHERE p.pattern_id = :pid ORDER BY p.score DESC NULLS LAST, p.judgement DESC NULLS LAST, p.user_id ASC NULLS FIRST LIMIT 100",
    "where": [
     "server/portal/song.php:36"
-   ]
-  },
-  {
-   "sqlite": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
-   "mysql": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
-   "mariadb": "SELECT p.pattern_id, COUNT(*) AS n FROM Play p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
-   "pgsql": "SELECT p.pattern_id, COUNT(*) AS n FROM \"Play\" p\n                         WHERE p.user_id IN (SELECT guid FROM ({PLAYER_ROWS}) AS r) GROUP BY p.pattern_id",
-   "where": [
-    "server/portal/songs.php:17"
    ]
   },
   {
@@ -4155,8 +4155,8 @@
    "mariadb": "INSERT INTO LiveSetting (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
    "pgsql": "INSERT INTO \"LiveSetting\" (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:108",
-    "tools/opendmtq_tools/admin/recordings.py:333"
+    "tools/opendmtq_tools/admin/recordings.py:112",
+    "tools/opendmtq_tools/admin/recordings.py:337"
    ]
   },
   {
@@ -4165,8 +4165,8 @@
    "mariadb": "INSERT INTO LiveSetting (name, value) VALUES ('on', ?) /* odq-ignore */",
    "pgsql": "INSERT INTO \"LiveSetting\" (name, value) VALUES ('on', ?) ON CONFLICT DO NOTHING",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:131",
-    "tools/opendmtq_tools/admin/recordings.py:258"
+    "tools/opendmtq_tools/admin/recordings.py:135",
+    "tools/opendmtq_tools/admin/recordings.py:262"
    ]
   },
   {
@@ -4175,7 +4175,7 @@
    "mariadb": "SELECT guid FROM LiveSwitch WHERE live = 1",
    "pgsql": "SELECT guid FROM \"LiveSwitch\" WHERE live = 1",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:163"
+    "tools/opendmtq_tools/admin/recordings.py:167"
    ]
   },
   {
@@ -4184,7 +4184,7 @@
    "mariadb": "UPDATE LiveSwitch SET toast = ?, toast_id = toast_id + 1 WHERE live = 1",
    "pgsql": "UPDATE \"LiveSwitch\" SET toast = ?, toast_id = toast_id + 1 WHERE live = 1",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:167"
+    "tools/opendmtq_tools/admin/recordings.py:171"
    ]
   },
   {
@@ -4193,7 +4193,7 @@
    "mariadb": "UPDATE LiveSwitch SET changed_at = ? WHERE changed_at IS NULL",
    "pgsql": "UPDATE \"LiveSwitch\" SET changed_at = ? WHERE changed_at IS NULL",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:195"
+    "tools/opendmtq_tools/admin/recordings.py:199"
    ]
   },
   {
@@ -4202,7 +4202,7 @@
    "mariadb": "INSERT IGNORE INTO LiveSwitch (guid, live, changed_at) SELECT guid, 0, ? FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0 /* odq-ignore-many */",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, changed_at) SELECT guid, 0, ? FROM ({core.PLAYER_ROWS}) AS p WHERE guid > 0 ON CONFLICT (guid) DO NOTHING",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:197"
+    "tools/opendmtq_tools/admin/recordings.py:201"
    ]
   },
   {
@@ -4211,7 +4211,7 @@
    "mariadb": "SELECT 1 FROM LiveSwitch WHERE guid = ? AND {ON_AIR}",
    "pgsql": "SELECT 1 FROM \"LiveSwitch\" WHERE guid = ? AND {ON_AIR}",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:235"
+    "tools/opendmtq_tools/admin/recordings.py:239"
    ]
   },
   {
@@ -4220,7 +4220,7 @@
    "mariadb": "SELECT live, changed_at FROM LiveSwitch WHERE guid = ?",
    "pgsql": "SELECT live, changed_at FROM \"LiveSwitch\" WHERE guid = ?",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:249"
+    "tools/opendmtq_tools/admin/recordings.py:253"
    ]
   },
   {
@@ -4229,7 +4229,7 @@
    "mariadb": "INSERT INTO LiveSwitch (guid, live, token, toast, toast_id, changed_at) VALUES (?, ?, ?, ?, 1, ?)\n                      ON DUPLICATE KEY UPDATE live = VALUES(live), token = VALUES(token),\n                          toast = VALUES(toast), toast_id = LiveSwitch.toast_id + 1, changed_at = VALUES(changed_at)",
    "pgsql": "INSERT INTO \"LiveSwitch\" (guid, live, token, toast, toast_id, changed_at) VALUES (?, ?, ?, ?, 1, ?)\n                      ON CONFLICT (guid) DO UPDATE SET live = excluded.live, token = excluded.token,\n                          toast = excluded.toast, toast_id = \"LiveSwitch\".toast_id + 1, changed_at = excluded.changed_at",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:267"
+    "tools/opendmtq_tools/admin/recordings.py:271"
    ]
   },
   {
@@ -4238,7 +4238,7 @@
    "mariadb": "SELECT guid, CASE WHEN {ON_AIR} THEN 1 ELSE 0 END FROM LiveSwitch WHERE live = 1",
    "pgsql": "SELECT guid, CASE WHEN {ON_AIR} THEN 1 ELSE 0 END FROM \"LiveSwitch\" WHERE live = 1",
    "where": [
-    "tools/opendmtq_tools/admin/recordings.py:506"
+    "tools/opendmtq_tools/admin/recordings.py:510"
    ]
   },
   {

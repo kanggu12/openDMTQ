@@ -1488,9 +1488,10 @@ extension the Windows zip lacks), and Python uses redis-py with no retries (`too
 key is `<prefix><the database's id>:<key>`. The store keeps what `odq_kept()` keeps in the run folder without it (the
 month's boards and the site's totals and figures, each with the rankings' change number it was worked out at, made by
 one copy while the others wait under a short `lock:` key), and who is on air or in a song for 15 seconds; the database
-stays the only copy of everything else. A failure of the store is a miss: it is counted, said in the log at most once a
-minute, and a marker in the run folder (`cache-away.<store>`) leaves the store alone for 10 seconds, so that an address
-that stopped answering costs each process one connect's wait every 10 seconds.
+stays the only copy of everything else. What was worked out while a read of the database failed is kept in neither place:
+the next request asks again. The run folder holds the hundred boards asked for last. A failure of the store is a miss: it
+is counted, said in the log at most once a minute, and a marker in the run folder (`cache-away.<store>`) leaves the store
+alone for 10 seconds, so that an address that stopped answering costs each process one connect's wait every 10 seconds.
 
 ## Monitoring
 
