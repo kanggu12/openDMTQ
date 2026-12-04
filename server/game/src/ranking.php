@@ -84,17 +84,21 @@ function odq_kept(?OdqDb $db, string $name, callable $make)
  */
 function odq_kept_of_month(OdqDb $db, int $since, int $until, string $name, callable $make)
 {
+    // This month: worked out, and nothing more is read for it.
+    if ($until > time()) {
+        return $make();
+    }
     // Asked once a request while the change number stays: a page has two things of each month, its board and its keyboard marks.
     static $asked = [];
     $stamp = odq_board_stamp($db);
     $at = json_encode([$stamp, $since, $until]);
-    // This month, and one that cannot be asked: worked out, as before.
-    if ($until <= time() && !isset($asked[$at])) {
+    if (!isset($asked[$at])) {
         $plays = odq_try_rows($db, 'SELECT COUNT(*) AS n FROM PlayLog WHERE played_at >= :since AND played_at < :until', [':since' => $since, ':until' => $until]);
         $players = $plays ? odq_try_rows($db, 'SELECT COUNT(*) AS n, SUM(CAST(guid AS INTEGER)) AS numbers FROM Member WHERE udid IS NOT :check', [':check' => OPENDMTQ_CHECK_UDID]) : NULL;
         $asked[$at] = $players ? [(int)$plays[0]['n'], (int)$players[0]['n'], (int)$players[0]['numbers']] : NULL;
     }
     $is = $asked[$at] ?? NULL;
+    // One that cannot be asked: worked out, as before.
     if ($is === NULL || $stamp === NULL) {
         return $make();
     }
