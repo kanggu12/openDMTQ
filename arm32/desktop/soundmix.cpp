@@ -418,10 +418,11 @@ void apply_tracks(gaddr player) {
 void move_judged_time(gaddr player) {
     if (!g_off_judged || !readable(player + g_off_judged, 4)) return;
     std::int32_t& offset = *g().proc.mem.ptr<std::int32_t>(player + g_off_judged);
-    const int moved = g_hit_moment.moved(player, offset);
+    const int sooner = sooner_ms(audio::output_mode(), audio::options().buffer);
+    const int moved = g_hit_moment.moved(player, offset, sooner);
     if (moved == offset) return;
     jvm::log("player: sound: the song's hits are judged %d ms behind its clock (%d as the game and its options have it): its sound comes %d ms sooner",
-             -moved, -offset, kSooner);
+             -moved, -offset, sooner);
     offset = moved;
 }
 

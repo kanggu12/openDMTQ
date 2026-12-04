@@ -372,6 +372,8 @@ std::atomic<double> g_hurry{0};
 // When a song's music was last said to play (song_plays), and how late the output is (output_late_ms), once each period.
 std::atomic<std::chrono::steady_clock::time_point> g_song{std::chrono::steady_clock::time_point{}};
 std::atomic<double> g_late{0};
+// How the output has the device (output_mode), once each period: the outputs' names for it are literals.
+std::atomic<const char*> g_mode{"none"};
 }  // namespace
 
 void set_mix_tap(MixTap tap) { g_tap.store(tap, std::memory_order_release); }
@@ -381,6 +383,8 @@ void set_hurry(double part) { g_hurry.store(std::clamp(part, -0.01, 0.01), std::
 void song_plays() { g_song.store(std::chrono::steady_clock::now(), std::memory_order_relaxed); }
 
 double output_late_ms() { return g_late.load(std::memory_order_relaxed); }
+
+const char* output_mode() { return g_mode.load(std::memory_order_relaxed); }
 
 namespace {
 // The player's sound controls now (set_levels), from the settings at the start.
@@ -844,6 +848,7 @@ void Mixer::run() {
         quiet_ = silent ? quiet_ + 1 : 0;
         const double late = output_->late_ms();
         g_late.store(late, std::memory_order_relaxed);
+        g_mode.store(output_->mode(), std::memory_order_relaxed);
         if (late > 0 && quiet_ * period_ >= static_cast<std::uint64_t>(rate_) * kQuietMs / 1000 &&
             wrote - g_song.load(std::memory_order_relaxed) > std::chrono::seconds(1)) {
             output_->open_again();

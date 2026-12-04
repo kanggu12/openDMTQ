@@ -509,19 +509,28 @@ int main() {
     // The moment a hit counts best (hit_moment.h): moved once for each song, however often it is looked at, whatever the
     // options say, and again when the game sets it for the next song on the same object or for another.
     {
-        using player::kSooner;
+        using player::sooner_ms;
         player::HitMoment m;
+        const int low = sooner_ms("shared-low", 0);
         int offset = -100;
-        for (int i = 0; i < 100; ++i) offset = m.moved(0x1000, offset);
-        check(offset == -100 + kSooner, "a song's judged time is moved once, not once an update");
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x1000, offset, low);
+        check(offset == -100 + low, "a song's judged time is moved once, not once an update");
         // RESTART: the game sets its own again, on the same object.
         offset = -100;
-        for (int i = 0; i < 100; ++i) offset = m.moved(0x1000, offset);
-        check(offset == -100 + kSooner, "and again when the game sets it again for a restart");
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x1000, offset, low);
+        check(offset == -100 + low, "and again when the game sets it again for a restart");
         // Another song, with the options changed to 40 ms less.
         offset = -60;
-        for (int i = 0; i < 100; ++i) offset = m.moved(0x2000, offset);
-        check(offset == -60 + kSooner, "what the person set in the game's options is kept, moved by as much");
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x2000, offset, low);
+        check(offset == -60 + low, "what the person set in the game's options is kept, moved by as much");
+        // The device lost and had in another way in the middle of a song: the moment stays what the person plays to.
+        for (int i = 0; i < 100; ++i) offset = m.moved(0x2000, offset, sooner_ms("shared", 1));
+        check(offset == -60 + low, "a song goes on with the moment it began with when the output is had in another way");
+        // Each way of having the device has its own: one number for all would put a calibration off in some of them. A low
+        // buffer on a device without a shorter period is had as the normal one is.
+        check(sooner_ms("shared", 0) == sooner_ms("shared", 1) && sooner_ms("shared", 1) != low &&
+                  sooner_ms("shared", 2) != sooner_ms("shared", 1) && sooner_ms("exclusive", 1) == low,
+              "the moment moves by what the sound gained in the way the device is had");
     }
 
     // A song's music held to its clock (music_follow.h): a game of 60 frames a second, whose music goes on 220 frames at a

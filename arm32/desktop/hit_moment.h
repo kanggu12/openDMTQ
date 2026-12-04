@@ -5,12 +5,22 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace player {
 
-// By how much the player's sound comes sooner since the game's OpenAL is asked for short blocks (openal_rate.h), in
-// milliseconds: in the middle of many sounds, from the game's call to the sound card's output by its own clock.
-constexpr int kSooner = 30;
+// By how much a song's music comes sooner than it did up to 0.13.0, in milliseconds, for the way the output has the device
+// (Output::mode) and the buffer chosen (Options::buffer): since the game's OpenAL is asked for short blocks
+// (openal_rate.h) and the mixer waits for room. Each is the middle of several songs' starts on a real Windows, at the
+// sound card's output by its own clock; a calibration was made with one of these, so one number for all would be off.
+// To five milliseconds: one start of a song differs from the next by that much.
+constexpr int kSoonerLow = 20, kSoonerNormal = 45, kSoonerSafe = 30;
+constexpr int sooner_ms(std::string_view mode, int buffer) {
+    if (mode == "shared-low") return kSoonerLow;
+    if (mode == "shared") return buffer >= 2 ? kSoonerSafe : kSoonerNormal;
+    // The device alone: the same short blocks, and no measurement of its own.
+    return kSoonerLow;
+}
 
 // The offset the game judges with, a score player's own field, which it sets once for a song from its options: moved once
 // for each time the game sets it.
@@ -18,10 +28,10 @@ class HitMoment {
 public:
     // The score player's object, its offset now (0 or less for sound that comes late): what it should be. One that is as it
     // was left here is moved already.
-    int moved(std::uint32_t player, int offset) {
+    int moved(std::uint32_t player, int offset, int sooner) {
         if (player == player_ && offset == left_) return offset;
         player_ = player;
-        left_ = offset + kSooner;
+        left_ = offset + sooner;
         return left_;
     }
 

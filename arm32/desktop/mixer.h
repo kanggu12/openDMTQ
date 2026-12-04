@@ -361,6 +361,8 @@ void set_hurry(double part);
 void song_plays();
 // By how many milliseconds all sound comes later than it did since a moment the computer was too busy in (Output::late_ms).
 double output_late_ms();
+// How the output has the device now (Output::mode), "none" before there is one.
+const char* output_mode();
 
 // The calling thread is one the sound waits for (the game's OpenAL's): the system runs it ahead of the others, as a phone
 // runs its audio threads. Once a thread; nothing where the system has no such thing.
