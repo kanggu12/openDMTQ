@@ -210,6 +210,20 @@ class Everyone:
         return out
 
 
+def closed(con, known, locks, quests, done=(), ever=False):
+    """What is closed for good for players who begin here (quest_rules.closed_for_good()), {(kind, target): its lock}: with these locks
+    ({(kind, target): lock}) and quests ({id: quest}) and what the mails give. done: the ids of quests taken as done. ever: not as it stands
+    now, but as it goes on: a lock with an end closes nothing for good, one that is to begin has begun, and a mail to come is there."""
+    now, until = int(time.time()), conditions.book()["rules"]["date"]["max"]
+    if ever:
+        locks = {one: {**lock, "from_at": None} for one, lock in locks.items() if lock["until_at"] is None}
+    if not locks:
+        return {}
+    given = {(gift.get("type"), gift.get("value")) for gift in (load(r[0], {}) for r in con.execute(
+        "SELECT gift FROM Mail WHERE withdrawn_at IS NULL AND show_at <= ? AND (until_at IS NULL OR until_at > ?)", (until if ever else now, now)).fetchall())}
+    return quest_rules.closed_for_good(locks, quests, known.charts, known.fits, given, now, game.settings(con)["start_level"], done)
+
+
 # The words for each thing that can be wrong with a rule, a goal or a gift (conditions.BadRule's code).
 BAD = {"type": "goals.bad_type", "not_for": "goals.bad_not_for", "rules": "goals.bad_rules", "many": "goals.bad_many", "level": "goals.bad_level_value",
        "max": "goals.bad_price", "q": "goals.bad_price", "plays": "goals.bad_plays", "quest": "goals.bad_quest_gone", "quest_gone": "goals.bad_quest_gone",

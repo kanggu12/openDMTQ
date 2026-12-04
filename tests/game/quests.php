@@ -5,14 +5,14 @@
  * whose turn it is, which quest a player has, what a play counts for, and the goals' words. tests/game/protocol.sh runs this
  * inside the throwaway server.
  *
- * Usage: php tests/game/quests.php <the cases' file>      (exit status 0 when every check passed)
+ * Usage: php tests/game/quests.php <the cases' file> [<made-up servers' file>]      (exit status 0 when every check passed)
  */
 
 $app = getenv('OPENDMTQ_APP') ?: '/opt/opendmtq';
 require_once "$app/game/src/quest_rules.php";
 require_once "$app/game/src/achievement.php";
 
-// One line per check that fails, and one for all that passed: there are over a hundred.
+// One line per check that fails, and one for all that passed: there are hundreds.
 $failures = 0;
 $passed = 0;
 function check(string $name, mixed $got, mixed $want): void
@@ -55,12 +55,26 @@ $fits = odq_chart_fits($book['names']['charts'], array_fill_keys($book['hidden']
 foreach ($book['sound'] as $case) {
     check('can be done: ' . $case['about'], odq_quest_sound(['goals' => $case['goals']], $book['names']['charts'], $fits), $case['sound']);
 }
-foreach ($book['shut'] as $case) {
+/* A server's locks, quests and mails: what is closed for good there, and the quests that can be done beside it. $charts and $fits: its songs. */
+function closed(string $about, array $case, array $charts, array $fits, int $now): void
+{
     $locks = array_combine(array_map(static fn (array $lock): string => "$lock[kind]:$lock[target]", $case['locks']), $case['locks']);
     $quests = array_column($case['quests'], null, 'id');
-    $shut = odq_shut($locks, $quests, $book['names']['charts'], $fits, array_fill_keys($case['given'], true), $book['now']);
-    check('nobody can open: ' . $case['about'], array_keys(array_filter($quests, static fn (array $quest): bool => $quest['on']
-        && odq_quest_sound($quest, $book['names']['charts'], $fits, $shut))), $case['can']);
+    $closed = odq_closed_for_good($locks, $quests, $charts, $fits, array_fill_keys($case['given'], true), $now, $case['level'] ?? 1, array_fill_keys($case['done'] ?? [], true));
+    $names = array_keys($closed);
+    sort($names);
+    check("closed for good: $about", $names, $case['closed'] ?? $names);
+    $shut = odq_shut($closed, $charts);
+    check("can be done: $about", array_keys(array_filter($quests, static fn (array $quest): bool => $quest['on'] && odq_quest_sound($quest, $charts, $fits, $shut))), $case['can']);
+}
+foreach ($book['shut'] as $case) {
+    closed($case['about'], $case, $book['names']['charts'], $fits, $book['now']);
+}
+// Made-up servers, each with what a player who begins anew there never opened, doing all that was open to them (tools/tests/made_servers.py).
+$made = isset($argv[2]) ? json_decode((string)file_get_contents($argv[2]), true) : [];
+check('the made-up servers can be read', is_array($made) && (!isset($argv[2]) || count($made) > 0), true);
+foreach ($made ?: [] as $n => $server) {
+    closed("made-up server $n", $server, $server['charts'], odq_chart_fits($server['charts'], array_fill_keys($server['hidden'], true)), $server['now']);
 }
 foreach ($book['detail'] as $case) {
     check('the detail: ' . $case['about'], odq_quest_detail($case['goals'], $case['dates'], $case['text']), $case['shown']);

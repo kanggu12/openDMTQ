@@ -302,6 +302,11 @@ The rules and every sentence about them, in both languages, are in one file (`se
 Both work out the same from what they are handed alone, and are tested with the same cases (`tests/game/conditions.json`,
 `tests/game/quests.json`).
 
+What can never be opened by playing is worked out by both too (`odq_closed_for_good()`, `closed_for_good()`): what is open to a
+player who begins anew lets in what asks for it, a thing at a time, until nothing more comes in. A quest whose goals need what is
+left stands aside in its line, and the admin pages keep no lock that would leave more. The tests compare both with a made-up player
+who does everything that is open, on made-up servers (`tools/tests/made_servers.py`).
+
 The client has no words of its own for any of this, and its screens for it were the official server's: its patch makes it read them
 from the server (`tools/opendmtq_tools/goal_edits.py`). They come as settings with a number for a name, beside the game's own ones:
 for each lock what its jacket, its popup and its price say to this player, and which buttons the menu has. Such an app asks with

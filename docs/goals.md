@@ -63,8 +63,8 @@ level to level. The licences start above the level new players start at. A line 
 owner's changes to its quests, those that were off or deleted, and when the next one comes. The day and the hour are the place's,
 whichever line is on.
 
-A quest that this server's songs cannot finish, or whose song nobody can open, stands aside, and the next one is there. One that
-asks for a song only the quest itself opens is refused.
+A quest that this server's songs cannot finish, or whose song no player who begins anew could ever open, stands aside, and the next
+one is there. One that asks for a song only the quest itself opens is refused.
 
 ## Mails
 

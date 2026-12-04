@@ -8,6 +8,7 @@ import time
 import unittest
 
 from opendmtq_tools import conditions, quest_rules
+from tests import made_servers
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -79,15 +80,29 @@ class Rules(unittest.TestCase):
             with self.subTest(case["about"]):
                 self.assertIs(quest_rules.sound({"goals": case["goals"]}, self.names["charts"], fits), case["sound"])
 
-    def test_what_nobody_can_open(self):
-        """A quest whose song nobody can open stands aside: closed for good, or opened by the quest itself alone."""
-        fits = quest_rules.chart_fits(self.names["charts"], set(self.book["hidden"]))
+    def test_what_is_closed_for_good(self):
+        """What a player who begins anew can never open, and the quests that stand aside for it."""
+        charts = self.names["charts"]
+        fits = quest_rules.chart_fits(charts, set(self.book["hidden"]))
         for case in self.book["shut"]:
             with self.subTest(case["about"]):
                 given = {(kind, int(number)) for kind, number in (name.split(":") for name in case["given"])}
-                found = quest_rules.shut_songs({(lock["kind"], lock["target"]): lock for lock in case["locks"]}, {q["id"]: q for q in case["quests"]},
-                                               self.names["charts"], fits, given, self.book["now"])
-                self.assertEqual([q["id"] for q in case["quests"] if q["on"] and quest_rules.sound(q, self.names["charts"], fits, found)], case["can"])
+                closed = quest_rules.closed_for_good({(lock["kind"], lock["target"]): lock for lock in case["locks"]}, {q["id"]: q for q in case["quests"]},
+                                                     charts, fits, given, self.book["now"], case.get("level", 1), case.get("done", ()))
+                if "closed" in case:
+                    self.assertEqual(sorted(f"{kind}:{number}" for kind, number in closed), case["closed"])
+                shut = quest_rules.shut_songs(closed, charts)
+                self.assertEqual([q["id"] for q in case["quests"] if q["on"] and quest_rules.sound(q, charts, fits, shut)], case["can"])
+
+    def test_what_a_player_who_does_everything_never_opens(self):
+        """On made-up servers, small ones of rings and whole ones: what is closed for good is what such a player has not open in the end."""
+        some = 0
+        for n, server in enumerate(made_servers.servers(500, 1)):
+            closed, never = made_servers.rules_say(server)[0], made_servers.played(server)
+            self.assertEqual(closed, never, f"server {n}")
+            some += 0 < len(closed) < len(server["locks"])
+        # Of every kind: not all open, not all closed.
+        self.assertGreater(some, 100)
 
     def test_lines(self):
         """The quest a player has in a place."""

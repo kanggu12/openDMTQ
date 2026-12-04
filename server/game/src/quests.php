@@ -31,15 +31,16 @@ function odq_quests(): array
     });
 }
 
-/* The songs with something nobody can open now (odq_shut()): none without a lock or a quest. */
+/* The songs with something that is closed for good (odq_shut()): none without a lock or a quest. */
 function odq_quests_shut(): array
 {
     if (!odq_locks() || !odq_quests()) {
         return [];
     }
     ['charts' => $charts, 'fits' => $fits] = odq_song_index();
-    // What a mail gives as well is asked only where something is shut without it.
-    return odq_shut(odq_locks(), odq_quests(), $charts, $fits, [], time()) ? odq_shut(odq_locks(), odq_quests(), $charts, $fits, odq_mails_give(), time()) : [];
+    $closed = static fn (array $given): array => odq_closed_for_good(odq_locks(), odq_quests(), $charts, $fits, $given, time(), odq_game_settings()['start_level']);
+    // What a mail gives as well is asked only where something is closed without it.
+    return odq_shut($closed([]) ? $closed(odq_mails_give()) : [], $charts);
 }
 
 /*

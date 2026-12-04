@@ -105,7 +105,13 @@ docker exec -i "$NAME" php -- /data/dmtq.db3 http://127.0.0.1:8080 < "$ROOT/test
 # cases the admin pages' are tested with too: put into the server's own temporary folder, as it carries no tests.
 for rules in conditions quests; do
   docker exec -i "$NAME" sh -c "cat > /tmp/$rules.json" < "$ROOT/tests/game/$rules.json"
-  docker exec -i "$NAME" php -- "/tmp/$rules.json" < "$ROOT/tests/game/$rules.php" || failed=1
+  # The quests' rules also on servers made up with every kind of lock, against a player who does all that is open to them.
+  made=
+  if [ "$rules" = quests ]; then
+    made=/tmp/made.json
+    PYTHONPATH="$ROOT/tools" PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tools/tests/made_servers.py" 500 1 | docker exec -i "$NAME" sh -c "cat > $made" || failed=1
+  fi
+  docker exec -i "$NAME" php -- "/tmp/$rules.json" $made < "$ROOT/tests/game/$rules.php" || failed=1
 done
 # Locks, quests and mails as a game meets them (tests/game/goals.php): what is closed to a player, bought, opened by a play, counted
 # and given, inside the running server, on its database and at its own address, with the catalog written above.

@@ -109,69 +109,146 @@ def chart_fits(charts, hidden=()):
     return {kind: len(of) for kind, of in songs.items()}
 
 
+def goal_kind(goal):
+    """The kind of chart a goal or a rule asks for, (song, line, difficulty, stars and more): None for any song, line or difficulty."""
+    return goal.get("song"), goal.get("line"), goal.get("signature"), goal.get("stars") or 0
+
+
+def fits_of(kind, fits):
+    """How many songs the server has for a kind that names none, by chart_fits()."""
+    return fits.get(":".join("" if part is None else str(part) for part in kind[1:]), 0)
+
+
+def kind_in(kind, charts):
+    """Whether one of these charts is of a kind."""
+    song, line, signature, stars = kind
+    return any((song is None or c[0] == song) and (line is None or c[1] == line) and (signature is None or c[2] == signature) and c[3] >= stars for c in charts.values())
+
+
+def kind_songs(kind, charts, fits, shut):
+    """How many songs the server has with a chart of a kind that is not shut. shut: the songs with something closed (shut_songs())."""
+    song = kind[0]
+    if song is not None:
+        return int(f"song:{song}" in fits and kind_in(kind, shut[song]["left"] if song in shut else charts))
+    # Without the songs whose charts of that kind are all among what is closed.
+    return fits_of(kind, fits) - sum(f"song:{one}" in fits and kind_in(kind, of["all"]) and not kind_in(kind, of["left"]) for one, of in shut.items())
+
+
+def goal_needs(goal):
+    """How many songs of its kind a goal needs: one, however often it is to be played, or as many as it counts once each."""
+    return max(1, goal.get("count", 1)) if goal.get("different") and goal.get("song") is None else 1
+
+
 def goal_possible(goal, charts, fits, shut=None):
     """Whether the server has the songs a goal asks for: none of a kind it names, and nobody could ever reach it. shut: the songs with
-    something nobody can open (shut_songs())."""
-    asked, best, shut = {**goal, "what": "play"}, (0, "S", 0, 0, True, True), shut or {}
-
-    def some(of):
-        # Any of those charts that is of the kind asked.
-        return any(play_meets(asked, best, chart) for chart in of)
-    if goal.get("song") is not None:
-        return f"song:{goal['song']}" in fits and some(shut[goal["song"]]["left"] if goal["song"] in shut else charts.values())
-    part = [goal.get("line"), goal.get("signature"), goal.get("stars") or 0]
-    songs = fits.get(":".join("" if one is None else str(one) for one in part), 0)
-    # Without the songs whose charts of that kind are all among what nobody can open.
-    songs -= sum(f"song:{song}" in fits and some(of["all"]) and not some(of["left"]) for song, of in shut.items())
-    return songs >= (max(1, goal.get("count", 1)) if goal.get("different") else 1)
+    something that is closed for good (shut_songs())."""
+    kind, need, shut = goal_kind(goal), goal_needs(goal), shut or {}
+    songs = fits_of(kind, fits)
+    # Enough whatever is shut, or too few without it: no chart is looked at.
+    if kind[0] is None and (songs < need or songs - len(shut) >= need):
+        return songs >= need
+    return kind_songs(kind, charts, fits, shut) >= need
 
 
-def shut_songs(locks, quests, charts, fits, given, now):
-    """The songs with something nobody can open now, {song: {all: its charts, left: those that are not so}}: closed by a lock none of whose
-    rules can ever hold, and given by nothing. A rule or a gift of a quest is a way only where the quest can be done, so one that asks for
-    the very song it alone opens shuts it. locks: {(kind, target): lock}; quests: every quest, {id: quest}; given: the {(kind, target)} a
-    mail that is there gives. Worked out from nothing that can be done: each quest found to be so may open the song of another."""
-    tight = {}
-    for one, lock in locks.items():
-        rules = lock["rules"] or [{"type": "nobody"}]
-        # The kinds of rule that can be no way; any other may hold some day.
-        hard = [rule.get("type") in ("nobody", "given", "quest") for rule in rules]
-        if one[0] != "item" and (any(hard) if lock["mode"] == "all" else all(hard)) and one not in given and is_time(lock, now):
-            tight[one] = {**lock, "rules": rules}
-    gives = {}
-    for number, quest in quests.items() if tight else ():
-        for gift in quest["gifts"]:
-            gives.setdefault((gift.get("type"), gift.get("value")), set()).add(number)
+def closed_for_good(locks, quests, charts, fits, given, now, level=1, done=()):
+    """What is closed for good: no player who begins anew ever opens it by playing, {(kind, target): its lock}. Worked out from what is open
+    to them at first, one thing after the other, until nothing more comes in. A thing comes in when a mail or a quest that can be done gives
+    it, or when as many of its rules as its lock asks for can hold: a price, a day and an achievement as they are; a level once there is a
+    song to play, or at once where players begin at it (level); a number of plays and a record once what is in has the songs for it; a quest
+    once its goals can be reached with what is in; "given" where no quest gives it, as the owner does then, by name or with a mail to come.
+    A lock that is over or has not begun closes nothing. locks: {(kind, target): lock}; quests: every quest, {id: quest}, one that is off as
+    well, as its turn may come again; given: the {(kind, target)} a mail that is there gives; done: the ids of quests taken as done."""
+    closed = {one: lock for one, lock in locks.items() if one not in given and is_time(lock, now)}
+    if not closed:
+        return {}
+    shut = shut_songs(closed, charts)
+    # Each song's charts: what names a song looks at no other.
+    of = {}
+    for number, chart in charts.items():
+        of.setdefault(chart[0], {})[number] = chart
+    # Of each thing (kind, target) and each quest (its id) that is not in yet, how much is missing for it. Who waits for a quest; who waits for
+    # so many songs of a kind, and how many songs of each kind that is waited for are in. What is to come in next.
+    missing, after, wait, have, following = {}, {}, {}, {}, []
 
-    def way(rule, by):
-        # With no quest that gives it, the owner does, by name or with a mail to come.
-        kind = rule.get("type")
-        return not by if kind == "given" else rule.get("value") in can if kind == "quest" else kind != "nobody"
-    # One that is off was on for some, and its turn may come again.
-    can = {number for number, quest in quests.items() if not quest["on"]}
-    while True:
-        closed = set()
-        for one, lock in tight.items():
-            by = gives.get(one, set())
-            if not by & can and not (all if lock["mode"] == "all" else any)(way(rule, by) for rule in lock["rules"]):
-                closed.add(one)
-        if not closed:
-            return {}
-        songs = {target if kind == "song" else charts.get(target, (0,))[0]: {"all": [], "left": []} for kind, target in closed}
-        for number, chart in charts.items():
-            if chart[0] in songs:
-                songs[chart[0]]["all"].append(chart)
-                if ("song", chart[0]) not in closed and ("chart", number) not in closed:
-                    songs[chart[0]]["left"].append(chart)
-        more = {number for number, quest in quests.items() if number not in can and sound(quest, charts, fits, songs)}
-        can |= more
-        if not more:
-            return songs
+    def asks(who, goal):
+        """Whether what a goal asks for is in; where it can come in later, whoever asks waits for it."""
+        kind, need = goal_kind(goal), goal_needs(goal)
+        there = fits_of(kind, fits) if kind[0] is None else kind_songs(kind, of.get(kind[0], {}), fits, {})
+        # So many that the closed ones are not needed: nothing is counted.
+        if kind[0] is None and there - len(shut) >= need:
+            return True
+        now_in = have[kind] if kind in have else kind_songs(kind, charts if kind[0] is None else of.get(kind[0], {}), fits, shut)
+        if now_in < need <= there:
+            have[kind] = now_in
+            wait.setdefault((kind, need), []).append(who)
+        return now_in >= need
+    # The quests that are a way to something of it: what each gives, and what waits for it.
+    gives = {number: {one for one in ((gift.get("type"), gift.get("value")) for gift in quest["gifts"]) if one in closed} for number, quest in quests.items()}
+    given_by_one = set().union(*gives.values())
+    for one, lock in closed.items():
+        held = 0
+        for rule in lock["rules"]:
+            kind, value = rule.get("type"), rule.get("value", 0)
+            if kind == "quest":
+                held += value in done
+                after.setdefault(value, []).append(one)
+            elif kind == "level":
+                held += value <= level or asks(one, {})
+            elif kind == "plays":
+                held += asks(one, {"song": rule.get("song")})
+            elif kind == "record":
+                held += asks(one, {**rule, "different": 1})
+            else:
+                held += one not in given_by_one if kind == "given" else kind != "nobody"
+        # All of its rules, or any one; a lock without a rule opens for nobody.
+        missing[one] = max(1, len(lock["rules"])) - held if lock["mode"] == "all" or not lock["rules"] else int(not held)
+        if not missing[one]:
+            following.append(one)
+    for number in {number for number, things in gives.items() if things} | (after.keys() & quests.keys()):
+        if number not in done and not sound(quests[number], charts, fits):
+            continue
+        missing[number] = 0 if number in done else sum(not asks(number, goal) for goal in quests[number]["goals"])
+        if not missing[number]:
+            following.append(number)
+    while following:
+        who, less = following.pop(), []
+        if not isinstance(who, tuple):
+            # A quest can be done: what it gives is in, and those that ask for it have one rule less to go; of those taken as done that is counted.
+            following += gives.get(who, ())
+            less = after.get(who, []) if who not in done else []
+        elif who in closed:
+            kind, target = who
+            del closed[who]
+            song = target if kind == "song" else charts.get(target, (0,))[0]
+            if kind != "item" and ("song", song) not in closed and f"song:{song}" in fits:
+                # The charts that can be played now, and the kinds this song had none of before them.
+                new = {n: charts[n] for n in (of[song] if kind == "song" else (target,)) if ("chart", n) not in closed}
+                for asked in have:
+                    if asked[0] in (None, song) and kind_in(asked, new) and not kind_in(asked, shut[song]["left"]):
+                        have[asked] += 1
+                        less += wait.get((asked, have[asked]), ())
+                shut[song]["left"].update(new)
+        for one in less:
+            missing[one] -= 1
+            if not missing[one]:
+                following.append(one)
+    return closed
+
+
+def shut_songs(closed, charts):
+    """The songs with something closed, {song: {all: its charts, left: those that are not so}}, by what is closed, (kind, target)."""
+    songs = {target if kind == "song" else charts.get(target, (0,))[0]: {"all": {}, "left": {}} for kind, target in closed if kind != "item"}
+    for number, chart in charts.items() if songs else ():
+        if chart[0] in songs:
+            songs[chart[0]]["all"][number] = chart
+            if ("song", chart[0]) not in closed and ("chart", number) not in closed:
+                songs[chart[0]]["left"][number] = chart
+    return songs
 
 
 def sound(quest, charts, fits, shut=None):
     """Whether a quest can be shown and done: one to five goals, each of a kind this version knows and possible with the server's
-    songs, but for those nobody can open (shut). Any other stands aside in its line, which goes on without it: the game ends at a quest
+    songs, but for those closed for good (shut). Any other stands aside in its line, which goes on without it: the game ends at a quest
     of more goals or of none, and a line whose next quest nobody can do would end there for everyone."""
     asks, goals = book()["goal"], quest["goals"]
     return (isinstance(goals, list) and 1 <= len(goals) <= asks["most"]
