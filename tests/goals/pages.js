@@ -677,6 +677,7 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
       await at('/server');
       await press('#season .btn-danger');
       await says('a new season says how many players go', '#ask[open]', en() ? '16 players' : '플레이어 16명');
+      await says('and asks for its own name to be typed', '#ask[open] .ask-type', en() ? 'new season' : '새 시즌');
       check(`${tag} its key waits for the word`, await page.$eval('#ask [value=yes]', b => b.disabled));
       await measure('a new season, asked');
       await shot('season');

@@ -1682,7 +1682,7 @@ class DeleteAndRepairTest(unittest.TestCase):
         self.assertIn('name="part" value="database"', season)
         self.assertNotIn('id="part-database"', page)
         self.assertRegex(season, f"Start a new season\\? {players} players? and [\\d,]+ plays? go\\.")
-        self.inst.client.post("/opendmtq/admin/server/data", data={"csrf": self.csrf, "part": "database", "backup": "yes", "confirm": "delete"})
+        self.inst.client.post("/opendmtq/admin/server/data", data={"csrf": self.csrf, "part": "database", "backup": "yes", "confirm": "New  season"})
         job = self.wait(list(admin.jobs._jobs)[-1])
         self.assertEqual([words for _, words in job["said"]][1:], ["The new season has begun.", "Still here: 2 locks, 1 chart price."])
 

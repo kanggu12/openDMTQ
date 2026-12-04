@@ -1007,6 +1007,8 @@ def CASES():
         C("server_data_get", "GET", "/server/data", 401, "bad_token", token="odq_000000000000_" + "a" * 43),
         C("server_data_delete", "POST", "/server/data/delete", 202, json={"parts": ["logs"], "backup": False, "confirm": "delete"}),
         C("server_data_delete", "POST", "/server/data/delete", 400, "not_confirmed", json={"parts": ["logs"], "confirm": "yes"}),
+        # A new season's own word is for the database alone.
+        C("server_data_delete", "POST", "/server/data/delete", 400, "not_confirmed", json={"parts": ["database", "logs"], "confirm": "new season"}),
         C("server_data_delete", "POST", "/server/data/delete", 400, "no_parts", json={"parts": ["everything"], "confirm": "delete"}),
         # A part this server cannot delete here, which the page offers no box for, is refused as an unknown one is.
         C("server_data_delete", "POST", "/server/data/delete", 400, "no_parts", json={"parts": ["logs", "game"], "confirm": "delete"},

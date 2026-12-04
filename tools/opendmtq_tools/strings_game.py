@@ -582,7 +582,7 @@ STRINGS = {
         "goals.mail_toast": "게임 화면 위에 도착 알리기",
         "goals.mail_send": "보내기",
         "goals.mail_cancel": "보내지 않기",
-        "goals.mail_cancel_ask": "이 우편의 예약을 취소할까요? 목록에는 남습니다.",
+        "goals.mail_cancel_ask": "이 우편을 보내지 않을까요? 목록에는 남습니다.",
         "goals.mail_back": "안 읽은 {n}명에게서 거두기",
         "goals.mail_back.one": "안 읽은 1명에게서 거두기",
         "goals.mail_back_ask": "이 우편을 거둘까요? 아직 안 읽은 플레이어가 {n}명입니다.",

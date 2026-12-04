@@ -26,6 +26,8 @@ from .core import DB_ERRORS, Refused, app, BASE, changed, db, t, tp
 
 # The words a deletion and a removal must be confirmed with, typed: either language's word does it, whatever the page's.
 CONFIRM_DELETE = ("delete", "삭제")
+# And the one for a new season, which its question names: the database alone.
+CONFIRM_SEASON = ("new season", "새 시즌")
 CONFIRM_REMOVE = ("uninstall", "제거")
 
 # The page's words for each install, each part of the data (its name and what it holds), each thing a removal takes away,
@@ -667,12 +669,13 @@ def season_kept():
 
 def start_delete(parts, make_backup, confirm):
     """Starts deleting these parts of the server's data as a job (a backup first when make_backup, kept whatever else
-    goes). confirm: the word typed to say yes (CONFIRM_DELETE). Returns the job's id."""
+    goes). confirm: the word typed to say yes (CONFIRM_DELETE; CONFIRM_SEASON too for the database alone). Returns the job's id."""
     parts = [p for p in server_data.PARTS if p in set(parts or ())]
     if not parts:
         raise Refused(400, "no_parts", t("data.none_chosen"))
-    if (confirm or "").strip().lower() not in CONFIRM_DELETE:
-        raise Refused(400, "not_confirmed", t("server.type_to_confirm", word=tp("data.delete_word")))
+    season = parts == ["database"]
+    if " ".join((confirm or "").lower().split()) not in CONFIRM_DELETE + (CONFIRM_SEASON if season else ()):
+        raise Refused(400, "not_confirmed", t("server.type_to_confirm", word=tp("season.word" if season else "data.delete_word")))
     # Not while an import or a build works with the same folders.
     why = setup.busy()
     if why:
