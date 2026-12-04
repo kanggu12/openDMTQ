@@ -849,8 +849,13 @@ The game's songs are made as loud as they go, and the notes' sounds come on top:
 times in a song (394 to 1,830 samples a minute and a half in the songs measured, 5 dB over at the most). The game's own
 OpenAL cuts that off at 16 bits, a buzz 16 dB under the sound. On the PC it hands the player its sum whole, as 32-bit
 floats, and the mixer turns it down around each peak, with no delay of its own (`Limiter` in `sound_mix.h`): the same peak
-leaves 57 dB between the sound and its distortion, and sound that stays within full scale passes bit for bit. The game's sounds of another rate than 44.1 kHz (the menus' music, the notes' sounds of some older
-songs) go through OpenAL's cubic filter in place of its linear one, about 5 dB closer to the sound as it was made.
+leaves 57 dB between the sound and its distortion, and sound that stays within full scale passes bit for bit.
+
+The game's sounds of another rate than its OpenAL's 44.1 kHz are the menus' music and the notes' sounds of some older songs,
+at 22.05 and 32 kHz. The music goes through OpenAL's cubic filter in place of its linear one. The notes' sounds the player
+brings to 44.1 kHz through its own filter once, when the game loads them (`at_rate` in `mixer.h`): an
+8 kHz tone in a sound of 22.05 kHz comes out alone, 85 dB over all else, where OpenAL at each play had it 17 dB over a fold
+of itself with its cubic filter, and 8 dB with the linear one a phone's has.
 
 ### The overlay
 

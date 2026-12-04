@@ -869,6 +869,38 @@ int main() {
         check(top_snr >= 80, what);
     }
 
+    // A whole sound of the game's at another rate than its OpenAL mixes at, brought to it: an older song's key sounds.
+    {
+        const auto tone16 = [](double freq, int rate, std::size_t frames, int channels, double amplitude) {
+            std::vector<std::int16_t> v(frames * static_cast<std::size_t>(channels));
+            for (std::size_t n = 0; n < frames; ++n) {
+                for (int c = 0; c < channels; ++c) v[n * static_cast<std::size_t>(channels) + static_cast<std::size_t>(c)] = static_cast<std::int16_t>(std::lrint(32767 * amplitude * std::sin(2 * kPi * freq * static_cast<double>(n) / rate)));
+            }
+            return v;
+        };
+        const auto floats = [](const std::vector<std::int16_t>& v, int channels) {
+            std::vector<float> f;
+            for (std::size_t i = 0; i < v.size(); i += static_cast<std::size_t>(channels)) f.insert(f.end(), {static_cast<float>(v[i]) / 32768.0f, static_cast<float>(v[i + static_cast<std::size_t>(channels) - 1]) / 32768.0f});
+            return f;
+        };
+        const std::vector<std::int16_t> low = at_rate(tone16(8000, 22050, 22050, 1, 0.5).data(), 22050, 1, 22050, 44100);
+        const double low_snr = snr_db(floats(low, 1), 8000, 44100, 0.5);
+        std::snprintf(what, sizeof what, "a sound at 22050 Hz brought to 44100 Hz: %zu frames of a second (want 44100), an 8 kHz tone in it %.1f dB above the rest (want 80)", low.size(), low_snr);
+        check(low.size() == 44100 && low_snr >= 80, what);
+        const std::vector<std::int16_t> mid = at_rate(tone16(12000, 32000, 32000, 2, 0.5).data(), 32000, 2, 32000, 44100);
+        const double mid_snr = snr_db(floats(mid, 2), 12000, 44100, 0.5);
+        std::snprintf(what, sizeof what, "a stereo sound at 32000 Hz brought to 44100 Hz: %zu frames of a second (want 44100), a 12 kHz tone in it %.1f dB above the rest (want 80)", mid.size() / 2, mid_snr);
+        check(mid.size() == 44100 * 2 && mid_snr >= 80, what);
+        // Full scale both ways, a square: its edges ring over full scale, and stay at it. A sound of one frame is two.
+        std::vector<std::int16_t> square(2205);
+        for (std::size_t i = 0; i < square.size(); ++i) square[i] = i / 50 % 2 ? 32767 : -32768;
+        const std::vector<std::int16_t> loud = at_rate(square.data(), square.size(), 1, 22050, 44100);
+        bool turned = false;
+        // In the middle of each half a sample on the other side would be one that went round.
+        for (std::size_t i = 0; i < loud.size(); ++i) turned = turned || (i % 100 > 10 && i % 100 < 90 && (loud[i] > 0) != (i / 100 % 2 == 1));
+        check(!turned && at_rate(square.data(), 1, 1, 22050, 44100).size() == 2, "a sound at full scale brought to another rate stays within it, and one of a single frame is two");
+    }
+
     std::printf("%d checks\n", g_checks);
     if (g_failures == 0) std::printf("ALL CHECKS PASSED\n");
     return g_failures == 0 ? 0 : 1;

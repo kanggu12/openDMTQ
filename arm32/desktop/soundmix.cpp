@@ -38,10 +38,11 @@ constexpr std::uint32_t kNumber = arm32::kReentrantBase + 0x7100;
 
 // OpenAL's names for what is asked and said (al.h).
 constexpr std::uint32_t kAlGain = 0x100A, kAlSourceType = 0x1027, kAlStreaming = 0x1029;
+constexpr std::uint32_t kAlMono16 = 0x1101, kAlStereo16 = 0x1103;
 
 // The calls taken over, in the stubs' order, and the one only called.
-enum Call { kSourcef, kSourcePlay, kSourcePlayv, kDeleteSources, kCallCount };
-const char* const kNames[kCallCount] = {"alSourcef", "alSourcePlay", "alSourcePlayv", "alDeleteSources"};
+enum Call { kSourcef, kSourcePlay, kSourcePlayv, kDeleteSources, kBufferData, kCallCount };
+const char* const kNames[kCallCount] = {"alSourcef", "alSourcePlay", "alSourcePlayv", "alDeleteSources", "alBufferData"};
 // OpenAL's own code for each, and its alGetSourcei and alGetSourcef, which say a source's kind and its place.
 gaddr g_original[kCallCount] = {};
 gaddr g_get_sourcei = 0, g_get_sourcef = 0;
@@ -68,7 +69,7 @@ thread_local std::uint32_t t_score_source = 0;
 std::mutex g_lock;
 std::unordered_map<std::uint32_t, Source> g_sources;
 // For the stats: the gains the game set, and the plays of each kind.
-std::atomic<std::uint64_t> g_gains{0}, g_music_plays{0}, g_effect_plays{0}, g_score_plays{0};
+std::atomic<std::uint64_t> g_gains{0}, g_music_plays{0}, g_effect_plays{0}, g_score_plays{0}, g_brought{0};
 // The source a song's music plays on (follow_music): 0 while none does.
 std::atomic<std::uint32_t> g_follow_source{0};
 
@@ -169,7 +170,35 @@ std::uint64_t on_delete(Thread& t) {
     return t.call(g_original[kDeleteSources], {n, list});
 }
 
-constexpr arm32::HostFn kHooks[kCallCount] = {&on_sourcef, &on_play, &on_playv, &on_delete};
+// alBufferData(buffer, format, data, size, rate): a sound at another rate than the one OpenAL mixes at (some older songs' key
+// sounds, at 22,050 and 32,000 Hz) is brought to it here, whole and once, by the player's resampler: OpenAL's own, at each
+// play, takes some of the top away and adds a fold of it above what the sound had. A second of sound takes 2.6 ms: one of
+// ten seconds and more (the menus' music) keeps OpenAL's, so that no screen waits for it, and so does a game that plays in
+// pieces (streaming sources), as a piece has no sound before and after it for the filter.
+std::uint64_t on_buffer_data(Thread& t) {
+    const std::uint32_t buffer = t.arg(0), format = t.arg(1), data = t.arg(2), size = t.arg(3), rate = t.arg(4);
+    const std::uint32_t channels = format == kAlMono16 ? 1 : format == kAlStereo16 ? 2 : 0;
+    const bool whole = channels && size >= channels * 2 && size % (channels * 2) == 0 && data && g().proc.mem.readable(data, size);
+    if (whole && rate != audio::kPhoneOpenAlRate && rate >= 8000 && rate <= 96000 && size / (channels * 2) < rate * 10 && !g_music_plays.load()) {
+        // Copied: guest memory's samples are read at any address.
+        std::vector<std::int16_t> sound(size / 2);
+        std::memcpy(sound.data(), g().proc.mem.host(data), size);
+        const std::vector<std::int16_t> made = audio::at_rate(sound.data(), sound.size() / channels, static_cast<int>(channels), static_cast<int>(rate),
+                                                              static_cast<int>(audio::kPhoneOpenAlRate));
+        const std::uint32_t bytes = static_cast<std::uint32_t>(made.size() * 2);
+        // OpenAL copies what it is given before it returns.
+        if (const gaddr copy = g().malloc(bytes)) {
+            std::memcpy(g().proc.mem.host(copy), made.data(), bytes);
+            const std::uint64_t r = t.call(g_original[kBufferData], {buffer, format, copy, bytes, audio::kPhoneOpenAlRate});
+            g().free(copy);
+            if (++g_brought == 1) jvm::log("player: sound: a sound of the game's at %u Hz brought to %u Hz by the player's filter, as the others like it", rate, audio::kPhoneOpenAlRate);
+            return r;
+        }
+    }
+    return t.call(g_original[kBufferData], {buffer, format, data, size, rate});
+}
+
+constexpr arm32::HostFn kHooks[kCallCount] = {&on_sourcef, &on_play, &on_playv, &on_delete, &on_buffer_data};
 
 // ---- the device the game's OpenAL plays through, and the rate it mixes at
 //
@@ -715,7 +744,7 @@ void soundmix_library_loaded(const std::string& name, gaddr handle) {
     g_music.store(audio::percent_gain(levels.music));
     g_effects.store(audio::percent_gain(levels.effects));
     g_in.store(true);
-    say("player: sound: the game's OpenAL is the player's to share out (alSourcef, alSourcePlay, alSourcePlayv and alDeleteSources by name): "
+    say("player: sound: the game's OpenAL is the player's to share out (alSourcef, alSourcePlay, alSourcePlayv, alDeleteSources and alBufferData by name): "
         "streaming sources are the music, the rest the effects");
 }
 

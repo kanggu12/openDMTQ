@@ -114,6 +114,41 @@ void Resampler::trim() {
     pos_ -= static_cast<double>(first);
 }
 
+std::vector<std::int16_t> at_rate(const std::int16_t* sound, std::size_t frames, int channels, int rate, int out_rate) {
+    Resampler resampler(rate, out_rate);
+    // As long as it was, its last part of a frame whole.
+    const std::size_t want = static_cast<std::size_t>((static_cast<std::uint64_t>(frames) * static_cast<std::uint64_t>(out_rate) + static_cast<std::uint64_t>(rate) - 1) / static_cast<std::uint64_t>(rate));
+    std::vector<std::int16_t> out;
+    out.reserve(want * static_cast<std::size_t>(channels));
+    std::vector<float> made(1024 * kChannels);
+    // The last frames need what comes after the sound: silence, as far as the filter reaches.
+    std::size_t at = 0;
+    const std::size_t end = frames + resampler.reach() + 1;
+    while (out.size() < want * static_cast<std::size_t>(channels)) {
+        const std::size_t n = resampler.run(made.data(), 1024, [&](float* dst, std::size_t max) {
+            const std::size_t got = std::min(max, end - at);
+            for (std::size_t i = 0; i < got; ++i, ++at) {
+                // One channel goes through as both.
+                for (int c = 0; c < kChannels; ++c) {
+                    const std::size_t from = at * static_cast<std::size_t>(channels) + static_cast<std::size_t>(std::min(c, channels - 1));
+                    dst[i * kChannels + static_cast<std::size_t>(c)] = at < frames ? static_cast<float>(sound[from]) / 32768.0f : 0.0f;
+                }
+            }
+            return got;
+        });
+        if (!n) break;
+        for (std::size_t i = 0; i < n && out.size() < want * static_cast<std::size_t>(channels); ++i) {
+            // To the nearest of 16 bits; a peak between two samples of full scale stays at it.
+            for (int c = 0; c < channels; ++c) {
+                const float v = std::clamp(made[i * kChannels + static_cast<std::size_t>(c)] * 32768.0f, -32768.0f, 32767.0f);
+                out.push_back(static_cast<std::int16_t>(std::lrint(v)));
+            }
+        }
+    }
+    out.resize(want * static_cast<std::size_t>(channels));
+    return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 Stream::Stream(int rate, int channels, Encoding encoding, std::size_t capacity, std::string name, int out_rate)

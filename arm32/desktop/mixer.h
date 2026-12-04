@@ -85,6 +85,10 @@ private:
     double pos_ = 0;
 };
 
+// A whole sound of 16-bit samples at `rate` (`channels` of them in each frame, one or two) as one at `out_rate`: as long as it
+// was, through the resampler above.
+std::vector<std::int16_t> at_rate(const std::int16_t* sound, std::size_t frames, int channels, int rate, int out_rate);
+
 // What a stream's frames are, as AudioFormat names them.
 enum class Encoding { U8, S16, F32 };
 
