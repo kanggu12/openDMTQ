@@ -352,7 +352,8 @@ const sheetsUp = (() => {
   const api = {
     show, leave, clean, top: () => [...up].reverse().find(sheet => sheet.open) || null, sent: () => { sent = true; },
     // What is done once the browser is back at the page's own place in its history; the page is left without a question.
-    after: work => { sent = true; then.push(work); level(); },
+    // (Not at once: asked for as a sheet closes, it would begin before that sheet's own step back, which would break it off.)
+    after: work => { sent = true; then.push(work); setTimeout(level); },
     home: null,
   };
   return api;
