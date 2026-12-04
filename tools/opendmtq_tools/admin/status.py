@@ -464,8 +464,8 @@ GRADE_COLOURS = {"S": "#78cf2e", "A": "#2fa8e0", "B": "#a783f2", "C": "#d9a11a",
 
 
 def counts_of(con):
-    """The status page's numbers: players, records (best results), plays in the last 24 hours and 7 days, players who
-    played in the last 7 days, players on air now."""
+    """The status page's numbers that are asked for at every look: players, records (best results), plays in the last 24 hours and
+    7 days, players on air now. (How many played in the last 7 days comes with the charts' figures: drawn().)"""
     counts = {}
     counts["players"] = con.execute(f"SELECT COUNT(*) FROM ({core.PLAYER_ROWS}) AS p", (core.CHECK_UDID,)).fetchone()[0]
     counts["records"] = con.execute("SELECT COUNT(*) FROM Play").fetchone()[0]
@@ -474,22 +474,54 @@ def counts_of(con):
     try:
         counts["plays_today"] = con.execute("SELECT COUNT(*) FROM PlayLog WHERE played_at > ?", (now - 86400,)).fetchone()[0]
         counts["plays_week"] = con.execute("SELECT COUNT(*) FROM PlayLog WHERE played_at > ?", (now - 604800,)).fetchone()[0]
-        counts["active_week"] = con.execute("SELECT COUNT(DISTINCT user_id) FROM PlayLog WHERE played_at > ?",
-                                            (now - 604800,)).fetchone()[0]
     except DB_ERRORS:
-        counts["plays_today"] = counts["plays_week"] = counts["active_week"] = 0
+        counts["plays_today"] = counts["plays_week"] = 0
     # On air now, and whether broadcasts are on at all: nobody is on air while they are off.
     counts["broadcasts"] = recordings.live_settings()["on"]
     counts["live"] = sum(recordings.live_rows(con).values()) if counts["broadcasts"] else 0
     return counts
 
 
-def activity(con):
+def plays_by_player(con):
+    """insights.plays_by_player() of this server's players."""
+    return insights.plays_by_player(con, core.PLAYER_ROWS, core.CHECK_UDID)
+
+
+def activity(con, plays=None):
     """What the status page's charts draw, as figures: plays on each of the last 30 days, by weekday (Monday first) and
-    hour over the last 4 weeks, who played most and the most played songs over 30 days, and best records by grade."""
-    return {"days": insights.plays_by_day(con), "hours": insights.plays_by_hour(con),
-            "players": insights.top_players(con, core.PLAYER_ROWS, core.CHECK_UDID),
+    hour over the last 4 weeks, who played most and the most played songs over 30 days, and best records by grade.
+    plays: insights.plays_by_player(), where it is there already."""
+    quarters = insights.plays_by_quarter(con)
+    return {"days": insights.plays_by_day(con, quarters=quarters), "hours": insights.plays_by_hour(con, quarters=quarters),
+            "players": insights.top_players(plays_by_player(con) if plays is None else plays),
             "songs": insights.top_songs(con, song_pages.chart_names()), "grades": insights.grade_counts(con)}
+
+
+# The charts' figures as the page last had them: (the database and what it had then, when they were made, for how long they are shown whatever was
+# played since, they). With so many best results the last of these is more than nothing.
+_drawn = [None]
+MANY_RECORDS = 20000
+
+
+def drawn(con, counts):
+    """activity() for the page, with how many played in the last 7 days: (that, the figures). The same for a minute while nothing was played and no
+    player changed. On a server with many plays (a quarter of a second for a million) the same too for twenty times as long as they took, whatever
+    was played: the page asks for itself again every half minute, in each window it is open in."""
+    try:
+        # The rankings' change number, which every play and every change of a player raises.
+        stamp = con.execute("SELECT SUM(n) FROM BoardStamp").fetchone()[0]
+    except DB_ERRORS:
+        stamp = None
+    now = time.monotonic()
+    at = (core.DB, stamp, time.strftime("%Y-%m-%d"), *(counts[k] for k in ("players", "records", "plays_today", "plays_week")))
+    last = _drawn[0]
+    if last and last[0][0] == core.DB and now < last[1] + (60 if stamp is not None and at == last[0] else last[2]):
+        return last[3]
+    plays = plays_by_player(con)
+    made = sum(week > 0 for _, _, week in plays.values()), activity(con, plays)
+    done = time.monotonic()
+    _drawn[0] = (at, done, min(60, 20 * (done - now)) if counts["records"] > MANY_RECORDS else 0, made)
+    return made
 
 
 def facts():
@@ -501,7 +533,7 @@ def facts():
         with db() as con:
             counts = counts_of(con)
             recent = recent_plays(con)
-            figures = activity(con)
+            counts["active_week"], figures = drawn(con, counts)
     except DB_ERRORS:
         counts, recent, figures = None, [], None
     usage = shutil.disk_usage(os.path.dirname(core.DB))

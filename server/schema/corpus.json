@@ -15,7 +15,7 @@
   "9. pgsql: the ORDER BY terms (after ORDER BY, split by commas at the clause's depth, to a ) closing that depth, a ;, the statement's end, or LIMIT OFFSET FETCH FOR UNION EXCEPT INTERSECT WINDOW ROWS RANGE GROUPS at that depth), from the one that ends last: unless it says NULLS, ' NULLS LAST' right after its last significant token when that is DESC, else ' NULLS FIRST'.",
   "10. Names. mysql, mariadb: a word that is exactly before, by, key or keys (as written, small letters) in backticks; a double-quoted name in backticks (\"\" inside is \", ` inside doubled). pgsql: a word with both a small and a capital ASCII letter in double quotes; a backticked name in double quotes (`` inside is `, \" inside doubled)."
  ],
- "commit": "2ef0a56b",
+ "commit": "c467d9ce",
  "dialects": [
   "mysql",
   "mariadb",
@@ -1562,7 +1562,8 @@
    "pgsql": "SELECT SUM(n) FROM \"BoardStamp\"",
    "where": [
     "server/game/src/ranking.php:129",
-    "tools/opendmtq_tools/admin/backups.py:197"
+    "tools/opendmtq_tools/admin/backups.py:197",
+    "tools/opendmtq_tools/admin/status.py:512"
    ]
   },
   {
@@ -3361,21 +3362,12 @@
    ]
   },
   {
-   "sqlite": "SELECT {local_day(con, 'played_at')}, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
-   "mysql": "SELECT {local_day(con, 'played_at')}, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
-   "mariadb": "SELECT {local_day(con, 'played_at')}, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
-   "pgsql": "SELECT {local_day(con, 'played_at')}, COUNT(*) FROM \"PlayLog\" WHERE played_at > ? GROUP BY 1",
+   "sqlite": "SELECT played_at - played_at % 900, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
+   "mysql": "SELECT played_at - played_at % 900, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
+   "mariadb": "SELECT played_at - played_at % 900, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
+   "pgsql": "SELECT played_at - played_at % 900, COUNT(*) FROM \"PlayLog\" WHERE played_at > ? GROUP BY 1",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:56"
-   ]
-  },
-  {
-   "sqlite": "SELECT {local_weekday(con, 'played_at')}, {local_hour(con, 'played_at')}, COUNT(*)\n                     FROM PlayLog WHERE played_at > ? GROUP BY 1, 2",
-   "mysql": "SELECT {local_weekday(con, 'played_at')}, {local_hour(con, 'played_at')}, COUNT(*)\n                     FROM PlayLog WHERE played_at > ? GROUP BY 1, 2",
-   "mariadb": "SELECT {local_weekday(con, 'played_at')}, {local_hour(con, 'played_at')}, COUNT(*)\n                     FROM PlayLog WHERE played_at > ? GROUP BY 1, 2",
-   "pgsql": "SELECT {local_weekday(con, 'played_at')}, {local_hour(con, 'played_at')}, COUNT(*)\n                     FROM \"PlayLog\" WHERE played_at > ? GROUP BY 1, 2",
-   "where": [
-    "tools/opendmtq_tools/admin/insights.py:71"
+    "tools/opendmtq_tools/admin/insights.py:43"
    ]
   },
   {
@@ -3384,16 +3376,16 @@
    "mariadb": "SELECT grade, COUNT(*) FROM Play WHERE grade IS NOT NULL GROUP BY grade",
    "pgsql": "SELECT grade, COUNT(*) FROM \"Play\" WHERE grade IS NOT NULL GROUP BY grade",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:83"
+    "tools/opendmtq_tools/admin/insights.py:75"
    ]
   },
   {
-   "sqlite": "SELECT m.guid, m.nickname, COUNT(*) AS n FROM PlayLog l JOIN ({rows_sql}) m ON m.guid = l.user_id\n                 WHERE l.played_at > ? GROUP BY m.guid, m.nickname ORDER BY n DESC, m.guid LIMIT ?",
-   "mysql": "SELECT m.guid, m.nickname, COUNT(*) AS n FROM PlayLog l JOIN ({rows_sql}) m ON m.guid = l.user_id\n                 WHERE l.played_at > ? GROUP BY m.guid, m.nickname ORDER BY n DESC, m.guid LIMIT ?",
-   "mariadb": "SELECT m.guid, m.nickname, COUNT(*) AS n FROM PlayLog l JOIN ({rows_sql}) m ON m.guid = l.user_id\n                 WHERE l.played_at > ? GROUP BY m.guid, m.nickname ORDER BY n DESC, m.guid LIMIT ?",
-   "pgsql": "SELECT m.guid, m.nickname, COUNT(*) AS n FROM \"PlayLog\" l JOIN ({rows_sql}) m ON m.guid = l.user_id\n                 WHERE l.played_at > ? GROUP BY m.guid, m.nickname ORDER BY n DESC NULLS LAST, m.guid NULLS FIRST LIMIT ?",
+   "sqlite": "SELECT user_id, COUNT(*), SUM(CASE WHEN played_at > ? THEN 1 ELSE 0 END) FROM PlayLog WHERE played_at > ?{named} GROUP BY user_id",
+   "mysql": "SELECT user_id, COUNT(*), SUM(CASE WHEN played_at > ? THEN 1 ELSE 0 END) FROM PlayLog WHERE played_at > ?{named} GROUP BY user_id",
+   "mariadb": "SELECT user_id, COUNT(*), SUM(CASE WHEN played_at > ? THEN 1 ELSE 0 END) FROM PlayLog WHERE played_at > ?{named} GROUP BY user_id",
+   "pgsql": "SELECT user_id, COUNT(*), SUM(CASE WHEN played_at > ? THEN 1 ELSE 0 END) FROM \"PlayLog\" WHERE played_at > ?{named} GROUP BY user_id",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:94"
+    "tools/opendmtq_tools/admin/insights.py:91"
    ]
   },
   {
@@ -3402,7 +3394,7 @@
    "mariadb": "SELECT pattern_id, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY pattern_id",
    "pgsql": "SELECT pattern_id, COUNT(*) FROM \"PlayLog\" WHERE played_at > ? GROUP BY pattern_id",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:106",
+    "tools/opendmtq_tools/admin/insights.py:107",
     "tools/opendmtq_tools/admin/song_pages.py:47"
    ]
   },
@@ -3412,7 +3404,7 @@
    "mariadb": "SELECT user_id, COUNT(*) FROM PlayLog WHERE played_at > ?{who} GROUP BY user_id",
    "pgsql": "SELECT user_id, COUNT(*) FROM \"PlayLog\" WHERE played_at > ?{who} GROUP BY user_id",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:126"
+    "tools/opendmtq_tools/admin/insights.py:127"
    ]
   },
   {
@@ -3421,7 +3413,7 @@
    "mariadb": "SELECT user_id, {local_day(con, 'played_at')}, COUNT(*) FROM PlayLog WHERE played_at > ?{who} GROUP BY 1, 2",
    "pgsql": "SELECT user_id, {local_day(con, 'played_at')}, COUNT(*) FROM \"PlayLog\" WHERE played_at > ?{who} GROUP BY 1, 2",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:132"
+    "tools/opendmtq_tools/admin/insights.py:133"
    ]
   },
   {
@@ -3430,7 +3422,7 @@
    "mariadb": "SELECT user_id, MAX(played_at) FROM PlayLog{' WHERE user_id = ?' if only is not None else ''} GROUP BY user_id",
    "pgsql": "SELECT user_id, MAX(played_at) FROM \"PlayLog\"{' WHERE user_id = ?' if only is not None else ''} GROUP BY user_id",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:138"
+    "tools/opendmtq_tools/admin/insights.py:139"
    ]
   },
   {
@@ -3439,7 +3431,7 @@
    "mariadb": "INSERT INTO AuditLog (at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?)",
    "pgsql": "INSERT INTO \"AuditLog\" (at, what, target, named, who, extra) VALUES (?, ?, ?, ?, ?, ?)",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:411",
+    "tools/opendmtq_tools/admin/insights.py:412",
     "tools/opendmtq_tools/signin/command.py:262"
    ]
   },
@@ -3449,7 +3441,7 @@
    "mariadb": "DELETE FROM AuditLog WHERE id <= ?",
    "pgsql": "DELETE FROM \"AuditLog\" WHERE id <= ?",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:418"
+    "tools/opendmtq_tools/admin/insights.py:419"
    ]
   },
   {
@@ -3458,7 +3450,7 @@
    "mariadb": "SELECT at, what, target, named, who, extra FROM AuditLog ORDER BY id DESC LIMIT ?",
    "pgsql": "SELECT at, what, target, named, who, extra FROM \"AuditLog\" ORDER BY id DESC NULLS LAST LIMIT ?",
    "where": [
-    "tools/opendmtq_tools/admin/insights.py:425"
+    "tools/opendmtq_tools/admin/insights.py:426"
    ]
   },
   {
@@ -4439,15 +4431,6 @@
    "where": [
     "tools/opendmtq_tools/admin/status.py:475",
     "tools/opendmtq_tools/admin/status.py:476"
-   ]
-  },
-  {
-   "sqlite": "SELECT COUNT(DISTINCT user_id) FROM PlayLog WHERE played_at > ?",
-   "mysql": "SELECT COUNT(DISTINCT user_id) FROM PlayLog WHERE played_at > ?",
-   "mariadb": "SELECT COUNT(DISTINCT user_id) FROM PlayLog WHERE played_at > ?",
-   "pgsql": "SELECT COUNT(DISTINCT user_id) FROM \"PlayLog\" WHERE played_at > ?",
-   "where": [
-    "tools/opendmtq_tools/admin/status.py:477"
    ]
   },
   {

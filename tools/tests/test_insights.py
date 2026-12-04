@@ -222,13 +222,45 @@ class PlaysTest(unittest.TestCase):
         self.assertEqual(grid[0][19], 1)
         self.assertEqual(sum(map(sum, grid)), 1)
 
+    def test_the_days_and_the_hours_are_those_of_this_servers_clock(self):
+        # Every quarter of an hour of the last weeks, counted by each play's own time: the days and the hours added up from the quarters, one read
+        # of the log for both, are the same, whatever the zone is from UTC (a quarter, a half, a day's change of the clock).
+        was = os.environ.get("TZ")
+        try:
+            for zone in ("Asia/Seoul", "Asia/Kathmandu", "America/New_York", "UTC"):
+                os.environ["TZ"] = zone
+                time.tzset()
+                times = [int(self.NOW) - 900 * n - n % 900 for n in range(1, 31 * 96)]
+                self.con.execute("DELETE FROM PlayLog")
+                self.plays(*((1, 1, at) for at in times))
+                days, hours = {}, [[0] * 24 for _ in range(7)]
+                for at in times:
+                    day = datetime.date.fromtimestamp(at)
+                    days[day] = days.get(day, 0) + 1
+                    if at - at % 900 > self.NOW - 28 * insights.DAY:
+                        hours[time.localtime(at).tm_wday][time.localtime(at).tm_hour] += 1
+                quarters = insights.plays_by_quarter(self.con, now=self.NOW)
+                found = insights.plays_by_day(self.con, now=self.NOW, quarters=quarters)
+                self.assertEqual([n for _, n in found], [days.get(day, 0) for day, _ in found], zone)
+                self.assertEqual(insights.plays_by_hour(self.con, now=self.NOW, quarters=quarters), hours, zone)
+                self.assertEqual(insights.plays_by_hour(self.con, now=self.NOW), hours, zone)
+        finally:
+            os.environ.pop("TZ") if was is None else os.environ.update(TZ=was)
+            time.tzset()
+
     def test_grades_in_their_order_only_those_there_are(self):
         self.con.executemany("INSERT INTO Play VALUES (?, ?, ?)", [(1, 1, "B"), (2, 1, "S"), (3, 1, "S"), (4, 1, None)])
         self.assertEqual(insights.grade_counts(self.con), [("S", 2), ("B", 1)])
 
     def test_who_plays_most_leaves_out_the_check_account_and_old_plays(self):
         self.plays((1, 1, self.NOW - 60), (1, 2, self.NOW - 60), (2, 1, self.NOW - 60), (3, 1, self.NOW - 60), (2, 1, self.NOW - 60 * insights.DAY))
-        self.assertEqual(insights.top_players(self.con, self.ROWS, "check", now=self.NOW), [(1, "Sena", 2), (2, "", 1)])
+        for most in (5000, 1):
+            # Named one by one, or everybody's read where they are more than that.
+            with mock.patch.object(insights, "NAMED_MOST", most):
+                plays = insights.plays_by_player(self.con, self.ROWS, "check", now=self.NOW)
+            self.assertEqual(insights.top_players(plays), [(1, "Sena", 2), (2, "", 1)])
+            self.assertEqual(insights.top_players(plays, limit=1), [(1, "Sena", 2)])
+            self.assertEqual({guid: week for guid, (_, _, week) in plays.items()}, {1: 2, 2: 1})
 
     def test_charts_of_a_song_count_together(self):
         self.plays((1, 1, self.NOW - 60), (1, 2, self.NOW - 60), (1, 3, self.NOW - 60), (1, 99, self.NOW - 60))
@@ -244,11 +276,52 @@ class PlaysTest(unittest.TestCase):
         # Somebody nobody has seen.
         self.assertEqual(activity[42], {"last": None, "recent": 0, "days": [0, 0, 0]})
 
+    def test_the_status_pages_figures_are_kept_while_nothing_is_played(self):
+        from opendmtq_tools.admin import status
+        self.con.executescript("ALTER TABLE Member ADD id INTEGER; UPDATE Member SET id = guid; CREATE TABLE BoardStamp (n INTEGER); INSERT INTO BoardStamp VALUES (1)")
+        clock, now = [1000.0], int(time.time())
+
+        def seen(records=3):
+            """How many played in the last week and over the last month, as the page says it, and whether it was worked out anew."""
+            with mock.patch.object(status, "plays_by_player", wraps=status.plays_by_player) as made:
+                week, figures = status.drawn(self.con, {"players": 2, "records": records, "plays_today": 0, "plays_week": 0})
+            self.assertEqual(sum(n for _, _, n in figures["players"]), sum(n for _, n in figures["days"]))
+            return week, sum(map(sum, figures["hours"])), made.called
+
+        def played(*rows):
+            self.plays(*rows)
+            self.con.execute("UPDATE BoardStamp SET n = n + 1")
+
+        with mock.patch.object(status, "_drawn", [None]), mock.patch.object(status.time, "monotonic", lambda: clock[0]):
+            played((1, 1, now - 1000), (2, 1, now - 9 * insights.DAY))
+            self.assertEqual(seen(), (1, 2, True))
+            self.assertEqual(seen(), (1, 2, False))
+            # A play is there with the next look.
+            played((2, 1, now - 1000))
+            self.assertEqual(seen(), (2, 3, True))
+            # With nothing played, once a minute.
+            clock[0] += 59
+            self.assertEqual(seen(), (2, 3, False))
+            clock[0] += 2
+            self.assertEqual(seen(), (2, 3, True))
+            # Another database has its own, whatever is kept.
+            with mock.patch.object(status.core, "DB", "another"):
+                self.assertEqual(seen(), (2, 3, True))
+            # With many best results: for twenty times as long as they took, here a tenth of a second.
+            slow = status.activity
+            with mock.patch.object(status, "activity", lambda *a: (slow(*a), clock.__setitem__(0, clock[0] + 0.1))[0]):
+                self.assertEqual(seen(status.MANY_RECORDS + 1), (2, 3, True))
+                played((1, 1, now - 1000))
+                clock[0] += 1.9
+                self.assertEqual(seen(status.MANY_RECORDS + 1), (2, 3, False))
+                clock[0] += 0.2
+                self.assertEqual(seen(status.MANY_RECORDS + 1), (2, 4, True))
+
     def test_a_database_from_before_the_play_history(self):
         self.con.execute("DROP TABLE PlayLog")
         self.assertEqual(sum(n for _, n in insights.plays_by_day(self.con, days=3, now=self.NOW)), 0)
         self.assertEqual(sum(map(sum, insights.plays_by_hour(self.con, now=self.NOW))), 0)
-        self.assertEqual(insights.top_players(self.con, self.ROWS, "check", now=self.NOW), [])
+        self.assertEqual(insights.plays_by_player(self.con, self.ROWS, "check", now=self.NOW), {})
         self.assertEqual(insights.top_songs(self.con, {}, now=self.NOW), [])
         self.assertEqual(insights.player_activity(self.con, now=self.NOW)[1]["last"], None)
 

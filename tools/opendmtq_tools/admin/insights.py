@@ -28,52 +28,44 @@ def local_day(con, column):
     return made(column) if made else f"date({column}, 'unixepoch', 'localtime')"
 
 
-def local_weekday(con, column):
-    """SQL for the local day of the week of a time column (0 for Sunday to 6), as local_day."""
-    made = getattr(con, "local_weekday", None)
-    return made(column) if made else f"strftime('%w', {column}, 'unixepoch', 'localtime')"
-
-
-def local_hour(con, column):
-    """SQL for the local hour of a time column (00 to 23), as local_day."""
-    made = getattr(con, "local_hour", None)
-    return made(column) if made else f"strftime('%H', {column}, 'unixepoch', 'localtime')"
-
-
 def _local_day(t):
     return datetime.datetime.fromtimestamp(t).date()
 
 
-def plays_by_day(con, days=30, now=None):
-    """Plays on each of the last days, oldest first, with the days nobody played: [(date, count), ...]."""
+def plays_by_quarter(con, days=30, now=None):
+    """Plays in each quarter of an hour of the last days, {its first second: count}: what the days and the hours of any clock are added up
+    from (every time zone is whole quarters from UTC). One read of the log, with nothing to work out for each play but a remainder: the
+    database's own words for a day or an hour on this server's clock cost several times as much."""
     now = now or time.time()
-    # Whole seconds, as played_at holds them (PostgreSQL compares no fraction with a whole number's column): a play after
-    # the moment is one after its whole second.
-    since = math.floor(now - days * DAY)
-    counts = collections.Counter()
     try:
-        # Counted by the database, on this server's clock as _local_day counts: a month can be many thousands of plays.
-        for day, n in con.execute(f"SELECT {local_day(con, 'played_at')}, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
-                                  (since,)):
-            counts[datetime.date.fromisoformat(day)] = n
+        # Whole seconds, as played_at holds them (PostgreSQL compares no fraction with a whole number's column): a play after
+        # the moment is one after its whole second.
+        return {int(start): n for start, n in con.execute("SELECT played_at - played_at % 900, COUNT(*) FROM PlayLog WHERE played_at > ? GROUP BY 1",
+                                                          (math.floor(now - days * DAY),))}
     except DB_ERRORS:
-        pass
+        return {}
+
+
+def plays_by_day(con, days=30, now=None, quarters=None):
+    """Plays on each of the last days, oldest first, with the days nobody played: [(date, count), ...]. quarters: plays_by_quarter() of as many
+    days or more, where it is there already."""
+    now = now or time.time()
+    counts = collections.Counter()
+    for start, n in (plays_by_quarter(con, days, now) if quarters is None else quarters).items():
+        counts[_local_day(start)] += n
     today = _local_day(now)
     return [(today - datetime.timedelta(days=n), counts[today - datetime.timedelta(days=n)]) for n in range(days - 1, -1, -1)]
 
 
-def plays_by_hour(con, days=28, now=None):
-    """Plays by day of the week (Monday first) and hour, over the last weeks: seven lists of 24."""
+def plays_by_hour(con, days=28, now=None, quarters=None):
+    """Plays by day of the week (Monday first) and hour, over the last weeks: seven lists of 24. quarters as plays_by_day() takes it."""
     now = now or time.time()
     grid = [[0] * 24 for _ in range(7)]
-    try:
-        for weekday, hour, n in con.execute(
-                f"""SELECT {local_weekday(con, 'played_at')}, {local_hour(con, 'played_at')}, COUNT(*)
-                     FROM PlayLog WHERE played_at > ? GROUP BY 1, 2""", (math.floor(now - days * DAY),)):
-            # The database counts the week from Sunday; the grid starts on Monday.
-            grid[(int(weekday) + 6) % 7][int(hour)] = n
-    except DB_ERRORS:
-        pass
+    for start, n in (plays_by_quarter(con, days, now) if quarters is None else quarters).items():
+        # The quarters that are whole within those weeks.
+        if start > now - days * DAY:
+            at = time.localtime(start)
+            grid[at.tm_wday][at.tm_hour] += n
     return grid
 
 
@@ -84,18 +76,27 @@ def grade_counts(con):
     return [(g, found[g]) for g in order if found.get(g)]
 
 
-def top_players(con, rows_sql, check, days=30, limit=6, now=None):
-    """Who played the most over the last days: [(guid, name, plays), ...]."""
+# So many players are named to the database one by one; with more it counts for everybody in the log.
+NAMED_MOST = 5000
+
+
+def plays_by_player(con, rows_sql, check, days=30, week=7, now=None):
+    """How much each player played: {guid: (name, plays over the last days, over the last week of them)}, those who did not left out. Named one by
+    one, as each one's last days stand together in an index (PlayLog_board), where those of everybody are read from the table."""
     now = now or time.time()
     try:
-        return [(r[0], (r[1] or "").strip(), r[2]) for r in con.execute(
-            # Grouped by the name too, which the players' rows give one of per player: MySQL and PostgreSQL take no column
-            # that is neither grouped nor counted, and the counts are the same.
-            f"""SELECT m.guid, m.nickname, COUNT(*) AS n FROM PlayLog l JOIN ({rows_sql}) m ON m.guid = l.user_id
-                 WHERE l.played_at > ? GROUP BY m.guid, m.nickname ORDER BY n DESC, m.guid LIMIT ?""",
-            (check, math.floor(now - days * DAY), limit))]
+        names = {int(r[0]): (r[1] or "").strip() for r in con.execute(rows_sql, (check,))}
+        named = f" AND user_id IN ({', '.join(map(str, sorted(names)))})" if 0 < len(names) <= NAMED_MOST else ""
+        return {r[0]: (names[r[0]], r[1], int(r[2])) for r in con.execute(
+            f"SELECT user_id, COUNT(*), SUM(CASE WHEN played_at > ? THEN 1 ELSE 0 END) FROM PlayLog WHERE played_at > ?{named} GROUP BY user_id",
+            (math.floor(now - week * DAY), math.floor(now - days * DAY))) if r[0] in names}
     except DB_ERRORS:
-        return []
+        return {}
+
+
+def top_players(plays, limit=6):
+    """Who played the most of plays_by_player(): [(guid, name, plays), ...]."""
+    return [(guid, name, n) for guid, (name, n, _) in sorted(plays.items(), key=lambda one: (-one[1][1], one[0]))[:limit]]
 
 
 def top_songs(con, chart_names, days=30, limit=6, now=None):
