@@ -48,21 +48,40 @@ def play_meets(asked, play, chart):
     if ("song" in asked and chart[0] != asked["song"]) or ("line" in asked and chart[1] != asked["line"]) \
             or ("signature" in asked and chart[2] != asked["signature"]) or ("stars" in asked and chart[3] < asked["stars"]):
         return False
+    # One thing is asked, and one looked at: of a whole server's bests this runs a million times a page.
     what, value = asked.get("what", "clear"), asked.get("value", 0)
+    if what == "clear":
+        return grade != "F"
     if what == "grade":
         grades = book()["grades"]
         return grade in grades and value in grades and grades.index(grade) >= grades.index(value)
+    if what == "score":
+        return score >= value
+    if what == "accuracy":
+        return accuracy >= value * 10
+    if what == "all_combo":
+        return bool(combo)
+    if what == "perfect":
+        return bool(perfect)
+    if what == "combo":
+        # A play's alone: a best keeps no combo.
+        return len(play) > 6 and play[6] >= value
     # A part a later version knows is not met here.
-    return {"clear": grade != "F", "all_combo": bool(combo), "perfect": bool(perfect), "play": True,
-            "score": what == "score" and score >= value, "accuracy": what == "accuracy" and accuracy >= value * 10,
-            # A play's alone: a best keeps no combo.
-            "combo": what == "combo" and len(play) > 6 and play[6] >= value}.get(what, False)
+    return what == "play"
+
+
+class Rule(dict):
+    """A rule that is asked of many players, with its name in Facts.have worked out once for all of them."""
+
+    @functools.cached_property
+    def key(self):
+        return json.dumps(self, sort_keys=True)
 
 
 def rule_have(rule, facts, charts):
     """How far the player is with a rule: (what they have, what it asks, whether it holds). A price never holds by itself:
     having the money is not having paid, which is kept by name."""
-    key = json.dumps(rule, sort_keys=True)
+    key = rule.key if isinstance(rule, Rule) else json.dumps(rule, sort_keys=True)
     if key not in facts.have:
         facts.have[key] = _rule_worked(rule, facts, charts)
     return facts.have[key]

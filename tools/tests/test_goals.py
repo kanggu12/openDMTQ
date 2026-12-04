@@ -103,14 +103,44 @@ class LocksTest(unittest.TestCase):
                 some = [dice.choice(rules)() for _ in range(dice.randint(1, 3))]
                 wanted.append(({"mode": dice.choice(["any", "all"]), "rules": [r for r in some if kind == "song" or r["type"] != "max"] or [{"type": "nobody"}],
                                 "keep_played": n % 2, "from_at": dice.choice([None, None, int(time.time()) + 500]), "until_at": None}, kind, target))
-            with admin.core.db() as con:
-                known = goals.Known(con)
-                counted = goals.Everyone(con, known).open_for(wanted)
-                alone = [goals.Everyone(con, known, only=guid).facts[guid] for guid in range(1, 6)]
-                each = [sum(conditions.judge(lock, kind, target, facts, known.charts) is None for facts in alone) for lock, kind, target in wanted]
-            self.assertEqual(counted, each)
+
+            def agree(locks=wanted):
+                """As the judge has it for each player alone, whatever was kept from before: the counts, and how often bests were read for them."""
+                with admin.core.db() as con:
+                    known = goals.Known(con)
+                    with mock.patch.object(goals.Everyone, "_bests", autospec=True, side_effect=goals.Everyone._bests) as read:
+                        counted = goals.Everyone(con, known).open_for(locks)
+                    alone = [goals.Everyone(con, known, only=guid).facts[guid] for guid in range(1, 6)]
+                    each = [sum(conditions.judge(lock, kind, target, facts, known.charts) is None for facts in alone) for lock, kind, target in locks]
+                self.assertEqual(counted, each)
+                return counted, read.call_count
+
+            goals._KEPT.clear()
+            counted, read = agree()
             # Of every kind of answer, not all alike.
             self.assertGreater(len(set(counted)), 3)
+            self.assertEqual(read, 1)
+            # The next page has what this one worked out, and reads no best.
+            self.assertEqual(agree(), (counted, 0))
+            # With another level, another currency and another quest done too: those are none of it.
+            inst.put("UPDATE PlayerState SET exp = exp + ?, mpoint = mpoint + 5000", [(400000,)])
+            self.assertEqual(agree()[1], 0)
+            # One has played, one was reset: theirs are read, and the others' stay.
+            for change, of in (("UPDATE Play SET plays = plays + 1, clears = clears + 1, grade = 'S', score = 990000, judgement = 995, isAllCombo = 'Y' WHERE user_id = ?", 1),
+                               ("DELETE FROM Play WHERE user_id = ?", 2), ("UPDATE Play SET plays = plays + 40 WHERE user_id = ?", 3),
+                               ("UPDATE Play SET plays = plays + 1, counted = '[]' WHERE user_id = ?", 1)):
+                inst.put(change, [(of,)])
+                before, (counted, read) = counted, agree()
+                self.assertEqual(read, 1, change)
+            self.assertNotEqual(counted, before)
+            # So too where more have played than are read by name, and for a rule that nobody asked before.
+            with mock.patch.object(goals, "BY_NAME", 1):
+                inst.put("UPDATE Play SET plays = plays + 1, grade = 'F', clears = 0 WHERE user_id <= ?", [(3,)])
+                self.assertEqual(agree()[1], 1)
+            new = [({"mode": "any", "rules": [{"type": "record", "what": "score", "value": 700000, "count": 2}], "keep_played": 0, "from_at": None, "until_at": None}, "song", 3)]
+            inst.put("UPDATE Play SET plays = plays + 1 WHERE user_id = ?", [(5,)])
+            agree(wanted + new)
+            self.assertEqual(agree(wanted + new)[1], 0)
 
     def test_the_achievements_a_lock_asks_for(self):
         with Server() as inst:

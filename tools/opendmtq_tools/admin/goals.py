@@ -3,9 +3,11 @@ is it for the game server: the songs, charts, items and achievements there are, 
 and the words for what cannot be kept. The rules and their sentences are conditions.py's and quest_rules.py's, which both sides
 are tested with.
 
-Everything is worked out as it is asked for, from the tables the game server reads: nothing here is kept beside them."""
+Everything is worked out as it is asked for, from the tables the game server reads. One thing is kept from page to page: what the rules
+make of each player's best plays (_KEPT), which is worked out again once the sums of their plays are others."""
 
 import collections
+import functools
 import hashlib
 import json
 import time
@@ -20,6 +22,23 @@ TARGETS_MOST = 5000
 PLAYERS_MOST = 500
 # The most a best play counts for a player's total, as the game server's and the rankings' sums have it (util.php OPENDMTQ_INT_MAX).
 SCORE_MOST = 2**31 - 1
+# What the rules make of each player's bests, {player: ((the songs', the sums of their plays), {rule: how far they are, "gist": _gist()})}: reading a
+# whole server's bests takes seconds where they are hundreds of thousands, and from one page to the next hardly anybody has played.
+_KEPT = {}
+# So many rules of a player are kept; with more than that (an owner who tries many out) all are worked out anew.
+KEPT_RULES = 200
+# So many players' bests are read by name, those of more with everybody's.
+BY_NAME = 100
+# What tells that a player's bests are others: every save of a play adds to one of these, and so does a record taken away.
+SUMS = """SELECT user_id, COUNT(*), SUM(plays), SUM(clears), SUM(score), SUM(judgement), SUM(pattern_id), SUM(LENGTH(counted)),
+          SUM(CASE WHEN isAllCombo = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN isPerfectPlay = 'Y' THEN 1 ELSE 0 END), SUM(CASE WHEN grade = 'F' THEN 1 ELSE 0 END)
+          FROM Play GROUP BY user_id"""
+
+
+@functools.lru_cache(maxsize=2)
+def _fits(charts, hidden):
+    """quest_rules.chart_fits() of the songs, kept for as long as they are the same: a page asks for it several times."""
+    return quest_rules.chart_fits(dict(charts), hidden)
 
 
 def named_players(con):
@@ -42,7 +61,7 @@ class Known:
         self.hidden = {s["song_id"] for s in listed if s.get("hidden_yn") == "Y"}
         self.playable = {"songs": {i: title for i, title in self.songs.items() if i not in self.hidden},
                          "charts": {i: c for i, c in self.charts.items() if c[0] not in self.hidden}}
-        self.fits = quest_rules.chart_fits(self.charts, self.hidden)
+        self.fits = _fits(tuple(self.charts.items()), frozenset(self.hidden))
         cat = game.catalog()
         own = {int(i): name for items in cat["gear"].values() for i, name in items}
         self.items = {i: {lang: cat["names"].get(lang, {}).get(str(i)) or cat["names"].get("en", {}).get(str(i)) or name or f"Item {i}"
@@ -107,7 +126,9 @@ class Everyone:
         self.con, self.known, self.only, self.parts, self.now = con, known, only, {}, int(time.time())
         # Every player by number, with the name the pages give them.
         self.players = {guid: name for guid, name in named_players(con).items() if only is None or guid == only}
-        self.facts = {guid: conditions.Facts({"now": self.now}, lambda part, guid=guid: self.part(part)[guid]) for guid in self.players}
+        self.facts = {guid: conditions.Facts({"now": self.now}, lambda part, guid=guid: self.part(part, guid)[guid]) for guid in self.players}
+        # The players whose bests are read, None for all of them, and the sums of everybody's plays, once they were asked for (recall()).
+        self.among, self.sums = None, None
 
     def rows(self, sql, column):
         """Rows of a table of the players', of all of them or of the one: sql up to its WHERE's end."""
@@ -115,11 +136,42 @@ class Everyone:
             return self.con.execute(sql).fetchall()
         return self.con.execute(sql + (" AND " if " WHERE " in sql else " WHERE ") + f"{column} = ?", (self.only,)).fetchall()
 
-    def part(self, part):
-        """One part of what is known, of everyone: {player: it}, empty for a player without any."""
+    def part(self, part, guid=None):
+        """One part of what is known, of everyone: {player: it}, empty for a player without any. guid: whose it is asked for."""
+        if self.among is not None and guid is not None and guid not in self.among and part in ("bests", "records", "plays"):
+            # Of somebody whose bests are as they were: a rule nobody asked before. Everybody's are read for it.
+            self.among = None
+            for one in ("bests", "records", "plays"):
+                self.parts.pop(one, None)
         if part not in self.parts:
             self.parts[part] = getattr(self, "_" + part)()
         return self.parts[part]
+
+    def recall(self):
+        """Gives everyone what an earlier page worked out of their bests, where these are the same still, and has only the others' read."""
+        if self.sums is not None or self.only is not None:
+            return
+        songs = hash(tuple(self.known.charts.items()))
+        sums = {r[0]: tuple(r[1:]) for r in self.con.execute(SUMS).fetchall()}
+        self.sums = {guid: (songs, sums.get(guid)) for guid in self.players}
+        others = set()
+        for guid, facts in self.facts.items():
+            of, have = _KEPT.get(guid, (None, {}))
+            if of == self.sums[guid]:
+                facts.have.update(have)
+            else:
+                others.add(guid)
+        self.among = others if len(others) <= BY_NAME else None
+
+    def keep(self):
+        """Keeps what was worked out of their bests for the next page, and forgets who is no player any more."""
+        if self.sums is None:
+            return
+        for guid, facts in self.facts.items():
+            have = {key: answer for key, answer in facts.have.items() if key == "gist" or _of_bests(key)}
+            _KEPT[guid] = (self.sums[guid], have if len(have) <= KEPT_RULES else {})
+        for guid in [guid for guid in _KEPT if guid not in self.players]:
+            _KEPT.pop(guid, None)
 
     def _player(self):
         """The level and the currencies, as game.state() has them."""
@@ -137,8 +189,14 @@ class Everyone:
         """Every best play, by player: as the judge's records have them, then how often each chart was played, the best that counts for a
         lock where that is another (game.php's odq_best_counted(): [] for none), and how often it was cleared."""
         out = collections.defaultdict(list)
-        for r in self.rows("SELECT user_id, pattern_id, grade, score, judgement, isAllCombo, isPerfectPlay, plays, counted, clears FROM Play", "user_id"):
-            out[r[0]].append([r[1], str(r[2]), int(r[3] or 0), int(r[4] or 0), r[5] == "Y", r[6] == "Y", int(r[7] or 0), None if r[8] is None else load(r[8], []), int(r[9] or 0)])
+        sql = """SELECT user_id, pattern_id, grade, score, judgement, CASE WHEN isAllCombo = 'Y' THEN 1 ELSE 0 END, CASE WHEN isPerfectPlay = 'Y' THEN 1 ELSE 0 END,
+                 plays, counted, clears FROM Play"""
+        if self.among is None:
+            rows = self.rows(sql, "user_id")
+        else:
+            rows = self.con.execute(sql + f" WHERE user_id IN ({', '.join(str(int(guid)) for guid in sorted(self.among))})").fetchall() if self.among else []
+        for r in rows:
+            out[r[0]].append([r[1], str(r[2]), int(r[3] or 0), int(r[4] or 0), bool(r[5]), bool(r[6]), int(r[7] or 0), None if r[8] is None else load(r[8], []), int(r[9] or 0)])
         return out
 
     def _records(self):
@@ -147,6 +205,15 @@ class Everyone:
     def _plays(self):
         return collections.defaultdict(dict, {guid: {row[0]: row[6] for row in rows} for guid, rows in self.part("bests").items()})
 
+    def _gist(self, guid):
+        """What the achievements ask of a player's bests: (clears by difficulty, the LINEs with a clear, ALL COMBO, PERFECT PLAY, the total score)."""
+        rows, clears = self.part("records", guid)[guid], collections.Counter()
+        for row in self.part("bests", guid)[guid]:
+            clears[self.known.charts.get(row[0], (0, 0, -1))[2]] += row[8]
+        lines = {self.known.charts[row[0]][1] for row in rows if row[1] != "F" and row[0] in self.known.charts}
+        # A chart's best counts as the rankings cap it.
+        return clears, lines, int(any(row[4] for row in rows)), int(any(row[5] for row in rows)), sum(min(max(row[2], 0), SCORE_MOST) for row in rows)
+
     def _achievements(self):
         """Those that open a lock: by the plays a START began, the stored ones they earned and those that their level, currency, bests and clears
         give now, as server/game/src/achievement.php works them out (odq_achievements_counted()). MY PAGE has those of every save."""
@@ -154,14 +221,12 @@ class Everyone:
         for guid, one in self.rows("SELECT user_id, achievement_id FROM AchievementDate WHERE counted = 1", "user_id"):
             held[guid].add(one)
         for guid in self.players:
-            player, rows, clears = self.part("player")[guid], self.part("records")[guid], collections.Counter()
-            for row in self.part("bests")[guid]:
-                clears[self.known.charts.get(row[0], (0, 0, -1))[2]] += row[8]
-            lines = {self.known.charts[row[0]][1] for row in rows if row[1] != "F" and row[0] in self.known.charts}
+            player, have = self.part("player")[guid], self.facts[guid].have
+            if "gist" not in have:
+                have["gist"] = self._gist(guid)
+            clears, lines, combo, perfect, total = have["gist"]
             has = {"QUEST": player["level"], "TOTAL_MPOINT": game.POINTS_UNLIMITED if player["unlimited"] else player["mpoint"],
-                   "ALL_COMBO": int(any(row[4] for row in rows)), "PERFECT": int(any(row[5] for row in rows)),
-                   # A chart's best counts as the rankings cap it.
-                   "TOTAL_SCORE": sum(min(max(row[2], 0), SCORE_MOST) for row in rows)}
+                   "ALL_COMBO": combo, "PERFECT": perfect, "TOTAL_SCORE": total}
             for i, (what, value, count) in conditions.book()["achievements"].items():
                 if (value in lines if what == "LINE" else clears[value] >= count if what == "SIGNATURE" else has.get(what, -1) >= value):
                     held[guid].add(int(i))
@@ -195,28 +260,49 @@ class Everyone:
     def open_to(self, locks):
         """The players each of these locks is open for: [(lock, kind, target)] in, [{player}] out. The rules of the judge, with
         what hangs on the rules alone worked out once for all locks that ask the same (a hundred songs locked together)."""
+        self.recall()
         groups, out = {}, []
         for lock, kind, target in locks:
             # A lock of this kind on nothing in particular: open by its time or its rules, whoever played what.
-            bare = {**lock, "keep_played": 0}
+            bare = {**lock, "rules": [conditions.Rule(rule) for rule in lock.get("rules") or []], "keep_played": 0}
             key = json.dumps([bare.get("mode"), bare.get("rules"), bare.get("from_at"), bare.get("until_at")], sort_keys=True)
             if key not in groups:
                 groups[key] = {guid for guid, facts in self.facts.items() if conditions.judge(bare, "any", 0, facts, self.known.charts) is None}
             by_rule, name = groups[key], f"{kind}:{target}"
-            named = {guid: of[name][0] for guid, of in self.part("open").items() if name in of and guid in self.players}
-            kept = self.part("played").get(name, set()) if lock.get("keep_played") else set()
+            named = self.part("named").get(name, {})
+            kept = self.played(kind, target) if lock.get("keep_played") else set()
             out.append((by_rule | kept | {g for g, s in named.items() if s == "open"}) - {g for g, s in named.items() if s == "closed"})
+        self.keep()
         return out
 
-    def _played(self):
-        """Who has a record that counts on each song and chart: {"song:1": {players}}."""
-        out = collections.defaultdict(set)
-        for guid, rows in self.part("records").items():
+    def _named(self):
+        """The same as "open", by the thing: {"song:1": {player: open or closed}}."""
+        out = collections.defaultdict(dict)
+        for guid, of in self.part("open").items():
             if guid in self.players:
-                for row in rows:
-                    out[f"chart:{row[0]}"].add(guid)
-                    out[f"song:{self.known.charts.get(row[0], (0,))[0]}"].add(guid)
+                for name, (state, _) in of.items():
+                    out[name][guid] = state
         return out
+
+    def played(self, kind, target):
+        """Who has a record that counts on a song or a chart: asked of its charts alone, as few locks are on what somebody played."""
+        charts = [target] if kind == "chart" else self.of_song().get(target, []) if kind == "song" else []
+        rows = self.con.execute(f"SELECT user_id, counted FROM Play WHERE pattern_id IN ({', '.join(str(int(chart)) for chart in charts)})").fetchall() if charts else []
+        return {guid for guid, counted in rows if guid in self.players and (counted is None or load(counted, []) != [])}
+
+    def of_song(self):
+        """Each song's charts, {song: [chart]}."""
+        if "of_song" not in self.parts:
+            self.parts["of_song"] = out = collections.defaultdict(list)
+            for chart, of in self.known.charts.items():
+                out[of[0]].append(chart)
+        return self.parts["of_song"]
+
+
+@functools.lru_cache(maxsize=2000)
+def _of_bests(key):
+    """Whether a rule (conditions.rule_have()'s key) is answered by a player's bests alone."""
+    return key != "played" and load(key, {}).get("type") in ("record", "plays")
 
 
 def closed(con, known, locks, quests, done=(), ever=False):
