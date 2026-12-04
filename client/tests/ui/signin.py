@@ -302,8 +302,9 @@ def main():
         expect(listening(port), "waiting", "nothing listens for the browser")
         expect(app.root.focus_get() is shots.button(app, w("online.signin.reopen")), "waiting",
                "the keyboard is not on %r" % w("online.signin.reopen"))
-        # Again at once opens nothing more; after a moment it does.
+        # Again at once opens nothing more (at once by the clock, however long this computer took over the picture); after a moment it does.
         count = len(browser["opened"])
+        going["at"] = time.monotonic()
         shots.button(app, w("online.signin.reopen")).press()
         shots.wait_out(app.root, 0.2)
         going["at"] -= 5
