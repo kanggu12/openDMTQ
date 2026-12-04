@@ -206,6 +206,11 @@ address there, as ARM code does for its literal pools, is folded into the transl
 pages are remembered, and a later change to one of them (code patched in place and flushed) clears
 every thread's translated code, not just the range.
 
+Which blocks a changed range has is kept by page (`patches/dynarmic-block-ranges.patch`). Dynarmic keeps it in a
+`boost::icl::interval_map`, which asks `std::map` for the keys equal to the range and takes every block that overlaps it for
+equal. With unique keys a library may end at the first it meets: libc++ of Windows' build does, so one block of all was dropped
+and the rest ran on as they were. The NDK's older libc++ and libstdc++ find them all. `tests/coherence.c` holds it.
+
 A JIT of its own also means that a new guest thread has nothing translated. The game decodes each of a song's sounds in a
 thread that does nothing else, some two hundred of them one after another, and each spent nine tenths of its time on
 translating the same decoder again. So the last four threads that ended stay with their translated code, and a new guest
