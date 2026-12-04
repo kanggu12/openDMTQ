@@ -636,7 +636,7 @@ private:
     }
     // As long as `frames` take to play: the mixer's pace without a device.
     bool keep_time(std::size_t frames) {
-        std::this_thread::sleep_for(std::chrono::microseconds(static_cast<long long>(frames) * 1000000 / rate_));
+        std::this_thread::sleep_until(kept_.until(Clock::now(), std::chrono::nanoseconds(static_cast<long long>(frames) * 1000000000 / rate_)));
         return true;
     }
     void begin() {
@@ -682,6 +682,8 @@ private:
     std::atomic<double> buffer_ms_{20};
     bool started_ = false, thread_ready_ = false, named_missing_logged_ = false;
     Clock::time_point retry_at_{};
+    // The sound's time while there is no device (keep_time).
+    KeptTime kept_;
 };
 
 // A JSON string's contents for `s`: quotes, backslashes and control characters escaped.

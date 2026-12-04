@@ -46,6 +46,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   left the music behind until the song was over.
 - After a moment in which the PC was too busy for its sound, all of it came up to 30 ms later until the game was closed. The PC client sees
   that and opens the sound output again in the next silence, before the next song at the latest.
+- While a PC has no sound device for a moment (headphones that drop out), a song's music goes on at its own speed meanwhile.
+  Before, it went by at about half the speed, and came back that much behind its notes.
 - The PC client's sound is cleaner where a song is loudest: what its notes add over full scale is held under it, where it was cut
   off before, which buzzed. The notes' sounds of some older songs, kept at a lower rate than the rest, keep their top without
   the hiss that was over it, and a volume or the equaliser moved during a song makes no click

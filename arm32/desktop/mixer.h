@@ -198,7 +198,22 @@ struct Latency {
     }
 };
 
-// The computer's sound output, as the mixer writes to it.
+// The time a period takes while there is no device to play it on. A sleep is as long as the system's timer makes it (on
+// Windows up to 16 ms for 5), so each period ends where the one before should have: what one sleep took too long the next
+// ones are shorter by, and the sound goes by as fast as on a device.
+class KeptTime {
+public:
+    using Clock = std::chrono::steady_clock;
+    // When the next `length` of sound, begun now, is over. After a tenth of a second without one, time begins anew.
+    Clock::time_point until(Clock::time_point now, std::chrono::nanoseconds length) {
+        if (due_ + std::chrono::milliseconds(100) < now) due_ = now;
+        return due_ += length;
+    }
+
+private:
+    Clock::time_point due_{};
+};
+
 // An output's delay over time, from its measures (one a write): the least it has had for a second, and whether it has had
 // more than that for a second now. A computer too busy for its sound for a moment leaves Windows' audio engine with two or
 // three periods more in hand than before, and every sound after it comes that much later, until the output is opened anew.
@@ -222,6 +237,7 @@ private:
     double sum_ = 0, time_ = 0, least_ = 0, now_ = 0;
 };
 
+// The computer's sound output, as the mixer writes to it.
 class Output {
 public:
     virtual ~Output() = default;

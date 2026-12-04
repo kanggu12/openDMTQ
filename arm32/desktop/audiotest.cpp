@@ -601,6 +601,27 @@ int main() {
         check(plain - fast >= 286 && plain - fast <= 290, what);
     }
 
+    // The sound's time without a device (mixer.h, KeptTime): periods of 7 ms slept through by a timer that ends only every
+    // 15.6 ms take as long as they play, not a tick each; after a second away nothing is caught up with.
+    {
+        using Clock = player::audio::KeptTime::Clock;
+        player::audio::KeptTime kept;
+        const Clock::time_point began{std::chrono::seconds(1000)};
+        const std::chrono::nanoseconds tick(15625000), period(7000000);
+        Clock::time_point now = began;
+        for (int i = 0; i < 1000; ++i) {
+            const Clock::time_point until = kept.until(now, period);
+            // Not over yet: asleep to the timer's next tick after it.
+            if (until > now) now = began + tick * ((until - began + tick - std::chrono::nanoseconds(1)) / tick);
+        }
+        const double took = std::chrono::duration<double>(now - began).count();
+        char what[160];
+        std::snprintf(what, sizeof what, "without a device 7 s of sound go by in 7 s on a slow timer: %.3f s", took);
+        check(std::fabs(took - 7.0) < 0.02, what);
+        now += std::chrono::seconds(1);
+        check(kept.until(now, period) == now + period, "and a second away is not made up by going faster");
+    }
+
     // An output whose delay has grown, for a moment the computer was too busy in (mixer.h, Delay): opened anew in a silence
     // of the game's, never under a sound, and once.
     {
