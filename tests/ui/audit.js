@@ -3135,7 +3135,8 @@ async function pictureFlows(contexts) {
   const key = await page.$$eval('#past-list .past', links => links.map(a => a.getAttribute('href')).filter(Boolean).pop().replace(/^.*r=/, ''));
   const open = async () => {
     await page.goto(`${P}/live.php?r=${key}`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => video.readyState > 2 && video.currentTime > 0.3, { timeout: 20000 });
+    // Playing, and not only at its place: one gone on from where it was left has its time before the page begins to play it.
+    await page.waitForFunction(() => !video.paused && video.readyState > 2 && video.currentTime > 0.3, { timeout: 20000 });
   };
   await page.evaluate(() => localStorage.removeItem('opendmtq.picture'));
   check('LIVE-81 without a video playing, nothing is fetched for its picture', asked.length === 0);

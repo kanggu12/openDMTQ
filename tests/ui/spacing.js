@@ -112,13 +112,13 @@ window.spacingAudit = function spacingAudit() {
   };
   // Joined on purpose: the cells of a table, a segmented control's buttons, the tabs on their rule, the language switch's
   // two halves, a menu's or a list's rows with a line between them, as the messages stacked under the admin pages' bar
-  // are (their panel's bands, edge to edge of it). Short, and each one a look the game itself has.
+  // are (their panel's bands, edge to edge of it), and those over a sheet's foot. Short, and each one a look the game itself has.
   // The mailbox is the game's screen with the letter's panel against it, its rows with a line between them; a closed song's condition
   // is a band across the foot of its head, and a quest's gift the end of its bar.
   // A number's two keys are the ends of its field, and a sheet's two halves stand against each other: what a player sees, and the form; a chart's price
   // is asked on a band over the sheet's foot.
   // A gauge's fill runs from its track's edge, and a strip's or a calendar's cells stand a hair apart: they are drawings.
-  const JOINED = 'td, th, tr, thead, tbody, tfoot, caption, .seg > *, .tabs > *, .tabbar > *, .lang-switch > *, [role=tablist] > *, [role=menu] > *, [role=listbox] > *, .said-stack > *, .meter > *, .tile-meter > *, .strip > *, .daycells > *, .mailbox > *, .mail-list li > *, .songhead > .how, .gq-bar > .gq-gift, .mails > li, .mails > li > *, .stepper > *, .price-panel, .sheet-split > *, .scene > .gs';
+  const JOINED = 'td, th, tr, thead, tbody, tfoot, caption, .seg > *, .tabs > *, .tabbar > *, .lang-switch > *, [role=tablist] > *, [role=menu] > *, [role=listbox] > *, .said-stack > *, .sheet-said > *, .meter > *, .tile-meter > *, .strip > *, .daycells > *, .mailbox > *, .mail-list li > *, .songhead > .how, .gq-bar > .gq-gift, .mails > li, .mails > li > *, .stepper > *, .price-panel, .sheet-split > *, .scene > .gs';
   // A drawing's parts: a box with no words and nothing to press in a box with none either (a gauge's track and its fill,
   // a stacked bar's segments) is drawn as one figure.
   const wordless = el => !el.textContent.trim() && !el.querySelector(CONTROL) && !el.matches(CONTROL);
