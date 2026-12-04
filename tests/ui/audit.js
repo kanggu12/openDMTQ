@@ -4490,7 +4490,8 @@ async function myPage(contexts) {
     // phone screen the cards start below it (the stage above them is 420 px at least, style.css .stage-in): nothing of the
     // streams is asked for until they are scrolled to.
     const home = await contexts.signed.newPage();
-    await home.setViewport({ width: 360, height: 400, isMobile: true, hasTouch: true });
+    // With a phone's three pixels for each of the page's, which the pictures are made for.
+    await home.setViewport({ width: 360, height: 400, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
     const pieces = [];
     home.on('request', r => { if (/\/live-media\.php\/\d+\//.test(r.url())) pieces.push(r.url().split('?')[0]); });
     await home.goto(`${P}/`, { waitUntil: 'domcontentloaded' });
@@ -4504,6 +4505,8 @@ async function myPage(contexts) {
       return cards.length >= 2 && cards.every(a => a.querySelector('.thumb-pic img'));
     }, { timeout: 40000 }).then(() => true, () => false);
     const taken = pieces.length;
+    const sharp = await home.$$eval('#live .thumb-pic img', all => all.map(i => [i.naturalWidth, i.parentElement.clientWidth * devicePixelRatio]));
+    check('each with as many pixels as its card has on this screen', sharp.length >= 2 && sharp.every(([has, wants]) => has >= Math.min(1280, wants)), JSON.stringify(sharp));
     // Longer than the half minute pictures were taken again after.
     await pause(35000);
     check('the home page takes pictures of the broadcasts on the screen only, and not again for minutes',

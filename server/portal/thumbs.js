@@ -117,8 +117,8 @@
     return hlsLoaded;
   }
 
-  // One picture of a player's stream as a data URL, or null.
-  function grab(id) {
+  // One picture of a player's stream as a data URL, or null: as wide as asked for, and no wider than the stream's own.
+  function grab(id, wide) {
     return new Promise(resolve => {
       const url = `/opendmtq/live-media.php/${id}/index.m3u8`;
       const video = document.createElement('video');
@@ -139,10 +139,13 @@
       video.addEventListener('playing', () => setTimeout(() => {
         if (!video.videoWidth) return finish(null);
         const canvas = document.createElement('canvas');
-        canvas.width = 480;
-        canvas.height = Math.round(480 * video.videoHeight / video.videoWidth);
+        canvas.width = Math.min(video.videoWidth, wide);
+        canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
         try {
-          canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+          const paper = canvas.getContext('2d');
+          // Made smaller from all of its pixels: a third of the size or less, and the browsers' quick way skips lines of it.
+          paper.imageSmoothingQuality = 'high';
+          paper.drawImage(video, 0, 0, canvas.width, canvas.height);
           finish(canvas.toDataURL('image/jpeg', 0.75));
         } catch (e) {
           finish(null);
@@ -252,7 +255,8 @@
         const known = pictures.get(c.id);
         // Gone, out of sight, or with a picture young enough.
         if (denied || !pic() || !due(c)) continue;
-        const url = await grab(c.id);
+        // As many pixels as the card has on this screen: a phone's has three for each of the page's.
+        const url = await grab(c.id, Math.max(480, Math.ceil(pic().clientWidth * (window.devicePixelRatio || 1))));
         // One that failed waits its turn like one that worked, not until the next look a few seconds on.
         pictures.set(c.id, { url: url || (known && known.url), at: Date.now() });
         if (!url || !pic()) continue;
