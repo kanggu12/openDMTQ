@@ -109,7 +109,9 @@ class AddTest(unittest.TestCase):
         self.no_sums = False
         for patch in (mock.patch.object(runtime, "HERE", self.here), mock.patch.object(runtime, "log"),
                       mock.patch.object(runtime.urllib.request, "urlopen", self.urlopen),
-                      mock.patch.object(runtime.signing, "KEYS", (TEST_KEY,))):
+                      mock.patch.object(runtime.signing, "KEYS", (TEST_KEY,)),
+                      # No version of the server's own unless a test gives one.
+                      mock.patch.dict(os.environ, {"OPENDMTQ_VERSION": ""})):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -330,6 +332,78 @@ class AddTest(unittest.TestCase):
         self.release = self.made_zip("v2")
         runtime.add_runtime(self.apk, refresh=True)
         self.assertEqual(self.in_place(), "v2")
+
+    def updated(self, have, own="1.2.3", mark=False):
+        """A server updated to `own` with the runtime `have` in place: what is there after its next build."""
+        bundle(os.path.join(self.apk, "arm32"), have)
+        if mark:
+            with open(os.path.join(self.apk, "arm32", runtime.MADE_HERE), "w", encoding="utf-8") as f:
+                f.write("made here")
+        os.environ["OPENDMTQ_VERSION"] = own
+        self.assertTrue(runtime.add_or_note(self.apk))
+        return self.in_place()
+
+    def test_an_updated_server_has_the_runtime_of_its_release(self):
+        self.release = self.made_zip("v1.2.3-22222222")
+        self.assertEqual(self.updated("v1.0.0-11111111"), "v1.2.3-22222222")
+        # The release of its own version, by its name: the latest is not asked for.
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.fetched, [self.RELEASE_URL])
+        # There now: the next build asks nobody.
+        self.signed_asked.clear()
+        runtime.add_runtime(self.apk)
+        self.assertEqual((self.signed_asked, len(self.fetched)), ([], 1))
+
+    def test_an_update_whose_release_did_not_touch_the_runtime_looks_once(self):
+        self.release = self.made_zip("v1.2.3-11111111")
+        self.assertEqual(self.updated("v1.0.0-11111111"), "v1.0.0-11111111")
+        runtime.add_runtime(self.apk)
+        self.assertEqual(len(self.fetched), 1)
+        # The next release: looked for again.
+        os.environ["OPENDMTQ_VERSION"] = "1.3.0"
+        self.assertTrue(runtime.behind(self.apk, os.path.join(self.apk, "arm32"), self.in_place()))
+
+    def test_one_made_here_stays_through_an_update(self):
+        self.release = self.made_zip("v1.2.3-22222222")
+        # By its mark; and, from before there was one, by a version between two releases or of a changed copy.
+        for have, mark in (("v1.0.0-11111111", True), ("v1.0.0-195-gfbc77fd0-11111111", False), ("v1.0.0-dirty-11111111", False), ("fbc77fd0-11111111", False)):
+            with self.subTest(have=have):
+                self.assertEqual(self.updated(have, mark=mark), have)
+        self.assertEqual(self.signed_asked, [])
+
+    def test_one_of_this_release_or_a_later_one_stays(self):
+        self.release = self.made_zip("v1.2.3-22222222")
+        for have in ("v1.2.3-11111111", "v1.10.0-11111111"):
+            with self.subTest(have=have):
+                self.assertEqual(self.updated(have), have)
+        self.assertEqual(self.signed_asked, [])
+
+    def test_an_update_without_a_way_out_keeps_what_is_there_and_tries_a_day_later(self):
+        self.assertEqual(self.updated("v1.0.0-11111111"), "v1.0.0-11111111")
+        # No fault to the owner's pages: the app has its runtime.
+        self.assertFalse(os.path.exists(os.path.join(self.apk, runtime.NOTE)))
+        self.release = self.made_zip("v1.2.3-22222222")
+        runtime.add_runtime(self.apk)
+        self.assertEqual(self.in_place(), "v1.0.0-11111111")
+        looked = os.path.join(self.apk, runtime.LOOKED)
+        os.utime(looked, (os.path.getmtime(looked) - runtime.LOOK_AGAIN - 60,) * 2)
+        runtime.add_runtime(self.apk)
+        self.assertEqual(self.in_place(), "v1.2.3-22222222")
+
+    def test_a_copy_past_its_last_release_takes_the_latest_and_looks_for_its_own_a_day_later(self):
+        # The stand-in's only release is 1.2.3, and the server names 1.3.0 already.
+        self.release = self.made_zip("v1.2.3-22222222")
+        sums = runtime.release_sums
+
+        def only_the_latest(version, releases=None):
+            if version != self.LATEST:
+                raise runtime.Missing("not there")
+            return sums(version, releases)
+        with mock.patch.object(runtime, "release_sums", only_the_latest):
+            self.assertEqual(self.updated("v1.0.0-11111111", own="1.3.0-abcdef0"), "v1.2.3-22222222")
+            self.assertEqual(len(self.asked), 1)
+            runtime.add_runtime(self.apk)
+            self.assertEqual(len(self.asked), 1)
 
     def test_half_a_bundle_in_place_is_none(self):
         bundle(os.path.join(self.apk, "arm32"), "v1", leave_out=("sysroot/lib/libc.so",))

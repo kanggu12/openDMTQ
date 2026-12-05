@@ -11,7 +11,10 @@ and it comes to data/apk/arm32 from the first of:
     under this program's own name: how a host install without internet gets it (docs/closed-network.md). It is taken, and
     goes once it is in place: left there, it would hold back every later runtime;
   * the project's latest release, when no runtime is in place, or when asked to look (--refresh: `opendmtq runtime`, and the
-    update of a host install with its one command).
+    update of a host install with its one command);
+  * the release of this server's own version, when the runtime in place came with an earlier one: a server updated from its source
+    has the runtime of its version with the next build (behind()). What is in place stays when that cannot be had, and the next
+    try is a day later.
 
 Otherwise what is in place stays: an app's build does not replace a runtime built here (arm32/bundle.sh) behind the back of whoever
 built it.
@@ -67,6 +70,12 @@ WHOLE = ("bundle.json", "sysroot/bin/linker", "sysroot/lib/libc.so", "notices/NO
 # license: the zip is checked for these before it replaces anything.
 HANDED_OUT = WHOLE + ("arm64-v8a/libarm32.so", "arm64-v8a/libarm32proxy.so", "armeabi-v7a/libopendmtq.so", "arm32-agent",
                       "notices/android-NOTICE.html.gz")
+# In a bundle that was made on this computer (arm32/bundle.sh), beside its bundle.json: no release's takes its place unasked.
+MADE_HERE = "made-here"
+# In data/apk: the version of the server that last looked for the runtime of its own release, and why it did not come. With a reason
+# in it the file's own time says when the next look may be.
+LOOKED = "runtime-looked.txt"
+LOOK_AGAIN = 24 * 60 * 60
 # How long to wait for an answer: on a network with no way out this is all a build waits for.
 TIMEOUT = 15
 # How long a whole answer may take, however its bytes come: a release's file (the runtime, the PC client's installer and
@@ -124,6 +133,44 @@ def latest_version(releases=None):
     if not found:
         raise RuntimeError_(f"{releases} has no release")
     return found.group(1)
+
+
+def own_release():
+    """The release this server's code is (OPENDMTQ_VERSION's first part: 0.11.0 for 0.11.0 and for 0.11.0-16e0b56, a
+    copy past it), or None when it names none."""
+    found = re.match(r"(\d+\.\d+\.\d+)(?:-|$)", os.environ.get("OPENDMTQ_VERSION") or "")
+    return found.group(1) if found else None
+
+
+def wanted_release(releases=None):
+    """(version, its signed checksums) of the release whose files this server takes: the release of its own version when there is
+    one, so that they are matched to it; else (a copy past its last release that names the next one already, or one that
+    names none) the latest. signing.Unsigned when the checksums do not check out."""
+    own = own_release()
+    if own:
+        try:
+            return own, release_sums(own, releases)
+        except Missing:
+            # No release of this version yet: the latest instead.
+            pass
+    latest = latest_version(releases)
+    return latest, release_sums(latest, releases)
+
+
+def earlier(one, other):
+    """True when the release `one` (1.2.3) came before `other`."""
+    return [int(n) for n in one.split(".")] < [int(n) for n in other.split(".")]
+
+
+def fresh(path, limit):
+    """True when the file was written less than `limit` seconds ago. A time in the future (a clock that was wrong) is not
+    fresh: it would hold the next fetch off for as long as the clock was wrong."""
+    try:
+        age = time.time() - os.path.getmtime(path)
+    # No such file: nothing fresh.
+    except OSError:
+        return False
+    return 0 <= age < limit
 
 
 def release_url(name, version, releases=None):
@@ -315,6 +362,58 @@ def put_in_place(path, dest, have):
         log(f"The runtime for newer phones is ready ({version}).")
 
 
+def bring(apk_dir, dest, have, version, sums):
+    """The runtime of the release `version` in place, checked against the release's signed checksums."""
+    # In the data folder: the same disk as where it goes, which is the one known to have room.
+    work = tempfile.mkdtemp(dir=apk_dir, prefix=".runtime-")
+    try:
+        path = os.path.join(work, ZIP_NAME)
+        fetch(release_url(RELEASE_NAME, version), path)
+        checked(path, RELEASE_NAME, version, sums)
+        put_in_place(path, dest, have)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def behind(apk_dir, dest, have):
+    """True when the runtime in place came with an earlier release than this server's own, and this server has not looked for its own
+    yet, or not since the day a look failed. Never for one made here: by its mark, or, from before there was one, by a version that
+    is between two releases (v0.13.0-195-gfbc77fd0-1a2b3c4d; a release's is v0.13.0-1a2b3c4d)."""
+    own = own_release()
+    made = re.match(r"v(\d+\.\d+\.\d+)-[0-9a-f]{8}$", have or "")
+    if not own or not made or not earlier(made.group(1), own) or os.path.exists(os.path.join(dest, MADE_HERE)):
+        return False
+    note = os.path.join(apk_dir, LOOKED)
+    try:
+        with open(note, encoding="utf-8") as f:
+            version, _, why = f.read().partition("\n")
+    # No look yet.
+    except OSError:
+        return True
+    return version != own or bool(why.strip()) and not fresh(note, LOOK_AGAIN)
+
+
+def catch_up(apk_dir, dest, have):
+    """The runtime of this server's own release in place of an earlier one's. What goes wrong is said and stops nothing, as there is a
+    runtime; it is tried again a day later."""
+    own, why = own_release(), ""
+    try:
+        version, sums = wanted_release()
+        bring(apk_dir, dest, have, version, sums)
+        # A copy past its last release that names the next one: looked for again until it is there.
+        if version != own:
+            why = f"there is no release {own} yet"
+    except Exception as e:  # noqa: BLE001 - no internet, no such release, a damaged download: what there is stays
+        why = str(e) or type(e).__name__
+        log(f"The runtime for newer phones stays as it is ({have}): {why}; the next try is in a day")
+    try:
+        with open(os.path.join(apk_dir, LOOKED), "w", encoding="utf-8") as f:
+            f.write(f"{own}\n{why}\n")
+    # A folder this run cannot write to: the next build looks again.
+    except OSError:
+        pass
+
+
 def add_runtime(apk_dir=None, refresh=False):
     """The runtime in data/apk/arm32. Raises RuntimeError_ with the reason when it cannot be had."""
     apk_dir = apk_dir or APK_DIR
@@ -340,21 +439,15 @@ def add_runtime(apk_dir=None, refresh=False):
             if os.path.exists(path):
                 os.remove(path)
     elif refresh or not have:
-        # In the data folder: the same disk as where it goes, which is the one known to have room.
-        work = tempfile.mkdtemp(dir=apk_dir, prefix=".runtime-")
+        latest = latest_version()
+        # The release's signed checksums first: without them nothing of it is fetched.
         try:
-            path = os.path.join(work, ZIP_NAME)
-            latest = latest_version()
-            # The release's signed checksums first: without them nothing of it is fetched.
-            try:
-                sums = release_sums(latest)
-            except signing.Unsigned as e:
-                raise RuntimeError_(str(e)) from None
-            fetch(release_url(RELEASE_NAME, latest), path)
-            checked(path, RELEASE_NAME, latest, sums)
-            put_in_place(path, dest, have)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
+            sums = release_sums(latest)
+        except signing.Unsigned as e:
+            raise RuntimeError_(str(e)) from None
+        bring(apk_dir, dest, have, latest, sums)
+    elif behind(apk_dir, dest, have):
+        catch_up(apk_dir, dest, have)
 
 
 def add_or_note(apk_dir=None, refresh=False):

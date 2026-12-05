@@ -103,8 +103,8 @@ them and restores them ([backups and a new computer](install.md#backups-and-a-ne
 Everything of yours is in the `data` folder and the `.env` file, and an update leaves those alone. On Windows, close the
 server's window and run the newer release's four lines, as the [quick start](../README.md#quick-start) has them; on
 Linux or macOS, the same command again ([installing](install.md)). With Docker, the newer release's
-[tag](install.md#docker), then `./opendmtq up`; `./opendmtq runtime` also brings the newest runtime for newer phones.
-The PC clients that play on the server then update to its version from the server itself.
+[tag](install.md#docker), then `./opendmtq up`. The runtime for newer phones, the PC client's installer and the app come
+with it, and the PC clients that play on the server then update to its version from the server itself.
 
 **The game shows no songs.** The song list is empty until the songs are imported. On Windows and a host install: on the
 admin pages, **Songs**, **Choose the folder**, then the client data and the song data together, or the `DMQ` folder
@@ -118,12 +118,13 @@ Accounts, scores, recordings and backups stay on the server's computer, in `data
 database server you chose, when you chose one), and phones talk to the server alone.
 The server asks the internet for what it hands out, from this repository's release of its own version (else the
 latest), each checked against the release's signed checksums: the runtime for newer phones, when it builds the app
-without one, and the PC client's installer and updates, when none came with it, then once a week for a newer one (a
-release's images carry them, and the Windows bundle the runtime and the installer). The PC client asks its server for
-a newer launcher, and the same releases when its server hands out none, at each start, every six hours while it is
-open and when **Check for updates** is pressed, and nothing else on its own. Messages go to Discord or Slack only
-through webhooks the owner adds on the admin pages' **Notices** page. `./opendmtq doctor` on a server reachable from the
-internet asks check-host.net to open its page from outside, which tells that site the server's address.
+without one or after an update, and the PC client's installer and updates, when none came with it, after an update and
+once a week for a newer one (a release's images carry them, and the Windows bundle the runtime and the installer). The
+PC client asks its server for a newer launcher, and the same releases when its server hands out none, at each start,
+every six hours while it is open and when **Check for updates** is pressed, and nothing else on its own. Messages go to
+Discord or Slack only through webhooks the owner adds on the admin pages' **Notices** page. `./opendmtq doctor` on a
+server reachable from the internet asks check-host.net to open its page from outside, which tells that site the server's
+address.
 What the game's makers had put in to count its players and to advertise does not start in the app the server builds.
 Android looks up a few of Google's addresses by itself, with the game or without it, and the game plays the same
 [without internet](closed-network.md).

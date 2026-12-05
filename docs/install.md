@@ -144,7 +144,8 @@ own on this PC, in a container beside the server, and `./opendmtq db move <url>`
 ([the database](database.md)); `./opendmtq cache use valkey` adds a cache the same way ([the cache](cache.md)).
 
 The clone is of one release. To update, take the newer release's tag (this guide names its own) and start again;
-`.env` and `data` stay, and the images of the release before go once the server runs:
+`.env` and `data` stay, and the images of the release before go once the server runs. The app is built again with the
+release's runtime for newer phones, and the site hands out the release's PC client:
 
 ```sh
 git fetch origin tag v0.14.0 && git checkout -q v0.14.0

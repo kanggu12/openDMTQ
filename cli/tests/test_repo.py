@@ -2950,6 +2950,15 @@ class OwnPortTest(unittest.TestCase):
         given = folders.tools_env({"PUBLIC_HOST": "game.example.com:8443", "LISTEN_PORT": "8791"}, {})
         self.assertEqual((given["LISTEN_PORT"], given["PUBLIC_HOST"]), ("8791", "game.example.com:8443"))
 
+    def test_what_builds_the_app_is_told_the_servers_release(self):
+        # The runtime for newer phones and the PC client come from the release of the server's own version (runtime.own_release): the
+        # builder and the tools' one-shot jobs have it as the pages do.
+        with open(os.path.join(ROOT, "compose.yaml"), encoding="utf-8") as f:
+            compose = f.read()
+        for name in ("server", "admin", "builder", "tools"):
+            with self.subTest(name):
+                self.assertIn("\n      OPENDMTQ_VERSION: ${OPENDMTQ_VERSION:-}\n", service(compose, name))
+
 
 class ChildOutputTest(unittest.TestCase):
     """What runs on a Windows PC reads other programs' output as UTF-8 (-X utf8), and those programs write in Windows'

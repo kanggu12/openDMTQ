@@ -298,6 +298,46 @@ class FindTest(unittest.TestCase):
                     mock.patch.dict(os.environ, {"OPENDMTQ_VERSION": "0.9.1-abcdef0"}):
                 self.assertEqual(windows_client.find(p.apk)[1], "0.9.0")
 
+    def test_an_updated_server_hands_out_its_own_releases_installer_at_once(self):
+        with Place() as p:
+            placed = installer(os.path.join(p.apk, windows_client.SETUP_NAME), version="0.7.0")
+            own = b"MZ0.8.1" + bytes(windows_client.SMALLEST)
+            answer = release(Answer(b"MZ0.9.0" + bytes(windows_client.SMALLEST), "https://objects.example.com/e5f6"), "0.9.0", releases={"0.8.1": own})
+            with mock.patch.object(windows_client.urllib.request, "urlopen", side_effect=answer), \
+                    mock.patch.dict(os.environ, {"OPENDMTQ_VERSION": "0.8.1"}):
+                self.assertEqual(windows_client.find(p.apk), (placed, "0.8.1"))
+                # There now: the next build asks nobody. One newer than the server's own, put there by hand, stays its week too.
+                asked = len(answer.asked)
+                windows_client.find(p.apk)
+                installer(placed, version="0.10.0")
+                self.assertEqual(windows_client.find(p.apk), (placed, "0.10.0"))
+            self.assertEqual(len(answer.asked), asked)
+
+    def test_an_updated_server_without_a_way_out_keeps_the_one_it_has_and_tries_a_day_later(self):
+        with Place() as p:
+            placed = installer(os.path.join(p.apk, windows_client.SETUP_NAME), version="0.7.0")
+            with mock.patch.dict(os.environ, {"OPENDMTQ_VERSION": "0.8.1"}):
+                self.assertEqual(windows_client.find(p.apk), (placed, "0.7.0"))
+                with mock.patch.object(windows_client.urllib.request, "urlopen") as urlopen:
+                    windows_client.find(p.apk)
+                urlopen.assert_not_called()
+                written_ago(os.path.join(p.apk, windows_client.FAILED), days=2)
+                self.assertTrue(windows_client.behind(p.apk, "0.7.0"))
+
+    def test_a_server_past_its_last_release_looks_for_its_own_once_a_day(self):
+        with Place() as p:
+            placed = installer(os.path.join(p.apk, windows_client.SETUP_NAME), version="0.8.0")
+            latest = Answer(b"MZ0.9.0" + bytes(windows_client.SMALLEST), "https://objects.example.com/e5f6")
+            answer = release(latest, "0.9.0")
+            with mock.patch.object(windows_client.urllib.request, "urlopen", side_effect=answer), \
+                    mock.patch.dict(os.environ, {"OPENDMTQ_VERSION": "0.9.1-abcdef0"}):
+                self.assertEqual(windows_client.find(p.apk), (placed, "0.9.0"))
+                asked = len(answer.asked)
+                windows_client.find(p.apk)
+                self.assertEqual(len(answer.asked), asked)
+                written_ago(os.path.join(p.apk, windows_client.ASKED), days=2)
+                self.assertTrue(windows_client.behind(p.apk, "0.9.0"))
+
     def test_a_week_old_copy_that_is_the_releases_own_file_is_not_downloaded_again(self):
         with Place() as p:
             body = b"MZsame" + bytes(windows_client.SMALLEST)

@@ -1342,8 +1342,8 @@ def cmd_expose(args):
 
 def cmd_runtime(args):
     """The runtime that lets newer phones run the game and adds broadcasts on the others, and the app with it. The builder
-    adds it by itself when there is none: this is for the newest one after an update of this repository, or (--build) one
-    made here from this source."""
+    adds it by itself when there is none and after an update: this is for another try now, for the latest release's, or
+    (--build) for one made here from this source."""
     if args.build:
         # The tools image's own copy would replace it at the next build, a moment after saying it is built.
         if env.load(ENV_FILE).get("OPENDMTQ_TOOLS_IMAGE"):

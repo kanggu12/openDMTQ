@@ -75,6 +75,11 @@ commit=$(git -C "$root" describe --always --dirty 2>/dev/null || echo unknown)
 version=$commit-$digest
 list=$(for abi in $abis; do printf '"%s", ' "$abi"; done)
 printf '{"version": "%s", "built_at": "%s", "abis": [%s]}\n' "$version" "$(date +%Y-%m-%dT%H:%M:%S)" "${list%, }" > "$out.new/bundle.json"
+# In its place on this server: the app builder leaves one made here alone (tools/opendmtq_tools/runtime.py). A release's is made in a
+# folder of its own and has no such mark.
+if [ "$(cd "$(dirname "$out")" && pwd)/$(basename "$out")" = "$root/data/apk/arm32" ]; then
+    echo "Made on this computer by arm32/bundle.sh: no release's takes its place unasked." > "$out.new/made-here"
+fi
 rm -rf "$out"
 mv "$out.new" "$out"
 echo "bundle: $out ($version, $abis)"

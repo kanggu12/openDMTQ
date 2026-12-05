@@ -6,6 +6,14 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+### Fixed
+
+- A server that builds its own images (Docker Compose from the source) has the runtime for newer phones of its release after an update,
+  and its app with it. Before, it kept the one it first got until `./opendmtq runtime` was run: the better sound of broadcasts and the
+  sooner start of a song in 0.14.0 did not reach its phones. One made on the server's computer (`./opendmtq runtime --build`) stays.
+- Such a server hands out the PC client of its release at once after an update, and the PC clients that play on it update to it. Before,
+  it handed out the one before for up to a week.
+
 ## [0.14.0] - 2026-12-05
 
 OpenDMTQ 0.14.0 puts the game's locks, quests, mails and prices in the hands of the server's owner, for everybody or for one

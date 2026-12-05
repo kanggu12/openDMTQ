@@ -427,11 +427,12 @@ Where the server gets the installer, the first that has one:
 - **The release of the server's own version**, else the latest release: fetched into `data/apk` when there is none, as
   Docker Compose from the source and a host install on Linux or macOS do.
 
-A copy in `data/apk` gives way to that release's once it is a week old, and stays when that fetch fails. After a fetch
-that failed, the builder waits a day before it tries again: a server without internet does not wait for an answer at
-every start. Without internet, put the release's `opendmtq-pc-client-<version>-windows-x64-setup.exe` in `data/apk`
-([without internet](closed-network.md)): the builder keeps it as `OpenDMTQ-Setup.exe`, with the version from its name.
-Without an installer the site shows no Windows button, and everything else works as before.
+A copy in `data/apk` gives way to that release's once it is a week old, or at the next start when the server was
+updated past it, and stays when that fetch fails. After a fetch that failed, the builder waits a day before it tries
+again: a server without internet does not wait for an answer at every start. Without internet, put the release's
+`opendmtq-pc-client-<version>-windows-x64-setup.exe` in `data/apk` ([without internet](closed-network.md)): the
+builder keeps it as `OpenDMTQ-Setup.exe`, with the version from its name. Without an installer the site shows no
+Windows button, and everything else works as before.
 
 What the builder fetches from a release comes with the release's checksums and the OpenDMTQ project's signature over
 them ([a release's files](install.md#a-releases-files)), and it takes the file only when it is the one they sum: the

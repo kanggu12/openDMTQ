@@ -258,6 +258,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?run ./opendmtq setup first}
+      # The release whose runtime for phones and PC client go with this server (the CLI passes it).
+      OPENDMTQ_VERSION: ${OPENDMTQ_VERSION:-}
       # The name after the game's title on phones: TECHNIKA Q (name). Empty: the whole address, port included.
       SERVER_NAME: ${SERVER_NAME:-}
       # Which base APK to patch when data/apk/base holds several different ones.
@@ -299,6 +301,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:-}
+      # As in the builder.
+      OPENDMTQ_VERSION: ${OPENDMTQ_VERSION:-}
       # The app's title, as in the builder: an app built from here carries the same name.
       SERVER_NAME: ${SERVER_NAME:-}
       BASE_APK: ${BASE_APK:-}

@@ -421,7 +421,8 @@ fetches the images of its screens from the server), so the server reports itself
   Found by their words in the game's tables of words, not by their keys; the rows stay, so that a tip the game picks by
   its number still has words. The sentence that says an item is put on gets the English its table never had.
 - **arm32 runtime:** when the server has a runtime bundle (`data/apk/arm32`: a release's, which the builder gets by itself
-  through `runtime.py`, or one `arm32/bundle.sh` made here),
+  through `runtime.py`, and again from the server's own release after an update, or one `arm32/bundle.sh` made here, which
+  stays: it has a file `made-here`),
   `pack_arm64.py` keeps `lib/armeabi-v7a` and adds `lib/arm64-v8a` with the runtime, a proxy under each 32-bit
   library's name, the 32-bit libraries and the guest system, plus a tweaks file that sets the game's frame cap to the
   runtime's frame rate. The manifest gets `multiArch` and `use32bitAbi`, so phones that run 32-bit apps (Android 7 and
@@ -1699,7 +1700,7 @@ A host install (`host/install.sh`, then `./opendmtq setup`) and the Windows bund
 | `data/mariadb/`, `data/postgres/` | The files of Docker Compose's own database, when `./opendmtq db use` started one | No (a backup holds its data) |
 | `data/apk/base/` | The owner's APK | No (import again) |
 | `data/apk/out/` | Patched apps (`opendmtq-phone-app-<date>-android-<address>.apk`) with a manifest each, `latest.json` (the one the site offers), `build.json` (the builder's last run), the QR code, the PC client's installer (`OpenDMTQ-Setup.exe`, described in `windows.json`, handed out as `opendmtq-pc-client-<version>-windows-x64-setup-<address>.exe`), and its updates (`updates/`, described in `updates.json`) | No (rebuilt) |
-| `data/apk/OpenDMTQ-Setup.exe` | The PC client's installer, where a server without one beside its code keeps it, with `OpenDMTQ-Setup.exe.version`: fetched from the release of the server's version (else the latest), or put there by hand | No (the app builder fetches it again) |
+| `data/apk/OpenDMTQ-Setup.exe` | The PC client's installer, where a server without one beside its code keeps it, with `OpenDMTQ-Setup.exe.version`: fetched from the release of the server's version (else the latest), again after an update and once a week, or put there by hand | No (the app builder fetches it again) |
 | `data/apk/pc-client-updates/` | The PC client's updates of a release with its signed checksums, put there by a host install's kit or by hand for a server without internet | No |
 | `data/apk/keystore/` | The signing key and its password | Yes |
 | `data/apk/arm32/` | The arm32 runtime bundle | No (the app builder brings it back) |

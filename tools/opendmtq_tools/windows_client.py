@@ -8,9 +8,9 @@ one); one in data/apk (put there by hand or by a host install's kit, for a serve
 before; one put there as downloaded from a release, opendmtq-pc-client-1.2.3-windows-x64-setup.exe, takes this
 program's name with its version beside it); the project's release of this server's own version (OPENDMTQ_VERSION's
 release part), else the latest release, fetched into data/apk when there is none, as the runtime for newer phones is
-(runtime.py). A copy in data/apk a week old gives way to that release's, and stays when that cannot be had. A fetch that
-fails is not tried again for a day: a server without internet would wait for it at every start. Without any copy, the
-site offers none.
+(runtime.py). A copy in data/apk a week old, or of an earlier release than this server's own (the server was updated),
+gives way to that release's, and stays when that cannot be had. A fetch that fails is not tried again for a day: a server
+without internet would wait for it at every start. Without any copy, the site offers none.
 
 What is fetched is checked before it is used: the release's checksums carry the OpenDMTQ project's signature
 (signing.py), and the installer is the file they sum. One put in data/apk by hand is checked the same way when the
@@ -34,6 +34,7 @@ import urllib.error
 import urllib.request
 
 from . import runtime, signing
+from .runtime import earlier, fresh, own_release, wanted_release
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The installer as a release ships it, and the file beside it that says its version.
@@ -45,6 +46,9 @@ MANIFEST = "windows.json"
 # the releases it is fetched from, for a server that has none.
 RELEASE_NAME = "opendmtq-pc-client-{version}-windows-x64-setup.exe"
 RELEASES = runtime.RELEASES
+# In data/apk: the version of the server that last asked for its own release's installer while there was none of it yet. The file's
+# own time holds the next look off as a failed fetch's does.
+ASKED = "client-windows-asked.txt"
 # In data/apk: why the last fetch failed. The file's own time says when, and so when the next one may be tried.
 FAILED = "client-windows-error.txt"
 # How long a failed fetch keeps the next one off: each try waits for an answer (runtime.TIMEOUT) on a network with no way out.
@@ -111,28 +115,6 @@ def bundled(path=None):
     return path, version_beside(path)
 
 
-def own_release():
-    """The release this server's code is (OPENDMTQ_VERSION's first part: 0.11.0 for 0.11.0 and for 0.11.0-16e0b56, a
-    copy past it), or None when it names none."""
-    found = re.match(r"(\d+\.\d+\.\d+)(?:-|$)", os.environ.get("OPENDMTQ_VERSION") or "")
-    return found.group(1) if found else None
-
-
-def wanted_release(releases):
-    """(version, its signed checksums) of the release whose installer this server hands out: the release of its own
-    version when there is one, so that its launchers are matched to it; else (a copy past its last release that names
-    the next one already, or one that names none) the latest. signing.Unsigned when the checksums do not check out."""
-    own = own_release()
-    if own:
-        try:
-            return own, runtime.release_sums(own, releases)
-        except runtime.Missing:
-            # No release of this version yet: the latest instead.
-            pass
-    latest = runtime.latest_version(releases)
-    return latest, runtime.release_sums(latest, releases)
-
-
 def fetch(releases, path):
     """The installer of the release this server hands out (wanted_release) to `path`, through a file beside it that takes
     its name once whole and checked against the release's signed checksums, with its version beside it: a copy already
@@ -195,17 +177,6 @@ def adopt(apk_dir, placed):
         remove(path)
 
 
-def fresh(path, limit):
-    """True when the file was written less than `limit` seconds ago. A time in the future (a clock that was wrong) is not
-    fresh: it would hold the next fetch off for as long as the clock was wrong."""
-    try:
-        age = time.time() - os.path.getmtime(path)
-    # No such file: nothing fresh.
-    except OSError:
-        return False
-    return 0 <= age < limit
-
-
 def answered(e):
     """True when a failure came from a server that answered with an error (HTTP's status), here or behind what said it:
     the network has a way out, and the next try may well work."""
@@ -244,10 +215,25 @@ def failed_fetch(apk_dir):
     return {"at": int(at), "next": int(at + RETRY_AFTER), "why": why}
 
 
+def behind(apk_dir, version):
+    """True when an installer of `version` is of an earlier release than this server's own, which is looked for now: not within a day
+    of a look by this version of the server that found no such release."""
+    own = own_release()
+    if not own or not re.fullmatch(r"\d+\.\d+\.\d+", version or "") or not earlier(version, own):
+        return False
+    asked = os.path.join(apk_dir, ASKED)
+    try:
+        with open(asked, encoding="utf-8") as f:
+            return f.read().strip() != own or not fresh(asked, RETRY_AFTER)
+    except OSError:
+        return True
+
+
 def find(apk_dir, retry=False):
     """The installer to hand out, and its version: the copy beside this code, else the one in `apk_dir` (data/apk), else
-    the latest release's, fetched there. A copy in `apk_dir` a week old gives way to the latest release's when that can
-    be had, and after a fetch that failed none is tried for a day, unless `retry` (a build asked for by hand, a setup).
+    the latest release's, fetched there. A copy in `apk_dir` a week old, or of a release before this server's own
+    (behind()), gives way to the one of wanted_release() when that can be had, and after a fetch that failed none is tried
+    for a day, unless `retry` (a build asked for by hand, a setup).
     (None, None) when there is none to be had."""
     path, version = bundled()
     if path:
@@ -262,8 +248,8 @@ def find(apk_dir, retry=False):
     if not path and os.path.exists(placed):
         print(f"builder: {SETUP_NAME} in data/apk is damaged; it is removed", flush=True)
         remove(placed)
-    # A copy recent enough: no need to ask the release for a newer one.
-    if path and fresh(placed, REFRESH_AFTER):
+    # A copy recent enough, and not of a release before this server's own: no need to ask the release for a newer one.
+    if path and fresh(placed, REFRESH_AFTER) and not behind(apk_dir, version):
         return path, version
     # A fetch failed lately: the network is likely still without a way out, and each try waits for an answer.
     failed = os.path.join(apk_dir, FAILED)
@@ -286,7 +272,16 @@ def find(apk_dir, retry=False):
         return path, version
     # It worked: what went wrong the last time is no longer so.
     remove(failed)
-    return bundled(placed)
+    path, version = bundled(placed)
+    # A copy past its last release that names the next one already: the latest came instead, and its own is looked for a day later.
+    if behind(apk_dir, version):
+        try:
+            with open(os.path.join(apk_dir, ASKED), "w", encoding="utf-8") as f:
+                f.write(f"{own_release()}\n")
+        # A folder this run cannot write to: the next build looks again.
+        except OSError:
+            pass
+    return path, version
 
 
 def current(out_dir):
