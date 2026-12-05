@@ -6,6 +6,11 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-05
+
+OpenDMTQ 0.14.1 brings the phones' runtime and the PC client up to date with the server: a server updated from its source kept the
+ones it first got.
+
 ### Fixed
 
 - A server that builds its own images (Docker Compose from the source) has the runtime for newer phones of its release after an update,
@@ -1553,7 +1558,8 @@ the PC client a Sound page, a connection test, signed updates from its own serve
 - Four ways to run it: the Windows bundle, one command on Linux or macOS, Docker Compose, and a Helm chart for
   Kubernetes.
 
-[Unreleased]: https://github.com/kanggu12/openDMTQ/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMTQ/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/kanggu12/openDMTQ/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/kanggu12/openDMTQ/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/kanggu12/openDMTQ/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/kanggu12/openDMTQ/compare/v0.11.4...v0.12.0
