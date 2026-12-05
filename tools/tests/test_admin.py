@@ -96,13 +96,26 @@ class Install:
         assert r.status_code == 302, r.status_code
 
     def __exit__(self, *exc):
+        # A job that still writes (the last line of one a test has seen the end of, a build it began): on this install's own files.
+        # (One another copy of the admin pages runs has no end here.)
+        for job in list(admin.jobs._jobs.values()):
+            if "ended" in job:
+                job["ended"].wait(10)
         self._wait.stop()
         self._songs.stop()
         self._copies.stop()
         self._patch.stop()
         # Copies kept in memory belong to this install only.
         admin.assets._css.clear()
-        self._tmp.cleanup()
+        # The service's own threads (the machine's figures, the app's icon) may put a file into a folder that is just being emptied.
+        for left in range(20, -1, -1):
+            try:
+                self._tmp.cleanup()
+                break
+            except OSError:
+                if not left:
+                    raise
+                time.sleep(0.1)
         return False
 
 
