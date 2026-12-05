@@ -477,7 +477,9 @@ class Checks(FreshDatabases):
         # Renewed while the check watches (each look a second on, as a running worker does): this server, on it now.
         self.net.execute("UPDATE Lease SET until = ? WHERE name = 'worker'", (now + 28,))
         bump = lambda seconds: self.net.execute("UPDATE Lease SET until = until + 5 WHERE name = 'worker'")
-        with mock.patch.object(move.time, "sleep", bump):
+        clock = mock.Mock(wraps=time)
+        clock.sleep = bump
+        with mock.patch.object(move, "time", clock):
             report = move.check_target(s, own_id="made-up-id", own_address=own)
         self.assertEqual((report["ok"], report["why"]), (False, "same"), report)
         # Left a moment ago (its time as long as a renewal leaves), not renewed: said so once the watch ends.

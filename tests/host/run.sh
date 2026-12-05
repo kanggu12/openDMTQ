@@ -303,6 +303,8 @@ if [ -n "$lan" ]; then
   web "$admin" -o /dev/null "$A/login"
   signin=$(web "$admin" -o /dev/null -w '%{http_code}' -d "name=admin&password=hosttest" "$A/login")
   expect "the owner signs in with the password in .env ($signin)" test "$signin" = 302
+  # Another address waits for any build, so the one of the start above ends first.
+  builder_done
   before=$(web "$admin" "$A/setup/ping")
   page=$(web "$admin" --data-urlencode "csrf=$(web "$admin" "$A/setup?step=address" | token)" -d "host=$lan" "$A/setup/address")
   expect "the setup saves the new address to .env" inside "grep -qx 'PUBLIC_HOST=$lan:$PORT' OpenDMTQ/.env"

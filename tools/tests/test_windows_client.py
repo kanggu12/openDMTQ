@@ -223,14 +223,18 @@ class FindTest(unittest.TestCase):
                     raise urllib.error.HTTPError(url, 618, "jwt:expired", {}, None)
                 return good(url, timeout)
 
+            # Its own clock, not the time module's sleep, which the admin pages' threads (the machine's figures) wait with too.
+            clock = mock.Mock(wraps=time)
+            clock.sleep = slept = mock.Mock()
             with mock.patch.object(windows_client.urllib.request, "urlopen", side_effect=once_refused), \
-                    mock.patch.object(windows_client.time, "sleep") as slept:
+                    mock.patch.object(windows_client, "time", clock):
                 path, version = windows_client.find(p.apk)
             self.assertEqual((os.path.basename(path), version), (windows_client.SETUP_NAME, "2.0.0"))
             slept.assert_called_once_with(windows_client.AGAIN_AFTER)
             self.assertEqual(len(tries), 1)
             # No way out: one try, its failure noted.
-            with mock.patch.object(windows_client.time, "sleep") as slept:
+            slept.reset_mock()
+            with mock.patch.object(windows_client, "time", clock):
                 os.remove(path)
                 windows_client.find(p.apk)
             slept.assert_not_called()
